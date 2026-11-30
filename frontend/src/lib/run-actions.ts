@@ -130,6 +130,10 @@ export function savedNoteAuthor(): string {
   try { return localStorage.getItem(AUTHOR_KEY) ?? '' } catch { return '' }
 }
 
+export function rememberNoteAuthor(name: string): void {
+  try { localStorage.setItem(AUTHOR_KEY, name.trim()) } catch { /* private mode */ }
+}
+
 /**
  * Add a note to a run's notes, below what is there: "[14:05 Anna] text".
  * The server appends it under a lock and stamps its own time, so a note

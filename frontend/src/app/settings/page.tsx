@@ -13,6 +13,7 @@ import { ElogSettings } from '@/components/elog/elog-settings';
 import { MonitoringSettings } from '@/components/monitoring-settings';
 import { MyAccountSettings, UsersSettings } from '@/components/account-settings';
 import { RunFieldsSettings } from '@/components/run-fields-settings';
+import { LogbookTypesSettings } from '@/components/logbook/types-settings';
 import { ExperimentInfoSettings } from '@/components/experiment-info-settings';
 import { InstallationSettings } from '@/components/installation-settings';
 import { BackupSettings } from '@/components/backup-settings';
@@ -31,6 +32,8 @@ import { useAccount } from '@/hooks/use-account';
 const ALL_SECTIONS: { id: string; group: string; label: string; description: string; Component: React.ComponentType; adminOnly?: boolean; module?: SiteModule }[] = [
     { id: 'run-parameters', group: 'Experiment', label: 'Run types and parameters',
       description: 'The kinds of run, and what is recorded with each besides its name', Component: RunFieldsSettings },
+    { id: 'logbook-entries', group: 'Experiment', label: 'Logbook entries',
+      description: 'The kinds of entry the logbook tells apart, and how large an attachment may be', Component: LogbookTypesSettings },
     { id: 'experiment-description', group: 'Experiment', label: 'Experiment description',
       description: 'Who took the data, under what licence, and the identifier runs refer to', Component: ExperimentInfoSettings },
     { id: 'access', group: 'Experiment', label: 'Access',

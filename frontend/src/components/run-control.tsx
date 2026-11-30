@@ -34,6 +34,7 @@ const BeamControlPanel = dynamic(
   { ssr: false, loading: TabLoading },
 )
 import { RecentRuns } from '@/components/recent-runs'
+import { RecentLogEntries } from '@/components/logbook/recent-entries'
 import { AlertingStatusStrip } from '@/components/alerting-status-strip'
 import { cn } from '@/lib/utils'
 
@@ -227,8 +228,10 @@ export function RunControl() {
 
               {/* Each recent run one click from its Logbook page, right under
                   the run controls (it was at the very bottom of the page). */}
-              <div className="min-w-0 max-md:order-4">
+              <div className="grid min-w-0 gap-4 max-md:order-4">
                 <RecentRuns />
+                {/* The last entries of the logbook, and the quick entry box. */}
+                <RecentLogEntries />
               </div>
 
               <div className="min-w-0 max-md:order-5">

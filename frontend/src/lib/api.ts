@@ -1,6 +1,9 @@
 import axios from 'axios';
 import useAuthStore, { currentToken } from '@/store/auth-store';
 import { toast } from '@/components/ui/use-toast';
+import type {
+    LogEntry, LogbookSettings, LogbookType, TimelinePage,
+} from '@/lib/logbook';
 
 // The address of the DAQ server, as built in (NEXT_PUBLIC_API_URL). Built as
 // localhost, it only means "the machine this page comes from": a phone or a
@@ -1905,3 +1908,78 @@ export const loadAnalysisWorkflow = (id: string): Promise<SavedAnalysisWorkflow 
 export interface AnalysisRunFormat { format: 'caendat' | 'hdf5' | 'mixed' | null; converted: boolean; analysable: boolean; reason: string | null }
 export const getAnalysisRunFormats = (): Promise<{ runs: Record<string, AnalysisRunFormat> }> => api.get('/analysis/runs').then(r => r.data)
 export const queryAnalysisRuns = (params: Record<string, string>): Promise<{runs: number[]}> => api.post('/analysis/query', params).then(r => r.data)
+
+
+// ── The logbook's own entries ────────────────────────────────────────────────
+// Notes, problems, hardware changes: what a shift writes between and about
+// its runs, and the one timeline that shows them with the runs
+// (server/app/routes/logbook.py; the types are in lib/logbook.ts).
+
+export const getLogbookTypes = () =>
+    api.get('/logbook/types').then(res => res.data as LogbookSettings);
+
+/** Replace the entry types, the attachment limit, or both (experiment administrators). */
+export const setLogbookTypes = (change: { types?: Partial<LogbookType>[]; max_attachment_mb?: number }) =>
+    api.put('/logbook/types', change).then(res => res.data as LogbookSettings);
+
+export const getLogbookTimeline = (query: Record<string, string> = {}, before?: string | null, limit = 50) =>
+    api.get('/logbook/timeline', { params: { ...query, limit, ...(before ? { before } : {}) } })
+        .then(res => res.data as TimelinePage);
+
+export const getOpenLogEntries = () =>
+    api.get('/logbook/open').then(res => (res.data as { entries: LogEntry[] }).entries);
+
+export const getLogbookFacets = () =>
+    api.get('/logbook/facets').then(res => res.data as { authors: string[]; tags: string[] });
+
+/** One entry with the text before each edit (`revisions`) and its thread. */
+export const getLogEntry = (id: string) =>
+    api.get(`/logbook/entries/${encodeURIComponent(id)}`).then(res => res.data as LogEntry);
+
+export interface LogEntryDraft {
+    type?: string;
+    subject?: string;
+    text?: string;
+    run_number?: number | null;
+    reply_to?: string;
+    tags?: string[];
+    signed?: string;
+}
+
+export const createLogEntry = (entry: LogEntryDraft) =>
+    api.post('/logbook/entries', entry).then(res => res.data as LogEntry);
+
+export const updateLogEntry = (id: string, change: Omit<LogEntryDraft, 'reply_to' | 'signed'>) =>
+    api.put(`/logbook/entries/${encodeURIComponent(id)}`, change).then(res => res.data as LogEntry);
+
+export const deleteLogEntry = (id: string) =>
+    api.delete(`/logbook/entries/${encodeURIComponent(id)}`).then(res => res.data as { message: string });
+
+export const resolveLogEntry = (id: string, resolved: boolean) =>
+    api.post(`/logbook/entries/${encodeURIComponent(id)}/resolve`, { resolved }).then(res => res.data as LogEntry);
+
+/** Attach files to an entry. `problems` names the ones the server did not keep. */
+export const addLogAttachments = (id: string, files: File[]) => {
+    const form = new FormData();
+    files.forEach((file) => form.append('file', file, file.name));
+    return api.post(`/logbook/entries/${encodeURIComponent(id)}/attachments`, form)
+        .then(res => res.data as LogEntry & { stored: string[]; problems?: string[] });
+};
+
+const logAttachmentUrl = (id: string, name: string) =>
+    `/logbook/entries/${encodeURIComponent(id)}/attachments/${encodeURIComponent(name)}`;
+
+export const getLogAttachment = (id: string, name: string) =>
+    api.get(logAttachmentUrl(id, name), { responseType: 'blob' }).then(res => res.data as Blob);
+
+export const deleteLogAttachment = (id: string, name: string) =>
+    api.delete(logAttachmentUrl(id, name)).then(res => res.data as LogEntry);
+
+/** The logbook as a file: text to read, JSON for a program, or a zip with both and the attachments. */
+export const exportLogbook = (format: 'text' | 'json' | 'zip', range: { from?: string; to?: string } = {}) =>
+    api.get('/logbook/export', { params: { format, ...range }, responseType: 'blob' })
+        .then(res => res.data as Blob);
+
+/** Copy an entry to the group's ELOG server (where that module is on). */
+export const postLogEntryToElog = (id: string) =>
+    api.post(`/logbook/entries/${encodeURIComponent(id)}/elog`).then(res => res.data as LogEntry & { message: string });

@@ -1,0 +1,62 @@
+"use client"
+
+import ReactMarkdown from "react-markdown"
+import remarkGfm from "remark-gfm"
+
+import { cn } from "@/lib/utils"
+
+/**
+ * The text of a logbook entry or a run note: plain text with light Markdown
+ * (paragraphs, lists, bold, code, links, tables). Raw HTML in the text is
+ * shown as text, never run, and a picture address is shown as a link: a
+ * picture belongs in the attachments, not fetched from somewhere else by
+ * every reader's browser. Line breaks are kept as typed.
+ */
+export function EntryText({ value, className }: { value: string; className?: string }) {
+  if (!value.trim()) return null
+  return (
+    <div className={cn("min-w-0 break-words text-sm leading-6 [overflow-wrap:anywhere]", className)}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          h1: ({ children }) => <p className="mb-1 mt-3 text-base font-semibold first:mt-0">{children}</p>,
+          h2: ({ children }) => <p className="mb-1 mt-3 text-base font-semibold first:mt-0">{children}</p>,
+          h3: ({ children }) => <p className="mb-1 mt-2 font-semibold first:mt-0">{children}</p>,
+          h4: ({ children }) => <p className="mb-1 mt-2 font-semibold first:mt-0">{children}</p>,
+          p: ({ children }) => <p className="my-1.5 whitespace-pre-line first:mt-0 last:mb-0">{children}</p>,
+          ul: ({ children }) => <ul className="my-1.5 list-disc space-y-0.5 pl-5">{children}</ul>,
+          ol: ({ children }) => <ol className="my-1.5 list-decimal space-y-0.5 pl-5">{children}</ol>,
+          blockquote: ({ children }) => (
+            <blockquote className="my-2 border-l-2 border-primary/50 pl-3 text-muted-foreground">{children}</blockquote>
+          ),
+          a: ({ href, children }) => (
+            <a href={href} target="_blank" rel="noreferrer noopener"
+               className="font-medium text-primary underline underline-offset-2">{children}</a>
+          ),
+          img: ({ src, alt }) => (
+            <a href={typeof src === "string" ? src : undefined} target="_blank" rel="noreferrer noopener"
+               className="font-medium text-primary underline underline-offset-2">{alt || "picture"}</a>
+          ),
+          code: ({ children }) => (
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.8rem]">{children}</code>
+          ),
+          pre: ({ children }) => (
+            <pre className="my-2 overflow-x-auto rounded-md border bg-muted/60 p-2 text-xs leading-5 [&_code]:bg-transparent [&_code]:p-0">
+              {children}
+            </pre>
+          ),
+          hr: () => <hr className="my-3 border-border" />,
+          table: ({ children }) => (
+            <div className="my-2 overflow-x-auto rounded-md border">
+              <table className="w-full text-sm">{children}</table>
+            </div>
+          ),
+          th: ({ children }) => <th className="border-b bg-muted/50 px-2 py-1 text-left font-semibold">{children}</th>,
+          td: ({ children }) => <td className="border-b px-2 py-1 align-top">{children}</td>,
+        }}
+      >
+        {value}
+      </ReactMarkdown>
+    </div>
+  )
+}

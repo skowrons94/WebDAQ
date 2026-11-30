@@ -19,8 +19,9 @@ import {
   Columns2,
 } from "lucide-react"
 
-import { getMe, updateRunNotes } from "@/lib/api"
-import { appendRunNote, savedNoteAuthor } from "@/lib/run-actions"
+import { createLogEntry, getLogbookTypes, getMe, updateRunNotes } from "@/lib/api"
+import { appendRunNote, rememberNoteAuthor, savedNoteAuthor } from "@/lib/run-actions"
+import { notifyLogbookChanged, type LogbookType } from "@/lib/logbook"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -351,21 +352,31 @@ export function RunNotesEditor({ runNumber, notes, onSaved }: RunNotesEditorProp
 }
 
 /**
- * "Add note" for the run being taken, from the Overview and the phone run
- * bar: one line of text, signed and timed ("[14:05 Anna] …"), added below the
- * run's notes in the Logbook without opening it or overwriting what is there.
+ * The quick entry box, from the Overview and the phone run bar: a few words,
+ * signed and timed. While a run is being taken it is, by default, a note of
+ * that run ("[14:05 Anna] …" below the run's notes, as it always was); it can
+ * instead be a logbook entry of one of the experiment's kinds (a problem, a
+ * to-do …), which then refers to the run. With no run (`withoutRun`) it is a
+ * logbook entry. Either way it appears in the Logbook timeline.
  */
-export function QuickNoteButton({ runNumber, className, compact = false }: {
+const RUN_NOTE = "__run_note__"
+
+export function QuickNoteButton({ runNumber, className, compact = false, withoutRun = false, label = "Add note" }: {
   runNumber: number | null
   className?: string
   /** Icon only (the phone run bar has no room for the words). */
   compact?: boolean
+  /** Offered also when no run is being taken: the entry is then about no run. */
+  withoutRun?: boolean
+  label?: string
 }) {
   const { toast } = useToast()
   const [open, setOpen] = useState(false)
   const [text, setText] = useState("")
   const [author, setAuthor] = useState("")
   const [saving, setSaving] = useState(false)
+  const [kind, setKind] = useState(RUN_NOTE)
+  const [types, setTypes] = useState<LogbookType[]>([])
 
   // The account is usually shared by the whole shift, so it signs nobody:
   // a name is asked for once per browser and remembered; the account name is
@@ -375,37 +386,58 @@ export function QuickNoteButton({ runNumber, className, compact = false }: {
     if (!open) return
     setAuthor(savedNoteAuthor())
     getMe().then((me) => setAccount(me.username || "")).catch(() => {})
+    getLogbookTypes().then((s) => setTypes(s.types)).catch(() => setTypes([]))
   }, [open])
+  // A run note needs a run; without one the first kind of entry is offered.
+  useEffect(() => {
+    if (!open) return
+    if (runNumber === null && kind === RUN_NOTE && types.length) setKind(types[0].value)
+    if (runNumber !== null && kind !== RUN_NOTE && !types.some((t) => t.value === kind)) setKind(RUN_NOTE)
+  }, [open, runNumber, kind, types])
 
-  if (runNumber === null) return null
+  if (runNumber === null && !withoutRun) return null
+
+  const asRunNote = kind === RUN_NOTE && runNumber !== null
+  const ready = !!text.trim() && !!author.trim() && (asRunNote || types.some((t) => t.value === kind))
 
   const save = async () => {
+    if (!ready) return
     setSaving(true)
     try {
-      await appendRunNote(runNumber, text, author)
-      toast({ title: "Note added", description: `In the Logbook notes of run ${runNumber}.` })
+      if (asRunNote) {
+        await appendRunNote(runNumber!, text, author)
+        toast({ title: "Note added", description: `In the notes of run ${runNumber}, and in the Logbook timeline.` })
+      } else {
+        rememberNoteAuthor(author)
+        await createLogEntry({ type: kind, text: text.trim(), run_number: runNumber, signed: author.trim() })
+        toast({ title: "Added to the logbook",
+                description: runNumber !== null ? `As an entry about run ${runNumber}.` : "As an entry of its own." })
+      }
+      notifyLogbookChanged()
       setText("")
       setOpen(false)
     } catch (e: any) {
-      toast({ title: "Note not saved", description: e?.response?.data?.message ?? e?.message ?? String(e), variant: "destructive" })
+      toast({ title: "Not saved", description: e?.response?.data?.message ?? e?.message ?? String(e), variant: "destructive" })
     } finally {
       setSaving(false)
     }
   }
 
+  const title = runNumber !== null ? `Add a note to run ${runNumber}` : "Write a logbook entry"
   return (
     <>
       <Button type="button" variant="outline" size={compact ? "icon" : "sm"} className={className}
-              onClick={() => setOpen(true)} aria-label={`Add a note to run ${runNumber}`} title={`Add a note to run ${runNumber}`}>
+              onClick={() => setOpen(true)} aria-label={title} title={title}>
         <MessageSquarePlus className={cn("h-4 w-4", !compact && "mr-1.5")} />
-        {!compact && "Add note"}
+        {!compact && label}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="pr-8">Note for run {runNumber}</DialogTitle>
+            <DialogTitle className="pr-8">{runNumber !== null ? `Note for run ${runNumber}` : "Quick logbook entry"}</DialogTitle>
             <DialogDescription>
-              Added below the run&apos;s notes in the Logbook with the time and your name.
+              {asRunNote ? "Added below the run's notes with the time and your name. It also shows in the Logbook timeline."
+                         : "Written into the Logbook with the time and your name. For a subject, tags or pictures use New entry on the Logbook page."}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
@@ -413,12 +445,20 @@ export function QuickNoteButton({ runNumber, className, compact = false }: {
               <Label htmlFor="quick-note-text">Note</Label>
               <Textarea id="quick-note-text" value={text} onChange={(e) => setText(e.target.value)} rows={4}
                         placeholder="e.g. Beam retuned, current back to 80 µA"
-                        onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && author.trim()) void save() }} />
+                        onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void save() }} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="quick-note-kind">Kept as</Label>
+              <select id="quick-note-kind" value={kind} onChange={(e) => setKind(e.target.value)}
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-2 text-sm pointer-coarse:min-h-11 sm:max-w-xs">
+                {runNumber !== null && <option value={RUN_NOTE}>A note of run {runNumber}</option>}
+                {types.map((t) => <option key={t.value} value={t.value}>Logbook entry: {t.label}</option>)}
+              </select>
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="quick-note-author">Your name</Label>
               <Input id="quick-note-author" value={author} onChange={(e) => setAuthor(e.target.value)}
-                     autoComplete="name" placeholder={account || "e.g. Anna"}
+                     autoComplete="name" placeholder={account || "e.g. Anna"} maxLength={40}
                      aria-describedby="quick-note-author-hint" className="sm:max-w-xs" required />
               <p id="quick-note-author-hint" className="text-xs text-muted-foreground">
                 Needed once: remembered in this browser. The account is shared, so it does not say who wrote the note.
@@ -427,8 +467,8 @@ export function QuickNoteButton({ runNumber, className, compact = false }: {
           </div>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button onClick={() => void save()} disabled={saving || !text.trim() || !author.trim()}>
-              <Save className="mr-1.5 h-4 w-4" />{saving ? "Saving…" : "Add note"}
+            <Button onClick={() => void save()} disabled={saving || !ready}>
+              <Save className="mr-1.5 h-4 w-4" />{saving ? "Saving…" : asRunNote ? "Add note" : "Add to logbook"}
             </Button>
           </DialogFooter>
         </DialogContent>

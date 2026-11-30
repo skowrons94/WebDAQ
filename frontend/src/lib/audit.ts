@@ -58,6 +58,7 @@ export const NO_FILTERS: AuditFilters = {
 export const AUDIT_KINDS: { value: string; label: string }[] = [
   { value: '', label: 'Everything' },
   { value: 'run', label: 'Runs' },
+  { value: 'logbook', label: 'Logbook entries' },
   { value: 'boards', label: 'Boards' },
   { value: 'current', label: 'Beam current' },
   { value: 'calibration', label: 'Calibrations' },

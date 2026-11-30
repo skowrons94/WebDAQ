@@ -20,6 +20,7 @@ import Link from "next/link"
 import { useToast } from "@/components/ui/use-toast"
 import { InfoTooltip } from "@/components/ui/info-tooltip"
 import { MarkdownPreview, RunNotesEditor } from "@/components/run-notes-editor"
+import { RunLogEntries } from "@/components/logbook/run-entries"
 import {
   getRuns, getRunDetail, getRunCurrent, getRunStats, getConversionStatus, startConversion,
   type RunSummary, type RunDetail, type CurrentData, type RunStatsData,
@@ -1205,6 +1206,9 @@ function LogbookOverviewTab({ detail }: { detail: RunDetail }) {
           <MarkdownPreview value={detail.notes ?? ""} compact />
         </CardContent>
       </Card>
+
+      {/* What the logbook says about this run besides its notes. */}
+      <RunLogEntries runNumber={detail.run_number} />
 
       <Card>
         <CardHeader className="pb-3">
