@@ -655,6 +655,13 @@ def verify(identifier: Any, wait: bool = False) -> Dict[str, Any]:
     return public(dict(job.state))
 
 
+def in_hand(identifier: Any) -> bool:
+    """Whether this process is still busy with an export: writing it, or with what follows it."""
+    with _lock:
+        job = _jobs.get(identifier)
+    return job is not None and not job.done.is_set()
+
+
 def wait(identifier: str, timeout: float = 60.0) -> Dict[str, Any]:
     """For tests and scripts in this process: until the export has ended."""
     with _lock:

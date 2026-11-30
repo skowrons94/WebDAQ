@@ -107,7 +107,11 @@ class FakeInvenio:
             def do_DELETE(self):
                 self._handle('DELETE')
 
-        self._server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        class Server(ThreadingHTTPServer):
+            def handle_error(self, request, client_address):
+                pass                    # a connection dropped on purpose is not worth a traceback
+
+        self._server = Server(('127.0.0.1', 0), Handler)
         self._server.daemon_threads = True
         self.url = f'http://127.0.0.1:{self._server.server_address[1]}'
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)

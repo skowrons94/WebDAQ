@@ -248,13 +248,9 @@ def _alive(identifier: str) -> bool:
 def _settle(deposit: Dict[str, Any]) -> Dict[str, Any]:
     """A deposit that says it is working while nothing is: the server was stopped under it."""
     if deposit.get('status') in WORKING and not _alive(deposit['id']):
-        export = None
-        if deposit.get('export_id'):
-            try:
-                export = exports.get(deposit['export_id'])
-            except exports.ExportError:
-                export = None
-        if deposit['status'] == 'building' and export and export['status'] in exports.ACTIVE:
+        # Between the dataset being written and the first file being sent
+        # there is no upload yet, and the export's own thread is at work.
+        if deposit.get('export_id') and exports.in_hand(deposit['export_id']):
             return deposit
         return _change(deposit['id'], status='interrupted',
                        error='The server was stopped before everything was sent. Press "Go on": '
