@@ -384,7 +384,8 @@ def _windows_console() -> None:
 
 def _launcher_pid():
     try:
-        return int(os.environ.get('LUNA_LAUNCHER_PID') or 0) or None
+        # WEBDAQ_LAUNCHER_PID; LUNA_LAUNCHER_PID is its earlier name.
+        return int(os.environ.get('WEBDAQ_LAUNCHER_PID') or os.environ.get('LUNA_LAUNCHER_PID') or 0) or None
     except (TypeError, ValueError):
         return None
 
