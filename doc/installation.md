@@ -338,12 +338,32 @@ python server/main.py --dir <working directory> [--test] [--port 5001] [--host 1
   (for a packaged installation); `WEBDAQ_HOME` at the accounts and the session
   key; `WEBDAQ_PORT` and `WEBDAQ_HOST` do what the options do.
 - **Stopping it.** Ctrl+C in its window, *Stop server* on the page (the DAQ
-  Server badge; operators and administrators), `lunadaq stop`, or stopping its
-  service: all of them close a run in progress properly. On Windows, closing
-  the console window does too, but Windows gives it only a few seconds; ending
-  the process from the Task Manager does not. A run left open that way — or by
-  a power cut — is closed at the next start: it gets the time of its last
-  data as its end, and the run number moves on.
+  Server badge; operators and administrators), the stop command below,
+  `lunadaq stop`, or stopping its service: all of them close a run in progress
+  properly. On Windows, closing the console window does too, but Windows gives
+  it only a few seconds; ending the process from the Task Manager does not. A
+  run left open that way — or by a power cut — is closed at the next start: it
+  gets the time of its last data as its end, and the run number moves on.
+- **The stop command**, for a script, a service manager or another terminal:
+
+  ```bash
+  python scripts/standalone.py stop [--port 5001]      # Windows: webdaq stop
+  ```
+
+  It asks the server to stop the way Ctrl+C would, waits until its port is
+  free (60 s; `--timeout`), and says what happened. Its exit code is 0 when
+  the server stopped, 1 when none was running, 2 when it could not be asked
+  and 3 when it did not stop in time. It needs no account: at start the server
+  writes a random *control token* to `control-<port>.token` in the
+  installation directory (`server/instance/`, or `WEBDAQ_HOME`), readable only
+  by the account it runs as, and removes it when it exits. The server accepts
+  a stop without a session only from this computer's own address, not through
+  a proxy, and only with that token — so the command works for the account
+  that runs the server and for an administrator, and for nobody else. Whoever
+  can read the file could already end the process; the token only makes the
+  stop a clean one. A server that listens on one outside address only
+  (`--host 192.168.1.5`) cannot be reached this way: stop it from the page.
+  `lunadaq stop` uses this command first and falls back to signals.
 - **From outside the laboratory network**, put a web server that speaks HTTPS
   in front of it and let the DAQ server listen on this computer only;
   passwords and sessions otherwise cross the network in clear. Tell the DAQ
@@ -397,12 +417,81 @@ python scripts/standalone.py check                       # what is and is not in
 ```
 
 `setup` installs nothing outside the checkout. It builds the pages if Node.js
-is installed; otherwise unpack `webdaq-pages-<version>.zip` from the project's
-releases into `frontend/out/`.
+is installed; otherwise take them from the project's releases
+(`webdaq-pages-<version>.zip`), checked before they are unpacked into
+`frontend/out/` — see *Verifying a release* in section 7:
 
-**As a service.** `scripts/webdaq.service` is a systemd unit to adapt: it
-starts the server with the computer, in one working directory, and restarts it
-if it fails.
+```bash
+python scripts/standalone.py pages --from webdaq-pages-v6.1.zip --sums SHA256SUMS
+```
+
+**As a service** — started with the computer, in one working directory, with
+nobody logged in, and started again if it fails:
+
+```bash
+python scripts/standalone.py service install <working directory> [--test] [--port N] [--user NAME]
+python scripts/standalone.py service start
+python scripts/standalone.py service status
+python scripts/standalone.py service stop        # a clean stop: the run is closed first
+python scripts/standalone.py service remove      # the working directory and the accounts stay
+```
+
+It runs what `serve` runs (`<environment's python> -X utf8 server/main.py
+--dir <working directory>`); its log is the server's own, `<working
+directory>/server.log`. To change the directory or the port, install again.
+`--name` gives the service another name, for a second installation on one
+computer. Environment variables are not part of a service: `WEBDAQ_HOME`,
+`WEBDAQ_UI_DIR`, `WEBDAQ_HOST` and `WEBDAQ_BEHIND_PROXY` are copied into the
+systemd unit if they are set when it is installed; on Windows set them for the
+whole system (`setx /M`).
+
+*Linux (systemd).* The unit is made from `scripts/webdaq.service` with this
+installation's paths. Run with `sudo`, it is a system unit
+(`/etc/systemd/system/webdaq.service`) that runs the server as the account
+that called sudo, or as `--user NAME`, and starts with the computer. Run
+without, it is a unit of your own systemd (`~/.config/systemd/user/`), which
+starts when you log in — or with the computer once an administrator has run
+`sudo loginctl enable-linger <account>`. `service install --print` only shows
+the unit and the commands; where systemd is not there, or refuses, the command
+says exactly what to write and run by hand. Stopping goes through `systemctl
+stop`, whose SIGTERM the server takes as Ctrl+C; a server that fails is started
+again after 5 seconds. `journalctl -u webdaq` has what it printed.
+
+*Windows (Task Scheduler).* The service is a scheduled task named `WebDAQ`,
+installed and controlled from a Command Prompt opened with *Run as
+administrator* (`webdaq service install C:\experiments\run1`). The Task
+Scheduler is part of Windows; nothing else is installed.
+
+- **Account.** The task runs as the SYSTEM account unless `--user NAME` names
+  another. SYSTEM starts at boot with nobody logged in and has no password to
+  store or to expire — a task under a person's account stops starting,
+  silently, the day that password changes. What follows from it: the runs,
+  `server.log`, and the accounts and session key in `server\instance\` are
+  written by SYSTEM and take the permissions of the folder they are in.
+  Administrators can always read them; other accounts only where the folder
+  lets them, so put the working directory where the people who analyse the
+  data may read. SYSTEM reaches the network as the computer, not as a person:
+  for a working directory on a network share use `--user NAME` (Windows then
+  asks for that account's password once; WebDAQ never sees or stores it).
+  And git does not answer SYSTEM about a checkout that belongs to someone
+  else, so the version recorded with each run would be `unknown`: once, as
+  administrator, `git config --system --add safe.directory C:/path/to/WebDAQ`.
+- **Stopping.** `webdaq service stop` (and `webdaq stop`) asks the server to
+  stop cleanly with the control token — which is in the installation
+  directory, not in anyone's profile, exactly so that the administrator finds
+  the one the SYSTEM-run server wrote — and only then ends the task. *End* in
+  the Task Scheduler's own window ends the process without closing the run.
+- **Restart.** A server that ends with an error, or is ended from outside, is
+  started again after one minute, as often as needed; the start closes the
+  run that was open. A clean stop is left stopped.
+- **Settings of the task.** No time limit (the default would end it after 72
+  hours), normal priority (tasks default to below normal), not stopped on
+  battery power, one instance at a time, started 30 seconds after boot.
+- **Shutting Windows down** with the service running has not been confirmed to
+  be a clean stop:
+  stop the service first, or let the next start close the run.
+
+*macOS.* Not supported yet: `service` says so. Use `serve` and `stop`.
 
 **In a container.** For trying WebDAQ, for simulated set-ups and for
 instruments reached over the network:
@@ -439,7 +528,8 @@ can read.
 
 The server, the pages and the simulated hardware run on Windows this way. At every change the tests are run on a
 Windows machine, and the server is started there and used (first
-administrator, login, settings, the pages). No DAQ has been run on Windows
+administrator, login, settings, the pages), also as a scheduled task that is
+stopped cleanly in the middle of a simulated run. No DAQ has been run on Windows
 with real instruments yet: treat that part as new. Not available there: `lunadaq` and `install.sh` (shell scripts), the
 launcher of section 4.1, and RUReader/ROOT. Real CAEN boards need `caendaq`
 built against CAEN's Windows libraries, which has not been tried.
@@ -503,6 +593,62 @@ The database schema is brought up to date every time the server starts, so there
 is nothing to migrate by hand. `migrations/` is part of the repository — do not
 delete it, and do not run `flask db init`; that is how a schema history gets
 thrown away.
+
+### Knowing that there is a new version
+
+Once a day the DAQ server asks one public address,
+`https://api.github.com/repos/skowrons94/WebDAQ/releases/latest`, for the
+latest release and compares its tag with the version that is running.
+Administrators see the result under **Settings → Installation → Updates**:
+the running version, the latest release, a link to its notes, and *Check now*.
+
+- The request carries nothing about the installation: no version, no name, no
+  path, and the same `User-Agent` from every WebDAQ. GitHub sees the address it
+  comes from, as any web server does.
+- Nothing is downloaded and nothing is installed. Updating stays the commands
+  above, at a time you choose — never during a run.
+- A laboratory network without a way out is normal: the page then says *could
+  not check*, and nothing else happens. Pre-releases are not offered.
+- A checkout that is ahead of the latest tag is "up to date"; a version that
+  cannot be read (not a git checkout and no `WEBDAQ_VERSION`) is shown the
+  latest release without a verdict.
+- **To switch it off:** untick *Check for new versions* there, or set
+  `"update_check": false` in `site.json` in the installation directory. Switched
+  off, nobody is contacted, not even by *Check now*.
+- A fork that publishes its own releases sets `"update_repository":
+  "owner/name"` in `site.json`.
+
+### Verifying a release
+
+Every release carries, next to `webdaq-pages-<version>.zip`:
+
+- `SHA256SUMS` — the SHA-256 checksum of every file attached to the release;
+- a GitHub *build provenance attestation* — a signed statement that the files
+  were built by the project's release workflow from the tagged source.
+
+```bash
+# The checksum: refuses to unpack on a mismatch, and anything that would be
+# written outside frontend/out/.
+python scripts/standalone.py pages --from webdaq-pages-v6.1.zip --sums SHA256SUMS
+#   or, with the checksum copied from the release page:
+python scripts/standalone.py pages --from webdaq-pages-v6.1.zip --sha256 <64 hex characters>
+#   or by hand:  sha256sum -c SHA256SUMS      (Windows: certutil -hashfile <file> SHA256)
+
+# Where it was built, with GitHub's command-line tool:
+gh attestation verify webdaq-pages-v6.1.zip --repo skowrons94/WebDAQ
+gh attestation verify SHA256SUMS --repo skowrons94/WebDAQ
+```
+
+The checksum shows the file arrived as it was published; the attestation shows
+who published it — a checksum downloaded from the same place as the file
+protects against damage, not against a replaced release. The source itself is
+verified by git: check out the tag.
+
+There is **no signed Windows installer**, and nothing in a release is
+code-signed: that needs a code-signing certificate, which the project does not
+have. On Windows, WebDAQ is installed from the checkout with `webdaq setup`,
+which runs the Python you installed yourself; an "installer" for WebDAQ offered
+anywhere is not the project's.
 
 ---
 

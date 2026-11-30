@@ -8,6 +8,12 @@ WebDAQ without conda and without a shell: set up and start it on any system.
     python scripts/standalone.py users add <name>      accounts, from a terminal
     python scripts/standalone.py backup create         backups: create, list, verify, restore
     python scripts/standalone.py check                 say what is and is not in place
+    python scripts/standalone.py stop [--port N]       stop the running server cleanly
+    python scripts/standalone.py service install <directory> [--test] [--port N]
+    python scripts/standalone.py service start|stop|status|remove
+                                                       start it with the computer
+    python scripts/standalone.py pages --from <zip> --sums SHA256SUMS
+                                                       the pages of a release, checked
 
 It is what `install.sh` and `lunadaq` are on Linux, reduced to what Python
 alone can do — which is what Windows has. `setup` creates a virtual environment
@@ -37,6 +43,10 @@ SERVER = os.path.join(REPO, 'server')
 FRONTEND = os.path.join(REPO, 'frontend')
 VENV = os.environ.get('WEBDAQ_VENV') or os.path.join(REPO, '.venv')
 WINDOWS = os.name == 'nt'
+
+# stop, service and the pages of a release: scripts/webdaq_deploy.py.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import webdaq_deploy as deploy          # noqa: E402
 
 
 def venv_python() -> str:
@@ -210,8 +220,14 @@ def check(_args) -> int:
     return 0 if ready and current else 1
 
 
-def pages(_args) -> int:
-    """Build the pages if they are missing or were built from an earlier version."""
+def pages(args) -> int:
+    """Build the pages if they are missing or were built from an earlier version;
+    or, with --from, take them from the archive of a release."""
+    if getattr(args, 'archive', None):
+        return pages_from_release(args)
+    if getattr(args, 'sha256', None) or getattr(args, 'sums', None):
+        say('x', '--sha256 and --sums go with --from <webdaq-pages-VERSION.zip>.')
+        return 2
     if pages_current():
         return 0
     if not npm():
@@ -222,6 +238,23 @@ def pages(_args) -> int:
         return 1
     say('·', 'Building the pages (a few minutes)')
     return 0 if build_pages() else 1
+
+
+def pages_from_release(args) -> int:
+    """For a computer without Node.js: the pages a release was published with,
+    unpacked only if they are the file that was published."""
+    try:
+        checksum = deploy.unpack_pages(args.archive, pages_dir(), sha256=args.sha256, sums_file=args.sums)
+    except deploy.PagesError as e:
+        say('x', str(e))
+        return 1
+    if args.sha256 or args.sums:
+        say('+', f'Checksum verified (sha256 {checksum})')
+    else:
+        say('!', f'Not verified: no --sha256 or --sums was given. This file\'s sha256 is {checksum}; '
+                 'compare it with SHA256SUMS on the release page.')
+    say('+', f'Pages unpacked into {pages_dir()}')
+    return 0
 
 
 # ── serve, users ─────────────────────────────────────────────────────────────
@@ -247,8 +280,9 @@ def serve(args) -> int:
         print('NOTE: the pages were built from an earlier version of WebDAQ than this checkout.\n'
               '      Run  python scripts/standalone.py setup  to build them again.\n', flush=True)
     print('Starting WebDAQ in', os.path.abspath(args.directory))
-    print('Stop it with Ctrl+C in this window, or with "Stop server" on the page: both close a run\n'
-          'in progress properly. Closing the window does too, but gives it only a few seconds.\n', flush=True)
+    print('Stop it with Ctrl+C in this window, with "Stop server" on the page, or from another window\n'
+          'with  standalone.py stop : all close a run in progress properly. Closing the window does\n'
+          'too, but gives it only a few seconds.\n', flush=True)
     server = subprocess.Popen(command)
     while True:
         try:
@@ -267,6 +301,29 @@ def serve(args) -> int:
                 continue                 # a second Ctrl+C: keep waiting
 
 
+def stop(args) -> int:
+    """Ask the running server to stop the way Ctrl+C would. Needs no
+    environment: whoever administers the computer can run it."""
+    return deploy.stop(args.port or int(os.environ.get('WEBDAQ_PORT') or deploy.DEFAULT_PORT), args.timeout)
+
+
+def service(args) -> int:
+    """Start the server with the computer (scripts/webdaq_deploy.py says how, per system)."""
+    if args.action == 'install' and sys.platform != 'darwin' and not args.print_only:
+        if not _need_environment():
+            return 1
+        if not pages_built():
+            print('The pages are not built: the server would run without a web interface.\n'
+                  'Run  python scripts/standalone.py setup  (it needs Node.js), or unpack the pages of a\n'
+                  'release with  python scripts/standalone.py pages --from <zip>.', file=sys.stderr)
+            return 1
+    # The environment set up here; where there is none (a conda installation
+    # on Linux), the interpreter this was started with.
+    python = venv_python() if os.path.isfile(venv_python()) else sys.executable
+    return deploy.service(args.action, python, directory=args.directory, test=args.test, port=args.port,
+                          user=args.user, name=args.name, timeout=args.timeout, print_only=args.print_only)
+
+
 def users(args) -> int:
     if not _need_environment():
         return 1
@@ -280,12 +337,42 @@ def backup(args) -> int:
 
 
 def main(argv=None) -> int:
+    # A console or a pipe in a legacy code page must not turn a message into
+    # a traceback: what it cannot show becomes "?".
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors='replace')
+        except (AttributeError, ValueError):
+            pass
     parser = argparse.ArgumentParser(prog='standalone.py', description=__doc__.split('\n\n')[0])
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('setup', help='create the environment, install, build the pages').set_defaults(run=setup)
     sub.add_parser('check', help='say what is and is not in place').set_defaults(run=check)
-    sub.add_parser('pages', help='build the pages if they are missing or from an earlier version'
-                   ).set_defaults(run=pages)
+    p = sub.add_parser('pages', help='build the pages if they are missing or from an earlier version; '
+                                     'or unpack those of a release (--from)')
+    p.add_argument('--from', dest='archive', metavar='ZIP',
+                   help='unpack webdaq-pages-<version>.zip of a release instead of building')
+    p.add_argument('--sha256', metavar='HEX', help='the checksum the archive must have')
+    p.add_argument('--sums', metavar='FILE', help='the SHA256SUMS file of the same release')
+    p.set_defaults(run=pages)
+    t = sub.add_parser('stop', help='stop the running server cleanly: the run is closed, the hardware released')
+    t.add_argument('--port', type=int, help='the port it serves on (default 5001)')
+    t.add_argument('--timeout', type=float, default=60, help='seconds to wait for it (default 60)')
+    t.set_defaults(run=stop)
+    v = sub.add_parser('service', help='start the server with the computer (Windows task, systemd unit)')
+    v.add_argument('action', choices=('install', 'start', 'stop', 'status', 'remove'))
+    v.add_argument('directory', nargs='?', help='install: the working directory of the experiment')
+    v.add_argument('--test', action='store_true', help='install: simulated boards and current module')
+    v.add_argument('--port', type=int, help='install: the port to serve on (default 5001)')
+    v.add_argument('--user', metavar='NAME',
+                   help='install: the account the server runs as (Windows: default SYSTEM; '
+                        'Linux with sudo: default the account that called sudo)')
+    v.add_argument('--name', default=deploy.SERVICE_NAME,
+                   help='the name of the task or unit, for a second installation on one computer (default WebDAQ)')
+    v.add_argument('--timeout', type=float, default=60, help='stop: seconds to wait for a clean stop')
+    v.add_argument('--print', dest='print_only', action='store_true',
+                   help='install, on Linux: only show the unit and the commands, change nothing')
+    v.set_defaults(run=service)
     s = sub.add_parser('serve', help='start the DAQ server in a working directory')
     s.add_argument('directory')
     s.set_defaults(run=serve)

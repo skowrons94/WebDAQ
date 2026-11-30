@@ -235,9 +235,24 @@ cmd_status() {
     done
 }
 
+# Ask the DAQ server to stop itself, as Ctrl+C in its window would: it closes
+# the run and releases the hardware before it exits (scripts/standalone.py
+# stop). Non-zero when it could not be asked — an older server, another
+# installation's — and the signals below are then what is left.
+clean_stop_backend() {
+    local python
+    python="$(command -v python3 || command -v python)" || return 1
+    [ -n "$(port_pids "$BACKEND_PORT")" ] || return 1
+    "$python" "$REPO_ROOT/scripts/standalone.py" stop --port "$BACKEND_PORT" --timeout "$KILL_TIMEOUT" >/dev/null 2>&1 || return 1
+    ok "Backend stopped cleanly"
+}
+
 cmd_stop() {
     refuse_during_run
     local rc=0
+    # First, while the interface still runs: its launcher takes the server
+    # with it when it goes.
+    clean_stop_backend || true
     stop_port frontend "$FRONTEND_PORT" "Frontend" || rc=1
     stop_port backend "$BACKEND_PORT" "Backend" || rc=1
     return $rc

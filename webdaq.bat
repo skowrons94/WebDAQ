@@ -5,6 +5,9 @@ rem   webdaq setup                        once: environment, modules, pages
 rem   webdaq serve C:\experiments\test --test
 rem   webdaq users add <name>
 rem   webdaq check
+rem   webdaq stop                         stop the server cleanly (closes the run)
+rem   webdaq service install C:\experiments\run1    start it with Windows
+rem   webdaq service start                (also: stop, status, remove; as administrator)
 rem
 rem Needs Python 3.10 or later (python.org; tick "Add python.exe to PATH").
 rem "where python" is not enough to tell: Windows ships a placeholder of that

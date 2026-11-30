@@ -148,3 +148,43 @@ jobs:
         run: |
           call webdaq.bat check
           .venv\Scripts\python.exe server\tests\smoke_standalone.py --pages frontend\out --simulated-run
+      # Started by the system instead of from a terminal: installed as the
+      # documentation says, started, stopped cleanly in the middle of a run by
+      # the stop command, killed and started again by the service manager, and
+      # removed (server/tests/smoke_service.py). The only place where the
+      # schtasks and systemctl commands are run for real.
+      - name: As a service — a systemd unit (Linux)
+        if: runner.os != 'Windows'
+        run: sudo --preserve-env=GITHUB_ACTIONS .venv/bin/python server/tests/smoke_service.py --simulated-run
+      - name: As a service — a Task Scheduler task run as SYSTEM (Windows, through webdaq.bat)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call webdaq.bat service status
+          .venv\Scripts\python.exe server\tests\smoke_service.py --simulated-run
+      - name: The pages of a release, by checksum
+        shell: bash
+        run: |
+          # Packed the way the release workflow packs them, then unpacked the
+          # way an installation without Node.js does: refused with a wrong
+          # checksum, accepted with the right one, and still served.
+          set -e
+          fail() { echo "::error title=pages of a release::$1"; exit 1; }
+          python - <<'PY'
+          import os, zipfile
+          with zipfile.ZipFile('webdaq-pages-v0.0-ci.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+              for root, _, files in os.walk('frontend/out'):
+                  for name in files:
+                      path = os.path.join(root, name)
+                      z.write(path, os.path.relpath(path, 'frontend/out'))
+          PY
+          python -c "import hashlib; print(hashlib.sha256(open('webdaq-pages-v0.0-ci.zip','rb').read()).hexdigest() + '  webdaq-pages-v0.0-ci.zip')" > SHA256SUMS
+          if python scripts/standalone.py pages --from webdaq-pages-v0.0-ci.zip --sha256 0000000000000000000000000000000000000000000000000000000000000000; then
+            fail "an archive with the wrong checksum was unpacked"
+          fi
+          test -f frontend/out/index.html || fail "a refused archive removed the pages that were there"
+          out=$(python scripts/standalone.py pages --from webdaq-pages-v0.0-ci.zip --sums SHA256SUMS 2>&1) \
+            || fail "the pages were not unpacked: $(echo "$out" | tr '\n' ' ' | cut -c1-900)"
+          echo "$out"
+          test -f frontend/out/index.html || fail "no index.html after unpacking"
+          python scripts/standalone.py check || fail "after unpacking the pages of a release, check says something is missing"

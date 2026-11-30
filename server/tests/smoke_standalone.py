@@ -6,7 +6,8 @@ Start the DAQ server on its own, as an installation would, and use it.
 Not a unit test: it starts `main.py --dir <scratch> --test` as a separate
 process on a free port, with a scratch installation directory, and talks to it
 over HTTP — the first administrator, a login, a page, a route that needs a
-session, a note with characters outside any legacy code page — then stops it.
+session, a note with characters outside any legacy code page — then stops it,
+from the page and with `scripts/standalone.py stop`.
 Run by the CI on Linux and on Windows; exits non-zero with the server's log
 when anything is not as it should be.
 """
@@ -210,6 +211,56 @@ def main() -> int:
             if not up:
                 return 1
             token = call(base, '/login', 'POST', {'username': 'ana', 'password': 'a long password 1'})[1].get('token')
+
+        # Stopped by this computer without a session: what a service manager,
+        # a script or the Task Scheduler does (scripts/standalone.py stop). On
+        # Windows it is their only way to stop it that closes the run.
+        token_file = os.path.join(env['WEBDAQ_HOME'], f'control-{port}.token')
+        check('the server wrote its control token in the installation directory', os.path.isfile(token_file))
+        if os.name == 'posix' and os.path.isfile(token_file):
+            check('readable by its own account only', (os.stat(token_file).st_mode & 0o077) == 0,
+                  oct(os.stat(token_file).st_mode))
+        refused = urllib.request.Request(base + '/api/server-control', method='POST',
+                                         data=b'{"action": "stop"}',
+                                         headers={'Content-Type': 'application/json', 'X-WebDAQ-Control': 'f' * 64})
+        try:
+            urllib.request.urlopen(refused, timeout=20).close()
+            refused_status = 200
+        except urllib.error.HTTPError as e:
+            refused_status = e.code
+        check('a wrong control token stops nothing', refused_status == 401 and server.poll() is None,
+              f'HTTP {refused_status}')
+        open_run = None
+        if args.simulated_run:
+            call(base, '/experiment/start_run', 'POST', token=token)
+            open_run = call(base, '/experiment/run_active')[1].get('run')
+            time.sleep(4)
+        stop_command = [sys.executable, os.path.join(os.path.dirname(SERVER), 'scripts', 'standalone.py'),
+                        'stop', '--port', str(port)]
+        done = subprocess.run(stop_command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+        said = done.stdout.decode('utf-8', 'replace').strip()
+        check('the stop command stops the server', done.returncode == 0, f'exit code {done.returncode}: {said}')
+        try:
+            code = server.wait(timeout=45)
+        except subprocess.TimeoutExpired:
+            code = None
+        check('which exits by itself, cleanly', code == 0, f'exit code {code}')
+        check('and removes its control token', not os.path.exists(token_file))
+        if open_run is not None:
+            try:
+                with open(os.path.join(work, 'data', f'run{open_run}', 'metadata.json'), encoding='utf-8') as f:
+                    stop_time = json.load(f).get('Stop Time')
+            except (OSError, ValueError):
+                stop_time = None
+            check('and the run it was taking is closed', bool(stop_time), f'run {open_run}')
+        done = subprocess.run(stop_command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+        check('with nothing running, the stop command says so and fails', done.returncode == 1,
+              f"exit code {done.returncode}: {done.stdout.decode('utf-8', 'replace').strip()}")
+        server, up = start()
+        check('and the server starts again in the same directory', up, f'exit code {server.poll()}')
+        if not up:
+            return 1
+        token = call(base, '/login', 'POST', {'username': 'ana', 'password': 'a long password 1'})[1].get('token')
 
         if args.pages:
             status, body = call(base, '/', accept='text/html')

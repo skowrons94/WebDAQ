@@ -4,6 +4,9 @@ What a laboratory sets once for its installation, rather than per experiment.
     name      what the pages call the program (the browser tab, the header)
     modules   which optional parts this laboratory uses; one that is switched
               off is not offered anywhere in the pages
+    update_check, update_repository
+              whether the server asks GitHub once a day for the latest release,
+              and of which repository (services/updates.py)
 
 Kept in the installation's own directory (site.json, next to the accounts —
 app/utils/instance.py) and edited by an administrator under Settings →
@@ -21,6 +24,7 @@ empty: no address of anybody's instrument is built into the program.
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -32,6 +36,8 @@ from ..utils.files import replace as replace_file
 logger = logging.getLogger(__name__)
 
 DEFAULT_NAME = 'LUNADAQ'
+# Where releases are looked for (services/updates.py); a fork names its own.
+DEFAULT_UPDATE_REPOSITORY = 'skowrons94/WebDAQ'
 
 # key: (label, what switching it off removes). The order is the page's.
 MODULES: Dict[str, Dict[str, str]] = {
@@ -73,6 +79,10 @@ def template_dir() -> str:
     return os.path.join(instance.instance_dir(), 'experiment-template')
 
 
+# owner/name as GitHub allows them: it becomes part of an address.
+_REPOSITORY = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9_.-]{1,100}')
+
+
 def _clean(raw: Any) -> Dict[str, Any]:
     raw = raw if isinstance(raw, dict) else {}
     name = raw.get('name', DEFAULT_NAME)
@@ -93,7 +103,14 @@ def _clean(raw: Any) -> Dict[str, Any]:
         if not isinstance(value, bool):
             raise SiteError(f'{key} is true or false.')
         modules[key] = value
-    return {'name': name, 'modules': modules}
+    update_check = raw.get('update_check', True)
+    if not isinstance(update_check, bool):
+        raise SiteError('update_check is true or false.')
+    repository = raw.get('update_repository', DEFAULT_UPDATE_REPOSITORY)
+    if not isinstance(repository, str) or not _REPOSITORY.fullmatch(repository.strip()):
+        raise SiteError('The repository is written owner/name, as on GitHub (skowrons94/WebDAQ).')
+    return {'name': name, 'modules': modules,
+            'update_check': update_check, 'update_repository': repository.strip()}
 
 
 def load() -> Dict[str, Any]:
@@ -106,6 +123,15 @@ def load() -> Dict[str, Any]:
         if isinstance(stored, dict) and isinstance(stored.get('modules'), dict):
             stored['modules'] = {k: v for k, v in stored['modules'].items()
                                  if k in MODULES and isinstance(v, bool)}
+        if isinstance(stored, dict):
+            # Likewise: a value edited into nonsense is the default, not a
+            # reason to lose the name and the modules.
+            if not isinstance(stored.get('update_check', True), bool):
+                del stored['update_check']
+            repository = stored.get('update_repository')
+            if repository is not None and not (isinstance(repository, str)
+                                               and _REPOSITORY.fullmatch(repository.strip())):
+                del stored['update_repository']
         return _clean(stored)
     except FileNotFoundError:
         pass
@@ -124,6 +150,8 @@ def save(raw: Any) -> Dict[str, Any]:
                   'modules': {**current['modules'], **(raw.get('modules') if isinstance(raw.get('modules'), dict) else {})}}
         if 'modules' in raw and not isinstance(raw['modules'], dict):
             raise SiteError('modules is an object of name and true/false.')
+        for key in ('update_check', 'update_repository'):
+            merged[key] = raw.get(key, current[key])
         settings = _clean(merged)
         _write_json(_path(), settings)
     return settings
