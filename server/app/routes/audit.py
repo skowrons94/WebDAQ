@@ -18,7 +18,8 @@ from datetime import datetime
 from flask import Blueprint, Response, jsonify, request
 
 from ..services import audit
-from ..utils.jwt_utils import current_account, jwt_required_custom
+from ..utils.jwt_utils import (current_account, has_experiment_role, is_installation_admin,
+                               jwt_required_custom)
 
 bp = Blueprint('audit', __name__)
 
@@ -30,9 +31,11 @@ def _bad_query(error):
 
 def _refuse(scope: str):
     """None when this account may read `scope`, otherwise the refusal."""
-    account = current_account()
+    # The experiment's trail: for those who operate THIS experiment (the role
+    # its access list gives them). The installation's: for its administrators.
     needed = 'admin' if scope == 'installation' else 'operator'
-    if account is None or not account.has_role(needed):
+    allowed = is_installation_admin() if scope == 'installation' else has_experiment_role('operator')
+    if current_account() is None or not allowed:
         whom = 'an administrator' if needed == 'admin' else 'an operator or an administrator'
         return jsonify({'message': f'Only {whom} can read this: it shows who did what.',
                         'code': 'audit_role'}), 403

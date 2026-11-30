@@ -61,7 +61,7 @@ MAX_DEPTH = 6
 MAX_DETAIL_BYTES = 4000
 
 # Blueprints whose requests are about the installation, not this experiment.
-INSTALLATION_BLUEPRINTS = frozenset({'auth', 'site', 'backup'})
+INSTALLATION_BLUEPRINTS = frozenset({'auth', 'site', 'backup', 'updates'})
 
 _READ_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 
@@ -594,6 +594,8 @@ SENTENCES: Dict[str, Any] = {
     'auth.update_user': _update_user,
     'auth.delete_user': lambda a: f"Removed the account {a.get('target', '#' + a.get('user_id'))}",
     'site.set_settings': "Changed the installation's settings",
+    'updates.check_updates': 'Asked whether a newer version of WebDAQ exists',
+    'access.set_access': 'Changed who may open this experiment',
     'site.save_template': 'Saved this experiment as the template for new ones',
     'site.clear_template': 'Removed the template for new experiments',
     # The server
@@ -845,7 +847,9 @@ def _record_request(response):
         details['account'] = target
 
     user = account.username if account is not None else None
-    role = account.role if account is not None else None
+    # What they were in this experiment (its access list may give another role
+    # than the installation's), which is what decided whether they could.
+    role = (getattr(g, 'experiment_role', None) or account.role) if account is not None else None
     if account is None and endpoint in ('auth.login', 'auth.setup') and 200 <= status < 300:
         # The session did not exist when the request arrived: the answer says
         # whose it is.

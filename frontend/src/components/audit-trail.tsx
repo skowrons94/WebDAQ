@@ -153,7 +153,8 @@ function useAuditEntries(scope: AuditScope, filters: AuditFilters, run?: number,
 
 export default function AuditTrail() {
   const { toast } = useToast()
-  const { isAdmin } = useAccount()
+  // The installation's entries are for its administrators, not this experiment's.
+  const { isInstallationAdmin: isAdmin } = useAccount()
   const [scope, setScope] = useState<AuditScope>('experiment')
   // What is typed, and what has been asked for: the list follows the second,
   // so it does not reload on every key.
