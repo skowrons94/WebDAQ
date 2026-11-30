@@ -276,13 +276,50 @@ PyROOT is missing the server builds the same plot data itself
 computer: it brings ROOT for the RUReader converter (runs to ROOT files), the
 ELOG client and the compilers.
 
+**One script for all of it, on any system** — what `install.sh` and `lunadaq`
+are on Linux, in plain Python:
+
+```bash
+git submodule update --init server/native/caendaq server/native/sis3316daq
+python scripts/standalone.py setup                       # .venv/, the modules, the pages
+python scripts/standalone.py serve <working directory> --test
+python scripts/standalone.py users add <name>
+python scripts/standalone.py check                       # what is and is not in place
+```
+
+`setup` installs nothing outside the checkout. It builds the pages if Node.js
+is installed; otherwise unpack `webdaq-pages-<version>.zip` from the project's
+releases into `frontend/out/`.
+
+**As a service.** `scripts/webdaq.service` is a systemd unit to adapt: it
+starts the server with the computer, in one working directory, and restarts it
+if it fails.
+
+**In a container.** For trying WebDAQ, for simulated set-ups and for
+instruments reached over the network:
+
+```bash
+git submodule update --init server/native/caendaq server/native/sis3316daq
+docker compose up --build -d
+docker compose logs webdaq          # a new installation prints its setup code here
+```
+
+then open `http://localhost:5001`. The experiment is in `./experiment`, the
+accounts in the `webdaq-home` volume. The image has no CAEN libraries (they
+cannot be redistributed), so CAEN boards are simulated only, and no ROOT, so
+runs are not converted to ROOT files in it. A DAQ computer with CAEN boards on
+USB or an optical link is installed with `install.sh`.
+
 **Windows.** The server, the pages and the simulated hardware are written to
-run on Windows this way (`python server\main.py --dir C:\experiments\test
---test`), and the tests are run on a Windows machine at every change; treat it
-as new until you have seen it work on yours. Not available there yet: the
-`lunadaq` command and `install.sh` (they are shell scripts — use the commands
-above), the launcher of section 4.1, and RUReader/ROOT. Real CAEN boards need
-`caendaq` built against CAEN's Windows libraries, which has not been tried.
+run on Windows with `scripts\standalone.py` as above, and the tests are run on
+a Windows machine at every change; treat it as new until you have seen it work
+on yours. Not available there: `lunadaq` and `install.sh` (shell scripts), the
+launcher of section 4.1, and RUReader/ROOT. Real CAEN boards need `caendaq`
+built against CAEN's Windows libraries, which has not been tried.
+
+**The same versions everywhere.** `frontend/package-lock.json` is committed and
+installed with `npm ci`. The Python side is pinned by the conda environment
+you create; `server/requirements.txt` gives minimum versions.
 
 ## 5. Without hardware
 

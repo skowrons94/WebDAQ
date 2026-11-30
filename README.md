@@ -87,8 +87,9 @@ There is no built-in account: the first time, the page asks you to create the
 
 It can also run as **one process**, with the DAQ server serving the pages
 itself — for a service, a container, or a computer without Node.js at run
-time: `lunadaq serve <working directory>`, or on any system `python
-server/main.py --dir <working directory>`. See
+time: `lunadaq serve <working directory>`; on any system, Windows included,
+`python scripts/standalone.py setup` then `serve <working directory>`; or
+`docker compose up`. See
 [As one process](doc/installation.md#43-as-one-process-a-service-a-container-windows).
 
 Nothing about one laboratory is built in. The name, the modules in use, the
