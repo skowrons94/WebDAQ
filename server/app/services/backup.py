@@ -7,6 +7,8 @@ days to set up again, and is small:
     app.db            the run database (the logbook: every run, its labels and notes)
     conf/             every settings file of the experiment
     calib/            the calibrations
+    logbook/          what is attached to the logbook's entries (the entries
+                      themselves are in app.db)
     data/run<N>/      the small record files of each run: metadata.json,
                       roi.json, current.txt, stats.csv ... (RECORD_SUFFIXES,
                       up to RECORD_MAX_BYTES each)
@@ -252,7 +254,7 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
                     _copy_database(database, database_copy)
                     files[DATABASE_MEMBER] = _add(archive, database_copy, DATABASE_MEMBER)
 
-                for part in ('conf', 'calib'):
+                for part in ('conf', 'calib', 'logbook'):
                     root = os.path.join(directory, part)
                     for relative in _files_under(root):
                         if part == 'conf' and not with_credentials and relative in CREDENTIAL_FILES:
@@ -299,6 +301,7 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
                         'database': has_database,
                         'conf': sum(1 for name in files if name.startswith('conf/')),
                         'calib': sum(1 for name in files if name.startswith('calib/')),
+                        'logbook': sum(1 for name in files if name.startswith('logbook/')),
                         'runs': len(runs),
                         'run_files': sum(1 for name in files if name.startswith('data/')),
                     },
@@ -464,7 +467,7 @@ def _checked_member(name: Any) -> List[str]:
             or any(':' in part for part in parts)):
         raise BackupError(f'The archive names a file outside the experiment: {name!r}.')
     inside = (name == DATABASE_MEMBER
-              or (parts[0] in ('conf', 'calib') and len(parts) >= 2)
+              or (parts[0] in ('conf', 'calib', 'logbook') and len(parts) >= 2)
               or (parts[0] == 'data' and len(parts) >= 3))
     if not inside:
         raise BackupError(f'The archive holds something that is not part of an experiment: {name!r}.')

@@ -53,6 +53,7 @@ def _summary(manifest) -> str:
     parts = ['the run database' if included.get('database') else 'NO run database',
              f"{included.get('conf', 0)} settings files",
              f"{included.get('calib', 0)} calibration files",
+             f"{included.get('logbook', 0)} logbook attachments",
              f"{included.get('run_files', 0)} record files of {included.get('runs', 0)} runs"]
     text = ', '.join(parts) + '; no raw data'
     if manifest.get('includes_credentials') is False:

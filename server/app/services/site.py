@@ -14,7 +14,7 @@ Installation.
 
 The same directory holds the **experiment template**: copies of the settings
 files a new measurement directory should start with (the current module and its
-address, the monitoring server, the run parameters, the logbook, the
+address, the monitoring server, the run parameters, the logbook's entry types, the ELOG server, the
 notification channels). A laboratory configures one experiment the way its
 set-up is, saves it as the template, and every experiment started after that
 begins there instead of from the built-in defaults — which are deliberately
@@ -60,6 +60,7 @@ MODULES: Dict[str, Dict[str, str]] = {
 # log, the dashboard layout, the calibrations).
 TEMPLATE_FILES = (
     'current.json', 'tetram.json', 'rbd9103.json', 'stats.json', 'run_fields.json',
+    'logbook.json',
     'elog_settings.json', 'grafana_settings.json', 'telegram_settings.json', 'zulip_settings.json',
     'alerts.json',
 )

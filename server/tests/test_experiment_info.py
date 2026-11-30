@@ -356,7 +356,7 @@ class RunIdentifierTests(InAScratchDirectory):
         with self.app.app_context():
             run = RunMetadata.query.filter_by(run_number=RUN).first()
             snapshot = build_run_metadata_snapshot(run, directory=self._tmp.name)
-        self.assertEqual(snapshot['Schema Version'], 3)
+        self.assertEqual(snapshot['Schema Version'], 4)
         self.assertEqual(snapshot['Identifier'], self.record()['identifier'])
         self.assertEqual(snapshot['DOI'], '10.5281/zenodo.43')
         self.assertEqual(snapshot['Experiment'], {

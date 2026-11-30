@@ -16,7 +16,7 @@ tolerant_output()
 from flask import Flask
 
 from app import db, migrate
-from app.models import run_metadata, user  # noqa: F401  (register the tables)
+from app.models import log_entry, run_metadata, user  # noqa: F401  (register the tables)
 from app.utils.db_repair import repair_database
 from config import Config
 

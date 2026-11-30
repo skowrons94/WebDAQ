@@ -20,6 +20,8 @@ What it states:
                      and the vocabulary term where one was given
     how it was made  one CreateAction: who started the run, with which boards
                      (model, serial number, firmware) and which software
+    what was said    the logbook entries about the run, each a schema.org
+                     Comment: when, by whom, of which type, its text
 
 The document is built from the metadata.json snapshot alone (build), so the two
 files cannot disagree, and a crate can be rebuilt from an old metadata.json.
@@ -335,6 +337,31 @@ def _description(snapshot: Dict[str, Any], experiment: Dict[str, Any]) -> str:
     return text
 
 
+def _logbook_entries(graph: _Graph, entries: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """The logbook entries that refer to the run (services/logbook.py), as Comments."""
+    references = []
+    for entry in entries:
+        if not isinstance(entry, dict) or not entry.get('Identifier'):
+            continue
+        comment: Dict[str, Any] = {
+            '@id': entry['Identifier'], '@type': 'Comment',
+            'name': entry.get('Subject') or entry.get('Type') or 'Logbook entry',
+            'text': entry.get('Text') or None,
+            'dateCreated': entry.get('Time'),
+            'dateModified': entry.get('Edited'),
+            'additionalType': entry.get('Type') or None,
+            'keywords': ', '.join(entry.get('Tags') or []) or None,
+            'about': _reference('./'),
+        }
+        if entry.get('Author'):
+            comment['author'] = graph.add({
+                '@id': f"#author-{_slug(entry['Author'])}", '@type': 'Person', 'name': entry['Author']})
+        if entry.get('In Reply To'):
+            comment['parentItem'] = _reference(entry['In Reply To'])
+        references.append(graph.add(comment))
+    return references
+
+
 def build(snapshot: Dict[str, Any], directory: Optional[str] = None) -> Dict[str, Any]:
     """
     The RO-Crate document of one run, from its metadata.json content.
@@ -399,6 +426,9 @@ def build(snapshot: Dict[str, Any], directory: Optional[str] = None) -> Dict[str
         # schema.org has no "made by this action" on a dataset; mentions is the
         # link RO-Crate uses from the data to the action that produced them.
         root['mentions'] = [_reference('#acquisition')]
+    comments = _logbook_entries(graph, snapshot.get('Logbook Entries') or [])
+    if comments:
+        root['comment'] = comments
     graph.add(root)
     return {'@context': CONTEXT, '@graph': graph.entities()}
 

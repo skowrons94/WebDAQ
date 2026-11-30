@@ -377,6 +377,7 @@ _KIND_BY_BLUEPRINT = {
     'stats': 'settings', 'elog': 'settings', 'grafana': 'settings',
     'notifications': 'settings', 'monitoring': 'settings',
     'analysis': 'analysis', 'data': 'analysis', 'ui': 'server', 'server': 'server',
+    'logbook': 'logbook',
 }
 _RUN_ENDPOINTS = frozenset({
     'experiment.start_run', 'experiment.stop_run', 'experiment.reset', 'experiment.add_note',
@@ -389,7 +390,7 @@ _RUN_ENDPOINTS = frozenset({
 _BOARD_ENDPOINTS = frozenset({
     'experiment.add_caen', 'experiment.remove_caen', 'experiment.refresh_board_connections',
 })
-KINDS = ('run', 'boards', 'current', 'calibration', 'histograms', 'settings', 'analysis',
+KINDS = ('run', 'logbook', 'boards', 'current', 'calibration', 'histograms', 'settings', 'analysis',
          'accounts', 'installation', 'backup', 'server')
 
 
@@ -476,6 +477,29 @@ def _update_user(a):
     return f"Changed the account {who}" + (f" ({', '.join(changes)})" if changes else '')
 
 
+def _entry(verb):
+    # The subject comes from the route (g.audit_extra): the request of an edit
+    # or a removal names the entry only by its identifier.
+    def say(a):
+        text = f'{verb} the logbook entry'
+        if a.has('subject'):
+            text += f" \"{a.get('subject')}\""
+        if a.has('author'):
+            text += f" by {a.get('author')}"
+        if a.has('run_number'):
+            text += f" (run {a.get('run_number')})"
+        return text
+    return say
+
+
+def _resolve_entry(a):
+    done = a.body.get('resolved')
+    text = 'Marked the logbook entry' if done is not False else 'Reopened the logbook entry'
+    if a.has('subject'):
+        text += f" \"{a.get('subject')}\""
+    return text + (' as done' if done is not False else '')
+
+
 def _server_control(a):
     return 'Stopped the DAQ server from the page'
 
@@ -554,6 +578,16 @@ SENTENCES: Dict[str, Any] = {
     'coincidences.put_config': 'Changed the coincidence gates',
     'coincidences.reset': 'Cleared the coincidence spectra',
     'coincidences.align': 'Measured the time alignment of the gate {gate_id}',
+    # The logbook's own entries
+    'logbook.create_entry': _entry('Wrote'),
+    'logbook.update_entry': _entry('Edited'),
+    'logbook.delete_entry': _entry('Deleted'),
+    'logbook.resolve_entry': _resolve_entry,
+    'logbook.add_attachment': lambda a: _entry('Attached a file to')(a),
+    'logbook.delete_attachment': lambda a: f"Removed the attachment {a.get('name')} from "
+                                           f"{_entry('')(a).strip()}",
+    'logbook.post_entry_to_elog': lambda a: _entry('Posted to the ELOG')(a),
+    'logbook.set_types': 'Changed the types of logbook entry',
     # ELOG, monitoring, notifications, alert rules
     'elog.set_settings': 'Changed the ELOG settings',
     'elog.post_entry': 'Posted an entry to the ELOG',
@@ -863,6 +897,15 @@ def _record_request(response):
             run = None
     if endpoint in ('experiment.start_run', 'experiment.stop_run') and run is not None:
         extra['run'] = run
+    # What a route says about its own request, for the sentence and the
+    # record: the subject of the logbook entry that was edited or removed.
+    said = getattr(g, 'audit_extra', None)
+    if isinstance(said, dict):
+        cleaned = sanitise(said)
+        extra.update({k: v for k, v in cleaned.items() if not isinstance(v, (dict, list))})
+        details['about'] = cleaned
+        if run is None:
+            run = _whole_number(said.get('run_number'))
     target = getattr(g, 'audit_target', None)
     if target:
         extra['target'] = target

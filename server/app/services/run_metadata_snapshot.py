@@ -21,7 +21,8 @@ logger = logging.getLogger(__name__)
 #    description and vocabulary term; "User"; units for the fixed quantities.
 # 3: "Identifier" (and "DOI" once the run has one), and "Experiment": which
 #    experiment the run is of, its creators and its licence. Nothing removed.
-METADATA_SCHEMA_VERSION = 3
+# 4: "Logbook Entries": the logbook entries that refer to the run. Nothing removed.
+METADATA_SCHEMA_VERSION = 4
 METADATA_FILENAME = "metadata.json"
 # The same description for other people's tools (services/ro_crate.py).
 CRATE_FILENAME = "ro-crate-metadata.json"
@@ -123,6 +124,16 @@ def _identity(run_metadata) -> Dict[str, Any]:
     return identity
 
 
+def _logbook_entries(run_metadata) -> List[Dict[str, Any]]:
+    """What the logbook says about this run besides its notes. Never raises."""
+    try:
+        from . import logbook
+        return logbook.entries_for_run(run_metadata.run_number)
+    except Exception:
+        logger.exception("Could not read the logbook entries of run %s", run_metadata.run_number)
+        return []
+
+
 def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -> Dict[str, Any]:
     """Build the complete, versioned metadata document for one run."""
     directory = directory or run_data.run_dir(run_metadata.run_number)
@@ -164,6 +175,10 @@ def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -
         "User ID": run_metadata.user_id,
         "User": _started_by(run_metadata),
         "Notes": run_metadata.notes,
+        # The logbook entries written about this run (services/logbook.py):
+        # identifier, time (UTC), author, type, subject, text, tags and the
+        # names of their attachments, which stay in the experiment's logbook/.
+        "Logbook Entries": _logbook_entries(run_metadata),
         "Flag": run_metadata.flag,
         "Acquisition": {
             "Synchronisation": run_metadata.sync_mode or "independent",

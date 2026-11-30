@@ -117,6 +117,9 @@ def create_app(config_class=Config):
     app.register_blueprint(data.bp)
     # Near-line analysis workflows over converted runs (the Analysis page).
     app.register_blueprint(analysis.bp)
+    # The logbook's own entries, timeline and export.
+    from app.routes import logbook as logbook_routes
+    app.register_blueprint(logbook_routes.bp)
     # PSI ELOG logbook (reading and posting entries).
     app.register_blueprint(elog.bp)
     # Grafana alert rules (the Alerts page and run-linked alerts).
