@@ -83,13 +83,10 @@ def carbon_target() -> Tuple[str, int]:
         mtime = None
     with _cache_lock:
         if mtime != _cache["mtime"]:
-            config = _read_json(STATS_FILE)
-            host = str(config.get("graphite_host") or "")
-            try:
-                port = int(config.get("carbon_port") or DEFAULT_CARBON_PORT)
-            except (TypeError, ValueError):
-                port = DEFAULT_CARBON_PORT
-            _cache["target"] = (host, port)
+            # The Graphite server's Carbon port, or WebDAQ's own store (whose
+            # "host" utils/carbon.py knows: nothing is sent over a socket).
+            from . import metrics
+            _cache["target"] = metrics.local_target(_read_json(STATS_FILE))
             _cache["mtime"] = mtime
         return _cache["target"]
 
@@ -106,6 +103,11 @@ def legacy_current_target(current_settings: Dict[str, Any]) -> Optional[Dict[str
     """
     host = str(current_settings.get("graphite_host") or "").strip()
     if not host:
+        return None
+    from . import metrics
+    if metrics.backend_kind(_read_json(STATS_FILE)) == metrics.BUILTIN:
+        # No Graphite server is in use at all: an old address of one is not
+        # a choice between two.
         return None
     try:
         port = int(current_settings.get("graphite_port") or DEFAULT_CARBON_PORT)

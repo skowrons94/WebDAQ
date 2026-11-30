@@ -280,6 +280,14 @@ def cleanup_on_shutdown(signum=None, frame=None):
         except Exception as e:
             logger.debug(f"alert watcher stop: {e}")
 
+        # The built-in store of rates and trends: close its port and write
+        # what is still queued. After the acquisition, whose last rates it takes.
+        try:
+            from app.services import metrics as _metrics
+            _metrics.stop()
+        except Exception as e:
+            logger.debug(f"metric store stop: {e}")
+
         # Stop tetramm current acquisition and close socket
         try:
             from app.routes.current import controller
@@ -473,6 +481,20 @@ if __name__ == '__main__':
         get_alert_manager().start()
     except Exception as e:
         logger.error(f"Could not start the alert watcher: {e}")
+
+    # Where the rates and trends are kept (services/metrics.py). With the
+    # built-in store this opens the port on which it takes Graphite lines, so
+    # that the acquisition has somewhere to send its rates. Here and not in
+    # create_app, so that tests and terminal commands open no port; and a port
+    # that is taken is said, not a reason not to start.
+    try:
+        from app.services import metrics as _metrics
+        _metrics.start()
+        _listener = _metrics.listener_status()
+        if _listener.get('enabled') and not _listener.get('listening'):
+            logger.warning(f"Built-in metric store: {_listener.get('error') or 'the listener did not start'}")
+    except Exception as e:
+        logger.error(f"Could not start the built-in metric store: {e}")
 
     # A backup of the experiment's records now and once a day (services/backup.py).
     # In its own thread, and never a reason not to start.

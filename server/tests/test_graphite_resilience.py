@@ -118,6 +118,8 @@ class StatsManagerAmplificationTests(unittest.TestCase):
         from app.services.stats_manager import StatsManager
 
         manager = StatsManager('graphite.example', 80)
+        # An experiment that uses a Graphite server (a new one would not).
+        manager.stats_config['metric_backend'] = 'graphite'
         # Widening the window cannot help a server that is known to be down,
         # and this loop is four windows times two attempts.
         with mock.patch.object(manager.graphite_client, 'get_data',

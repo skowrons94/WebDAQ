@@ -681,7 +681,9 @@ class MetricStore:
         raw_s, minute_s, ten_s = self._retention_s
         conn.execute('BEGIN IMMEDIATE')
         try:
-            self._ids_for(conn, {name for name, _, _ in batch})
+            # In the order they came: when the limit on names is reached,
+            # it is the first ones that are kept.
+            self._ids_for(conn, dict.fromkeys(name for name, _, _ in batch))
             ids = self._ids
             raw_rows, minute_rows, ten_rows = [], [], []
             too_old = unnamed = 0
@@ -826,6 +828,13 @@ class MetricStore:
         except sqlite3.Error as e:
             raise MetricStoreError(f'{self.path} cannot be opened: {e}') from e
 
+    def _read_failed(self, error: sqlite3.Error) -> None:
+        """Raise for a file that cannot be read; return for one that is only
+        new (made a moment ago by the writer, its tables not there yet)."""
+        if isinstance(error, sqlite3.OperationalError) and 'no such table' in str(error):
+            return
+        raise MetricStoreError(f'{self.path} cannot be read: {error}') from error
+
     def names(self) -> List[str]:
         conn = self._reader()
         if conn is None:
@@ -834,7 +843,8 @@ class MetricStore:
             with closing(conn):
                 return [row[0] for row in conn.execute('SELECT name FROM metric ORDER BY name')]
         except sqlite3.Error as e:
-            raise MetricStoreError(f'{self.path} cannot be read: {e}') from e
+            self._read_failed(e)
+            return []
 
     def find(self, query: str) -> List[Dict[str, Any]]:
         return find_nodes(self.names(), query)
@@ -902,7 +912,8 @@ class MetricStore:
                             values[offset // step] = value
                     out[name] = (start, end, step, values)
         except sqlite3.Error as e:
-            raise MetricStoreError(f'{self.path} cannot be read: {e}') from e
+            self._read_failed(e)
+            return {}
         return out
 
     def render(self, targets: Sequence[str], from_time: Any, until_time: Any = 'now',
@@ -948,7 +959,8 @@ class MetricStore:
                                      (row[0],)).fetchone()
                 return (int(point[0]), float(point[1])) if point else None
         except sqlite3.Error as e:
-            raise MetricStoreError(f'{self.path} cannot be read: {e}') from e
+            self._read_failed(e)
+            return None
 
     def readable(self) -> bool:
         """Whether a query would be answered (an empty store is)."""
@@ -959,7 +971,9 @@ class MetricStore:
             with closing(conn):
                 conn.execute('SELECT count(*) FROM metric').fetchone()
             return True
-        except (sqlite3.Error, MetricStoreError):
+        except sqlite3.Error as e:
+            return isinstance(e, sqlite3.OperationalError) and 'no such table' in str(e)
+        except MetricStoreError:
             return False
 
     def info(self) -> Dict[str, Any]:

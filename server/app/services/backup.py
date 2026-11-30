@@ -10,12 +10,24 @@ days to set up again, and is small:
     data/run<N>/      the small record files of each run: metadata.json,
                       roi.json, current.txt, stats.csv ... (RECORD_SUFFIXES,
                       up to RECORD_MAX_BYTES each)
+    metrics.db        only when asked for ("include trends"): the built-in
+                      store of rates and trends, see below
     manifest.json     what the archive is, and a SHA-256 of every file in it
 
 The raw data (.caendat, .h5, .root) are NOT in it: they are thousands of times
 larger than everything else together, and are copied by whatever the
 laboratory uses for its data. An archive is what makes those files readable
 as an experiment again: which run was what, with which settings.
+
+The trends (metrics.db, services/metric_store.py) are left out unless a
+backup made by hand asks for them. They are the one part of an experiment that
+is large and changes every second — hundreds of megabytes at a hundred metrics
+— so an archive with them could not be made every day, kept seven deep, or
+skipped when nothing changed; and they are a convenience, not the record: what
+a run's analysis needs of them is already in its own stats.csv and
+current.txt, which every backup holds. When they are asked for, the archive
+gets a consistent snapshot of the whole store (SQLite's own backup, as for the
+run database), and restoring puts it back as metrics.db.
 
 Archives are written to <working directory>/backups/. The server makes one
 when it starts and one a day while it runs, and keeps the newest
@@ -52,8 +64,11 @@ from ..utils.files import replace as replace_file
 logger = logging.getLogger(__name__)
 
 # Raised when a later version changes what an archive holds in a way an
-# earlier restore would get wrong.
-FORMAT = 1
+# earlier restore would get wrong. 2: the archive may hold metrics.db, which a
+# restore of format 1 refuses as "not part of an experiment". An archive
+# without it is still written as format 1, so that an earlier WebDAQ reads it.
+FORMAT = 2
+FORMAT_WITHOUT_TRENDS = 1
 
 # What counts as a record file of a run. Raw data never has one of these
 # endings, and the size limit keeps out a text dump someone left in a run
@@ -70,6 +85,8 @@ KEEP_AUTOMATIC = 7
 AUTOMATIC_INTERVAL_S = 24 * 3600
 
 DATABASE_MEMBER = 'app.db'
+# The built-in store of rates and trends, when a backup includes it.
+METRICS_MEMBER = 'metrics.db'
 MANIFEST_MEMBER = 'manifest.json'
 
 # backup-<UTC time>-<auto|manual>.zip. UTC, so the names sort in the order
@@ -212,8 +229,25 @@ def _contents(manifest: Dict[str, Any]) -> Dict[str, str]:
     return {name: entry.get('sha256') for name, entry in manifest.get('files', {}).items()}
 
 
+def _copy_metrics(directory: str, destination: str) -> bool:
+    """A consistent copy of the experiment's metrics.db; False when it has none."""
+    from . import metric_store
+    source = os.path.join(directory, metric_store.FILE_NAME)
+    if not os.path.isfile(source):
+        return False
+    try:
+        # What this server still holds in memory belongs in the copy.
+        store = metric_store._store
+        if store is not None and store.path == os.path.abspath(source):
+            store.flush(timeout=10)
+        return metric_store.snapshot_file(source, destination)
+    except sqlite3.Error as e:
+        raise BackupError(f'The trends ({source}) could not be copied: {e}.') from e
+
+
 def create(directory: str = '.', database: Optional[str] = None, with_credentials: bool = True,
-           kind: str = 'manual', skip_unchanged: bool = False) -> Optional[Dict[str, Any]]:
+           kind: str = 'manual', skip_unchanged: bool = False,
+           with_trends: bool = False) -> Optional[Dict[str, Any]]:
     """
     Write an archive of the experiment in `directory` to its backups/.
 
@@ -222,11 +256,15 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
     or a token (CREDENTIAL_FILES), for an archive that is handed to someone.
     skip_unchanged: return None, and write nothing, when the newest archive
     already holds exactly this.
+    with_trends=True adds the built-in store of rates and trends (metrics.db),
+    which can be hundreds of megabytes; see the top of this file.
     """
     if kind not in ('auto', 'manual'):
         raise BackupError('A backup is automatic or manual.')
     if not isinstance(with_credentials, bool):
         raise BackupError('with_credentials is true or false.')
+    if not isinstance(with_trends, bool):
+        raise BackupError('with_trends is true or false.')
     directory = os.path.abspath(directory)
     if not os.path.isdir(directory):
         raise BackupError(f'{directory} is not a directory.')
@@ -241,6 +279,7 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
         fd, temp = tempfile.mkstemp(prefix='.backup.', suffix='.tmp', dir=folder)
         os.close(fd)
         database_copy = temp + '.db'
+        metrics_copy = temp + '.metrics.db'
         try:
             files: Dict[str, Dict[str, Any]] = {}
             left_out: List[str] = []
@@ -251,6 +290,10 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
                 if has_database:
                     _copy_database(database, database_copy)
                     files[DATABASE_MEMBER] = _add(archive, database_copy, DATABASE_MEMBER)
+
+                has_trends = with_trends and _copy_metrics(directory, metrics_copy)
+                if has_trends:
+                    files[METRICS_MEMBER] = _add(archive, metrics_copy, METRICS_MEMBER)
 
                 for part in ('conf', 'calib'):
                     root = os.path.join(directory, part)
@@ -288,13 +331,15 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
                             runs.add(run)
 
                 manifest = {
-                    'format': FORMAT,
+                    'format': FORMAT if has_trends else FORMAT_WITHOUT_TRENDS,
                     'created': datetime.now(timezone.utc).isoformat(timespec='seconds'),
                     'webdaq_version': _webdaq_version(),
                     'experiment': os.path.basename(directory),
                     'kind': kind,
                     'includes_credentials': with_credentials,
                     'credentials_left_out': left_out,
+                    # The built-in store of rates and trends: in it or not.
+                    'includes_trends': bool(has_trends),
                     'included': {
                         'database': has_database,
                         'conf': sum(1 for name in files if name.startswith('conf/')),
@@ -327,7 +372,7 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
         except OSError as e:
             raise BackupError(f'The backup could not be written to {folder}: {e}.') from e
         finally:
-            for leftover in (temp, database_copy):
+            for leftover in (temp, database_copy, metrics_copy):
                 try:
                     os.unlink(leftover)
                 except OSError:
@@ -386,6 +431,7 @@ def _describe(folder: str, name: str, manifest: Optional[Dict[str, Any]] = None)
         # is seen and not mistaken for a good one.
         'readable': manifest is not None,
         'includes_credentials': manifest.get('includes_credentials') if manifest else None,
+        'includes_trends': bool(manifest.get('includes_trends')) if manifest else None,
         'webdaq_version': manifest.get('webdaq_version') if manifest else None,
         'included': included if isinstance(included, dict) else None,
     }
@@ -463,7 +509,7 @@ def _checked_member(name: Any) -> List[str]:
     if (name.startswith('/') or any(part in ('', '.', '..') for part in parts)
             or any(':' in part for part in parts)):
         raise BackupError(f'The archive names a file outside the experiment: {name!r}.')
-    inside = (name == DATABASE_MEMBER
+    inside = (name in (DATABASE_MEMBER, METRICS_MEMBER)
               or (parts[0] in ('conf', 'calib') and len(parts) >= 2)
               or (parts[0] == 'data' and len(parts) >= 3))
     if not inside:

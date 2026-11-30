@@ -14,7 +14,7 @@ import os
 from flask import Blueprint, jsonify
 
 from ..utils.jwt_utils import jwt_required_custom
-from ..services import monitoring
+from ..services import metrics, monitoring
 from ..services.grafana_client import get_grafana_client
 
 bp = Blueprint('monitoring', __name__)
@@ -71,12 +71,24 @@ def detect():
 @bp.route('/monitoring/status', methods=['GET'])
 @jwt_required_custom
 def status():
-    """Whether the configured Graphite (web and Carbon) and Grafana answer."""
+    """Whether what the experiment uses answers: the built-in store and its
+    listener, or the Graphite server (web and Carbon); and Grafana.
+
+    'backend' says which of the two holds the series. With the built-in store
+    no Graphite server is probed (there is none to be down), and 'builtin'
+    carries the store's file and the listener's port instead.
+    """
     stats = _read_json(monitoring.STATS_FILE)
-    return jsonify(monitoring.status(
-        str(stats.get('graphite_host') or ''),
+    builtin = metrics.backend_kind(stats) == metrics.BUILTIN
+    result = monitoring.status(
+        '' if builtin else str(stats.get('graphite_host') or ''),
         _int_or_none(stats.get('graphite_port')),
         _int_or_none(stats.get('carbon_port')),
         get_grafana_client().url or '',
         get_grafana_client().api_key or '',
-    )), 200
+    )
+    result['backend'] = metrics.BUILTIN if builtin else metrics.GRAPHITE
+    if builtin:
+        state = metrics.status()
+        result['builtin'] = {'store': state['store'], 'listener': state['listener']}
+    return jsonify(result), 200

@@ -45,11 +45,14 @@ def _graphite_from_stats() -> Tuple[str, int, str]:
     campaign owns the subtree, with boards below it as bo_<VME board id>. Each
     experiment gets its own, so two campaigns never write into one series.
     """
+    # Which server that is — a Graphite's Carbon port, or WebDAQ's own
+    # listener on this computer when the experiment keeps its series in the
+    # built-in store — is decided in services/metrics.py. caendaq is given an
+    # address that speaks Carbon's line protocol and does not know which.
+    from . import metrics
     try:
-        with open(_STATS_FILE) as f:
-            cfg = json.load(f)
-        host = str(cfg.get("graphite_host", "") or "")
-        port = int(cfg.get("carbon_port", _DEFAULT_CARBON_PORT))
+        cfg = metrics.read_config(_STATS_FILE)
+        host, port = metrics.push_target(cfg)
         prefix = str(cfg.get("graphite_prefix", "") or "") or _DEFAULT_GRAPHITE_PREFIX
         return host, port, prefix
     except Exception:

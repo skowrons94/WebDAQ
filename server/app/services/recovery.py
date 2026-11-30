@@ -113,14 +113,26 @@ def _stats_state() -> Dict[str, Any]:
     return {'ok': False, 'detail': 'This run is saving data but no stats.csv is being written.'}
 
 
+def _metric_client(stats):
+    """(client, is it the built-in store): what the series are read from."""
+    from . import metrics
+    if metrics.backend_kind() == metrics.BUILTIN:
+        return metrics.builtin_backend(), True
+    return stats.graphite_client, False
+
+
 def _graphite_state() -> Dict[str, Any]:
     try:
         from ..utils.graphite import GraphiteClient   # noqa: F401  (import check)
         stats = _stats_manager()
-        client = stats.graphite_client
+        client, builtin = _metric_client(stats)
         reachable = bool(client.check_connection())
     except Exception as e:
-        return {'ok': False, 'detail': f'The Graphite server could not be checked: {e}'}
+        return {'ok': False, 'detail': f'Where the rates and trends are kept could not be checked: {e}'}
+    if builtin:
+        return ({'ok': True, 'detail': 'Rates and trends are kept by WebDAQ itself (the built-in store).'}
+                if reachable else
+                {'ok': False, 'detail': 'The built-in store of rates and trends (metrics.db) cannot be read.'})
     where = f"{getattr(client, 'host', '?')}:{getattr(client, 'port', '?')}"
     return ({'ok': True, 'detail': f'Graphite at {where} is answering.'} if reachable else
             {'ok': False, 'detail': f'Graphite at {where} is not answering.'})
@@ -235,14 +247,19 @@ def _restart_stats() -> Dict[str, Any]:
 
 def _recheck_graphite() -> Dict[str, Any]:
     stats = _stats_manager()
-    client = stats.graphite_client
     try:
+        client, builtin = _metric_client(stats)
         # A breaker opened by an earlier outage would answer from memory.
         if hasattr(client, 'reset_breaker'):
             client.reset_breaker()
         reachable = bool(client.check_connection())
     except Exception as e:
         return {'success': False, 'message': f'Graphite could not be checked: {e}'}
+    if builtin:
+        return ({'success': True, 'message': 'The built-in store of rates and trends is working.'}
+                if reachable else
+                {'success': False, 'message': 'The built-in store of rates and trends (metrics.db) '
+                                              'cannot be read. Check the disk of the experiment directory.'})
     where = f"{getattr(client, 'host', '?')}:{getattr(client, 'port', '?')}"
     return ({'success': True, 'message': f'Graphite at {where} is answering again.'}
             if reachable else

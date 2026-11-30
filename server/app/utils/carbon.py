@@ -41,6 +41,17 @@ DEFAULT_CONNECT_TIMEOUT_S = 1.0
 DEFAULT_FAILURE_THRESHOLD = 3
 DEFAULT_COOLDOWN_S = 60.0
 
+# The "host" of WebDAQ's built-in metric store (the same value as
+# services.metrics.BUILTIN_HOST, repeated here so that importing this module
+# pulls in nothing). Not a name a computer can have.
+BUILTIN_HOST = '@builtin'
+
+
+def send_lines(pusher: 'CarbonPusher', host: str, port: int,
+               points: Sequence[Tuple[str, float, float]]) -> bool:
+    """Push (path, value, timestamp) points through a pusher."""
+    return pusher.send_points(host, port, points)
+
 
 class CarbonPusher:
     """
@@ -94,13 +105,36 @@ class CarbonPusher:
         """
         if not metrics or not host:
             return False
+        return self.send_points(host, port, [(path, value, timestamp) for path, value in metrics])
+
+    def send_points(self, host: str, port: int,
+                    points: Sequence[Tuple[str, float, float]]) -> bool:
+        """
+        As send(), for points that each carry their own time: (path, value,
+        timestamp). Never raises.
+
+        The experiment may keep its series in WebDAQ's own store instead of a
+        Graphite server (services/metrics.py). Its "host" is then
+        BUILTIN_HOST, and the points go into the store's queue: no socket,
+        nothing that can be unreachable.
+        """
+        if not points or not host:
+            return False
+
+        if host == BUILTIN_HOST:
+            try:
+                from ..services import metrics as _metrics
+                return _metrics.write_builtin(points) > 0
+            except Exception as e:
+                self.logger.debug(f"built-in metric store did not take the points: {e}")
+                return False
 
         target = (str(host), int(port))
         if not self._admit(target):
             return False
 
         payload = ''.join(f"{path} {value} {int(timestamp)}\n"
-                          for path, value in metrics)
+                          for path, value, timestamp in points)
 
         try:
             with socket.create_connection(target, timeout=self.connect_timeout) as sock:

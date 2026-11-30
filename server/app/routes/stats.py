@@ -4,6 +4,7 @@ from flask import Blueprint, jsonify, request
 
 from ..services.stats_manager import StatsManager
 from ..services.pinned_metrics import PinnedMetricError
+from ..services import metric_store, metrics
 from ..services.daq_manager import get_daq_manager
 from ..utils.jwt_utils import jwt_required_custom
 
@@ -18,6 +19,44 @@ daq_mgr = get_daq_manager(test_flag=TEST_FLAG)
 
 DEBUG = os.getenv('DEBUG', False)
 
+
+def _client():
+    """What the series are read from: the built-in store or the Graphite
+    server, whichever the experiment uses (services/metrics.py)."""
+    return stats_manager.metric_client
+
+
+def _metric_failure(error, client=None):
+    """
+    A query the back-end could not answer, as something a page can show.
+
+    503 when the Graphite server (or the store's file) is not answering, 400
+    when the question itself was wrong, never 500: a metric server that is
+    down is not a fault of this one, and the pages show it as "no answer".
+    """
+    try:
+        status, body = metrics.explain(error, client if client is not None else _client())
+    except Exception:
+        status, body = 503, {'error': 'The metric back-end could not be read.',
+                             'message': 'The metric back-end could not be read.',
+                             'reason': 'unreachable', 'backend': stats_manager.get_backend_kind()}
+    return jsonify(body), status
+
+
+def _series(metric, scale=None):
+    """The answer of the routes that return one metric over a window:
+    [[time, value], ...], empty when the metric has no data (yet)."""
+    from_time = request.args.get('from', '-10s')
+    until_time = request.args.get('until', 'now')
+    client = _client()
+    try:
+        data = client.get_data(metric, from_time, until_time)
+    except Exception as e:
+        return _metric_failure(e, client)
+    if scale is not None:
+        data = [(moment, None if value is None else value * scale) for moment, value in data]
+    return jsonify(data), 200
+
 # Configuration Management Endpoints
 
 @bp.route('/stats/graphite_config', methods=['GET'])
@@ -26,6 +65,7 @@ def get_graphite_config():
     """Get current Graphite server configuration."""
     try:
         config = stats_manager.get_config_info()
+        current = metrics.settings(stats_manager.stats_config)
         return jsonify({
             'graphite_host': config['graphite_host'],
             'graphite_port': config['graphite_port'],
@@ -33,6 +73,15 @@ def get_graphite_config():
             # Where the DAQ writes its rates (Carbon, plaintext); the port
             # above is the web API that reads them back.
             'carbon_port': int(stats_manager.stats_config.get('carbon_port', 2003) or 2003),
+            # Where the series are kept: 'builtin' (WebDAQ's own store) or
+            # 'graphite' (the server above), and the built-in store's settings.
+            'metric_backend': config['metric_backend'],
+            'listener_enabled': current['listener_enabled'],
+            'listener_host': current['listener_host'],
+            'listener_port': current['listener_port'],
+            'retention': current['retention'],
+            'retention_limits': {key: list(limits) for key, limits in
+                                 metric_store.RETENTION_LIMITS.items()},
         }), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -41,24 +90,37 @@ def get_graphite_config():
 @bp.route('/stats/graphite_config', methods=['POST'])
 @jwt_required_custom
 def set_graphite_config():
-    """Update Graphite server configuration.
+    """Update where the rates and trends are kept, and how.
 
-    'graphite_prefix' is optional and independent of host/port: it is the root
-    of the metric tree caendaq publishes rates under, and it names the
-    experiment ('ancillary.rates.12c12c'), not a board. Sending it alone is
-    allowed, so switching campaign does not mean re-entering the server.
+    Every field is optional and they are independent:
+
+    * 'metric_backend': 'builtin' (WebDAQ's own store) or 'graphite';
+    * 'graphite_host' + 'graphite_port' (+ 'carbon_port'): the Graphite server;
+    * 'listener_enabled', 'listener_host', 'listener_port': the port on which
+      the built-in store takes Graphite (Carbon) lines;
+    * 'retention': {'raw_days', 'minute_days', 'ten_minute_days'} of the
+      built-in store;
+    * 'graphite_prefix': the root of the metric tree caendaq publishes rates
+      under. It names the experiment ('ancillary.rates.12c12c'), not a board.
+      Sending it alone is allowed, so switching campaign does not mean
+      re-entering the server.
     """
     try:
         data = request.get_json(silent=True) or {}
         graphite_host = data.get('graphite_host')
         graphite_port = data.get('graphite_port')
         graphite_prefix = data.get('graphite_prefix')
+        store_fields = ('metric_backend', 'listener_enabled', 'listener_host', 'listener_port',
+                        'retention')
 
-        if graphite_prefix is None and (not graphite_host or not graphite_port):
+        if (graphite_prefix is None and not any(name in data for name in store_fields)
+                and (not graphite_host or not graphite_port)):
             return jsonify({'error': 'Missing graphite_host or graphite_port'}), 400
 
         # Everything is checked before anything is saved: a bad field must not
         # leave half of the change applied.
+        if graphite_host is not None and not isinstance(graphite_host, str):
+            return jsonify({'error': 'The Graphite host is a name or an address'}), 400
         if graphite_host:
             graphite_host = str(graphite_host).strip()
             for scheme in ('http://', 'https://'):
@@ -67,37 +129,51 @@ def set_graphite_config():
             graphite_host = graphite_host.rstrip('/')
             if not graphite_host or any(c in graphite_host for c in ' /:'):
                 return jsonify({'error': 'The Graphite host is a name or an address, without http:// or a port'}), 400
-        for name, value in (('graphite_port', graphite_port), ('carbon_port', data.get('carbon_port'))):
-            if value is None:
-                continue
-            try:
-                if not 1 <= int(value) <= 65535:
-                    raise ValueError
-            except (TypeError, ValueError):
-                return jsonify({'error': f'{name} must be a port number'}), 400
+        changes = {}
+        try:
+            for name in ('graphite_port', 'carbon_port', 'listener_port'):
+                if data.get(name) is not None:
+                    changes[name] = metrics.check_port(data[name], name)
+            if 'metric_backend' in data:
+                if data['metric_backend'] not in metrics.BACKENDS:
+                    raise ValueError("metric_backend is 'builtin' or 'graphite'")
+                changes['metric_backend'] = data['metric_backend']
+            if 'listener_enabled' in data:
+                if not isinstance(data['listener_enabled'], bool):
+                    raise ValueError('listener_enabled is true or false')
+                changes['listener_enabled'] = data['listener_enabled']
+            if 'listener_host' in data:
+                changes['listener_host'] = metrics.check_listener_host(data['listener_host'])
+            if 'retention' in data:
+                changes['retention'] = metric_store.check_retention(data['retention'])
+            if graphite_prefix is not None:
+                graphite_prefix = stats_manager.normalize_prefix(graphite_prefix)
+        except ValueError as e:
+            return jsonify({'error': str(e)}), 400
+        if graphite_host and 'graphite_port' in changes:
+            changes['graphite_host'] = graphite_host
+        else:
+            # The server is a host and its port together, as before.
+            changes.pop('graphite_port', None)
+        if (changes.get('metric_backend') == metrics.GRAPHITE and 'graphite_host' not in changes
+                and not str(stats_manager.stats_config.get('graphite_host') or '').strip()):
+            return jsonify({'error': 'To use a Graphite server, give its host and web port.'}), 400
 
-        if graphite_host and graphite_port:
+        if 'graphite_host' in changes:
             # Update the stats_manager's graphite client
-            stats_manager.graphite_client.host = graphite_host
-            stats_manager.graphite_client.port = int(graphite_port)
+            stats_manager.graphite_client.host = changes['graphite_host']
+            stats_manager.graphite_client.port = changes['graphite_port']
             # IMPORTANT: Update base_url as well since it's cached
-            stats_manager.graphite_client.base_url = f"http://{graphite_host}:{int(graphite_port)}"
+            stats_manager.graphite_client.base_url = (
+                f"http://{changes['graphite_host']}:{changes['graphite_port']}")
+            # A new address has no history of failures.
+            if hasattr(stats_manager.graphite_client, 'reset_breaker'):
+                stats_manager.graphite_client.reset_breaker()
 
-            # Update the config file
-            stats_manager.stats_config['graphite_host'] = graphite_host
-            stats_manager.stats_config['graphite_port'] = int(graphite_port)
-            stats_manager._save_config(stats_manager.stats_config)
-
-        carbon_port = data.get('carbon_port')
-        if carbon_port is not None:
-            try:
-                carbon_port = int(carbon_port)
-                if not 1 <= carbon_port <= 65535:
-                    raise ValueError
-            except (TypeError, ValueError):
-                return jsonify({'error': 'carbon_port must be a port number'}), 400
-            stats_manager.stats_config['carbon_port'] = carbon_port
-            stats_manager._save_config(stats_manager.stats_config)
+        if changes:
+            stats_manager.stats_config.update(changes)
+            if graphite_prefix is None and not stats_manager._save_config(stats_manager.stats_config):
+                return jsonify({'error': 'The settings could not be written to conf/stats.json.'}), 500
 
         if graphite_prefix is not None:
             try:
@@ -105,20 +181,27 @@ def set_graphite_config():
             except ValueError as e:
                 return jsonify({'error': str(e)}), 400
 
+        # The listener and the store's retention follow the file at once.
+        try:
+            metrics.apply()
+        except Exception as e:
+            stats_manager.logger.error(f'The metric settings were saved but not applied: {e}')
+
         # Push the new settings to a running acquisition so caendaq's rate
-        # publisher retargets immediately (Carbon port from stats.json). Read
-        # host back from the config so a prefix-only change keeps the server.
+        # publisher retargets immediately: the Graphite server's Carbon port,
+        # or the built-in store's listener on this computer.
         try:
             from ..services.caen_acquisition import get_caen_acquisition
+            host, port = metrics.push_target(stats_manager.stats_config)
             get_caen_acquisition(TEST_FLAG).set_graphite(
-                stats_manager.stats_config.get('graphite_host', ''),
-                port=int(stats_manager.stats_config.get('carbon_port', 2003) or 2003),
-                prefix=stats_manager.get_graphite_prefix())
+                host, port=port, prefix=stats_manager.get_graphite_prefix())
         except Exception:
             pass
 
-        return jsonify({'message': 'Graphite configuration updated',
-                        'graphite_prefix': stats_manager.get_graphite_prefix()}), 200
+        return jsonify({'message': 'Monitoring configuration updated',
+                        'graphite_prefix': stats_manager.get_graphite_prefix(),
+                        'metric_backend': stats_manager.get_backend_kind(),
+                        'listener': metrics.listener_status()}), 200
 
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -337,36 +420,42 @@ def get_stats_run_status():
 @jwt_required_custom
 def get_connection_status():
     """
-    Is the Graphite server answering?
+    Is what the series are read from answering?
 
     The metrics page shows this as a light: without it, a server that is down
     looks exactly like a set of metrics that happen to have no data.
+    'backend' says which it is ('builtin' or 'graphite') and 'label' how to
+    name it on a page.
     """
     config = stats_manager.get_config_info()
+    client = _client()
+    builtin = metrics.kind_of(client) == metrics.BUILTIN
+    answer = {
+        'backend': metrics.kind_of(client),
+        'label': 'Built-in store' if builtin else f"{config.get('graphite_host')}:{config.get('graphite_port')}",
+        'host': 'built-in' if builtin else config.get('graphite_host'),
+        'port': None if builtin else config.get('graphite_port'),
+    }
     try:
-        reachable = stats_manager.graphite_client.check_connection()
+        reachable = client.check_connection()
     except Exception as e:
-        return jsonify({
-            'reachable': False,
-            'host': config.get('graphite_host'),
-            'port': config.get('graphite_port'),
-            'error': str(e),
-        }), 200
+        return jsonify({**answer, 'reachable': False, 'error': str(e)}), 200
 
-    return jsonify({
-        'reachable': bool(reachable),
-        'host': config.get('graphite_host'),
-        'port': config.get('graphite_port'),
-        'error': '' if reachable else 'No answer from the Graphite server.',
-    }), 200
+    if reachable:
+        error = ''
+    elif builtin:
+        error = 'The built-in store (metrics.db in the experiment directory) cannot be read.'
+    else:
+        error = 'No answer from the Graphite server.'
+    return jsonify({**answer, 'reachable': bool(reachable), 'error': error}), 200
 
 
 @bp.route('/stats/browse', methods=['GET'])
 @jwt_required_custom
 def browse_metrics():
     """
-    One level of the Graphite metric tree, for picking metrics instead of
-    typing their paths.
+    One level of the metric tree, for picking metrics instead of typing their
+    paths.
 
     Query parameters:
     - prefix: the branch to open ('' for the root, 'accelerator' for its children)
@@ -376,6 +465,7 @@ def browse_metrics():
     """
     prefix = (request.args.get('prefix') or '').strip('.')
     search = (request.args.get('search') or '').strip()
+    client = _client()
 
     try:
         if search:
@@ -386,7 +476,7 @@ def browse_metrics():
             seen = set()
             for depth in range(3):
                 pattern = '.'.join(['*'] * depth + [f'*{search}*']) if depth else f'*{search}*'
-                for node in stats_manager.graphite_client.find_metrics(pattern):
+                for node in client.find_metrics(pattern):
                     if node['path'] not in seen:
                         seen.add(node['path'])
                         nodes.append(node)
@@ -395,11 +485,11 @@ def browse_metrics():
 
         query = f'{prefix}.*' if prefix else '*'
         return jsonify({
-            'nodes': stats_manager.graphite_client.find_metrics(query),
+            'nodes': client.find_metrics(query),
             'prefix': prefix,
         }), 200
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return _metric_failure(e, client)
 
 
 @bp.route('/stats/recent', methods=['GET'])
@@ -413,13 +503,17 @@ def recent_metrics_route():
     window = request.args.get('window', '-1h')
     if not window.startswith('-') or len(window) > 8:
         return jsonify({'error': 'window must look like -1h or -30min'}), 400
+    try:
+        metric_store.parse_offset(window)
+    except ValueError:
+        return jsonify({'error': 'window must look like -1h or -30min'}), 400
     refresh = request.args.get('refresh', '').lower() in ('1', 'true', 'yes')
+    client = _client()
     try:
         _, _, prefix = _graphite_from_stats()
-        return jsonify(recent_metrics(stats_manager.graphite_client,
-                                      [prefix, _DEFAULT_GRAPHITE_PREFIX], window, refresh)), 200
+        return jsonify(recent_metrics(client, [prefix, _DEFAULT_GRAPHITE_PREFIX], window, refresh)), 200
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return _metric_failure(e, client)
 
 
 @bp.route('/stats/metric/<path:metric>', methods=['GET'])
@@ -431,18 +525,14 @@ def get_metric(metric):
     Query parameters:
     - from: Start time (default: '-10s')
     - until: End time (default: 'now')
+
+    A metric that does not exist, or has no data yet, is an empty list. When
+    the back-end is not answering the status is 503 and the body says why
+    ('reason': 'unreachable').
     """
-    try:
-        from_time = request.args.get('from', '-10s')
-        until_time = request.args.get('until', 'now')
-
-        if DEBUG:
-            return jsonify([]), 200
-
-        data = stats_manager.graphite_client.get_data(metric, from_time, until_time)
-        return jsonify(data), 200
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    if DEBUG:
+        return jsonify([]), 200
+    return _series(metric)
 
 
 @bp.route('/stats/metric/<path:metric>/last', methods=['GET'])
@@ -451,6 +541,11 @@ def get_metric_last_value(metric):
     """Get the last non-null value for a metric."""
     try:
         from_time = request.args.get('from', '-10s')
+        if stats_manager.get_backend_kind() == metrics.BUILTIN:
+            try:
+                metric_store.parse_time(from_time, 0)
+            except ValueError as e:
+                return _metric_failure(e)
         value, timestamp = stats_manager.get_last_value(metric, from_time)
 
         if value is None:
@@ -464,156 +559,79 @@ def get_metric_last_value(metric):
             'timestamp': timestamp.isoformat() if timestamp else None
         }), 200
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return _metric_failure(e)
 
 
 # Legacy convenience endpoints for backward compatibility
 #
-# The three below read one accelerator's metrics by name. The pages no longer
-# call them (the Stats page shows the experiment's pinned metrics instead, see
-# /stats/pinned); they stay because something outside may.
+# The three below read one accelerator's metrics by name. They are kept for
+# what was set up against them (a dashboard card stored in a browser, a script
+# of the laboratory they were written for); nothing new should use them. The
+# way that works for any experiment is /stats/metric/<path>, with the metrics
+# chosen on the Stats page (/stats/paths, /stats/pinned).
+#
+# All of them go through the experiment's back-end like every other reader,
+# and answer as /stats/metric does: [] when there is no such metric or no
+# data, 503 with a reason when the back-end is not answering.
 
 @bp.route('/stats/terminal_voltage', methods=['GET'])
 def get_terminal_voltage():
     """Get terminal voltage (legacy endpoint)."""
-    try:
-        from_time = request.args.get('from', '-10s')
-        until_time = request.args.get('until', 'now')
-        data = stats_manager.graphite_client.get_data('accelerator.terminal_voltage', from_time, until_time)
-        return jsonify(data), 200
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    return _series('accelerator.terminal_voltage')
 
 
 @bp.route('/stats/extraction_voltage', methods=['GET'])
 def get_extraction_voltage():
     """Get extraction voltage (legacy endpoint)."""
-    try:
-        from_time = request.args.get('from', '-10s')
-        until_time = request.args.get('until', 'now')
-        data = stats_manager.graphite_client.get_data('accelerator.extraction_voltage', from_time, until_time)
-        return jsonify(data), 200
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    return _series('accelerator.extraction_voltage')
 
 
 @bp.route('/stats/column_current', methods=['GET'])
 def get_column_current():
     """Get column current (legacy endpoint)."""
-    try:
-        from_time = request.args.get('from', '-10s')
-        until_time = request.args.get('until', 'now')
-        data = stats_manager.graphite_client.get_data('accelerator.upcharge_current', from_time, until_time)
-        return jsonify(data), 200
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    return _series('accelerator.upcharge_current')
+
+
+def _board_rate(leaf, scale=None):
+    """One of a board's rate series, by the names the DAQ used to publish
+    them under (the board's name, not its id)."""
+    board_id = request.args.get('board_id')
+    board_name = request.args.get('board_name')
+    channel = request.args.get('channel')
+    if not all([board_id, board_name, channel]):
+        return jsonify({'error': 'Missing required parameters: board_id, board_name, or channel'}), 400
+    return _series(f'ancillary.rates.{board_name}.ch_{channel}.{leaf}', scale)
 
 
 @bp.route('/stats/board_rates', methods=['GET'])
 def get_board_rates():
     """Get board total rate (legacy endpoint)."""
-    try:
-        board_id = request.args.get('board_id')
-        board_name = request.args.get('board_name')
-        channel = request.args.get('channel')
-        from_time = request.args.get('from', '-10s')
-        until_time = request.args.get('until', 'now')
-
-        if not all([board_id, board_name, channel]):
-            return jsonify({'error': 'Missing required parameters: board_id, board_name, or channel'}), 400
-
-        metric = f'ancillary.rates.{board_name}.ch_{channel}.totalRate'
-        data = stats_manager.graphite_client.get_data(metric, from_time, until_time)
-        return jsonify(data), 200
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    return _board_rate('totalRate')
 
 
 @bp.route('/stats/board_rates_pu', methods=['GET'])
 def get_board_rates_pu():
     """Get board pile-up rate (legacy endpoint)."""
-    try:
-        board_id = request.args.get('board_id')
-        board_name = request.args.get('board_name')
-        channel = request.args.get('channel')
-        from_time = request.args.get('from', '-10s')
-        until_time = request.args.get('until', 'now')
-
-        if not all([board_id, board_name, channel]):
-            return jsonify({'error': 'Missing required parameters: board_id, board_name, or channel'}), 400
-
-        metric = f'ancillary.rates.{board_name}.ch_{channel}.pileRate'
-        data = stats_manager.graphite_client.get_data(metric, from_time, until_time)
-        return jsonify(data), 200
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    return _board_rate('pileRate')
 
 
 @bp.route('/stats/board_rates_satu', methods=['GET'])
 def get_board_rates_satu():
     """Get board saturation rate (legacy endpoint)."""
-    try:
-        board_id = request.args.get('board_id')
-        board_name = request.args.get('board_name')
-        channel = request.args.get('channel')
-        from_time = request.args.get('from', '-10s')
-        until_time = request.args.get('until', 'now')
-
-        if not all([board_id, board_name, channel]):
-            return jsonify({'error': 'Missing required parameters: board_id, board_name, or channel'}), 400
-
-        metric = f'ancillary.rates.{board_name}.ch_{channel}.satuRate'
-        data = stats_manager.graphite_client.get_data(metric, from_time, until_time)
-        return jsonify(data), 200
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    return _board_rate('satuRate')
 
 
 @bp.route('/stats/board_rates_lost', methods=['GET'])
 def get_board_rates_lost():
     """Get board lost rate (legacy endpoint)."""
-    try:
-        board_id = request.args.get('board_id')
-        board_name = request.args.get('board_name')
-        channel = request.args.get('channel')
-        from_time = request.args.get('from', '-10s')
-        until_time = request.args.get('until', 'now')
-
-        if not all([board_id, board_name, channel]):
-            return jsonify({'error': 'Missing required parameters: board_id, board_name, or channel'}), 400
-
-        metric = f'ancillary.rates.{board_name}.ch_{channel}.lostRate'
-        data = stats_manager.graphite_client.get_data(metric, from_time, until_time)
-        return jsonify(data), 200
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    return _board_rate('lostRate')
 
 
 @bp.route('/stats/board_rates_dt', methods=['GET'])
 def get_board_rates_dt():
-    """Get board dead time (legacy endpoint)."""
-    try:
-        board_id = request.args.get('board_id')
-        board_name = request.args.get('board_name')
-        channel = request.args.get('channel')
-        from_time = request.args.get('from', '-10s')
-        until_time = request.args.get('until', 'now')
+    """Get board dead time, as a percentage (legacy endpoint)."""
+    return _board_rate('deadTime', scale=100)
 
-        if not all([board_id, board_name, channel]):
-            return jsonify({'error': 'Missing required parameters: board_id, board_name, or channel'}), 400
-
-        metric = f'ancillary.rates.{board_name}.ch_{channel}.deadTime'
-        data = stats_manager.graphite_client.get_data(metric, from_time, until_time)
-
-        # Convert to percentage
-        for i in range(len(data)):
-            timestamp, value = data[i]
-            if value is not None:
-                data[i] = (timestamp, value * 100)
-
-        return jsonify(data), 200
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
 
 @bp.errorhandler(404)
 def not_found(error):

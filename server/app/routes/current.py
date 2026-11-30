@@ -1361,14 +1361,18 @@ def set_plugin_settings(key):
 @jwt_required_custom
 def get_graphite_config():
     """
-    Where the beam current is pushed: the Carbon port of the one Graphite
-    server (Settings → Monitoring). 'legacy' is the address conf/current.json
+    Where the beam current is pushed: WebDAQ's own store ('backend':
+    'builtin', and no host), or the Carbon port of the one Graphite server
+    (Settings → Monitoring). 'legacy' is the address conf/current.json
     used to have for it, when that names a different server, so the page can
     say once where the current used to go.
     """
+    from ..services import metrics
     host, port = monitoring.carbon_target()
+    builtin = host == metrics.BUILTIN_HOST
     return jsonify({
-        "graphite_host": host,
+        "backend": metrics.BUILTIN if builtin else metrics.GRAPHITE,
+        "graphite_host": "" if builtin else host,
         "graphite_port": port,
         "legacy": monitoring.legacy_current_target(settings),
     })
@@ -1378,8 +1382,8 @@ def get_graphite_config():
 @jwt_required_custom
 def set_graphite_config():
     """Gone: the beam current follows the Graphite server in Settings → Monitoring."""
-    return jsonify({"error": "The beam current goes to the Graphite server set in "
-                             "Settings → Monitoring; set it there."}), 410
+    return jsonify({"error": "The beam current goes where the rates go; that is set in "
+                             "Settings → Monitoring."}), 410
 
 # Get comprehensive status including module type
 @bp.route('/current/serial_ports', methods=['GET'])

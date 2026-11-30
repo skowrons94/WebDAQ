@@ -1,8 +1,14 @@
 """
-Read-side access to Graphite, shared by everything that plots history.
+Read-side access to the experiment's time series, shared by everything that
+plots history.
 
-There is one Graphite server, set in ``conf/stats.json`` (Settings →
-Monitoring), and it has two ports that are easy to confuse:
+The series are kept in WebDAQ's built-in store or on a Graphite server,
+whichever ``conf/stats.json`` says (Settings → Monitoring; see
+``services/metrics.py``, which decides and holds both back-ends). This module
+keeps its name from when there was only Graphite; what it hands out is the
+experiment's back-end, and the callers do not need to know which it is.
+
+With Graphite there are two ports that are easy to confuse:
 
   * ``carbon_port`` (2003) is the plaintext ingest that the DAQ rates and the
     picoammeter samples are PUSHED to. Nothing can be read back from it.
@@ -12,63 +18,22 @@ History queries are reads, so they use the second one. Taking it from the same
 file as everything else means an operator sets the server once and every page
 follows, rather than a plot silently querying port 2003 and reporting "no data".
 
-The client is rebuilt whenever that file changes, so editing the Graphite server
-in the UI takes effect without restarting the server.
+The client is rebuilt whenever that file changes, so editing the settings in
+the UI takes effect without restarting the server.
 """
 
-import json
 import logging
-import os
-import threading
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
-from ..utils.graphite import GraphiteClient
+from . import metrics
 
 logger = logging.getLogger(__name__)
 
-_CONFIG_PATH = "conf/stats.json"
-_DEFAULT_HOST = "localhost"
-_DEFAULT_PORT = 80
 
-# Short by GraphiteClient standards: this sits on a dashboard poll path, where a
-# slow answer is worse than no answer.
-_TIMEOUT_S = 10
-
-_lock = threading.Lock()
-_client: Optional[GraphiteClient] = None
-_client_mtime: Any = object()   # sentinel: never equal to a real mtime
-
-
-def _read_config() -> Dict[str, Any]:
-    try:
-        with open(_CONFIG_PATH) as f:
-            config = json.load(f)
-        return config if isinstance(config, dict) else {}
-    except (OSError, ValueError) as e:
-        logger.debug(f"Could not read {_CONFIG_PATH}: {e}")
-        return {}
-
-
-def get_client() -> GraphiteClient:
-    """A render-API client, rebuilt when conf/stats.json changes."""
-    global _client, _client_mtime
-
-    try:
-        mtime = os.path.getmtime(_CONFIG_PATH)
-    except OSError:
-        mtime = None
-
-    with _lock:
-        if _client is None or mtime != _client_mtime:
-            config = _read_config()
-            host = str(config.get("graphite_host") or _DEFAULT_HOST)
-            try:
-                port = int(config.get("graphite_port") or _DEFAULT_PORT)
-            except (TypeError, ValueError):
-                port = _DEFAULT_PORT
-            _client = GraphiteClient(host, port, timeout=_TIMEOUT_S)
-            _client_mtime = mtime
-        return _client
+def get_client():
+    """The experiment's back-end: the built-in store, or a render-API client
+    for the Graphite server, rebuilt when conf/stats.json changes."""
+    return metrics.get_backend()
 
 
 def fetch_series(target: str,
@@ -94,7 +59,7 @@ def fetch_series(target: str,
         points = get_client().get_data(
             target, from_time, until_time, max_data_points=max_points)
     except Exception as e:
-        logger.warning(f"Graphite query for '{target}' failed: {e}")
+        logger.warning(f"Metric query for '{target}' failed: {e}")
         return []
 
     series: List[List[float]] = []
@@ -109,5 +74,7 @@ def fetch_series(target: str,
 
 
 def is_configured() -> bool:
-    """Whether a Graphite server has been configured for reading at all."""
-    return bool(_read_config().get("graphite_host"))
+    """Whether there is anything to read history from at all: the built-in
+    store always is, a Graphite server when one is named."""
+    config = metrics.read_config()
+    return metrics.backend_kind(config) == metrics.BUILTIN or bool(config.get("graphite_host"))

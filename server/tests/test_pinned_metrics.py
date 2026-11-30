@@ -208,6 +208,8 @@ class PinnedRouteTests(unittest.TestCase):
         self.before = json.loads(json.dumps(stats_manager.stats_config))
         stats_manager.stats_config['paths'] = [dict(p) for p in PATHS]
         stats_manager.stats_config['pinned'] = []
+        # The laboratory these routes were written for reads from Graphite.
+        stats_manager.stats_config['metric_backend'] = 'graphite'
 
     def tearDown(self):
         self.manager.stats_config.clear()
