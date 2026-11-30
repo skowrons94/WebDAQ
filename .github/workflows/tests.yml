@@ -40,6 +40,11 @@ jobs:
         # still run without it, and the compiler's errors are shown with the run.
         continue-on-error: ${{ runner.os == 'Windows' }}
         shell: bash
+        env:
+          # Windows headers define min and max as macros, which breaks
+          # std::min in GraphiteClient.cpp. Until CaenDAQ defines NOMINMAX
+          # itself before including winsock2.h, it is defined here.
+          CXXFLAGS: ${{ runner.os == 'Windows' && '-DNOMINMAX' || '' }}
         run: |
           if ! pip install -v server/native/caendaq > caendaq-build.log 2>&1; then
             python - <<'PY'
