@@ -26,8 +26,6 @@ if (!(globalThis as any).__lunaExitHandlerInstalled) {
 
 const CONDA_ENV = process.env.LUNA_CONDA_ENV || 'luna'
 const CONDA_BIN = process.env.CONDA_BIN || 'conda'
-const DEFAULT_USER = process.env.LUNA_DEFAULT_USER || 'luna'
-const DEFAULT_PASSWORD = process.env.LUNA_DEFAULT_PASSWORD || 'assergi'
 
 // server/ is a sibling of frontend/. process.cwd() is frontend/ when Next runs.
 const SERVER_DIR = path.resolve(process.cwd(), '..', 'server')
@@ -148,7 +146,6 @@ const BACKEND_PORT = (() => {
 // (and with it the whole "Start" button) forever. On timeout spawnSync returns
 // with status === null and error set, which the callers surface as a failure.
 const DB_STEP_TIMEOUT_MS = 120_000
-const USER_STEP_TIMEOUT_MS = 120_000
 const PROBE_TIMEOUT_MS = 5_000
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -460,11 +457,10 @@ async function ensureBackendPortFree(mayReap: boolean): Promise<{ ok: true } | {
     }
 }
 
-// ── Lightweight DB / user preflight ──────────────────────────────────────────
-// On a warm boot the migrations are already applied and the default user
-// already exists. Re-running the conda-wrapped 'flask db upgrade' and the
-// app-importing create-user script every time added seconds to startup for no
-// benefit. These sqlite3-only probes let us skip both when nothing needs doing.
+// ── Lightweight DB preflight ─────────────────────────────────────────────────
+// On a warm boot the migrations are already applied. Re-running the
+// conda-wrapped 'flask db upgrade' every time added seconds to startup for no
+// benefit. These sqlite3-only probes let us skip it when nothing needs doing.
 
 // Copy migration revisions the repo has but a measurement directory does not.
 // Only adds files: anything already there wins, so a project whose history
@@ -544,18 +540,10 @@ function dbAtHead(dbPath: string, head: string): boolean {
     return sqliteScalar(dbPath, 'SELECT version_num FROM alembic_version LIMIT 1;') === head
 }
 
-function userExists(dbPath: string, username: string): boolean {
-    const hasTable = sqliteScalar(
-        dbPath,
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='user';",
-    )
-    if (hasTable !== '1') return false
-    const escaped = username.replace(/'/g, "''")
-    return sqliteScalar(dbPath, `SELECT 1 FROM "user" WHERE username='${escaped}' LIMIT 1;`) === '1'
-}
-
-// Initialize a fresh measurement directory: ensure folders exist, run db upgrade,
-// create the default luna user. Idempotent — safe to call repeatedly.
+// Initialize a fresh measurement directory: ensure folders exist, run db upgrade.
+// Idempotent — safe to call repeatedly. No account is created here: accounts
+// belong to the installation, not to a measurement directory, and the first one
+// is made by whoever sets it up (the login page, or server/scripts/users.py).
 // testMode propagates TEST_FLAG=True so any code paths that touch hardware during
 // init (e.g. importing modules that try to load CAEN libs at import time) take the
 // stub path instead.
@@ -635,53 +623,6 @@ function initMeasurementDirectory(
                     success: false,
                     error: `db upgrade failed: ${upgrade.error?.message || upgrade.stderr || upgrade.stdout || 'unknown error'}`,
                 }
-            }
-        }
-
-        // Fast path: if the default user row already exists, skip the
-        // app-importing create-user script (its 'from app import create_app'
-        // is the single most expensive step of startup). We only run it to
-        // create the user the first time. A direct sqlite3 read avoids
-        // importing Flask just to discover there's nothing to do.
-        if (userExists(dbPath, DEFAULT_USER)) {
-            return { success: true }
-        }
-
-        // Create the default user. set_password hashes DEFAULT_PASSWORD so the
-        // configured credentials are authoritative for the initial login.
-        const createUserScript = `
-import sys
-sys.path.insert(0, ${JSON.stringify(SERVER_DIR)})
-from app import create_app, db
-from app.models.user import User
-app = create_app()
-with app.app_context():
-    user = User.query.filter_by(username=${JSON.stringify(DEFAULT_USER)}).first()
-    if user is None:
-        user = User(username=${JSON.stringify(DEFAULT_USER)}, email=${JSON.stringify(DEFAULT_USER + '@local')})
-        db.session.add(user)
-        action = 'user-created'
-    else:
-        action = 'user-password-reset'
-    user.set_password(${JSON.stringify(DEFAULT_PASSWORD)})
-    db.session.commit()
-    print(action)
-`
-        const py = pythonCommand()
-        const createUser = spawnSync(
-            py.command,
-            [...py.prefixArgs, '-c', createUserScript],
-            {
-                cwd: SERVER_DIR,
-                env: envForEnvironment(env),
-                encoding: 'utf-8',
-                timeout: USER_STEP_TIMEOUT_MS,
-            },
-        )
-        if (createUser.error || createUser.status !== 0) {
-            return {
-                success: false,
-                error: `user creation failed: ${createUser.error?.message || createUser.stderr || createUser.stdout || 'unknown error'}`,
             }
         }
 

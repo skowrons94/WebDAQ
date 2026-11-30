@@ -91,6 +91,7 @@ def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -
         "Target Name": run_metadata.target_name,
         "Accumulated Charge": run_metadata.accumulated_charge,
         "User ID": run_metadata.user_id,
+        "User": getattr(run_metadata, "username", None),
         "Notes": run_metadata.notes,
         "Flag": run_metadata.flag,
         "Acquisition": {

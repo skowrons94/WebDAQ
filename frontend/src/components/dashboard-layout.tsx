@@ -45,6 +45,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import useAuthStore from '@/store/auth-store'
+import { useAccount } from '@/hooks/use-account'
 import { useRouter } from 'next/navigation'
 import { ModeToggle } from '@/components/ui/mode-toggle'
 import { NotificationBell } from '@/components/notification-bell'
@@ -66,6 +67,8 @@ import { RunStatusIndicator } from '@/components/run-status-indicator'
  */
 export function Layout({ children, fullHeight = false }: { children: React.ReactNode; fullHeight?: boolean }) {
     const clearToken = useAuthStore((state) => state.clearToken)
+    const defaultPassword = useAuthStore((state) => state.defaultPassword)
+    const account = useAccount()
     const router = useRouter()
     const setDashboardTab = useDashboardTabStore((state) => state.setTab)
     const [open, setOpen] = useState(false)
@@ -310,8 +313,19 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                            <DropdownMenuLabel>My account</DropdownMenuLabel>
+                            <DropdownMenuLabel>
+                                {account.username ?? 'My account'}
+                                {account.role && (
+                                    <span className="block text-xs font-normal text-muted-foreground">
+                                        {account.role === 'admin' ? 'Administrator' : account.role === 'viewer' ? 'Viewer (read-only)' : 'Operator'}
+                                    </span>
+                                )}
+                            </DropdownMenuLabel>
                             <DropdownMenuSeparator />
+                            <DropdownMenuItem onClick={() => router.push('/settings?view=account')}>My account</DropdownMenuItem>
+                            {account.isAdmin && (
+                                <DropdownMenuItem onClick={() => router.push('/settings?view=users')}>Users</DropdownMenuItem>
+                            )}
                             <DropdownMenuItem onClick={() => router.push('/settings')}>Settings</DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem onClick={handleLogout}>Log out</DropdownMenuItem>
@@ -322,6 +336,17 @@ export function Layout({ children, fullHeight = false }: { children: React.React
             <div className={`flex flex-1 ${fullHeight ? 'xl:min-h-0' : ''}`}>
                 <SideNav />
                 <div className={`flex min-w-0 flex-1 flex-col ${fullHeight ? 'xl:min-h-0' : ''}`}>
+                    {defaultPassword && (
+                        <p role="alert" className="border-b border-warning/40 bg-warning/10 px-4 py-2 text-sm md:px-8">
+                            This account still has the password it was installed with, which is published with the source code.{' '}
+                            <Link href="/settings?view=account" className="font-medium underline underline-offset-2">Change it</Link>.
+                        </p>
+                    )}
+                    {account.role === 'viewer' && (
+                        <p className="border-b bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground md:px-8">
+                            Read-only account: you can follow the experiment, not change it.
+                        </p>
+                    )}
                     <main id="main" tabIndex={-1} className={`flex-1 px-4 pt-4 outline-none md:px-8 md:pt-6 ${fullHeight ? 'xl:flex xl:min-h-0 xl:flex-col xl:pb-4' : ''}`}>
                         {children}
                     </main>

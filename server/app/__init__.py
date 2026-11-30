@@ -54,10 +54,39 @@ def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
 
+    # What belongs to the installation rather than to this measurement
+    # directory: the accounts, and the key that signs their sessions.
+    from app.utils import instance
+    if not app.config.get('SECRET_KEY'):
+        app.config['SECRET_KEY'] = instance.secret_key()
+    if not app.config.get('JWT_SECRET_KEY'):
+        app.config['JWT_SECRET_KEY'] = app.config['SECRET_KEY']
+    binds = dict(app.config.get('SQLALCHEMY_BINDS') or {})
+    binds.setdefault('accounts', instance.accounts_database_uri())
+    app.config['SQLALCHEMY_BINDS'] = binds
+
     db.init_app(app)
     migrate.init_app(app, db)
     jwt.init_app(app)
-    CORS(app)
+    CORS(app, origins=app.config.get('CORS_ORIGINS', '*'))
+
+    from app.models import user as _user_model  # noqa: F401  (registers the accounts table)
+    from app.services import accounts
+    try:
+        for action in accounts.ensure_ready(app):
+            app.logger.warning(f'Accounts: {action}')
+        with app.app_context():
+            if accounts.setup_required():
+                app.logger.warning(
+                    'No account exists yet. Open the page on this computer to create the '
+                    'administrator; from another computer it asks for the setup code '
+                    f'{accounts.setup_code()}. (Or, in a terminal: python '
+                    'server/scripts/users.py add <name>.)')
+    except Exception as e:
+        # Say it here, where the cause is: otherwise it shows up as every
+        # login failing.
+        app.logger.error(f'The accounts database could not be prepared '
+                         f"({binds['accounts']}): {e}")
 
     from app.routes import auth, experiment, stats, calib, current, digitizer, histograms, data, elog, grafana, notifications, sis3316, coincidences, monitoring, analysis
     app.register_blueprint(auth.bp)
@@ -83,6 +112,10 @@ def create_app(config_class=Config):
     app.register_blueprint(sis3316.bp)
     # Online coincidences: the gates and their spectra.
     app.register_blueprint(coincidences.bp)
+
+    # Every route needs a session unless utils/jwt_utils.py lists it as public.
+    from app.utils.jwt_utils import require_session
+    app.before_request(require_session)
 
     app.after_request(_compress_response)
 

@@ -167,18 +167,19 @@ class AnalysisRoutesTests(unittest.TestCase):
         from app import create_app, db
         from config import Config
         from app.utils.jwt_utils import generate_token
+        from tests import test_account
         class MemoryConfig(Config):
             SQLALCHEMY_DATABASE_URI = 'sqlite://'
             TESTING = True
         cls.app = create_app(MemoryConfig)
         with cls.app.app_context():
-            db.create_all(); cls.auth = {'Authorization': 'Bearer ' + generate_token(1)}
+            db.create_all(); cls.auth = {'Authorization': 'Bearer ' + generate_token(test_account())}
         cls.client = cls.app.test_client()
 
     @classmethod
     def tearDownClass(cls):
         from app import db
-        with cls.app.app_context(): db.drop_all()
+        with cls.app.app_context(): db.drop_all(bind_key=None)
 
     def setUp(self):
         from app import db

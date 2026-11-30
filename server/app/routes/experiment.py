@@ -8,7 +8,8 @@ from flask import Blueprint, request, jsonify
 from app import db
 
 from ..models.run_metadata import RunMetadata
-from ..utils.jwt_utils import jwt_required_custom, get_current_user
+from ..utils.jwt_utils import jwt_required_custom, get_current_user, current_account
+from ..services import accounts
 from ..services.daq_manager import get_daq_manager, BoardConfigError
 from ..services.spy_manager import get_spy_manager
 from ..services.caen_acquisition import get_caen_acquisition
@@ -60,7 +61,7 @@ def set_flask_app(app):
 CARRIED_OVER_FIELDS = ('target_name', 'terminal_voltage', 'probe_voltage', 'run_type')
 
 
-def record_run_start(run_number, boards, user_id=None, notes=None, carry_over=None):
+def record_run_start(run_number, boards, user_id=None, notes=None, carry_over=None, username=None):
     """
     Create or reset a run's metadata row when the run starts, with the hardware
     and software provenance captured from the open boards. Needs an application
@@ -84,7 +85,8 @@ def record_run_start(run_number, boards, user_id=None, notes=None, carry_over=No
             run_metadata = RunMetadata(
                 run_number=run_number,
                 start_time=datetime.now(),
-                user_id=user_id
+                user_id=user_id,
+                username=username
             )
             db.session.add(run_metadata)
         else:
@@ -104,6 +106,7 @@ def record_run_start(run_number, boards, user_id=None, notes=None, carry_over=No
             for field in CARRIED_OVER_FIELDS:
                 setattr(run_metadata, field, None)
             run_metadata.user_id = user_id
+            run_metadata.username = username
         for field, value in (carry_over or {}).items():
             setattr(run_metadata, field, value)
         if notes:
@@ -163,13 +166,13 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
             was_recording_current = current_routes.is_recording_run()
             was_collecting_stats = bool(stats_manager.collecting)
 
-            carry_over, user_id = {}, None
+            carry_over, user_id, username = {}, None, None
             try:
                 old = RunMetadata.query.filter_by(run_number=current_run_number).first()
                 if old:
                     carry_over = {f: getattr(old, f) for f in CARRIED_OVER_FIELDS
                                   if getattr(old, f) is not None}
-                    user_id = old.user_id
+                    user_id, username = old.user_id, accounts.run_username(old)
             except Exception as e:
                 logger.error(f"Could not read run {current_run_number} metadata: {e}")
                 db.session.rollback()
@@ -273,7 +276,7 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
             # Add new run to database, continuing the failed run's parameters
             if save:
                 record_run_start(
-                    new_run_number, boards, user_id=user_id, carry_over=carry_over,
+                    new_run_number, boards, user_id=user_id, username=username, carry_over=carry_over,
                     notes=(f"[AUTO-RESTART] Automatically started after {failure_type} "
                            f"on board {board_id} in run {current_run_number}"))
 
@@ -334,7 +337,9 @@ def _start_run():
 
     # Add run to database if saving data
     if daq_mgr.get_save_data():
-        record_run_start(daq_mgr.get_run_number(), boards, user_id=get_current_user())
+        account = current_account()
+        record_run_start(daq_mgr.get_run_number(), boards, user_id=account.id,
+                         username=account.username)
 
     return jsonify({'message': 'Run started successfully!'}), 200
 
@@ -432,15 +437,9 @@ def add_note():
 _note_lock = daq_mgr.notes_lock
 
 
-def _username(user_id):
-    if user_id is None:
-        return None
-    try:
-        from ..models.user import User
-        user = db.session.get(User, int(user_id))
-        return user.username if user else None
-    except Exception:
-        return None
+def _username(run):
+    """Who started this run (a RunMetadata), by name."""
+    return accounts.run_username(run)
 
 
 @bp.route("/experiment/append_run_note", methods=['POST'])
@@ -459,7 +458,7 @@ def append_run_note():
         run_number = int(data['run_number'])
     except (KeyError, TypeError, ValueError):
         return jsonify({'message': 'run_number must be a number'}), 400
-    author = str(data.get('author') or '').strip()[:40] or _username(get_current_user()) or ''
+    author = str(data.get('author') or '').strip()[:40] or current_account().username or ''
     # The date too: a night run's notes straddle midnight.
     line = f"[{datetime.now():%d %b %H:%M}{' ' + author if author else ''}] {text}"
     with _note_lock:
@@ -515,7 +514,7 @@ def get_run_metadata(run_number):
             'run_type': run_metadata.run_type,
             'accumulated_charge': run_metadata.accumulated_charge,
             'user_id': run_metadata.user_id,
-            'username': _username(run_metadata.user_id),
+            'username': _username(run_metadata),
             'flag': run_metadata.flag,
             # Acquisition provenance captured at run start (empty for older runs).
             'board_info': run_metadata.get_board_info(),
@@ -556,6 +555,7 @@ def get_all_run_metadata():
             'run_type': run.run_type,
             'accumulated_charge': run.accumulated_charge,
             'user_id': run.user_id,
+            'username': _username(run),
             'flag': run.flag
         })
     return jsonify(metadata), 200

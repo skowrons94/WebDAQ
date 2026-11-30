@@ -11,11 +11,15 @@ import { CurrentModuleSettings } from '@/components/current-module-settings';
 import { NotificationSettings } from '@/components/notification-settings';
 import { ElogSettings } from '@/components/elog/elog-settings';
 import { MonitoringSettings } from '@/components/monitoring-settings';
+import { MyAccountSettings, UsersSettings } from '@/components/account-settings';
+import { useAccount } from '@/hooks/use-account';
 
 
 // The sections, grouped by what they are about. Each says in one line what
 // it is for, so the list reads as a map rather than a row of names.
-const SECTIONS: { id: string; group: string; label: string; description: string; Component: React.ComponentType }[] = [
+// adminOnly: listed, and reachable by its link, only for an administrator
+// (the server refuses everyone else whatever the page shows).
+const ALL_SECTIONS: { id: string; group: string; label: string; description: string; Component: React.ComponentType; adminOnly?: boolean }[] = [
     { id: 'current', group: 'Hardware', label: 'Current module',
       description: 'The picoammeter that measures the beam current and charge', Component: CurrentModuleSettings },
     { id: 'monitoring', group: 'Services', label: 'Monitoring (Graphite, Grafana)',
@@ -26,13 +30,19 @@ const SECTIONS: { id: string; group: string; label: string; description: string;
       description: 'Who is told, and how, when something goes wrong', Component: NotificationSettings },
     { id: 'appearance', group: 'Interface', label: 'Appearance',
       description: 'Theme, and which views the dashboard offers', Component: VisualizationSettings },
+    { id: 'account', group: 'Accounts', label: 'My account',
+      description: 'Who is logged in here, and their password', Component: MyAccountSettings },
+    { id: 'users', group: 'Accounts', label: 'Users',
+      description: 'Who can log in, and what each of them may do', Component: UsersSettings, adminOnly: true },
 ]
-const GROUPS = Array.from(new Set(SECTIONS.map((s) => s.group)))
 // Sections that were merged into another; old links and bookmarks land there.
 const RENAMED: Record<string, string> = { graphite: 'monitoring', grafana: 'monitoring' }
 
 function SettingsPageContent() {
     const router = useRouter();
+    const { isAdmin } = useAccount();
+    const SECTIONS = ALL_SECTIONS.filter((s) => !s.adminOnly || isAdmin);
+    const GROUPS = Array.from(new Set(SECTIONS.map((s) => s.group)));
     // The section lives in the URL (?view=…) and nowhere else, so a reload
     // keeps it and the browser's Back goes from a section to the list on a
     // phone, which shows either the list or one section, like a phone's own

@@ -49,7 +49,8 @@ You do not create a database, a user, or a directory layout by hand.
 1. Run `LunaDAQ` and open `http://localhost:3000`.
 2. Click **Start an Experiment** and choose a working directory.
 3. The DAQ server is launched *in that directory* and creates what it needs:
-   `conf/`, `calib/`, `data/`, an `app.db` database and a default user.
+   `conf/`, `calib/`, `data/` and an `app.db` database. (On a new installation
+   the page first asks you to create the administrator account.)
 
 **The working directory is the experiment.** Everything the server reads and
 writes is relative to it — board configurations, calibrations, run data, the

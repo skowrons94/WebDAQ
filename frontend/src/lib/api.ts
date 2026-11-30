@@ -1,5 +1,6 @@
 import axios from 'axios';
 import useAuthStore, { currentToken } from '@/store/auth-store';
+import { toast } from '@/components/ui/use-toast';
 
 // The address of the DAQ server, as built in (NEXT_PUBLIC_API_URL). Built as
 // localhost, it only means "the machine this page comes from": a phone or a
@@ -46,7 +47,7 @@ api.interceptors.response.use(
         const url: string = error?.config?.url ?? '';
         // /login answers 401 for wrong credentials; that is the login form's
         // business, not an expired session.
-        const isCredentialsCall = url.includes('/login') || url.includes('/register');
+        const isCredentialsCall = url.includes('/login') || url.includes('/auth/setup');
         // flask-jwt-extended: 401 for missing/expired, 422 for a malformed token.
         const isSessionGone = status === 401 || status === 422;
 
@@ -59,15 +60,76 @@ api.interceptors.response.use(
                     `/auth/login?expired=1&next=${encodeURIComponent(here)}`;
             }
         }
+        // A viewer account pressed something that changes the DAQ. Most
+        // callers only log a failed request, so say it here, once, rather
+        // than leave a button that seems to do nothing.
+        if (status === 403 && error?.response?.data?.code === 'read_only') {
+            const now = Date.now();
+            if (now - lastReadOnlyNotice > 5000) {
+                lastReadOnlyNotice = now;
+                toast({
+                    title: 'This account is read-only',
+                    description: 'It can look but not change anything. Ask an administrator for an operator account.',
+                    variant: 'destructive',
+                });
+            }
+        }
         return Promise.reject(error);
     },
 );
 
+let lastReadOnlyNotice = 0;
+
 export const login = (username: string, password: string) =>
     api.post('/login', { username, password });
 
-export const register = (username: string, email: string, password: string) =>
-    api.post('/register', { username, email, password });
+// ── Accounts ─────────────────────────────────────────────────────────────────
+// viewer: sees everything, changes nothing. operator: runs the experiment.
+// admin: an operator who also manages the accounts.
+export type Role = 'viewer' | 'operator' | 'admin';
+
+export interface Account {
+    id: number;
+    username: string;
+    email: string | null;
+    role: Role;
+    active: boolean;
+    created_at: string | null;
+    last_login: string | null;
+}
+
+export interface Session {
+    token: string;
+    username: string;
+    role: Role;
+    /** Logged in with the account and password every installation used to be created with. */
+    default_password?: boolean;
+}
+
+/** Whether the first administrator still has to be created (a new installation). */
+export const getAuthStatus = () =>
+    api.get('/auth/status', { timeout: 4000 })
+        .then(res => res.data as { setup_required: boolean; setup_code_required: boolean });
+
+/** `setupCode`: asked for when this is not the DAQ computer itself (it is in the server log). */
+export const setupFirstAdmin = (username: string, password: string, setupCode?: string) =>
+    api.post('/auth/setup', { username, password, setup_code: setupCode }).then(res => res.data as Session);
+
+export const changeOwnPassword = (currentPassword: string, newPassword: string) =>
+    api.post('/me/password', { current_password: currentPassword, new_password: newPassword })
+        .then(res => res.data as Session);
+
+export const listAccounts = () =>
+    api.get('/users').then(res => res.data as { users: Account[]; roles: Role[]; min_password_length: number });
+
+export const createAccount = (username: string, password: string, role: Role) =>
+    api.post('/users', { username, password, role }).then(res => res.data.user as Account);
+
+export const updateAccount = (id: number, change: { role?: Role; active?: boolean; password?: string }) =>
+    api.patch(`/users/${id}`, change).then(res => res.data.user as Account);
+
+export const deleteAccount = (id: number) =>
+    api.delete(`/users/${id}`);
 
 export const startRun = () => 
     api.post('/experiment/start_run');
@@ -1468,7 +1530,7 @@ export const getNextFreeRun = () =>
 
 /** The signed-in account's name (often an account the whole shift shares). */
 export const getMe = () =>
-    api.get('/me').then(res => res.data as { username: string });
+    api.get('/me').then(res => res.data as { id: number; username: string; role: Role });
 
 /**
  * The registers behind a board's live spectra: during a run the ones it

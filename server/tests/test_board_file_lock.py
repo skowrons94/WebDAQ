@@ -15,6 +15,7 @@ os.environ.setdefault('TEST_FLAG', 'True')
 
 from app import create_app                      # noqa: E402
 from app.utils.jwt_utils import generate_token  # noqa: E402
+from tests import test_account  # noqa: E402
 
 
 class BoardFileLockTests(unittest.TestCase):
@@ -22,7 +23,7 @@ class BoardFileLockTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = create_app()
         with cls.app.app_context():
-            cls.token = generate_token(1)
+            cls.token = generate_token(test_account())
         cls.auth = {'Authorization': f'Bearer {cls.token}'}
 
     def test_parallel_writes_to_one_board_all_land(self):

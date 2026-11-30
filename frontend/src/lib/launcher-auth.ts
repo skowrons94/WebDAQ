@@ -3,8 +3,9 @@
  * the Next.js process and can start and stop the DAQ server, so:
  *
  *  - While the DAQ server is up, the caller must hold a token the server
- *    accepts (its own GET /protected, with the same bearer token the app sends
- *    to every other request). Without one: 401.
+ *    accepts for an operator (its own GET /protected?role=operator, with the
+ *    same bearer token the app sends to every other request). Without one, or
+ *    with a viewer's (an account that only looks): 401.
  *  - While the server is down nothing can verify a token (the server issues
  *    and checks them), and the login page must be able to start it. So "start"
  *    and the launch log stay open then. "Stop" always needs an accepted token,
@@ -53,7 +54,7 @@ export async function checkLauncherAuth(
   const token = bearerToken(authorization)
   for (const base of urls) {
     try {
-      const res = await fetchFn(`${base.replace(/\/+$/, '')}/protected`, {
+      const res = await fetchFn(`${base.replace(/\/+$/, '')}/protected?role=operator`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         signal: AbortSignal.timeout(timeoutMs),
       })

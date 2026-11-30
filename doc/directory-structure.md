@@ -30,7 +30,9 @@ Two more things may be present without being tracked: `manuals/`, which holds th
 | Path | What it is |
 |---|---|
 | `main.py` | **The entry point.** Refuses a second instance, brings the database schema up to date, writes a pid file, starts the alert watcher and serves the app. |
-| `server.py` | The Flask CLI app object, for management commands such as `flask --app server create-user`. It does not serve. |
+| `server.py` | The Flask CLI app object, for management commands. It does not serve. |
+| `scripts/users.py` | Manage the accounts from a terminal (`lunadaq users …`); does not open the hardware. |
+| `instance/` | What belongs to the installation rather than to one experiment: `accounts.db` and `secret.key`. Not committed. `WEBDAQ_HOME` moves it. |
 | `config.py` | Secret keys, the database URL and the JWT policy. |
 | `app/` | The application package — see below. |
 | `native/` | Two git submodules: `caendaq/` (the C++/pybind11 acquisition library that reads the boards) and `rureader/` (the `.caendat` → ROOT converter). |

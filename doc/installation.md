@@ -74,8 +74,49 @@ configurations, the histogram dashboard, credentials), `calib/`, `data/` and the
 share one installation.
 
 You do not have to create any of it by hand. The first launch creates the
-directories, brings the database schema up and creates a default user, so an
-empty directory is a valid starting point for a new campaign.
+directories and brings the database schema up, so an empty directory is a valid
+starting point for a new campaign.
+
+### Accounts
+
+Accounts belong to the installation, not to a working directory: whoever can
+log in for one experiment can log in for the next. There is no built-in
+account. The first time the page is opened it asks you to create the
+**administrator**, who then adds everyone else under *Settings → Users*.
+
+| Role | May |
+|------|-----|
+| Viewer | see everything, change nothing — for a colleague following a run |
+| Operator | run the experiment: start and stop runs, change settings |
+| Administrator | everything an operator may, and manage the accounts |
+
+- Creating the administrator from the DAQ computer itself needs nothing more.
+  From another computer the page also asks for a **setup code**, so that the
+  first visitor on the network cannot claim a new installation: it is printed
+  in the DAQ server log (`server.log` in the working directory) and stored in
+  `server/instance/setup.code`.
+- Without a browser, or when the administrator password is lost, use the
+  terminal — it does not disturb a running acquisition:
+
+  ```bash
+  lunadaq users list
+  lunadaq users add <name> [--role viewer|operator|admin]
+  lunadaq users passwd <name>
+  ```
+
+- Changing or resetting a password, deactivating or removing an account ends
+  the sessions that account had open. The installation cannot be left without
+  an active administrator.
+- The accounts (`accounts.db`) and the key that signs the sessions
+  (`secret.key`) are in `server/instance/`; set `WEBDAQ_HOME` to keep them
+  somewhere else. Include that directory in backups, and keep it private.
+- Sessions do not expire by default (a control-room browser stays logged in
+  for a campaign). Set `WEBDAQ_SESSION_HOURS` to make them expire.
+
+**Upgrading an installation that had the `luna` account:** it is taken over as
+an administrator, with the password it had, so you can still log in. That
+password is published with the source code — the page reminds you to change
+it until you do.
 
 ---
 

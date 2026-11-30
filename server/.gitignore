@@ -50,3 +50,6 @@ app.db
 /data/
 /cache/
 *.log
+
+# What belongs to this installation: the accounts and the session key
+/instance/

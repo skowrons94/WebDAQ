@@ -12,6 +12,7 @@ os.environ.setdefault('TEST_FLAG', 'True')
 
 from app import create_app                      # noqa: E402
 from app.utils.jwt_utils import generate_token  # noqa: E402
+from tests import test_account  # noqa: E402
 
 BOARD_ID = 77
 
@@ -21,7 +22,7 @@ class Sis3316RouteTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = create_app()
         with cls.app.app_context():
-            cls.token = generate_token(1)
+            cls.token = generate_token(test_account())
         cls.client = cls.app.test_client()
         cls.auth = {'Authorization': f'Bearer {cls.token}'}
 

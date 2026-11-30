@@ -15,6 +15,7 @@ os.environ.setdefault('TEST_FLAG', 'True')
 
 from app import create_app                      # noqa: E402
 from app.utils.jwt_utils import generate_token  # noqa: E402
+from tests import test_account  # noqa: E402
 from app.services.daq_manager import get_daq_manager  # noqa: E402
 
 
@@ -23,7 +24,7 @@ class RunRegistersTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = create_app()
         with cls.app.app_context():
-            cls.token = generate_token(1)
+            cls.token = generate_token(test_account())
         cls.auth = {'Authorization': f'Bearer {cls.token}'}
 
     def test_saved_between_runs_and_run_start_values_during_a_run(self):

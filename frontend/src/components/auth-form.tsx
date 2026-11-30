@@ -16,28 +16,41 @@ import {
 import { Input } from "@/components/ui/input"
 import { ServerStatus } from '@/components/server-status'
 
-const schema = z.object({
-    username: z.string().min(3, 'Username must be at least 3 characters').optional(),
-    password: z.string().min(6, 'Password must be at least 6 characters').optional()
+// Logging in only asks that both are filled: whether they are right is the
+// server's answer, and an account made long ago may have a short password.
+const loginSchema = z.object({
+    username: z.string().min(1, 'Enter your username'),
+    password: z.string().min(1, 'Enter your password'),
+    confirm: z.string().optional(),
+    setupCode: z.string().optional(),
 });
 
+// Creating the first administrator applies the rules the server applies
+// (server/app/services/accounts.py), so the form says so before the round trip.
+const setupSchema = z.object({
+    username: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/,
+        '3 to 64 letters, digits, dots, dashes or underscores'),
+    password: z.string().min(8, 'At least 8 characters'),
+    confirm: z.string(),
+    setupCode: z.string().optional(),
+}).refine((v) => v.password === v.confirm, { path: ['confirm'], message: 'The two passwords differ' });
+
+export type AuthFormValues = z.infer<typeof loginSchema>;
+
 type AuthFormProps = {
-    onSubmit: (data: z.infer<typeof schema>) => void;
-    type: 'login' | 'register';
+    onSubmit: (data: AuthFormValues) => void | Promise<void>;
+    /** 'setup': the first administrator of a new installation. */
+    type: 'login' | 'setup';
+    /** Setup from another computer than the DAQ's: also ask for the setup code. */
+    askSetupCode?: boolean;
 };
 
-export function AuthForm({ onSubmit, type }: AuthFormProps) {
-    const form = useForm<z.infer<typeof schema>>({
-        resolver: zodResolver(schema),
-        defaultValues: {
-            username: '',
-            password: ''
-        },
+export function AuthForm({ onSubmit, type, askSetupCode = false }: AuthFormProps) {
+    const setup = type === 'setup';
+    const form = useForm<AuthFormValues>({
+        resolver: zodResolver(setup ? setupSchema : loginSchema),
+        defaultValues: { username: '', password: '', confirm: '', setupCode: '' },
     });
-
-    const handleSubmit = (data: z.infer<typeof schema>) => {
-        onSubmit(data);
-    };
 
     return (
         <Form {...form}>
@@ -46,7 +59,7 @@ export function AuthForm({ onSubmit, type }: AuthFormProps) {
             <div className="mb-4 flex justify-center rounded-md border bg-muted/30">
                 <ServerStatus showLabel align="left" />
             </div>
-            <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-8">
+            <form onSubmit={form.handleSubmit((data) => onSubmit(data))} className="space-y-6">
                 <FormField
                     control={form.control}
                     name="username"
@@ -54,7 +67,7 @@ export function AuthForm({ onSubmit, type }: AuthFormProps) {
                         <FormItem>
                             <FormLabel>Username</FormLabel>
                             <FormControl>
-                                <Input placeholder="username" autoComplete="username" {...field} />
+                                <Input placeholder="username" autoComplete="username" autoCapitalize="none" {...field} />
                             </FormControl>
                             <FormMessage />
                         </FormItem>
@@ -67,13 +80,52 @@ export function AuthForm({ onSubmit, type }: AuthFormProps) {
                         <FormItem>
                             <FormLabel>Password</FormLabel>
                             <FormControl>
-                                <Input placeholder="password" type="password" autoComplete="current-password" {...field} />
+                                <Input placeholder="password" type="password"
+                                    autoComplete={setup ? 'new-password' : 'current-password'} {...field} />
                             </FormControl>
+                            {setup && <FormDescription>At least 8 characters.</FormDescription>}
                             <FormMessage />
                         </FormItem>
                     )}
                 />
-                <Button type="submit" className="w-full">{type === 'login' ? 'Log in' : 'Register'}</Button>
+                {setup && (
+                    <FormField
+                        control={form.control}
+                        name="confirm"
+                        render={({ field }) => (
+                            <FormItem>
+                                <FormLabel>Password, again</FormLabel>
+                                <FormControl>
+                                    <Input placeholder="password" type="password" autoComplete="new-password" {...field} />
+                                </FormControl>
+                                <FormMessage />
+                            </FormItem>
+                        )}
+                    />
+                )}
+                {setup && askSetupCode && (
+                    <FormField
+                        control={form.control}
+                        name="setupCode"
+                        render={({ field }) => (
+                            <FormItem>
+                                <FormLabel>Setup code</FormLabel>
+                                <FormControl>
+                                    <Input placeholder="XXXX-XXXX" autoComplete="off" autoCapitalize="characters" {...field} />
+                                </FormControl>
+                                <FormDescription>
+                                    You are not at the DAQ computer, so this proves you have access to it.
+                                    The code is on that computer: in <code>server.log</code> of the working
+                                    directory, and in the file <code>server/instance/setup.code</code>.
+                                </FormDescription>
+                                <FormMessage />
+                            </FormItem>
+                        )}
+                    />
+                )}
+                <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
+                    {setup ? 'Create administrator' : 'Log in'}
+                </Button>
             </form>
         </Form>
     );

@@ -300,9 +300,10 @@ class MonitoringRouteTests(unittest.TestCase):
     def setUpClass(cls):
         from app import create_app
         from app.utils.jwt_utils import generate_token
+        from tests import test_account
         cls.app = create_app()
         with cls.app.app_context():
-            cls.token = generate_token(1)
+            cls.token = generate_token(test_account())
         cls.client = cls.app.test_client()
         cls.auth = {'Authorization': f'Bearer {cls.token}'}
 

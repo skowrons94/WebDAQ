@@ -42,7 +42,7 @@ The layering is conventional — routes validate and translate, services hold st
 
 `ensure_schema_current` is deliberately *not* called at import time: `flask --app main.py db ...` imports this module, and upgrading there would fire in the middle of the very commands meant to manage the database.
 
-`server.py` is a separate Flask CLI app object for management commands such as `flask --app server create-user`. It does not serve anything.
+`server.py` is a separate Flask CLI app object for management commands. It does not serve anything. Accounts are managed from the page (*Settings → Users*) or with `scripts/users.py`, which builds a bare app with only the accounts database and so can be run while data is being taken.
 
 ---
 
@@ -64,7 +64,7 @@ Blueprints carry no URL prefix; each route spells its own path. There are 187 re
 
 | Blueprint | Paths | What it serves |
 |---|---|---|
-| `auth` | `/register`, `/login`, `/protected` | Issues and checks the JWT. |
+| `auth` | `/auth/status`, `/auth/setup`, `/login`, `/me`, `/me/password`, `/users`, `/protected` | First-run setup, sessions, one's own password, and (administrators) the accounts. |
 | `experiment` | `/experiment/*` | Run start and stop, run metadata, notes and flags, adding and removing boards, data-saving settings, board status and diagnostics, auto-restart, and the superseded Telegram settings routes. |
 | `digitizer` | `/digitizer/*` | Register reads and writes, polarity and channel enables, the board scan, online tuning, board info. |
 | `histograms` | `/histograms/*`, `/roi/*`, `/waveforms/*`, `/psd/*`, `/spy/status` | Spectra and PSD maps, waveform traces and their per-board switch, the dashboard and ROI configuration, batch ROI integrals. |
@@ -80,7 +80,7 @@ Blueprints carry no URL prefix; each route spells its own path. There are 187 re
 
 Older paths are kept working on purpose where the frontend has moved on — the Telegram settings under `/experiment/` are the clearest case. A bookmark or a shift script pointing at them does not have to be rewritten.
 
-Conventions across the surface: everything but `/register` and `/login` carries `@jwt_required_custom` (just `flask_jwt_extended`'s `jwt_required()`, re-exported from `app/utils/jwt_utils.py` so the identity casting lives in one place), bodies and replies are JSON, and the identity in the token is the user id as a string, cast back by `get_current_user()`.
+Conventions across the surface: every route is closed unless `PUBLIC_ENDPOINTS` in `app/utils/jwt_utils.py` lists it (`/login`, `/auth/status`, `/auth/setup`, `/experiment/run_active`). That is enforced by one `before_request` hook, `require_session`, not by the per-route `@jwt_required_custom` (still present; it is `flask_jwt_extended`'s `jwt_required()`), so a new route cannot be left open by forgetting a decorator. The hook also checks that the account still exists, is active and has not changed its password since the token was issued, and refuses a *viewer* anything that is not a read: every non-GET, and the few GETs that act (`ACTING_GETS`). Accounts live in their own database in `server/instance/` (bind key `accounts`), not in the working directory's `app.db`; a run therefore records the *name* of who started it. Beyond that, bodies and replies are JSON, and the identity in the token is the user id as a string, cast back by `get_current_user()`.
 
 The status codes and the message strings are part of the contract, not incidental: the frontend decides what to show from them, and `tests/test_routes.py` exists to pin exactly that. A route that changes a 404 into a 400, or rewords a message the UI matches on, will break a page without breaking anything that looks like an API. Several routes also return *why* something did not happen rather than a bare failure — online tuning's `{saved, written, via, reason}` is the pattern to copy, because the browser has to tell the operator whether the change reached the board or only the configuration file.
 
@@ -322,9 +322,9 @@ The web interface has no privileged path into the DAQ. It is one API client amon
 
 **`src/lib/api.ts`** is the single Axios instance, with `NEXT_PUBLIC_API_URL` as its base and two interceptors. The request interceptor attaches the JWT from the auth store. The response interceptor catches a dead session centrally — 401 from flask-jwt-extended for missing or expired, 422 for malformed — clears the token and redirects to the login page with the current path as `next`. Without it, every polling component would start getting 401s and, because most of them swallow errors to survive a brief server hiccup, the page would simply stop updating and look as though the DAQ had died. Calls to `/login` and `/register` are exempt, since a 401 there is the login form's business.
 
-**`src/app/api/server-control/route.ts`** runs in the Next.js process, not the browser, and is how *Start an Experiment* works: it resolves the conda environment's prefix (asking conda rather than trusting `conda run -n luna python`, which on some versions resolves `python` from the inherited PATH), runs `scripts/check_db.sh` against the chosen working directory's `app.db`, creates the default user if there is none, and spawns `server/main.py` with that directory as its cwd and its own pid as `LUNA_LAUNCHER_PID`. Every step has a hard timeout so a hung conda or sqlite call cannot wedge the request, and a graceful exit of the launcher takes the backend with it — a SIGKILL is covered from the other side by the watchdog in section 2.
+**`src/app/api/server-control/route.ts`** runs in the Next.js process, not the browser, and is how *Start an Experiment* works: it resolves the conda environment's prefix (asking conda rather than trusting `conda run -n luna python`, which on some versions resolves `python` from the inherited PATH), runs `scripts/check_db.sh` against the chosen working directory's `app.db`, and spawns `server/main.py` with that directory as its cwd and its own pid as `LUNA_LAUNCHER_PID`. Every step has a hard timeout so a hung conda or sqlite call cannot wedge the request, and a graceful exit of the launcher takes the backend with it — a SIGKILL is covered from the other side by the watchdog in section 2.
 
-Two things in that preflight are worth knowing when a start behaves oddly. It copies migration revisions the repository has and the measurement directory does not, adding only — anything already there wins, so a project whose history diverged keeps it. And it probes the database with plain sqlite3 reads first, skipping both the conda-wrapped `flask db upgrade` and the create-user script when there is nothing to do, because importing the app is the single most expensive step of a start and on a warm boot neither is needed.
+Two things in that preflight are worth knowing when a start behaves oddly. It copies migration revisions the repository has and the measurement directory does not, adding only — anything already there wins, so a project whose history diverged keeps it. And it probes the database with plain sqlite3 reads first, skipping the conda-wrapped `flask db upgrade` when there is nothing to do, because importing the app is the single most expensive step of a start and on a warm boot it is not needed. It creates no account: accounts belong to the installation, and the first one is made on the login page.
 
 **`src/app/api/cache/route.ts`** keeps the state that genuinely belongs to a browser rather than to the DAQ: the visualisation channel selection, the waveform view configuration, the list of recent working directories. The histogram dashboard used to live here too, and section 10 explains why it does not any more.
 

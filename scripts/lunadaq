@@ -18,6 +18,8 @@
 #                     again in the folder it was using
 #   lunadaq status    show what is holding each port
 #   lunadaq logs      follow the frontend's log (Ctrl-C to leave)
+#   lunadaq users …   manage the accounts: list, add <name>, passwd <name>,
+#                     role <name> <role>, deactivate/activate/remove <name>
 #
 # Only processes that look like ours are ever killed: an unrelated program on
 # port 3000 is reported and left alone.
@@ -357,6 +359,14 @@ cmd_backend() {
     cd "$SERVER_DIR" && exec python main.py
 }
 
+# The accounts, from a terminal: the first administrator on a machine without
+# a browser, or a password nobody remembers. Safe while a run is going.
+cmd_users() {
+    require_dir "$SERVER_DIR"
+    activate_env
+    exec python "$SERVER_DIR/scripts/users.py" "$@"
+}
+
 FORCE=0
 for arg in "$@"; do [ "$arg" = "--force" ] && FORCE=1; done
 
@@ -368,13 +378,14 @@ case "${1:-start}" in
     restart) cmd_restart ;;
     status)  cmd_status ;;
     logs)    cmd_logs ;;
+    users)   shift; cmd_users "$@" ;;
     -h|--help|help)
         # The header comment is the help text; print it up to the first line of code.
         awk 'NR>1 && /^#/ { sub(/^# ?/, ""); print; next } NR>1 { exit }' "${BASH_SOURCE[0]}"
         ;;
     *)
         err "Unknown command '${1}'"
-        echo "Usage: lunadaq [start|run|backend|stop|restart|status|logs]" >&2
+        echo "Usage: lunadaq [start|run|backend|stop|restart|status|logs|users]" >&2
         exit 2
         ;;
 esac

@@ -14,6 +14,7 @@ from app.models.run_metadata import RunMetadata  # noqa: E402
 from app.routes.current import _persist_run_charge  # noqa: E402
 from app.services.run_metadata_snapshot import sync_run_metadata_file  # noqa: E402
 from app.utils.jwt_utils import generate_token  # noqa: E402
+from tests import test_account  # noqa: E402
 from config import Config  # noqa: E402
 
 
@@ -125,14 +126,14 @@ class MetadataMutationRouteTests(unittest.TestCase):
         cls.app = create_app(_MemoryConfig)
         with cls.app.app_context():
             db.create_all()
-            cls.token = generate_token(7)
+            cls.token = generate_token(test_account())
         cls.client = cls.app.test_client()
         cls.auth = {"Authorization": f"Bearer {cls.token}"}
 
     @classmethod
     def tearDownClass(cls):
         with cls.app.app_context():
-            db.drop_all()
+            db.drop_all(bind_key=None)
 
     def setUp(self):
         self.run_directory = os.path.join("data", f"run{self.RUN_NUMBER}")

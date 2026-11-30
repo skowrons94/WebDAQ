@@ -76,10 +76,14 @@ by an unrelated program is reported, never killed. Use it when a start fails
 with *address already in use* after a crash. The commands live in
 `scripts/lunadaq`, so fixes arrive with a `git pull`.
 
-You do **not** need to create a database or a user by hand. Click **Start an
+You do **not** need to create a database by hand. Click **Start an
 Experiment**, choose a working directory, and the DAQ server is launched there
-with its database, default user and `conf/`, `calib/`, `data/` folders created
-for you.
+with its database and `conf/`, `calib/`, `data/` folders created for you.
+
+There is no built-in account: the first time, the page asks you to create the
+**administrator**, who adds everyone else under *Settings → Users* as viewer
+(read-only), operator or administrator. From a terminal: `lunadaq users add
+<name>`. See [installation](doc/installation.md#accounts).
 
 ### Without hardware
 
@@ -160,7 +164,7 @@ conda env create -f environment.yml   # or: conda env update -f environment.yml
 conda activate luna
 
 cd server
-flask --app server create-user        # the launcher creates a default user anyway
+python scripts/users.py add <name>    # or create the administrator from the page
 python main.py                        # TEST_FLAG=True for no hardware
 
 cd ../frontend

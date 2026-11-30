@@ -13,9 +13,8 @@ import os
 
 from flask import Blueprint, request, jsonify, Response
 
-from app.models.user import User
 from ..models.run_metadata import RunMetadata
-from ..utils.jwt_utils import jwt_required_custom, get_current_user
+from ..utils.jwt_utils import jwt_required_custom, get_current_user, current_account
 from ..services.elog_client import get_elog_client, ElogError
 from ..services import run_report
 
@@ -26,11 +25,8 @@ elog_client = get_elog_client()
 
 def current_username() -> str:
     """The WebDAQ user making the request, used as the default ELOG author."""
-    try:
-        user = User.query.get(get_current_user())
-        return user.username if user else ''
-    except Exception:
-        return ''
+    user = current_account()
+    return user.username if user else ''
 
 
 @bp.route('/elog/settings', methods=['GET'])

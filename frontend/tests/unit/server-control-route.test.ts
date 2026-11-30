@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest'
 import { GET, POST } from '@/app/api/server-control/route'
 
 // The route handler itself (S2): with the DAQ server up, no token, no stop.
-// fetch is stubbed: /protected answers 401 to anything but "Bearer good".
+// fetch is stubbed: /protected?role=operator answers 200 to "Bearer good", 403
+// to "Bearer viewer" (a good session of an account that only looks), and 401
+// to anything else.
 const stubServer = () => {
   const real = globalThis.fetch
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const auth = (init?.headers as Record<string, string> | undefined)?.Authorization
-    if (url.endsWith('/protected')) return new Response('{}', { status: auth === 'Bearer good' ? 200 : 401 })
+    if (url.endsWith('/protected?role=operator')) {
+      return new Response('{}', { status: auth === 'Bearer good' ? 200 : auth === 'Bearer viewer' ? 403 : 401 })
+    }
     return new Response('{}', { status: 200 })
   }) as typeof fetch
   return () => { globalThis.fetch = real }
@@ -47,6 +51,14 @@ describe('/api/server-control (S2)', () => {
     const restore = stubServer()
     try {
       expect((await POST(post({ action: 'stop' }, 'Bearer stale'))).status).toBe(401)
+    } finally { restore() }
+  })
+  it('refuses a viewer: a session that may only look does not stop the server or read its log', async () => {
+    const restore = stubServer()
+    try {
+      expect((await POST(post({ action: 'stop' }, 'Bearer viewer'))).status).toBe(401)
+      expect((await GET(new Request('http://localhost:3000/api/server-control?logs=1',
+        { headers: { authorization: 'Bearer viewer' } }))).status).toBe(401)
     } finally { restore() }
   })
   it('refuses the log without a token while the server is up, keeps the status public', async () => {

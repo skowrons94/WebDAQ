@@ -2,21 +2,29 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AuthForm } from '@/components/auth-form';
-import { login } from '@/lib/api';
+import { AuthForm, type AuthFormValues } from '@/components/auth-form';
+import { getAuthStatus, login, setupFirstAdmin, type Session } from '@/lib/api';
 import useAuthStore from '@/store/auth-store';
 import { useToast } from '@/components/ui/use-toast';
 import { safeNextPath } from '@/lib/safe-redirect';
 
+/** What the server said, for a refusal it worded for the person at the screen. */
+const said = (error: unknown): string | undefined =>
+    (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+
 export default function LoginPage() {
     const router = useRouter();
     const setToken = useAuthStore((state) => state.setToken);
+    const setDefaultPassword = useAuthStore((state) => state.setDefaultPassword);
     const { toast } = useToast();
     // Where to go after logging in, and whether we arrived here because a
     // session ran out. Read from the URL on the client, so no Suspense boundary
     // is needed around useSearchParams.
     const [next, setNext] = useState('/dashboard');
     const [expired, setExpired] = useState(false);
+    // A new installation has no account: the page then creates the first
+    // administrator instead of asking for a login nobody has.
+    const [setup, setSetup] = useState<{ required: boolean; code: boolean }>({ required: false, code: false });
 
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
@@ -26,25 +34,60 @@ export default function LoginPage() {
         setNext(safeNextPath(params.get('next'), window.location.origin));
     }, []);
 
-    const handleLogin = async (data: { username?: string; password?: string }) => {
-        if (!data.username || !data.password) {
-            toast({
-                title: 'Login failed',
-                description: 'Username and password are required.',
-                variant: 'destructive',
-            });
-            return;
-        }
+    // Asked again every few seconds: the DAQ server is often started from this
+    // very page (the DAQ Server badge), and only then can it answer.
+    useEffect(() => {
+        let stopped = false;
+        const ask = async () => {
+            try {
+                const status = await getAuthStatus();
+                if (!stopped) setSetup({ required: status.setup_required, code: status.setup_code_required });
+            } catch {
+                /* the server is not up (yet): the badge above says so */
+            }
+        };
+        ask();
+        const timer = window.setInterval(ask, 3000);
+        return () => { stopped = true; window.clearInterval(timer); };
+    }, []);
+
+    const enter = (session: Session) => {
+        setToken(session.token);
+        setDefaultPassword(!!session.default_password);
+        // An administrator who has just created the installation's only
+        // account goes on to add the others.
+        router.push(setup.required ? '/settings?view=users' : next);
+    };
+
+    const handleLogin = async (data: AuthFormValues) => {
         try {
             const response = await login(data.username, data.password);
-            setToken(response.data.token);
-            router.push(next);
+            enter(response.data as Session);
         } catch (error) {
             // Only the message: the error object carries the request, password included.
             console.error('Login error:', (error as Error)?.message ?? 'unknown error');
+            const status = (error as { response?: { status?: number } })?.response?.status;
             toast({
                 title: 'Login failed',
-                description: 'Please check your credentials and try again.',
+                description: status === 429 ? said(error)
+                    : status ? 'Please check your credentials and try again.'
+                    : 'The DAQ server does not answer. Start it with the DAQ Server button above.',
+                variant: 'destructive',
+            });
+        }
+    };
+
+    const handleSetup = async (data: AuthFormValues) => {
+        try {
+            enter(await setupFirstAdmin(data.username, data.password, data.setupCode || undefined));
+        } catch (error) {
+            console.error('Setup error:', (error as Error)?.message ?? 'unknown error');
+            const status = (error as { response?: { status?: number } })?.response?.status;
+            // 409: someone else created it in the meantime — this is a login page again.
+            if (status === 409) setSetup({ required: false, code: false });
+            toast({
+                title: 'The administrator was not created',
+                description: said(error) ?? 'The DAQ server does not answer. Start it with the DAQ Server button above.',
                 variant: 'destructive',
             });
         }
@@ -56,14 +99,25 @@ export default function LoginPage() {
                 <p className="mb-1 text-center text-sm font-semibold text-primary">
                     LUNADAQ
                 </p>
-                <h1 className="mb-6 text-center text-2xl font-bold">Log in</h1>
-                {expired && (
+                <h1 className="mb-6 text-center text-2xl font-bold">
+                    {setup.required ? 'Create the administrator' : 'Log in'}
+                </h1>
+                {setup.required && (
+                    <p className="mb-4 rounded-md border bg-muted/30 p-3 text-sm">
+                        This installation has no account yet. The one you create here is its
+                        administrator: it can do everything, and adds the accounts of everyone
+                        else under Settings → Users.
+                    </p>
+                )}
+                {expired && !setup.required && (
                     <p className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-center text-sm">
                         Your session ended — log in again to carry on. The run is not
                         affected: the DAQ server keeps taking data with nobody logged in.
                     </p>
                 )}
-                <AuthForm onSubmit={handleLogin} type="login" />
+                {setup.required
+                    ? <AuthForm key="setup" onSubmit={handleSetup} type="setup" askSetupCode={setup.code} />
+                    : <AuthForm key="login" onSubmit={handleLogin} type="login" />}
             </div>
         </main>
     );

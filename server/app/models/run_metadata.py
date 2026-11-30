@@ -16,7 +16,13 @@ class RunMetadata(db.Model):
     probe_voltage = db.Column(db.Float)
     run_type = db.Column(db.String(64))
     flag = db.Column(db.String(32), default='unknown')  # 'good', 'unknown', 'bad'
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
+    # Who started the run. The name is what is shown and what lasts: accounts
+    # belong to the installation, not to this database, and can be renamed
+    # away or removed while the run record stays. user_id is the account's id
+    # in the accounts database (for runs taken before accounts moved there: in
+    # this database's own, now unused, user table — see accounts.run_username).
+    user_id = db.Column(db.Integer)
+    username = db.Column(db.String(64))
 
     # ── Acquisition provenance (FAIR) ────────────────────────────────────────
     # JSON snapshots captured at run start, so a dataset stays interpretable and
@@ -26,8 +32,6 @@ class RunMetadata(db.Model):
     board_info = db.Column(db.Text)         # list of per-board dicts (see CaenAcquisition.board_info_all)
     software_versions = db.Column(db.Text)  # dict: WebDAQ / caendaq / python / platform
     sync_mode = db.Column(db.String(32))    # 'daisy-chain' or 'independent'
-
-    user = db.relationship('User', backref=db.backref('runs', lazy='dynamic'))
 
     # ── JSON helpers ─────────────────────────────────────────────────────────
     # The columns hold JSON text; these keep the (de)serialisation in one place

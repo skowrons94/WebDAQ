@@ -82,7 +82,7 @@ def run_detail(run_number):
     detail.update({
         'probe_voltage': run.probe_voltage,
         'user_id': run.user_id,
-        'username': _username(run.user_id),
+        'username': _username(run),
         # Captured at run start from the CAEN API — model, serial, firmware and
         # the acquisition registers each board actually ran with.
         'board_info': run.get_board_info(),
