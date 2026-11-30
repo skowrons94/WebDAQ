@@ -138,6 +138,7 @@ Two more things may be present without being tracked: `manuals/`, which holds th
 | `data/run<N>/` | The run: `.caendat` files, the board configurations, `current.txt`, `stats.csv`, `roi.json`, `metadata.json`. |
 | `cache/daq-server.pid` | The backend's pid, so `scripts/kill-server.sh` and the single-instance guard can find it. |
 | `app.db` | Run metadata and users. |
+| `metrics.db` (and `metrics.db-wal`, `-shm` while the server runs) | The built-in store of rates and trends, when the experiment does not use a Graphite server. See [Rates and trends](metrics.md). |
 
 Nothing in this list needs to be created by hand; the server writes a default on first use and keeps an unreadable `conf/settings.json` aside rather than replacing it.
 

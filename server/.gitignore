@@ -40,6 +40,11 @@ next-env.d.ts
 
 # database
 app.db
+# The built-in store of rates and trends of an experiment run from here.
+metrics.db
+metrics.db-wal
+metrics.db-shm
+metrics.db.damaged-*
 # Runtime / per-setup state, never committed: the board list and register
 # dumps, the picoammeter and Graphite settings, the ELOG and Telegram
 # credentials, the calibrations and the data itself. All of it is written with

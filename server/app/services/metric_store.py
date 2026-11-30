@@ -29,10 +29,18 @@ the disk. A minute of lost points costs nothing; a stalled acquisition loop
 does. The queue is bounded, so a flood is dropped and counted, not buffered
 without end.
 
+A batch is written every few seconds, not every second, and the averages
+once a minute. Every metric's newest value lies on a page of its own, so each
+transaction rewrites about one 4 kB page per metric whatever it adds: at 100
+metrics a transaction a second would put some 35 GB a day through the disk to
+store 0.2 GB. Reading does not wait for that: a query also sees the points
+that are still in the queue (``_waiting``), so the latest value is the latest
+one sent.
+
 What keeps it safe:
 
 * WAL with ``synchronous=NORMAL``: a crash or a power cut can lose the last
-  second or two, never the file. Every batch is one transaction.
+  few seconds, never the file. Every batch is one transaction.
 * a second process (a backup from a terminal, a second server started by
   mistake) waits for the lock instead of failing; a writer that cannot get it
   keeps its batch and tries again.
@@ -64,7 +72,7 @@ TIERS = (('raw', 1), ('m1', 60), ('m10', 600))
 
 # Full resolution for a few days (what a shift looks back at), minutes for a
 # season, ten minutes for the life of the experiment. At 100 metrics written
-# every second this levels off near 250 MB + 110 MB + 20 MB per year kept
+# every second each of the three levels off near 0.7, 0.35 and 0.7 GB
 # (measured: see doc/metrics.md).
 DEFAULT_RETENTION_DAYS = {'raw_days': 3, 'minute_days': 90, 'ten_minute_days': 1825}
 RETENTION_LIMITS = {'raw_days': (1, 366), 'minute_days': (2, 3660), 'ten_minute_days': (3, 36600)}
@@ -77,8 +85,14 @@ MAX_NAME_LENGTH = 255
 # Clocks of two computers differ by seconds; a point from next week is a bug.
 MAX_FUTURE_S = 300
 
-FLUSH_INTERVAL_S = 0.5
-ROLLUP_INTERVAL_S = 10.0
+# How often the queue is written, and the averages brought up to date. What
+# a crash can lose is one interval of points (they are re-averaged from what
+# was written). See the top of the file for why not more often.
+FLUSH_INTERVAL_S = 5.0
+ROLLUP_INTERVAL_S = 60.0
+# Reading looks through what is queued. Past this many points (a backlog, a
+# flood) it does not: the answer then lags by what is waiting.
+MAX_OVERLAY = 50_000
 PRUNE_INTERVAL_S = 3600.0
 BUSY_TIMEOUT_S = 10.0
 
@@ -377,6 +391,7 @@ class MetricStore:
         self._lock = threading.Lock()              # the queue and the counters
         self._cv = threading.Condition(self._lock)
         self._queue: List[Tuple[str, int, float]] = []
+        self._writing: List[Tuple[str, int, float]] = []   # taken by the writer, not yet committed
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -471,6 +486,11 @@ class MetricStore:
                 self._wake.set()
         return len(accepted)
 
+    def pending(self) -> int:
+        """How many points are waiting to be written."""
+        with self._lock:
+            return len(self._queue) + len(self._writing)
+
     def flush(self, timeout: float = 15.0) -> bool:
         """
         Wait until everything queued so far is on disk and averaged into the
@@ -525,13 +545,18 @@ class MetricStore:
             self._wake.clear()
             stopping = self._stop.is_set()
             with self._lock:
+                # Still readable (_waiting) until it is committed.
                 batch, self._queue = self._queue, []
+                self._writing = batch
                 requested = self._flush_requested
             ok = True
+            unwritten = batch
             try:
                 conn = self._writer_connection()
                 if batch:
                     self._write(conn, batch)
+                # On disk: a failure below is not a reason to write it again.
+                unwritten = []
                 now = self.clock()
                 wall = time.monotonic()
                 if (requested > self._flush_done or stopping
@@ -544,10 +569,11 @@ class MetricStore:
                 backoff = 0.0
             except Exception as e:
                 ok = False
-                self._write_failed(e, batch)
+                self._write_failed(e, unwritten)
                 backoff = min(5.0, backoff + 0.5)
             if ok:
                 with self._cv:
+                    self._writing = []
                     self._flush_done = max(self._flush_done, requested)
                     self._cv.notify_all()
             if stopping:
@@ -560,14 +586,16 @@ class MetricStore:
             self.counters['write_errors'] += 1
             first = self.last_error != message
             self.last_error = message
-            # Kept for the next try, oldest first, as far as there is room.
+            # Kept for the next try, ahead of what has arrived since; where
+            # there is no room for all of it, the newest of it.
             room = self.max_queue - len(self._queue)
             if len(batch) > room:
                 self.counters['dropped_overflow'] += len(batch) - max(0, room)
                 batch = batch[len(batch) - max(0, room):]
             self._queue[:0] = batch
+            self._writing = []
         if first:
-            # Once per kind of failure: this loop runs twice a second.
+            # Once per kind of failure, not once per try.
             logger.error(f'The built-in metric store could not write to {self.path}: {message}. '
                          f'It keeps trying; the acquisition is not affected.')
         try:
@@ -835,16 +863,29 @@ class MetricStore:
             return
         raise MetricStoreError(f'{self.path} cannot be read: {error}') from error
 
+    def _waiting(self) -> List[Tuple[str, int, float]]:
+        """
+        The points taken but not yet on disk, oldest first, for a query to
+        look through. To be asked for BEFORE the file is read: a point is
+        then in one of the two (or in both, which is the same value twice).
+        """
+        with self._lock:
+            if len(self._writing) + len(self._queue) > MAX_OVERLAY:
+                return []
+            return self._writing + self._queue
+
     def names(self) -> List[str]:
+        waiting = {name for name, _stamp, _value in self._waiting()}
         conn = self._reader()
         if conn is None:
-            return []
+            return sorted(waiting)
         try:
             with closing(conn):
-                return [row[0] for row in conn.execute('SELECT name FROM metric ORDER BY name')]
+                stored = {row[0] for row in conn.execute('SELECT name FROM metric')}
         except sqlite3.Error as e:
             self._read_failed(e)
-            return []
+            stored = set()
+        return sorted(stored | waiting)
 
     def find(self, query: str) -> List[Dict[str, Any]]:
         return find_nodes(self.names(), query)
@@ -894,26 +935,41 @@ class MetricStore:
             end += step
         count = (end - start) // step
 
-        conn = self._reader()
-        if conn is None:
-            return {}
+        # What is queued first, the file second (see _waiting). Only the
+        # full-resolution level is looked through: an average that is a few
+        # seconds behind is still the average.
+        waiting: Dict[str, List[Tuple[int, float]]] = {}
+        if step == 1:
+            wanted = set(names)
+            for name, stamp, value in self._waiting():
+                if name in wanted and start <= stamp < end:
+                    waiting.setdefault(name, []).append((stamp, value))
+
         out: Dict[str, Tuple[int, int, int, List[Optional[float]]]] = {}
+        conn = self._reader()
         try:
-            with closing(conn):
-                for name in names:
-                    row = conn.execute('SELECT id FROM metric WHERE name=?', (name,)).fetchone()
-                    if row is None:
-                        continue
-                    values: List[Optional[float]] = [None] * count
-                    for stamp, value in conn.execute(
-                            f'SELECT t, v FROM {table} WHERE m=? AND t>=? AND t<?', (row[0], start, end)):
-                        offset = stamp - start
-                        if offset % step == 0:
-                            values[offset // step] = value
-                    out[name] = (start, end, step, values)
+            if conn is not None:
+                with closing(conn):
+                    for name in names:
+                        row = conn.execute('SELECT id FROM metric WHERE name=?', (name,)).fetchone()
+                        if row is None:
+                            continue
+                        values: List[Optional[float]] = [None] * count
+                        for stamp, value in conn.execute(
+                                f'SELECT t, v FROM {table} WHERE m=? AND t>=? AND t<?', (row[0], start, end)):
+                            offset = stamp - start
+                            if offset % step == 0:
+                                values[offset // step] = value
+                        out[name] = (start, end, step, values)
         except sqlite3.Error as e:
             self._read_failed(e)
-            return {}
+            out = {}
+        for name, points in waiting.items():
+            if name not in out:
+                out[name] = (start, end, step, [None] * count)
+            values = out[name][3]
+            for stamp, value in points:
+                values[stamp - start] = value
         return out
 
     def render(self, targets: Sequence[str], from_time: Any, until_time: Any = 'now',
@@ -947,20 +1003,24 @@ class MetricStore:
 
     def last(self, name: str) -> Optional[Tuple[int, float]]:
         """The newest point of a metric at full resolution, as (timestamp, value)."""
+        newest: Optional[Tuple[int, float]] = None
+        for queued, stamp, value in self._waiting():
+            if queued == name and (newest is None or stamp >= newest[0]):
+                newest = (stamp, value)
         conn = self._reader()
         if conn is None:
-            return None
+            return newest
         try:
             with closing(conn):
                 row = conn.execute('SELECT id FROM metric WHERE name=?', (name,)).fetchone()
-                if row is None:
-                    return None
-                point = conn.execute('SELECT t, v FROM raw WHERE m=? ORDER BY t DESC LIMIT 1',
-                                     (row[0],)).fetchone()
-                return (int(point[0]), float(point[1])) if point else None
+                point = None if row is None else conn.execute(
+                    'SELECT t, v FROM raw WHERE m=? ORDER BY t DESC LIMIT 1', (row[0],)).fetchone()
         except sqlite3.Error as e:
             self._read_failed(e)
-            return None
+            point = None
+        if point is not None and (newest is None or point[0] > newest[0]):
+            newest = (int(point[0]), float(point[1]))
+        return newest
 
     def readable(self) -> bool:
         """Whether a query would be answered (an empty store is)."""
@@ -984,15 +1044,9 @@ class MetricStore:
                 size += os.path.getsize(self.path + suffix)
             except OSError:
                 pass
-        metrics = None
         try:
-            conn = self._reader()
-            if conn is not None:
-                with closing(conn):
-                    metrics = conn.execute('SELECT count(*) FROM metric').fetchone()[0]
-            else:
-                metrics = 0
-        except (sqlite3.Error, MetricStoreError):
+            metrics: Optional[int] = len(self.names())
+        except MetricStoreError:
             metrics = None
         with self._lock:
             counters = dict(self.counters)

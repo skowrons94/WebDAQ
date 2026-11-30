@@ -92,8 +92,8 @@ describe('how long the built-in store keeps what', () => {
   it('estimates the size from what is kept', () => {
     // 100 metrics a second: 3 days of seconds dominate.
     const bytes = estimateStoreBytes(DEFAULT_RETENTION, 100)
-    expect(bytes).toBe(100 * (3 * 86400 + 90 * 1440 + 1825 * 144) * 21)
-    expect(formatBytes(bytes)).toBe('1.29 GB')
+    expect(bytes).toBe(100 * (3 * 86400 + 90 * 1440 + 1825 * 144) * 27)
+    expect(formatBytes(bytes)).toBe('1.64 GB')
     expect(estimateStoreBytes({ raw_days: 1, minute_days: 30, ten_minute_days: 365 }, 100))
       .toBeLessThan(estimateStoreBytes(DEFAULT_RETENTION, 100))
     expect([formatBytes(0), formatBytes(2048), formatBytes(5 * 1024 * 1024), formatBytes(-1)])

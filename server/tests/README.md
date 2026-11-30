@@ -30,6 +30,10 @@ directory it is started from.
 | `test_stats_file.py` | Metric names/units in `conf/stats.json`, and the CSV a run writes |
 | `test_charge_accumulation.py` | Run charge integrates only during a run; total always |
 | `test_graphite_client.py` | Both `/metrics/find` response shapes, and what counts as "reachable" |
+| `test_metric_store.py` | The built-in store of rates and trends: reading back, averages and retention, several threads and a second process writing, floods, a killed process, a damaged file |
+| `test_carbon_listener.py` | The port that takes Graphite lines: malformed lines, a line without end, a flood, a port that is taken |
+| `test_metric_backends.py` | The same query from the built-in store and from Graphite (answers recorded with whisper, `tests/data/graphite_render/`); which of the two an experiment uses |
+| `test_metric_routes.py` | Every stats and monitoring route with no back-end reachable (no 500), the settings, values sent over HTTP |
 | `test_elog_client.py` | Settings persistence, password masking, attachment host guard |
 | `test_routes.py` | HTTP status codes and messages the frontend relies on |
 | `test_sis3316_routes.py` | An SIS3316 (simulated) end to end: add, settings and their refusals, a run with rates, spectra and an HDF5 file |

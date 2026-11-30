@@ -16,6 +16,7 @@ server/data
 server/cache
 server/instance
 server/app.db
+server/metrics.db*
 server/native/*/build
 doc/_build
 manual

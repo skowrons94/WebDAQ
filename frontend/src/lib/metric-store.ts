@@ -111,10 +111,11 @@ export function daysText(days: number): string {
 
 /**
  * Roughly how large metrics.db becomes once every level is full, for a number
- * of metrics each written once a second. From the bytes one stored point
- * takes, measured on the server (doc/metrics.md): about 21 per point.
+ * of metrics each written once a second. From the bytes one stored value
+ * takes, measured on the server (doc/metrics.md): 27 when it has decimals,
+ * fewer for whole numbers. The larger figure, so the estimate is an upper one.
  */
-export function estimateStoreBytes(retention: Retention, metrics: number, bytesPerPoint = 21): number {
+export function estimateStoreBytes(retention: Retention, metrics: number, bytesPerPoint = 27): number {
   const points = metrics * (retention.raw_days * 86400 + retention.minute_days * 1440 + retention.ten_minute_days * 144)
   return Math.round(points * bytesPerPoint)
 }

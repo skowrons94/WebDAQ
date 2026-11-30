@@ -33,8 +33,8 @@ from any version convert with the same
 | **Watching** | Per-board readout counters, alerts on board failure, a board that stops producing data, beam current or any Graphite value — to Telegram or Zulip — with a history of what happened and the recovery next to it. |
 
 **Stack** — Flask + SQLAlchemy on the server, React/Next.js in the browser,
-CaenDAQ (C++/pybind11) for acquisition, ROOT for histograms, Graphite and
-Grafana for monitoring.
+CaenDAQ (C++/pybind11) for acquisition, ROOT for histograms; rates and trends
+kept by WebDAQ itself, or on a Graphite server (with Grafana) where there is one.
 
 ---
 
@@ -144,6 +144,7 @@ network.
 | [CAEN digitizers](doc/caen-settings.md) | Scanning and adding boards, trigger and trapezoid settings, PSD gates, worked examples for HPGe and scintillators, multi-board synchronisation, online tuning. |
 | [Spectra and ROIs](doc/histograms-and-rois.md) | The histogram dashboard, regions of interest, and the per-run `roi.json`. |
 | [Beam current and charge](doc/current-and-charge.md) | TetrAMM, RBD 9103 and monitored-metric settings, and what the two accumulated charges mean. |
+| [Rates and trends](doc/metrics.md) | Keeping rates and monitored values without a Graphite server: the built-in store, sending your own values, sizes and speed. |
 | [Monitoring and alerts](doc/monitoring-and-alerts.md) | What Graphite and Grafana each do, the Stats page, `stats.csv`, run-linked alerts, Telegram and Zulip, Board Health, the alert history and recovery. |
 | [ELOG](doc/elog.md) | Reading and writing the collaboration logbook from run control. |
 | [Installation](doc/installation.md) | Getting it onto a machine, and starting it in a tmux session. |

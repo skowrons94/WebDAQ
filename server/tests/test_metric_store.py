@@ -140,6 +140,69 @@ class WritingAndReading(StoreTestCase):
             self.store.fetch('lab.rate', NOW, NOW - 60)
 
 
+class BeforeItIsOnDisk(StoreTestCase):
+    """The store writes every few seconds, to spare the disk; a query must
+    not wait for that."""
+
+    def setUp(self):
+        super().setUp()
+        self.slow = self.open(flush_interval_s=3600)     # would not write for an hour
+        # Held back for good, as a slow disk would: nothing below is on disk.
+        self.gate = threading.Event()
+        real_write = self.slow._write
+        self.slow._write = lambda conn, batch: (self.gate.wait(30), real_write(conn, batch))[1]
+
+    def tearDown(self):
+        self.gate.set()
+        super().tearDown()
+
+    def test_a_value_is_read_the_moment_it_is_sent(self):
+        self.slow.add_many([('lab.rate', 1.0, NOW - 2), ('lab.rate', 2.0, NOW - 1), ('lab.other', 9.0, NOW)])
+        self.assertEqual(self.slow.last('lab.rate'), (NOW - 1, 2.0))
+        self.assertEqual(self.slow.fetch('lab.rate', NOW - 3, NOW)[3], [1.0, 2.0, None])
+        self.assertEqual(self.slow.names(), ['lab.other', 'lab.rate'])
+        self.assertEqual([n['path'] for n in self.slow.find('lab.*')], ['lab.other', 'lab.rate'])
+        self.assertEqual(self.slow.render(['lab.*'], NOW - 3, NOW)[0]['datapoints'][-1], [9.0, NOW])
+        self.assertEqual(self.slow.info()['metrics'], 2)
+        self.assertEqual(self.rows_or_none(), None)
+
+    def rows_or_none(self):
+        try:
+            return self.rows('raw') or None
+        except sqlite3.OperationalError:
+            return None
+
+    def test_what_is_queued_is_laid_over_what_is_written(self):
+        self.store.add_many([('lab.rate', 1.0, NOW - 5), ('lab.rate', 2.0, NOW - 4)])
+        self.assertTrue(self.store.flush())
+        # Newer points, and a correction of one that is on disk, still queued.
+        self.slow.add_many([('lab.rate', 3.0, NOW - 3), ('lab.rate', 20.0, NOW - 4), ('lab.rate', 21.0, NOW - 4)])
+        self.assertEqual(self.slow.fetch('lab.rate', NOW - 6, NOW - 2)[3], [1.0, 21.0, 3.0, None])
+        self.assertEqual(self.slow.last('lab.rate'), (NOW - 3, 3.0))
+        # While it is being written (taken from the queue, not yet committed) too.
+        self.slow._wake.set()
+        deadline = time.monotonic() + 5
+        while not self.slow._writing and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(len(self.slow._writing), 3)
+        self.assertEqual(self.slow.fetch('lab.rate', NOW - 6, NOW - 2)[3], [1.0, 21.0, 3.0, None])
+        # And once it is written, the same answer from the file alone.
+        self.gate.set()
+        self.assertTrue(self.slow.flush())
+        self.assertEqual(self.slow._writing, [])
+        self.assertEqual(self.slow.fetch('lab.rate', NOW - 6, NOW - 2)[3], [1.0, 21.0, 3.0, None])
+
+    def test_a_backlog_is_not_searched_on_every_query(self):
+        saved, metric_store.MAX_OVERLAY = metric_store.MAX_OVERLAY, 100
+        try:
+            self.slow.add_many([('lab.rate', float(i), NOW - 500 + i) for i in range(101)])
+            self.assertIsNone(self.slow.last('lab.rate'))
+            self.assertEqual(self.slow.names(), [])
+        finally:
+            metric_store.MAX_OVERLAY = saved
+        self.assertEqual(self.slow.last('lab.rate'), (NOW - 400, 100.0))
+
+
 class TheTree(StoreTestCase):
     NAMES = ['ancillary.rates.bo_0.writeRate', 'ancillary.rates.bo_0.ch_0.totalRate',
              'ancillary.rates.bo_0.ch_1.totalRate', 'ancillary.rates.bo_0.ch_1.pileRate',

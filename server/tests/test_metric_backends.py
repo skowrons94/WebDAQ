@@ -324,9 +324,11 @@ class EverythingGoesThroughIt(InAnExperiment):
         self.configure(metric_backend='builtin')
         host, port = monitoring.carbon_target()
         self.assertEqual(host, metrics.BUILTIN_HOST)
+        pusher = CarbonPusher('tetramm')
         with mock.patch('socket.create_connection', side_effect=AssertionError('no socket')):
-            self.assertTrue(CarbonPusher('tetramm').send(
+            self.assertTrue(pusher.send(
                 host, port, [('tetram.ch0', 1.25e-6), ('tetram.ch1', -3.0)], self.now - 1))
+        self.assertEqual((pusher.state()['target'], pusher.state()['available']), ('the built-in store', True))
         self.store.flush()
         self.assertEqual(self.store.last('tetram.ch0'), (int(self.now - 1), 1.25e-6))
         self.assertEqual(self.store.last('tetram.ch1'), (int(self.now - 1), -3.0))

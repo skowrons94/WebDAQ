@@ -42,6 +42,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--metrics', type=int, default=100)
     parser.add_argument('--hours', type=float, default=24.0)
+    parser.add_argument('--values', choices=('fractions', 'whole'), default='fractions',
+                        help="'fractions' (default): every value has decimals, which is the largest a "
+                             "value gets on disk; 'whole': whole numbers, as counts are, which SQLite "
+                             'stores in fewer bytes')
     parser.add_argument('--keep', action='store_true', help='leave the scratch directory in place')
     args = parser.parse_args()
 
@@ -61,15 +65,15 @@ def main() -> int:
 
     store = MetricStore(path, max_queue=2_000_000)
     try:
-        # Values as a run has them: counting rates that move, and many zeros.
+        fraction = 0.137 if args.values == 'fractions' else 0.0
         started = time.perf_counter()
         queued = 0
         for second in range(seconds):
             stamp = start + second + 1
-            batch = [(name, (1000.0 + (second * 7 + i * 13) % 500 + 0.25 * (i % 4)) if i % 4 == 0 else float((second + i) % 3 == 0),
-                      stamp) for i, name in enumerate(names)]
+            batch = [(name, 1000.0 + (second * 7 + i * 13) % 500 + fraction * (1 + i % 5), stamp)
+                     for i, name in enumerate(names)]
             queued += store.add_many(batch)
-            if store.info()['pending'] > 1_500_000:
+            if store.pending() > 1_500_000:
                 store.flush(600)
         assert store.flush(600)
         elapsed = time.perf_counter() - started
@@ -100,9 +104,14 @@ def main() -> int:
         all_day, _ = timed(lambda: store.render(names, start, now, max_points=1000), repeat=1)
         print(f'every metric over the whole period, thinned to 1000 points each: {all_day:.1f} s')
 
+        # What the hourly clean-up costs at its worst: a retention shortened
+        # so that half of everything written is suddenly too old.
+        store.set_retention_seconds(seconds // 2, 90 * 86400, 1825 * 86400)
         started = time.perf_counter()
         store.maintain(prune=True)
-        print(f'the hourly removal of what is too old (nothing is, here): {time.perf_counter() - started:.2f} s')
+        print(f'removing the older half of the full-resolution values ({total // 2:,}): '
+              f'{time.perf_counter() - started:.1f} s, in the background; the file is then '
+              f'{size_of(path) / 1024 / 1024:.1f} MB')
     finally:
         store.close()
 

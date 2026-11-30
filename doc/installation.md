@@ -170,6 +170,12 @@ mistake does not cost the logbook of a campaign.
 - `manifest.json`: when it was made, by which WebDAQ version, for which
   experiment, what is in it, and a SHA-256 of every file.
 
+**The trends are saved only when asked for.** `metrics.db`, the built-in store
+of rates and monitored values, is large and changes every second, and what a
+run needs of it is already in the run's `stats.csv` and `current.txt`. Tick
+"Include trends" (or `--with-trends`) for an archive that holds it too; see
+[Rates and trends](metrics.md).
+
 **What is NOT saved: the raw data.** The data files of the runs (`.caendat`,
 `.h5`, `.root`) are never in an archive — they are thousands of times larger
 than everything else together. Copy them with whatever the laboratory uses
@@ -187,6 +193,7 @@ removed. From a terminal, in the working directory (safe during a run):
 ```bash
 lunadaq backup create                        # or: python scripts/standalone.py backup create
 lunadaq backup create --without-credentials  # without the logbook/Grafana/Telegram/Zulip settings
+lunadaq backup create --with-trends          # with metrics.db (the Stats page's history; can be large)
 lunadaq backup list
 ```
 

@@ -29,6 +29,7 @@ machine to a written logbook entry.
 | [CAEN digitizers](caen-settings.md) | Scanning and adding boards, thresholds and trapezoid settings, PSD gates, multi-board synchronisation, online tuning. |
 | [Spectra and ROIs](histograms-and-rois.md) | The histogram dashboard, regions of interest, and the per-run `roi.json`. |
 | [Beam current and charge](current-and-charge.md) | TetrAMM, RBD 9103, a monitored Graphite value, and what the two accumulated charges mean. |
+| [Rates and trends](metrics.md) | Where rates and monitored values are kept — by WebDAQ itself, with nothing to install, or on a Graphite server — and how to send your own. |
 | [Monitoring and alerts](monitoring-and-alerts.md) | Graphite, Grafana, the Stats page, `stats.csv`, run-linked alerts, Telegram and Zulip, Board Health, the alert history and recovery. |
 | [ELOG](elog.md) | Reading and writing the collaboration logbook from run control. |
 | [Run data and conversion](run-data.md) | What a run leaves on disk, how to convert it to ROOT, and how to check a run that was interrupted. |
@@ -46,8 +47,8 @@ machine to a written logbook entry.
   recorded into each run
 - **Beam current and accumulated charge** from a picoammeter or from a monitored
   accelerator value
-- **Rates and slow control** archived to Graphite, with Grafana alert rules tied
-  to the run
+- **Rates and slow control** kept by WebDAQ itself or archived to Graphite, with
+  Grafana alert rules tied to the run where there is a Grafana
 - **Per-board readout counters** on the Board Health tab: blocks read, events
   decoded, blocks dropped, read errors, for the run in progress
 - **Alerts you configure** — a board failure, a board that stops producing data,

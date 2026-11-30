@@ -122,6 +122,10 @@ class CarbonPusher:
             return False
 
         if host == BUILTIN_HOST:
+            with self._lock:
+                # So that the status says where the points go, not "unset".
+                self._target = (BUILTIN_HOST, int(port))
+                self._failures, self._open_until, self._last_error = 0, None, None
             try:
                 from ..services import metrics as _metrics
                 return _metrics.write_builtin(points) > 0
@@ -204,6 +208,8 @@ class CarbonPusher:
                 f"charge integration are unaffected.")
 
     def _fmt_target(self) -> str:
+        if self._target is not None and self._target[0] == BUILTIN_HOST:
+            return "the built-in store"
         return "unset" if self._target is None else f"{self._target[0]}:{self._target[1]}"
 
     def reset(self) -> None:
