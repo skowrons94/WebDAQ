@@ -117,12 +117,22 @@ def _webdaq_version() -> str:
     Recorded in run metadata so a dataset can be traced back to the exact code."""
     import subprocess
     repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    # An installation that is not a git checkout (a container, an unpacked
+    # release) is told its version when it is built.
+    given = (os.environ.get("WEBDAQ_VERSION") or "").strip()
+    if given and given != "unknown":
+        return given
     try:
         out = subprocess.run(["git", "-C", repo, "describe", "--always", "--dirty", "--tags"],
                              capture_output=True, text=True, timeout=5)
         if out.returncode == 0 and out.stdout.strip():
             return out.stdout.strip()
     except Exception:
+        pass
+    try:
+        with open(os.path.join(repo, "VERSION"), encoding="utf-8") as f:
+            return f.read().strip() or "unknown"
+    except OSError:
         pass
     return "unknown"
 

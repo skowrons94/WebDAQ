@@ -322,7 +322,8 @@ configure_and_build_frontend() {
     ok "Set NEXT_PUBLIC_API_URL=$api_url"
 
     info "Installing npm dependencies…"
-    ( cd "$FRONTEND_DIR" && npm install )
+    # npm ci: exactly the versions in package-lock.json, as everywhere else.
+    ( cd "$FRONTEND_DIR" && { [ -f package-lock.json ] && npm ci || npm install; } )
     info "Building the frontend (npm run build)…"
     ( cd "$FRONTEND_DIR" && npm run build )
     ok "Frontend built"

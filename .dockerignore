@@ -1,0 +1,23 @@
+# Nothing of one computer's state goes into an image.
+.git
+**/node_modules
+frontend/.next
+frontend/out
+frontend/cache
+**/__pycache__
+**/*.pyc
+.pytest_cache
+conf
+calib
+data
+server/conf
+server/calib
+server/data
+server/cache
+server/instance
+server/app.db
+server/native/*/build
+doc/_build
+manual
+manuals
+imgs

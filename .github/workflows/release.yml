@@ -1,0 +1,37 @@
+name: release
+
+# For a version tag (v6.0, v6.1-rc1 …): build the pages and attach them to the
+# release, so that an installation does not need Node.js — unpack
+# webdaq-pages-<tag>.zip into frontend/out/ and the DAQ server serves them.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build the pages
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:static
+      - name: Pack them, with the version they were built from
+        run: |
+          echo "${GITHUB_REF_NAME}" > frontend/out/VERSION
+          (cd frontend/out && zip -q -r "../../webdaq-pages-${GITHUB_REF_NAME}.zip" .)
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 \
+            || gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --generate-notes
+          gh release upload "${GITHUB_REF_NAME}" "webdaq-pages-${GITHUB_REF_NAME}.zip" --clobber

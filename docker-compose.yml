@@ -1,0 +1,28 @@
+# WebDAQ as one container (see Dockerfile for what the image is and is not for).
+#
+#   git submodule update --init server/native/caendaq server/native/sis3316daq
+#   docker compose up --build -d
+#   docker compose logs webdaq        # a new installation prints its setup code here
+#
+# then open http://localhost:5001 and create the administrator.
+services:
+  webdaq:
+    build:
+      context: .
+      args:
+        WEBDAQ_VERSION: ${WEBDAQ_VERSION:-unknown}
+    image: webdaq
+    # Simulated boards and current module. Remove it to talk to real
+    # instruments on the network.
+    command: ["--test"]
+    ports:
+      - "5001:5001"
+    volumes:
+      # The experiment: its settings, its run database and its data.
+      - ./experiment:/experiment
+      # The installation: accounts, session key, name, modules, template.
+      - webdaq-home:/var/lib/webdaq
+    restart: unless-stopped
+
+volumes:
+  webdaq-home:

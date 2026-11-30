@@ -1,0 +1,61 @@
+# WebDAQ as one container: the DAQ server, serving its own pages.
+#
+#   git submodule update --init server/native/caendaq server/native/sis3316daq
+#   docker build -t webdaq --build-arg WEBDAQ_VERSION="$(git describe --always --tags)" .
+#   docker run -p 5001:5001 -v webdaq-home:/var/lib/webdaq -v "$PWD/experiment:/experiment" webdaq --test
+#
+# What this image is for: trying WebDAQ, simulated set-ups, and instruments
+# reached over the network (Struck SIS3316, a TetrAMM, a monitored Graphite
+# value). It is built without CAEN's libraries, which cannot be redistributed,
+# so CAEN boards are simulated only; and without ROOT, so runs are not
+# converted to ROOT files here. A DAQ computer with CAEN boards on USB or
+# optical link is installed with install.sh instead (doc/installation.md).
+
+# ── The pages ────────────────────────────────────────────────────────────────
+FROM node:20-slim AS pages
+WORKDIR /src/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build:static
+
+# ── The native modules, as wheels (the compilers stay in this stage) ─────────
+FROM python:3.12-slim AS wheels
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential cmake git \
+ && rm -rf /var/lib/apt/lists/*
+COPY server/native/ /src/native/
+RUN pip wheel --no-cache-dir --no-deps -w /wheels /src/native/caendaq /src/native/sis3316daq
+
+# ── The server ───────────────────────────────────────────────────────────────
+FROM python:3.12-slim
+ARG WEBDAQ_VERSION=unknown
+ENV WEBDAQ_VERSION=${WEBDAQ_VERSION} \
+    # The accounts and the session key: keep this on a volume.
+    WEBDAQ_HOME=/var/lib/webdaq \
+    WEBDAQ_UI_DIR=/opt/webdaq/pages \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+COPY server/requirements.txt /opt/webdaq/server/requirements.txt
+COPY --from=wheels /wheels /tmp/wheels
+RUN pip install --no-cache-dir -r /opt/webdaq/server/requirements.txt /tmp/wheels/*.whl \
+ && rm -rf /tmp/wheels
+
+COPY server/ /opt/webdaq/server/
+COPY --from=pages /src/frontend/out/ /opt/webdaq/pages/
+
+# Not root: the server needs to write only its working directory, its
+# installation directory and its pid file.
+RUN useradd --create-home --uid 1000 webdaq \
+ && mkdir -p /experiment /var/lib/webdaq /opt/webdaq/server/cache \
+ && chown -R webdaq:webdaq /experiment /var/lib/webdaq /opt/webdaq/server/cache
+USER webdaq
+VOLUME ["/var/lib/webdaq", "/experiment"]
+EXPOSE 5001
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/experiment/run_active', timeout=4)"
+
+# Options of server/main.py follow the image name: --test, --port …
+ENTRYPOINT ["python", "/opt/webdaq/server/main.py", "--dir", "/experiment"]

@@ -1,0 +1,35 @@
+# WebDAQ as a systemd service: starts with the computer, restarts if it stops.
+#
+#   1. Set User, the two paths below and, if needed, the port.
+#   2. sudo cp scripts/webdaq.service /etc/systemd/system/
+#      sudo systemctl daemon-reload && sudo systemctl enable --now webdaq
+#   3. journalctl -u webdaq -f        (the log is also <working directory>/server.log)
+#
+# The pages must be built once (lunadaq serve does it, or: npm run build:static
+# in frontend/). ExecStart uses the interpreter of the environment the server
+# was installed in: the conda environment's, or .venv/bin/python.
+#
+# Stopping the service stops a run in progress, as stopping the server always
+# does: the run is closed properly first.
+[Unit]
+Description=WebDAQ data acquisition server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=daq
+ExecStart=/opt/conda/envs/luna/bin/python /opt/WebDAQ/server/main.py --dir /data/experiments/current
+# A clean stop closes the run and releases the digitizers; give it time.
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5
+# Where the accounts and the session key are kept (default: server/instance/).
+#Environment=WEBDAQ_HOME=/var/lib/webdaq
+#Environment=WEBDAQ_PORT=5001
+# Listen on this computer only, behind a web server that speaks HTTPS.
+#Environment=WEBDAQ_HOST=127.0.0.1
+
+[Install]
+WantedBy=multi-user.target
