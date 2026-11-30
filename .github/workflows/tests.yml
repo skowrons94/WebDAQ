@@ -63,3 +63,40 @@ jobs:
       - name: Build (static pages, served by the DAQ server)
         working-directory: frontend
         run: npm run build:static
+      - name: Keep the pages for the next job
+        uses: actions/upload-artifact@v4
+        with:
+          name: pages
+          path: frontend/out
+          retention-days: 3
+
+  # Not a unit test: the server is started on its own, with the pages just
+  # built, the way an installation without the launcher runs it, and used.
+  standalone:
+    name: standalone (${{ matrix.os }})
+    needs: frontend
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: server/requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: pages
+          path: frontend/out
+      - name: Install the server
+        run: |
+          pip install -r server/requirements.txt
+          pip install -e server/native/sis3316daq
+      - name: Start it and use it
+        run: python server/tests/smoke_standalone.py --pages frontend/out

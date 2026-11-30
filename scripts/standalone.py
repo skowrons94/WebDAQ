@@ -163,7 +163,9 @@ def serve(args) -> int:
         print('The pages are not built: the server would run without a web interface.\n'
               'Run  python scripts/standalone.py setup  (it needs Node.js).', file=sys.stderr)
         return 1
-    command = [venv_python(), os.path.join(SERVER, 'main.py'), '--dir', args.directory] + args.options
+    # -X utf8: text files in UTF-8 whatever the system's default is (on
+    # Windows it is a legacy code page that cannot hold every character).
+    command = [venv_python(), '-X', 'utf8', os.path.join(SERVER, 'main.py'), '--dir', args.directory] + args.options
     print('Starting WebDAQ in', os.path.abspath(args.directory))
     print('Stop it with Ctrl+C in this window.\n', flush=True)
     try:
@@ -175,7 +177,7 @@ def serve(args) -> int:
 def users(args) -> int:
     if not _need_environment():
         return 1
-    return subprocess.call([venv_python(), os.path.join(SERVER, 'scripts', 'users.py')] + args.options)
+    return subprocess.call([venv_python(), '-X', 'utf8', os.path.join(SERVER, 'scripts', 'users.py')] + args.options)
 
 
 def main(argv=None) -> int:
