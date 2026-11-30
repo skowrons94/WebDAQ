@@ -30,6 +30,13 @@ class RunMetadata(db.Model):
     # are the two every run had before; their values are kept in both places.
     parameters = db.Column(db.Text)
 
+    # What the run is called outside this database: a UUID made when the record
+    # is, never changed afterwards, and written into the run directory as
+    # urn:uuid:… (services/experiment_info.py). The DOI is the one a repository
+    # gave the run once it was deposited there; it is recorded, not made, here.
+    identifier = db.Column(db.String(36))
+    doi = db.Column(db.String(255))
+
     # ── Acquisition provenance (FAIR) ────────────────────────────────────────
     # JSON snapshots captured at run start, so a dataset stays interpretable and
     # reproducible from its own record: what hardware took it, how it was

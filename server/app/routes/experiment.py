@@ -11,6 +11,7 @@ from ..models.run_metadata import RunMetadata
 from ..utils.jwt_utils import jwt_required_custom, get_current_user, current_account
 from ..services import accounts
 from ..services import run_fields
+from ..services import experiment_info
 from ..services.daq_manager import get_daq_manager, BoardConfigError
 from ..services.spy_manager import get_spy_manager
 from ..services.caen_acquisition import get_caen_acquisition
@@ -89,7 +90,9 @@ def record_run_start(run_number, boards, user_id=None, notes=None, carry_over=No
                 run_number=run_number,
                 start_time=datetime.now(),
                 user_id=user_id,
-                username=username
+                username=username,
+                # What the run is called outside this directory, from now on.
+                identifier=experiment_info.mint()
             )
             db.session.add(run_metadata)
         else:
@@ -109,6 +112,10 @@ def record_run_start(run_number, boards, user_id=None, notes=None, carry_over=No
             for field in CARRIED_OVER_FIELDS:
                 setattr(run_metadata, field, None)
             run_fields.clear(run_metadata)
+            # New data under an old number are another dataset: whoever cited
+            # the old run by its identifier or DOI must not be led to these.
+            run_metadata.identifier = experiment_info.mint()
+            run_metadata.doi = None
             run_metadata.user_id = user_id
             run_metadata.username = username
         carry_over = dict(carry_over or {})
@@ -508,6 +515,24 @@ def set_run_fields():
     return jsonify({**saved, 'types': list(run_fields.TYPES)}), 200
 
 
+@bp.route("/experiment/info", methods=['GET'])
+@jwt_required_custom
+def get_experiment_info():
+    """What this experiment says about itself, with its identifier (services/experiment_info.py)."""
+    return jsonify(experiment_info.public(experiment_info.load())), 200
+
+
+@bp.route("/experiment/info", methods=['PUT'])
+@jwt_required_custom
+def set_experiment_info():
+    """Change the fields given; the others, and the identifier, stay."""
+    try:
+        saved = experiment_info.save(request.get_json(silent=True))
+    except experiment_info.ExperimentInfoError as e:
+        return jsonify({'message': str(e)}), 400
+    return jsonify(experiment_info.public(saved)), 200
+
+
 @bp.route("/experiment/add_run_metadata", methods=['POST'])
 @jwt_required_custom
 def add_run_metadata():
@@ -545,6 +570,12 @@ def add_run_metadata():
     parameters = data.get('parameters') or {}
     if not isinstance(parameters, dict):
         return jsonify({'message': 'parameters is an object of key and value'}), 400
+    # The DOI a repository gave this run once it was deposited; '' takes it away.
+    if 'doi' in data:
+        try:
+            labels['doi'] = experiment_info.clean_doi(data['doi'], 'The DOI of the run') or None
+        except experiment_info.ExperimentInfoError as e:
+            return jsonify({'message': str(e)}), 400
     parameters = dict(parameters)
     for key in run_fields.LEGACY_COLUMNS:
         if key not in data or key in parameters:
@@ -582,6 +613,10 @@ def get_run_metadata(run_number):
     if run_metadata:
         return jsonify({
             'run_number': run_metadata.run_number,
+            # What the run is called outside this directory (urn:uuid:…), and
+            # the DOI it was given where it was deposited, if it was.
+            'identifier': experiment_info.urn(experiment_info.run_identifier(run_metadata)),
+            'doi': run_metadata.doi,
             # Serialize as a timezone-less ISO string. The stored value is local
             # wall-clock time (datetime.now()); Flask's default encoder would
             # otherwise tag it as GMT, making the browser shift it by the local
@@ -621,9 +656,12 @@ def get_all_run_metadata():
     # An empty database (no runs yet) is a valid state, not an error: return an
     # empty list with 200 so the client can just show "no previous runs".
     metadata = []
+    experiment_info.ensure_run_identifiers(run_metadata)
     for run in run_metadata:
         metadata.append({
             'run_number': run.run_number,
+            'identifier': experiment_info.urn(run.identifier),
+            'doi': run.doi,
             # ISO without timezone so the browser reads it as local wall-clock
             # time (see get_run_metadata above for the rationale).
             'start_time': run.start_time.isoformat() if run.start_time else None,

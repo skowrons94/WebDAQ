@@ -26,6 +26,7 @@ import {
   type ConversionStatus, type ConversionOptions, type AlertEvent,
 } from "@/lib/api"
 import { parameterText, runTypeLabel, useRunTypes } from "@/components/run-parameters"
+import { RunIdentity } from "@/components/run-identity"
 import { alertCount, getAlertsByRun } from "@/lib/run-alerts"
 import { formatCharge } from "@/lib/format-charge"
 import { useRunStatus } from "@/hooks/use-run-status"
@@ -932,6 +933,8 @@ function OverviewTab({ detail }: { detail: RunDetail }) {
           <Field label="Quality flag" value={detail.flag && detail.flag !== "unknown"
             ? <Badge variant={FLAG_VARIANT[detail.flag] ?? "secondary"}>{detail.flag}</Badge>
             : "not flagged"} />
+          {/* What the run is called outside this directory, and its DOI. */}
+          <RunIdentity key={detail.run_number} detail={detail} />
         </CardContent>
       </Card>
 
