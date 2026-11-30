@@ -511,6 +511,5 @@ if __name__ == '__main__':
         # refused). Not a stop someone asked for: say so with the exit code, so
         # that a service manager or the supervisor tries again.
         logger.error(f"Server error: {e}")
-        global _exit_code
         _exit_code = 1
         cleanup_on_shutdown()
