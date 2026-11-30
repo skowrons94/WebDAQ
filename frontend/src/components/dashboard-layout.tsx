@@ -327,13 +327,13 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                 {account.username ?? 'My account'}
                                 {account.role && (
                                     <span className="block text-xs font-normal text-muted-foreground">
-                                        {account.role === 'admin' ? 'Administrator' : account.role === 'viewer' ? 'Viewer (read-only)' : 'Operator'}
+                                        {account.isInstallationAdmin ? 'Administrator' : account.role === 'admin' ? 'Administrator of this experiment' : account.role === 'viewer' ? 'Viewer (read-only)' : 'Operator'}
                                     </span>
                                 )}
                             </DropdownMenuLabel>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem onClick={() => router.push('/settings?view=account')}>My account</DropdownMenuItem>
-                            {account.isAdmin && (
+                            {account.isInstallationAdmin && (
                                 <DropdownMenuItem onClick={() => router.push('/settings?view=users')}>Users</DropdownMenuItem>
                             )}
                             <DropdownMenuItem onClick={() => router.push('/settings')}>Settings</DropdownMenuItem>

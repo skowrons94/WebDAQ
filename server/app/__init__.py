@@ -127,6 +127,10 @@ def create_app(config_class=Config):
     # Online coincidences: the gates and their spectra.
     app.register_blueprint(coincidences.bp)
 
+    # Who may open this experiment, and as what (Settings → Access).
+    from app.routes import access as access_routes
+    app.register_blueprint(access_routes.bp)
+
     # Every route needs a session unless utils/jwt_utils.py lists it as public.
     from app.utils.jwt_utils import require_session
     app.before_request(require_session)

@@ -74,11 +74,20 @@ api.interceptors.response.use(
                 });
             }
         }
+        // Not a lost session: the account is good, but this experiment is for
+        // its members only (or the account has just been taken off its list).
+        // The session stays; AuthGate asks /me again and explains.
+        if (status === 403 && error?.response?.data?.code === 'not_member' && typeof window !== 'undefined') {
+            window.dispatchEvent(new Event(NOT_MEMBER_EVENT));
+        }
         return Promise.reject(error);
     },
 );
 
 let lastReadOnlyNotice = 0;
+
+/** Sent on `window` when the server refuses a request because the account is not a member of this experiment. */
+export const NOT_MEMBER_EVENT = 'webdaq:not-member';
 
 export const login = (username: string, password: string) =>
     api.post('/login', { username, password });
@@ -130,6 +139,39 @@ export const updateAccount = (id: number, change: { role?: Role; active?: boolea
 
 export const deleteAccount = (id: number) =>
     api.delete(`/users/${id}`);
+
+// ── Access to this experiment ────────────────────────────────────────────────
+// Accounts are the installation's; an experiment can be kept to its members,
+// each with a role of their own here (Settings → Access).
+export interface AccessMember {
+    username: string;
+    role: Role;
+    /** false: listed in advance; the person gets in once the account exists. */
+    has_account: boolean;
+    active: boolean | null;
+    /** Gets in as an administrator whatever the list says. */
+    installation_admin: boolean;
+}
+
+export interface ExperimentAccess {
+    restricted: boolean;
+    members: AccessMember[];
+    installation_admins: string[];
+    roles: Role[];
+    /** Why the stored list could not be used (it is then closed to all but the installation's administrators). */
+    problem: string | null;
+    can_edit: boolean;
+    installation_admin: boolean;
+    experiment: { title: string; directory: string };
+    max_members: number;
+}
+
+export const getExperimentAccess = () =>
+    api.get('/experiment/access').then(res => res.data as ExperimentAccess);
+
+/** Change what is given; the rest stays. `members` replaces the whole list. */
+export const setExperimentAccess = (change: { restricted?: boolean; members?: Record<string, Role> }) =>
+    api.put('/experiment/access', change).then(res => res.data as ExperimentAccess);
 
 export const startRun = () => 
     api.post('/experiment/start_run');
@@ -1744,7 +1786,23 @@ export const getNextFreeRun = () =>
 
 /** The signed-in account's name (often an account the whole shift shares). */
 export const getMe = () =>
-    api.get('/me').then(res => res.data as { id: number; username: string; role: Role });
+    api.get('/me').then(res => res.data as Me);
+
+export interface Me {
+    id: number;
+    username: string;
+    /** The role in THIS experiment; null when the account may not open it. */
+    role: Role | null;
+    /** The account's own role, the same in every experiment. */
+    installation_role: Role;
+    installation_admin: boolean;
+    member: boolean;
+    experiment_admin: boolean;
+    experiment: { title: string; directory: string };
+    /** Not a member: the experiment's administrators, and the sentence that explains. */
+    ask?: string[];
+    message?: string;
+}
 
 /**
  * The registers behind a board's live spectra: during a run the ones it

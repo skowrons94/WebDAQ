@@ -73,7 +73,9 @@ function NewPasswordFields({ idPrefix, password, again, onPassword, onAgain }: {
 /** Settings → My account: who is logged in, and their password. */
 export function MyAccountSettings() {
   const { toast } = useToast()
-  const { username, role } = useAccount()
+  const { username, role, isInstallationAdmin } = useAccount()
+  // "Administrator" of this experiment alone is not the one who manages the accounts.
+  const ofExperiment = role === 'admin' && !isInstallationAdmin
   const setToken = useAuthStore((s) => s.setToken)
   const defaultPassword = useAuthStore((s) => s.defaultPassword)
   const setDefaultPassword = useAuthStore((s) => s.setDefaultPassword)
@@ -109,8 +111,8 @@ export function MyAccountSettings() {
       <CardContent className="space-y-6 pt-6">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span>Logged in as <span className="font-semibold">{username ?? '…'}</span></span>
-          {role && <Badge variant="secondary">{ROLE_LABEL[role]}</Badge>}
-          {role && <span className="text-muted-foreground">{ROLE_MEANS[role]}.</span>}
+          {role && <Badge variant="secondary">{ofExperiment ? 'Administrator of this experiment' : ROLE_LABEL[role]}</Badge>}
+          {role && <span className="text-muted-foreground">{ofExperiment ? 'An operator who also decides who may open this experiment' : ROLE_MEANS[role]}.</span>}
         </div>
 
         {defaultPassword && (

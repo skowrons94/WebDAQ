@@ -16,6 +16,7 @@ import { RunFieldsSettings } from '@/components/run-fields-settings';
 import { ExperimentInfoSettings } from '@/components/experiment-info-settings';
 import { InstallationSettings } from '@/components/installation-settings';
 import { BackupSettings } from '@/components/backup-settings';
+import { AccessSettings } from '@/components/access-settings';
 import { useSite, type SiteModule } from '@/store/site-store';
 import { useAccount } from '@/hooks/use-account';
 
@@ -23,13 +24,17 @@ import { useAccount } from '@/hooks/use-account';
 // The sections, grouped by what they are about. Each says in one line what
 // it is for, so the list reads as a map rather than a row of names.
 // module: only where the laboratory uses that module (Settings → Installation).
-// adminOnly: listed, and reachable by its link, only for an administrator
-// (the server refuses everyone else whatever the page shows).
+// adminOnly: a matter of the installation — listed, and reachable by its link,
+// only for an administrator of the installation, not for someone who
+// administers this experiment alone (the server refuses everyone else whatever
+// the page shows).
 const ALL_SECTIONS: { id: string; group: string; label: string; description: string; Component: React.ComponentType; adminOnly?: boolean; module?: SiteModule }[] = [
     { id: 'run-parameters', group: 'Experiment', label: 'Run types and parameters',
       description: 'The kinds of run, and what is recorded with each besides its name', Component: RunFieldsSettings },
     { id: 'experiment-description', group: 'Experiment', label: 'Experiment description',
       description: 'Who took the data, under what licence, and the identifier runs refer to', Component: ExperimentInfoSettings },
+    { id: 'access', group: 'Experiment', label: 'Access',
+      description: 'Who may open this experiment, and as what', Component: AccessSettings },
     { id: 'current', group: 'Hardware', label: 'Current module',
       description: 'The picoammeter that measures the beam current and charge', Component: CurrentModuleSettings },
     { id: 'monitoring', group: 'Services', label: 'Monitoring (Graphite, Grafana)',
@@ -56,9 +61,9 @@ const RENAMED: Record<string, string> = { graphite: 'monitoring', grafana: 'moni
 
 function SettingsPageContent() {
     const router = useRouter();
-    const { isAdmin } = useAccount();
+    const { isInstallationAdmin } = useAccount();
     const site = useSite();
-    const SECTIONS = ALL_SECTIONS.filter((s) => (!s.adminOnly || isAdmin) && (!s.module || site.has(s.module)));
+    const SECTIONS = ALL_SECTIONS.filter((s) => (!s.adminOnly || isInstallationAdmin) && (!s.module || site.has(s.module)));
     const GROUPS = Array.from(new Set(SECTIONS.map((s) => s.group)));
     // The section lives in the URL (?view=…) and nowhere else, so a reload
     // keeps it and the browser's Back goes from a section to the list on a
