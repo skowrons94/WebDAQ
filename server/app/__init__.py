@@ -125,6 +125,14 @@ def create_app(config_class=Config):
     # The logbook's own entries, timeline and export.
     from app.routes import logbook as logbook_routes
     app.register_blueprint(logbook_routes.bp)
+    # Getting data out: datasets of chosen runs, written in the background;
+    # and depositing them in a repository (Zenodo), which gives them a DOI.
+    from app.routes import exports as exports_routes, deposits as deposits_routes
+    app.register_blueprint(exports_routes.bp)
+    app.register_blueprint(deposits_routes.bp)
+    from app.services import exports as export_jobs, deposits as deposit_jobs
+    export_jobs.init_app(app)
+    deposit_jobs.init_app(app)
     # PSI ELOG logbook (reading and posting entries).
     app.register_blueprint(elog.bp)
     # Grafana alert rules (the Alerts page and run-linked alerts).

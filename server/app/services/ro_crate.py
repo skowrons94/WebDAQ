@@ -343,6 +343,7 @@ def _description(snapshot: Dict[str, Any], experiment: Dict[str, Any]) -> str:
 def _logbook_entries(graph: _Graph, entries: List[Dict[str, Any]]) -> List[Dict[str, str]]:
     """The logbook entries that refer to the run (services/logbook.py), as Comments."""
     references = []
+    known = {entry.get('Identifier') for entry in entries if isinstance(entry, dict)}
     for entry in entries:
         if not isinstance(entry, dict) or not entry.get('Identifier'):
             continue
@@ -359,7 +360,9 @@ def _logbook_entries(graph: _Graph, entries: List[Dict[str, Any]]) -> List[Dict[
         if entry.get('Author'):
             comment['author'] = graph.add({
                 '@id': f"#author-{_slug(entry['Author'])}", '@type': 'Person', 'name': entry['Author']})
-        if entry.get('In Reply To'):
+        # Only where the entry answered is itself about this run: a reference
+        # must lead to something the crate describes.
+        if entry.get('In Reply To') in known:
             comment['parentItem'] = _reference(entry['In Reply To'])
         references.append(graph.add(comment))
     return references
@@ -433,6 +436,11 @@ def build(snapshot: Dict[str, Any], directory: Optional[str] = None) -> Dict[str
         # schema.org has no "made by this action" on a dataset; mentions is the
         # link RO-Crate uses from the data to the action that produced them.
         root['mentions'] = [_reference('#acquisition')]
+    if snapshot.get('DOI'):
+        # How the run is cited: as the deposited record its DOI leads to.
+        root['citation'] = graph.add({
+            '@id': _doi_address(snapshot['DOI']), '@type': 'CreativeWork',
+            'name': snapshot.get('Citation') or f"The deposited dataset {snapshot['DOI']}"})
     comments = _logbook_entries(graph, snapshot.get('Logbook Entries') or [])
     if comments:
         root['comment'] = comments

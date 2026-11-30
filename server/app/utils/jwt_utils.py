@@ -100,7 +100,10 @@ _READ_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 # anyone remembering to: the accounts (passwords, users, the tokens
 # themselves), the installation's settings and template, the list of
 # experiments and switching between them, the backups, the update check.
-BLUEPRINTS_CLOSED_TO_TOKENS = frozenset({'auth', 'site', 'experiments', 'backup', 'updates'})
+BLUEPRINTS_CLOSED_TO_TOKENS = frozenset({'auth', 'site', 'experiments', 'backup', 'updates',
+                                         # Depositing in a repository, and publishing there, is a
+                                         # person's decision (a token may export: routes/exports.py).
+                                         'deposits'})
 # ...except, of the accounts' routes, asking who one is: a script checks its
 # token with it. (Not auth.protected: that is the question the web
 # interface's launcher asks before it starts or stops the DAQ server, and a

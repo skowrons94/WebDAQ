@@ -763,7 +763,7 @@ class RunRecordTests(LogbookCase):
         self.attach(entry, 'chiller.png')
         with open(os.path.join('data', 'run41', 'metadata.json'), encoding='utf-8') as f:
             metadata = json.load(f)
-        self.assertEqual(metadata['Schema Version'], 4)
+        self.assertEqual(metadata['Schema Version'], 5)
         self.assertEqual(metadata['Notes'], '[14 Mar 08:10 Oleg] Beam retuned, steerer at 3 A\n')
         self.assertEqual(metadata['Logbook Entries'], [{
             'Identifier': f"urn:uuid:{entry['id']}", 'Time': entry['created'], 'Author': 'Oleg K.',

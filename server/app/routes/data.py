@@ -86,6 +86,8 @@ def run_detail(run_number):
         'username': _username(run),
         'identifier': experiment_info.urn(experiment_info.run_identifier(run)),
         'doi': run.doi,
+        # The sentence to cite the run by, and the deposits it is in.
+        **_cited(run),
         # Captured at run start from the CAEN API — model, serial, firmware and
         # the acquisition registers each board actually ran with.
         'board_info': run.get_board_info(),
@@ -99,6 +101,18 @@ def run_detail(run_number):
     # board_info, and are what make the run reproducible.
     detail['board_configs'] = _read_board_configs(run_number, detail['files'])
     return jsonify(detail)
+
+
+def _cited(run: RunMetadata) -> dict:
+    """How the run is cited, and where it was deposited. Never raises: the page is of the run."""
+    out = {'citation': None, 'deposits': []}
+    try:
+        from ..services import dataset, deposits
+        out['citation'] = dataset.snapshots([run])[0].get('Citation')
+        out['deposits'] = deposits.for_run(run.run_number)
+    except Exception:
+        logger.exception(f'The citation of run {run.run_number} could not be made')
+    return out
 
 
 def _read_board_configs(run_number: int, files: dict) -> list:
