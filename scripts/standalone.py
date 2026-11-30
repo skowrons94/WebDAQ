@@ -82,6 +82,13 @@ def _pages_source_id() -> str:
             digest.update(os.path.relpath(path, FRONTEND).replace(os.sep, '/').encode())
             with open(path, 'rb') as f:
                 digest.update(f.read())
+    # The manual is built into the pages (frontend/scripts/build-help.mjs).
+    manual = os.path.join(REPO, 'doc')
+    if os.path.isdir(manual):
+        for name in sorted(n for n in os.listdir(manual) if n.endswith(('.md', '.rst'))):
+            digest.update(('doc/' + name).encode())
+            with open(os.path.join(manual, name), 'rb') as f:
+                digest.update(f.read())
     for name in ('package.json', 'package-lock.json', 'next.config.mjs'):
         try:
             with open(os.path.join(FRONTEND, name), 'rb') as f:

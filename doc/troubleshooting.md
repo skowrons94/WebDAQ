@@ -316,9 +316,13 @@ half-written.
 
 ## 10. Getting help
 
-Say which working directory, which run number, and what `server.log` shows around
-the time. The Troubleshoot history and the run's `metadata.json` together usually
-answer the question before anyone has to reproduce it.
+Send the **support bundle**: one zip an administrator downloads at the bottom of
+the **System** page, or, when the server does not start, makes on the DAQ
+computer with `python scripts/standalone.py support-bundle --dir <experiment>`.
+It holds what the System page shows, the end of `server.log`, the settings
+without any password or token, and the installed versions; no run data and no
+accounts ([what is in it](administration.md#asking-for-help-the-support-bundle)).
+Add which run number, and what you were doing when it happened.
 
 - Jakub Skowroński: [jakub.skowronski@pd.infn.it](mailto:jakub.skowronski@pd.infn.it)
 - Alessandro Compagnucci: [alessandro.compagnucci@gssi.it](mailto:alessandro.compagnucci@gssi.it)

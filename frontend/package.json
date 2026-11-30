@@ -3,8 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "help": "node scripts/build-help.mjs",
+    "predev": "node scripts/build-help.mjs",
     "dev": "next dev -H 0.0.0.0 -p 3000",
+    "prebuild": "node scripts/build-help.mjs",
     "build": "next build",
+    "prebuild:static": "node scripts/build-help.mjs",
     "build:static": "node scripts/build-static.mjs",
     "start": "next start -H 0.0.0.0 -p 3000",
     "lint": "next lint"
