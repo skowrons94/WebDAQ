@@ -81,7 +81,7 @@ RECORD_MAX_BYTES = 5 * 1024 * 1024
 
 # The settings files that hold a password or a token.
 CREDENTIAL_FILES = ('elog_settings.json', 'telegram_settings.json', 'zulip_settings.json',
-                    'grafana_settings.json')
+                    'grafana_settings.json', 'email_settings.json', 'webhook_settings.json')
 
 KEEP_AUTOMATIC = 7
 AUTOMATIC_INTERVAL_S = 24 * 3600

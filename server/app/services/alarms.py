@@ -58,7 +58,9 @@ def story(alarm: Dict[str, Any]) -> str:
     """'started 14:02, acknowledged by ana at 14:05, cleared 14:09' — an
     alarm's life in one line."""
     started = alarm.get('started_at')
-    parts = [f"started {_clock_time(started)}"]
+    # The entry it is written into carries the date; later times get one of
+    # their own only when the alarm lasted past midnight.
+    parts = [f"started {_clock_time(started, started)}"]
     if alarm.get('acknowledged_by'):
         parts.append(f"acknowledged by {alarm['acknowledged_by']} at "
                      f"{_clock_time(alarm.get('acknowledged_at'), started)}")

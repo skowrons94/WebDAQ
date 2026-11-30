@@ -1,7 +1,17 @@
 # app/routes/notifications.py
 """
-REST endpoints for notifications: the transports (Telegram, Zulip) and the alert
-rules that decide what is worth a message and who gets it.
+REST endpoints for notifications: the transports (Telegram, Zulip, e-mail,
+webhooks), the alert rules that decide what is worth a message, the alarms
+those rules raise, and who gets told.
+
+Who may do what:
+
+* anyone who can open the experiment sees the rules, the alarms and their
+  history;
+* an operator acknowledges an alarm and mutes the messages — what a shift
+  does at three in the morning;
+* an administrator of the experiment edits the rules, the transports (they
+  hold the credentials) and the routing.
 
 The older /experiment/*_telegram_settings routes still work — the frontend moved
 here, but a bookmark or a script pointing at them does not have to.
@@ -9,14 +19,20 @@ here, but a bookmark or a script pointing at them does not have to.
 
 import os
 
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, g, request, jsonify
 
-from ..utils.jwt_utils import jwt_required_custom
+from ..utils.jwt_utils import (current_account, current_token, experiment_admin_required,
+                               has_experiment_role, jwt_required_custom)
 from ..services.daq_manager import get_daq_manager
 from ..services.zulip_notifier import get_zulip_notifier
-from ..services.alerting import get_alert_manager, AlertConfigError
+from ..services.email_notifier import EmailSettingsError, get_email_notifier
+from ..services.webhook_notifier import (FORMATS as WEBHOOK_FORMATS, SIGNATURE_HEADER,
+                                         WebhookSettingsError, get_webhook_notifier)
+from ..services.alerting import (ON_CRITICAL, SEVERITIES, TRANSPORTS, get_alert_manager,
+                                 AlertConfigError)
+from ..services.alert_delivery import DeliveryError
 from ..services.alert_log import get_alert_log
-from ..services import recovery
+from ..services import alarm_rules, alarm_sources, recovery
 
 bp = Blueprint('notifications', __name__)
 
@@ -24,7 +40,28 @@ TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'ye
 
 daq_mgr = get_daq_manager(test_flag=TEST_FLAG)
 zulip = get_zulip_notifier()
+email = get_email_notifier()
+webhook = get_webhook_notifier()
 alerts = get_alert_manager()
+
+TRANSPORT_LABELS = {'telegram': 'Telegram', 'zulip': 'Zulip', 'email': 'E-mail', 'webhook': 'Webhook'}
+
+
+def _refuse(message, status=400):
+    # Both names: the older routes of this file answer 'error', the rest of
+    # the server 'message', and the pages read either.
+    return jsonify({'message': message, 'error': message}), status
+
+
+def _body():
+    """The request's JSON object ({} when there is none)."""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def _who() -> str:
+    account = current_account()
+    return str(getattr(account, 'username', '') or 'someone')
 
 
 def alert_log():
@@ -42,15 +79,72 @@ def _telegram():
 @bp.route('/notifications/transports', methods=['GET'])
 @jwt_required_custom
 def get_transports():
-    """Both transports' settings; the secrets are returned masked."""
+    """Every transport's settings; the secrets are returned masked."""
     return jsonify({
         'telegram': _telegram().get_settings(),
         'zulip': zulip.get_settings(),
+        'email': email.get_settings(),
+        # The addresses only to who may change them: they are secrets.
+        'webhook': webhook.get_settings(with_addresses=has_experiment_role('admin')
+                                        and current_token() is None),
     })
+
+
+@bp.route('/notifications/delivery', methods=['GET'])
+@jwt_required_custom
+def get_delivery():
+    """How alarms are routed to the transports, and how each is doing."""
+    return jsonify({
+        'routing': alerts.delivery.get_settings(),
+        'health': alerts.delivery.health(),
+        'ready': alerts.ready_transports(),
+        'mute': alerts.mute_state(),
+        'labels': TRANSPORT_LABELS,
+        'webhook_formats': list(WEBHOOK_FORMATS),
+        'signature_header': SIGNATURE_HEADER,
+    })
+
+
+@bp.route('/notifications/transports/email', methods=['POST'])
+@jwt_required_custom
+@experiment_admin_required
+def set_email():
+    """Update the e-mail settings. An empty password keeps the stored one."""
+    try:
+        email.set_settings(_body())
+    except EmailSettingsError as e:
+        return _refuse(str(e))
+    return jsonify({'message': 'E-mail settings updated', 'settings': email.get_settings()})
+
+
+@bp.route('/notifications/transports/webhook', methods=['POST'])
+@jwt_required_custom
+@experiment_admin_required
+def set_webhook():
+    """Update the webhooks. An empty secret keeps the stored one of that webhook."""
+    try:
+        webhook.set_settings(_body())
+    except WebhookSettingsError as e:
+        return _refuse(str(e))
+    return jsonify({'message': 'Webhook settings updated', 'settings': webhook.get_settings()})
+
+
+@bp.route('/notifications/routing', methods=['POST'])
+@jwt_required_custom
+@experiment_admin_required
+def set_routing():
+    """Which severities each transport takes, its quiet hours, its most
+    messages per hour; and whether alarms are written to the logbook."""
+    try:
+        alerts.delivery.set_settings(_body())
+    except DeliveryError as e:
+        return _refuse(str(e))
+    return jsonify({'message': 'Routing updated', 'routing': alerts.delivery.get_settings()})
 
 
 @bp.route('/notifications/transports/telegram', methods=['POST'])
 @jwt_required_custom
+@experiment_admin_required
 def set_telegram():
     """Update Telegram. An empty bot token keeps the stored one."""
     data = request.get_json() or {}
@@ -66,6 +160,7 @@ def set_telegram():
 
 @bp.route('/notifications/transports/zulip', methods=['POST'])
 @jwt_required_custom
+@experiment_admin_required
 def set_zulip():
     """Update Zulip. An empty API key keeps the stored one."""
     data = request.get_json() or {}
@@ -83,13 +178,32 @@ def set_zulip():
 
 @bp.route('/notifications/transports/<transport>/test', methods=['POST'])
 @jwt_required_custom
+@experiment_admin_required
 def test_transport(transport):
-    """Send a test message through one transport."""
+    """Send a test message through one transport. For e-mail, `to` names one
+    address (otherwise every recipient gets it); for webhooks, `endpoint` one
+    of them (otherwise all)."""
+    data = _body()
     if transport == 'telegram':
-        return jsonify(_telegram().test_connection())
-    if transport == 'zulip':
-        return jsonify(zulip.test_connection())
-    return jsonify({'success': False, 'message': f'Unknown transport {transport!r}'}), 400
+        result = _telegram().test_connection()
+    elif transport == 'zulip':
+        result = zulip.test_connection()
+    elif transport == 'email':
+        to = data.get('to')
+        if to is not None and not isinstance(to, str):
+            return _refuse('"to" is one e-mail address.')
+        result = email.test_connection(to or None)
+    elif transport == 'webhook':
+        endpoint = data.get('endpoint')
+        if endpoint is not None and not isinstance(endpoint, str):
+            return _refuse('"endpoint" is the id of one webhook.')
+        result = webhook.test_connection(endpoint or None)
+    else:
+        return jsonify({'success': False, 'message': f'Unknown transport {transport!r}'}), 400
+    # A test that fails counts like a message that did: the Alerts page shows
+    # the transport as failing until something gets through.
+    alerts.delivery.note(transport, bool(result.get('success')), str(result.get('message') or ''))
+    return jsonify(result)
 
 
 @bp.route('/notifications/rules', methods=['GET'])
@@ -101,6 +215,69 @@ def get_rules():
         'types': alerts.get_rule_types(),
         'status': alerts.get_status(),
     })
+
+
+def _boards():
+    """The boards a rate or link rule can name."""
+    boards = []
+    try:
+        for board in daq_mgr.get_state().get('boards') or []:
+            boards.append({'id': str(board.get('id')), 'name': str(board.get('name') or ''),
+                           'channels': int(board.get('chan') or 0)})
+    except Exception:
+        pass
+    return boards
+
+
+@bp.route('/notifications/rules/options', methods=['GET'])
+@jwt_required_custom
+def get_rule_options():
+    """Everything the rule builder offers: what can be watched and how, the
+    experiment's boards and run types, and the ready-made rules."""
+    from ..services import run_fields
+    try:
+        run_types = [{'value': t['value'], 'label': t['label']} for t in run_fields.load_run_types()]
+    except Exception:
+        run_types = []
+    return jsonify({
+        'sources': [dict(spec, key=key) for key, spec in alarm_rules.SOURCES.items()],
+        'conditions': list(alarm_rules.CONDITIONS),
+        'severities': list(SEVERITIES),
+        'applies': list(alarm_rules.APPLIES),
+        'on_critical': list(ON_CRITICAL),
+        'rates': list(alarm_rules.RATE_KINDS),
+        'transports': [{'key': key, 'label': TRANSPORT_LABELS[key]} for key in TRANSPORTS],
+        'defaults': dict(alarm_rules.DEFAULT_PARAMS),
+        'message_fields': [{'key': key, 'meaning': meaning} for key, meaning in alarm_rules.MESSAGE_FIELDS],
+        'templates': alarm_rules.TEMPLATES,
+        'boards': _boards(),
+        'run_types': run_types,
+    })
+
+
+@bp.route('/notifications/rules/preview', methods=['POST'])
+@jwt_required_custom
+def preview_rule():
+    """"With the last 24 hours of data this rule would have fired N times":
+    the rule in the request, walked through what is stored. Saves nothing."""
+    body, error = _rule_body()
+    if error:
+        return error
+    hours = body.pop('hours', 24)
+    if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not 1 <= hours <= 7 * 24:
+        return _refuse('"hours" is a number between 1 and 168.')
+    import time
+    now = time.time()
+    try:
+        result = alerts.preview(body, hours=float(hours),
+                                runs=alarm_sources.runs_between(now - hours * 3600.0, now))
+    except AlertConfigError as e:
+        return _refuse(str(e))
+    except alarm_sources.NoHistory as e:
+        # Not a failure of the rule: there is simply no past to try it on.
+        return jsonify({'available': False, 'reason': str(e)})
+    result['available'] = True
+    return jsonify(result)
 
 
 def _rule_body():
@@ -121,6 +298,7 @@ def _rule_body():
 
 @bp.route('/notifications/rules', methods=['POST'])
 @jwt_required_custom
+@experiment_admin_required
 def add_rule():
     body, error = _rule_body()
     if error:
@@ -129,11 +307,13 @@ def add_rule():
         rule = alerts.add_rule(body)
     except AlertConfigError as e:
         return jsonify({'error': str(e)}), 400
+    g.audit_extra = {'rule': rule['name']}
     return jsonify({'message': 'Alert rule added', 'rule': rule}), 201
 
 
 @bp.route('/notifications/rules/<rule_id>', methods=['PUT'])
 @jwt_required_custom
+@experiment_admin_required
 def update_rule(rule_id):
     body, error = _rule_body()
     if error:
@@ -142,12 +322,17 @@ def update_rule(rule_id):
         rule = alerts.update_rule(rule_id, body)
     except AlertConfigError as e:
         return jsonify({'error': str(e)}), 400
+    g.audit_extra = {'rule': rule['name']}
     return jsonify({'message': 'Alert rule updated', 'rule': rule})
 
 
 @bp.route('/notifications/rules/<rule_id>', methods=['DELETE'])
 @jwt_required_custom
+@experiment_admin_required
 def delete_rule(rule_id):
+    for rule in alerts.get_rules():
+        if rule['id'] == rule_id:
+            g.audit_extra = {'rule': rule['name']}
     try:
         alerts.delete_rule(rule_id)
     except AlertConfigError as e:
@@ -157,6 +342,7 @@ def delete_rule(rule_id):
 
 @bp.route('/notifications/settings', methods=['POST'])
 @jwt_required_custom
+@experiment_admin_required
 def set_settings():
     """Settings that apply to every rule (currently: announce a recovery)."""
     data = request.get_json() or {}
@@ -212,8 +398,82 @@ def mark_events_seen():
 
 @bp.route('/notifications/events', methods=['DELETE'])
 @jwt_required_custom
+@experiment_admin_required
 def clear_events():
-    return jsonify({'removed': alert_log().clear()})
+    """Delete the history: the messages, and the alarms that are over. An
+    alarm that is still on stays."""
+    return jsonify({'removed': alert_log().clear(), 'alarms_removed': alerts.alarms.clear_history()})
+
+
+# ── Alarms: what is wrong now, and who has taken it ──────────────────────────
+
+@bp.route('/notifications/alarms', methods=['GET'])
+@jwt_required_custom
+def get_alarms():
+    """The alarms that are on, the ones that are over (newest first), whether
+    the messages are muted, and how each transport is doing."""
+    try:
+        limit = max(1, min(300, int(request.args.get('limit', 100))))
+    except (TypeError, ValueError):
+        return _refuse('limit has to be a number')
+    listed = alerts.list_alarms(history=limit)
+    listed.update({'mute': alerts.mute_state(), 'health': alerts.delivery.health(),
+                   'ready': alerts.ready_transports(), 'labels': TRANSPORT_LABELS,
+                   'failure_threshold': alerts.delivery.failure_threshold,
+                   'watching': alerts.is_watching()})
+    return jsonify(listed)
+
+
+@bp.route('/notifications/alarms/summary', methods=['GET'])
+@jwt_required_custom
+def get_alarms_summary():
+    """What the header of every page polls: the alarms that are on."""
+    return jsonify(alerts.summary())
+
+
+@bp.route('/notifications/alarms/<alarm_id>/acknowledge', methods=['POST'])
+@jwt_required_custom
+def acknowledge_alarm(alarm_id):
+    """Take an alarm: its repeats stop, it stays listed until it clears."""
+    comment = _body().get('comment', '')
+    if not isinstance(comment, str):
+        return _refuse('The comment is text.')
+    comment = ' '.join(comment.split())
+    if len(comment) > 500:
+        return _refuse('The comment is at most 500 characters.')
+    alarm = alerts.acknowledge(alarm_id, _who(), comment)
+    if alarm is not None:
+        g.audit_extra = {'alarm': alarm['title']}
+    if alarm is None:
+        return _refuse('This alarm is not active any more.', 404)
+    return jsonify({'message': 'Alarm acknowledged', 'alarm': alarm})
+
+
+@bp.route('/notifications/mute', methods=['POST'])
+@jwt_required_custom
+def mute_alarms():
+    """Hold the messages back for `minutes`, or `until_run_end`. The alarms
+    are still raised, shown and recorded."""
+    data = _body()
+    until_run_end = data.get('until_run_end', False)
+    if not isinstance(until_run_end, bool):
+        return _refuse('"until_run_end" is true or false.')
+    reason = data.get('reason', '')
+    if not isinstance(reason, str):
+        return _refuse('The reason is text.')
+    try:
+        mute = alerts.mute(_who(), minutes=data.get('minutes'), until_run_end=until_run_end,
+                           reason=reason)
+    except DeliveryError as e:
+        return _refuse(str(e))
+    return jsonify({'message': 'Alarm messages muted', 'mute': mute})
+
+
+@bp.route('/notifications/unmute', methods=['POST'])
+@jwt_required_custom
+def unmute_alarms():
+    alerts.delivery.unmute()
+    return jsonify({'message': 'Alarm messages are sent again', 'mute': None})
 
 
 # ── Recovery: the fix offered next to the problem ────────────────────────────

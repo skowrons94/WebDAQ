@@ -217,7 +217,9 @@ class WebhookNotifier:
         before = stored.get(ident, {})
         if not re.match(r'^[0-9a-f]{8,32}$', ident):
             ident = uuid.uuid4().hex[:12]
-        url = check_url(raw.get('url'))
+        # An address that comes back as it was shown to someone who may not
+        # see it (…) keeps the stored one.
+        url = before['url'] if before and raw.get('url_hidden') else check_url(raw.get('url'))
         kind = raw.get('format', 'json')
         if kind not in FORMATS:
             raise WebhookSettingsError(f"The format is one of: {', '.join(FORMATS)}.")
@@ -250,13 +252,22 @@ class WebhookNotifier:
         return any(e['enabled'] for e in self.endpoints)
 
     @staticmethod
-    def _shown(endpoint: Dict[str, Any]) -> Dict[str, Any]:
+    def _shown(endpoint: Dict[str, Any], with_address: bool) -> Dict[str, Any]:
         shown = {k: v for k, v in endpoint.items() if k != 'secret'}
         shown['secret_set'] = bool(endpoint.get('secret'))
+        if not with_address:
+            # The address of a Slack or Teams webhook is its password: whoever
+            # has it can post there. Only the server is shown.
+            parts = urllib.parse.urlsplit(endpoint['url'])
+            shown['url'] = f'{parts.scheme}://{parts.hostname}/…'
+        shown['url_hidden'] = not with_address
         return shown
 
-    def get_settings(self) -> Dict[str, Any]:
-        return {'enabled': self.enabled, 'endpoints': [self._shown(e) for e in self.endpoints],
+    def get_settings(self, with_addresses: bool = True) -> Dict[str, Any]:
+        """`with_addresses` False for someone who may see that webhooks are
+        set up but not edit them."""
+        return {'enabled': self.enabled,
+                'endpoints': [self._shown(e, with_addresses) for e in self.endpoints],
                 'configured': self.is_configured()}
 
     def set_settings(self, data: Dict[str, Any]) -> None:

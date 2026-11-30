@@ -254,7 +254,10 @@ class EmailNotifier:
             return f"the mail server refused the recipient(s) {', '.join(list(error.recipients)[:3])}"
         if isinstance(error, ssl.SSLError):
             return f'the encrypted connection failed ({error.reason or error})'
-        if isinstance(error, (socket.timeout, TimeoutError)):
+        # smtplib wraps a deadline that passed mid-conversation in its own
+        # "connection closed"; the person needs to hear which it was.
+        if isinstance(error, (socket.timeout, TimeoutError)) or (
+                isinstance(error, smtplib.SMTPServerDisconnected) and 'timed out' in str(error)):
             return f'{self.host}:{self.port} did not answer in time'
         if isinstance(error, OSError) and not isinstance(error, smtplib.SMTPException):
             return f'{self.host}:{self.port} cannot be reached ({error.strerror or error})'
