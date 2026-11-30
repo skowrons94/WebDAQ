@@ -136,6 +136,25 @@ Both can be changed afterwards with the pencil on the card.
 30-minute trend line so you can see whether it is rising, falling or flat. The
 eye hides a metric without deleting it; the bin removes it.
 
+**Pinned metrics.** The readings an experiment looks at first — a terminal
+voltage at an accelerator, a pressure, a temperature — can be kept in a row of
+larger cards at the top of the page. Press the **pin** on a metric's card to put
+it there, and the crossed-out pin on the large card to take it off again. A
+pinned card takes its name and unit from the metric, so renaming the metric
+renames both; its own setting is the number of **decimals** the big number
+shows (*auto* lets the size of the value decide). Up to 12 metrics can be
+pinned, in the order they were pinned. Removing a metric removes its pin; a
+metric that is switched off with the eye stays pinned and reads *Off*.
+
+Nothing is pinned in a new experiment, and the page says so. The list is the
+experiment's (`"pinned"` in `conf/stats.json`, next to the metrics themselves),
+so it is part of the experiment template: pin what your set-up needs, save the
+template (*Settings → Name, modules and template*), and new experiments start
+with the same row. An experiment set up before pinning existed, when the page
+always showed `accelerator.terminal_voltage`, `accelerator.extraction_voltage`
+and `accelerator.upcharge_current`, keeps those of the three that it monitors,
+pinned, and can unpin them like any other.
+
 **The Graphite server card** at the bottom of the page holds three things: the
 host, the port of the render API that WebDAQ reads, and the **metric prefix** for
 this experiment. The prefix names the campaign rather than a board — set it to

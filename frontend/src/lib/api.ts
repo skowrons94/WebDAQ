@@ -969,13 +969,6 @@ export const getA4818Pids = () =>
 export const getMetricData = (entityName: string, from: string = '-10s', until: string = 'now') =>
     api.get(`/stats/${entityName}`, { params: { from, until } }).then(res => res.data);
 
-// FC control
-export const openFaraday = () =>
-    api.get('/faraday/open').then(res => res.data);
-
-export const closeFaraday = () =>
-    api.get('/faraday/close').then(res => res.data);
-
 // Board status monitoring
 export const getBoardStatus = () =>
     api.get('/experiment/get_board_status').then(res => res.data);

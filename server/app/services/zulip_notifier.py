@@ -44,7 +44,7 @@ class ZulipNotifier:
         self.site = ''          # https://chat.example.org
         self.bot_email = ''     # webdaq-bot@chat.example.org
         self.api_key = ''
-        self.stream = ''        # e.g. "LUNA DAQ"
+        self.stream = ''        # e.g. "DAQ"
         self.topic = DEFAULT_TOPIC
         self._load()
 

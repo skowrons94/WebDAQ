@@ -147,6 +147,13 @@ no server name. What a laboratory sets is in three places, all in the pages.
   experiment starts with None unless the template says otherwise.
 - *Settings → Monitoring*, *Logbook (ELOG)*, *Notifications*: the servers and
   channels, where those modules are in use.
+- *Stats*: the metrics to monitor, and which of them are **pinned** to the top
+  of the page — no accelerator's readings are built in. They are part of the
+  template (see [Monitoring](monitoring-and-alerts.md#2-the-stats-page)).
+- The conda environment is called `luna` unless `WEBDAQ_CONDA_ENV` names
+  another: set it before `./install.sh` and wherever `lunadaq` or the pages'
+  launcher are started (`~/.bashrc`). Settings read from the environment have
+  `WEBDAQ_` names; the older `LUNA_…` and `LUNADAQ_…` ones still work.
 
 **Upgrading an installation that relied on the old built-in addresses:** an
 experiment that never saved its own Grafana address used `lunaserver:3000`,
