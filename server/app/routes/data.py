@@ -18,6 +18,7 @@ from ..models.run_metadata import RunMetadata
 from .experiment import _username
 from ..utils.jwt_utils import jwt_required_custom
 from ..services import run_data, run_fields, experiment_info
+from ..utils.times import local_iso
 from ..services.run_data import get_conversion_manager
 
 bp = Blueprint('data', __name__)
@@ -25,7 +26,9 @@ logger = logging.getLogger(__name__)
 
 
 def _iso(value):
-    return value.isoformat() if value else None
+    # Run times are the server's local time: sent with their offset, so a
+    # browser in another time zone shows the same moment (utils/times.py).
+    return local_iso(value)
 
 
 def _summary(run: RunMetadata) -> dict:

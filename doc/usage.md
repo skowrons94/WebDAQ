@@ -15,8 +15,8 @@ knowing about:
   its log. While the server is up, starting or stopping it (and its log) needs
   you to be logged in; while it is down, it can be started from the login page.
   A server that is up but does not answer is never stopped from here (nothing
-  can check your login then): stop it from the terminal
-  (`server/scripts/kill-server.sh`);
+  can check your login then): end it from the terminal
+  (`server/scripts/kill-server.sh [port]` on Linux and macOS, `taskkill /PID <id> /F` on Windows);
 * the **bell**, which counts alerts nobody has looked at yet and turns amber when
   something was raised that reached nobody;
 * **Search**, a command palette that jumps to any page, any dashboard tab or any
@@ -242,7 +242,7 @@ the experiment; none are pinned to begin with (see
 [Monitoring](monitoring-and-alerts.md#2-the-stats-page)).
 
 The **Graphite server** card holds the host, the port and the **metric prefix**
-for this experiment. Give each campaign its own subtree — `ancillary.rates.12c12c`
+for this experiment. Give each campaign its own subtree — `daq.rates.12c12c`
 — and no campaign ever shares a series with another. A live run picks up a change
 at its next stats interval.
 

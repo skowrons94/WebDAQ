@@ -2,8 +2,9 @@
 The run parameters are the experiment's to choose, and a run keeps what it
 recorded together with what it meant.
 
-* The list (conf/run_fields.json) defaults to the two voltages every run had,
-  and refuses definitions that could not be relied on later.
+* The list (conf/run_fields.json) is empty for a new experiment and the two
+  voltages every run once had for an experiment from that time (decided once,
+  and written down), and refuses definitions that could not be relied on later.
 * A value is checked against its definition, and stored with it: label, unit,
   description, vocabulary term.
 * Changing the list never rewrites a run already taken, and a run from before
@@ -48,10 +49,52 @@ class InAScratchDirectory(unittest.TestCase):
 
 
 class ListTests(InAScratchDirectory):
-    def test_an_experiment_that_chose_nothing_records_the_two_voltages(self):
-        fields = run_fields.load()
-        self.assertEqual([(f['key'], f['unit']) for f in fields],
+    def test_an_experiment_that_chose_nothing_records_nothing_more(self):
+        # No terminal, no probe: not every experiment is at an accelerator.
+        self.assertEqual(run_fields.load(), [])
+        self.assertEqual(run_fields.DEFAULT_FIELDS, [])
+
+    def test_an_experiment_from_before_the_list_keeps_the_two_voltages(self):
+        # It has runs and no list: decided once, and written down.
+        self.assertEqual(run_fields.ensure_file(has_runs=True), 'legacy')
+        self.assertEqual([(f['key'], f['unit']) for f in run_fields.load()],
                          [('terminal_voltage', 'kV'), ('probe_voltage', 'kV')])
+        with open('conf/run_fields.json', encoding='utf-8') as f:
+            self.assertEqual([x['key'] for x in json.load(f)['fields']], ['terminal_voltage', 'probe_voltage'])
+
+    def test_a_new_experiment_starts_without_them_and_stays_so_after_its_first_run(self):
+        self.assertEqual(run_fields.ensure_file(has_runs=False), 'new')
+        self.assertEqual(run_fields.load(), [])
+        # The next start finds runs: the answer was written down, and is not asked again.
+        self.assertIsNone(run_fields.ensure_file(has_runs=True))
+        self.assertEqual(run_fields.load(), [])
+
+    def test_a_list_that_was_chosen_is_never_replaced(self):
+        run_fields.save([PRESSURE])
+        self.assertIsNone(run_fields.ensure_file(has_runs=True))
+        self.assertEqual([f['key'] for f in run_fields.load()], ['gas_pressure'])
+
+    def test_nothing_is_decided_while_the_database_cannot_be_asked(self):
+        self.assertIsNone(run_fields.ensure_file(has_runs=None))
+        self.assertFalse(os.path.exists('conf/run_fields.json'))
+
+    def test_the_server_decides_it_when_it_opens_the_experiment(self):
+        # The test database has runs or not, depending on what ran before:
+        # either way the list is there after the start, and matches.
+        app = create_app()
+        with app.app_context():
+            has_runs = db.session.query(RunMetadata.id).first() is not None
+        self.assertTrue(os.path.exists('conf/run_fields.json'))
+        self.assertEqual([f['key'] for f in run_fields.load()],
+                         ['terminal_voltage', 'probe_voltage'] if has_runs else [])
+
+    def test_the_setup_guide_offers_the_voltages_as_one_set_among_others(self):
+        from app.services import setup_guide
+        with_voltages = [s['key'] for s in setup_guide.RUN_FIELD_SETS
+                         if any(f['key'] in run_fields.LEGACY_COLUMNS for f in s['fields'])]
+        self.assertEqual(with_voltages, ['electrostatic'])
+        for chosen in setup_guide.RUN_FIELD_SETS:
+            run_fields.clean_fields(chosen['fields'])            # every set is one the list accepts
 
     def test_a_saved_list_is_what_is_loaded(self):
         run_fields.save([PRESSURE, BEAM, COMMENT])
@@ -104,14 +147,13 @@ class ListTests(InAScratchDirectory):
             with open('conf/run_fields.json', 'w') as f:
                 f.write(content)
             with self.assertLogs('app.services.run_fields', level='ERROR'):
-                self.assertEqual([f['key'] for f in run_fields.load()],
-                                 ['terminal_voltage', 'probe_voltage'])
+                self.assertEqual(run_fields.load(), [])
 
 
 class ValueTests(InAScratchDirectory):
     def setUp(self):
         super().setUp()
-        self.fields = run_fields.clean_fields([PRESSURE, BEAM, COMMENT] + run_fields.DEFAULT_FIELDS)
+        self.fields = run_fields.clean_fields([PRESSURE, BEAM, COMMENT] + run_fields.LEGACY_FIELDS)
         self.run = RunMetadata(run_number=RUN)
 
     def test_a_value_is_stored_with_what_it_means(self):
@@ -170,7 +212,7 @@ class ValueTests(InAScratchDirectory):
 
     def test_a_value_is_not_carried_into_another_unit_or_out_of_its_choices(self):
         run_fields.apply(self.run, {'gas_pressure': 350, 'terminal_voltage': 380}, self.fields)
-        later = run_fields.clean_fields([dict(PRESSURE, unit='Pa')] + run_fields.DEFAULT_FIELDS)
+        later = run_fields.clean_fields([dict(PRESSURE, unit='Pa')] + run_fields.LEGACY_FIELDS)
         # 350 mbar must not go on as 350 Pa; the voltage, unchanged, does.
         self.assertEqual(run_fields.carried_over(self.run, later), {'terminal_voltage': 380.0})
         choice = run_fields.clean_fields([dict(BEAM, carry_over=True)])
@@ -186,7 +228,7 @@ class ValueTests(InAScratchDirectory):
     def test_the_run_directory_describes_its_own_numbers(self):
         run_fields.apply(self.run, {'gas_pressure': 0.35, 'terminal_voltage': 380}, self.fields)
         snapshot = build_run_metadata_snapshot(self.run, directory=self._tmp.name)
-        self.assertEqual(snapshot['Schema Version'], 4)
+        self.assertEqual(snapshot['Schema Version'], 5)
         by_key = {p['Key']: p for p in snapshot['Parameters']}
         self.assertEqual(by_key['gas_pressure'], {
             'Key': 'gas_pressure', 'Label': 'Gas pressure', 'Value': 0.35, 'Type': 'number',
@@ -209,6 +251,8 @@ class RouteTests(InAScratchDirectory):
 
     def setUp(self):
         super().setUp()
+        # An experiment from when every run had the two voltages.
+        run_fields.save(fields=run_fields.LEGACY_FIELDS)
         with self.app.app_context():
             RunMetadata.query.filter_by(run_number=RUN).delete()
             db.session.add(RunMetadata(run_number=RUN))

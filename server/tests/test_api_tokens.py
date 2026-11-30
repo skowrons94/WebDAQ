@@ -117,13 +117,16 @@ class MakingTokens(WithTokens):
 
     def test_it_expires_after_a_year_unless_told_otherwise(self):
         made = self.new_token(self.olga)['details']
+        # Sent with its offset from UTC (utils/times.py); compared as the same clock.
         ends = datetime.fromisoformat(made['expires_at'])
+        self.assertIsNotNone(ends.tzinfo)
+        ends = ends.replace(tzinfo=None)
         self.assertLess(abs((ends - datetime.now()) - timedelta(days=365)), timedelta(minutes=5))
         self.assertEqual(made['role'], 'viewer', 'the least a token can be, unless more is asked for')
         self.assertFalse(made['read_only'])
 
         short = self.new_token(self.olga, name='a week', expires_in_days=7)['details']
-        self.assertLess(datetime.fromisoformat(short['expires_at']), datetime.now() + timedelta(days=8))
+        self.assertLess(datetime.fromisoformat(short['expires_at']).replace(tzinfo=None), datetime.now() + timedelta(days=8))
 
     def test_never_expiring_has_to_be_said_in_so_many_words(self):
         for body in ({'expires_in_days': None}, {'expires_in_days': 0}, {'expires_in_days': 'never'},
@@ -400,6 +403,7 @@ class ClosedToTokens(WithTokens):
             'auth.revoke_token', 'auth.list_all_tokens', 'auth.revoke_any_token',
             # the installation: settings, template, updates, backups
             'site.get_settings', 'site.set_settings', 'site.save_template', 'site.clear_template',
+            'site.set_logo', 'site.delete_logo',
             'updates.get_updates', 'updates.check_updates',
             'backup.list_backups', 'backup.set_backup_settings', 'backup.create_backup', 'backup.download_backup', 'backup.delete_backup',
             # who may open this experiment
@@ -590,7 +594,8 @@ class WatchingTokens(WithTokens):
         self.assertEqual(writes.count(True), 1, 'one write for a burst of requests')
         seen = self.client.get('/me/tokens', headers=self.olga).get_json()['tokens'][0]
         self.assertEqual(seen['last_used_address'], '127.0.0.1')
-        self.assertLess(abs(datetime.fromisoformat(seen['last_used_at']) - datetime.now()), timedelta(minutes=1))
+        self.assertLess(abs(datetime.fromisoformat(seen['last_used_at']).replace(tzinfo=None) - datetime.now()),
+                        timedelta(minutes=1))
 
     def test_the_write_is_throttled_by_time_and_a_new_address_is_noted_sooner(self):
         self.token(self.olga)

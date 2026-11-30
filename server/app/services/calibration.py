@@ -309,13 +309,13 @@ def save(board: Dict[str, Any], channel: int, offset: float, slope: float,
         if points is not None:
             stored[str(channel)] = {"points": points, "offset": offset, "slope": slope,
                                     "convention": CONVENTION,
-                                    "updated": datetime.now().isoformat(timespec="seconds")}
+                                    "updated": datetime.now().astimezone().isoformat(timespec="seconds")}
             _atomic_write(points_path, json.dumps(stored, indent=2))
 
     _move_axis_objects(bid, channel, old, (offset, slope))
 
     if run_dir:
-        entry = {"time": datetime.now().isoformat(timespec="seconds"), "board": bid,
+        entry = {"time": datetime.now().astimezone().isoformat(timespec="seconds"), "board": bid,
                  "board_name": name, "channel": channel, "offset": offset, "slope": slope,
                  "previous": {"offset": old[0], "slope": old[1]}}
         if points is not None:

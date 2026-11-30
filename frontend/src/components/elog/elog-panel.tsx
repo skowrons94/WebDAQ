@@ -12,6 +12,7 @@ import { BookOpen, MessageSquarePlus, Paperclip, RefreshCw, Reply, Search } from
 import { getElogEntries, type ElogEntry } from '@/lib/api'
 import { ElogAttachment } from '@/components/elog/elog-attachment'
 import { ElogComposer } from '@/components/elog/elog-composer'
+import { formatDateTime } from '@/lib/datetime'
 
 const PAGE_SIZE = 20
 
@@ -28,7 +29,7 @@ function asText(entry: ElogEntry): string {
 function formatWhen(entry: ElogEntry): string {
   if (entry.date) return entry.date
   const seconds = Number(entry.when)
-  return Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toLocaleString() : ''
+  return Number.isFinite(seconds) && seconds > 0 ? formatDateTime(seconds * 1000, { seconds: true }) : ''
 }
 
 export function ElogPanel() {

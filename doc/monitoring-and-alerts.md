@@ -39,10 +39,10 @@ Anything can write one (`carbon`, the ingestion side, listens on TCP 2003), and
 anything can read it back over HTTP. The DAQ does not have to know who wants the
 number, and the analysis does not have to know which program produced it.
 
-At LUNA the server is `lunaserver`. Its metric tree looks like this:
+A laboratory's server might be called `graphite.lab`, with a metric tree like this:
 
 ```
-accelerator.charge              ancillary.rates
+accelerator.charge              daq.rates
 accelerator.column_current      daq.rate1 … rate3
 accelerator.extraction_voltage  Germanium…
 accelerator.terminal_voltage    12c12c.tetram…
@@ -71,7 +71,7 @@ answers. One **Save** stores all of it.
 
 **Detect** looks for the servers so nobody has to guess a port. Within a few
 seconds it tries the configured Graphite host, the Grafana host, the beam
-current's old Graphite host (see below), `localhost` and `lunaserver`:
+current's old Graphite host (see below) and `localhost`:
 
 * Graphite's web API on ports 80, 8080, 8000, 8081 and 2080 (and the configured
   one) — it counts only if `/metrics/find?query=*&format=json` answers with a
@@ -168,8 +168,9 @@ pinned, and can unpin them like any other.
 **The Graphite server card** at the bottom of the page holds three things: the
 host, the port of the render API that WebDAQ reads, and the **metric prefix** for
 this experiment. The prefix names the campaign rather than a board — set it to
-`ancillary.rates.12c12c` and that campaign owns the subtree, so two campaigns can
-never merge series. WebDAQ's own rates land under
+`daq.rates.12c12c` and that campaign owns the subtree, so two campaigns can
+never merge series. A new experiment starts with `daq.rates`; one that was
+already publishing under `ancillary.rates` keeps that, so its trends continue. WebDAQ's own rates land under
 `<prefix>.bo_<board>.ch_<channel>.totalRate`, keyed by the board's register id
 rather than its model name, so two identical boards stay apart. A live run picks
 up a change at its next stats interval.
@@ -188,9 +189,9 @@ While a run with data saving is in progress, every enabled metric is sampled onc
 a second and written to `data/run<N>/stats.csv`:
 
 ```text
-# LUNA DAQ statistics
+# WebDAQ run statistics
 # Run number: 1276
-# Start time: 2026-07-28T01:09:00
+# Start time: 2026-07-28T01:09:00+02:00
 # Format: CSV. The first column is the elapsed acquisition time in seconds;
 # the rest are the metrics below, in this order. Missing samples are 0.
 #
@@ -241,7 +242,7 @@ make sense during data taking; leave the rest under Grafana's own control.
 
 The WebDAQ server talks to Grafana on the page's behalf, so the address must be
 reachable from the server machine. Set it in **Settings → Monitoring** (default
-`http://lunaserver:3000`), together with a service-account token if your Grafana
+`http://grafana.lab:3000`), together with a service-account token if your Grafana
 requires authentication; the token needs permission to read and edit alert rules.
 Both are stored in `conf/grafana_settings.json` and the token is never sent to the
 browser. **Test alert-rule access** reports how many alert rules the server can see.

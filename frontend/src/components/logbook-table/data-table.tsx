@@ -48,6 +48,7 @@ import { COLUMN_LABELS } from "./columns"
 import type { RunParameters, RunType } from "@/lib/api"
 import { useRunTypes } from "@/components/run-parameters"
 import { runTypeLabel } from "@/lib/run-parameters"
+import { isoWithOffset } from '@/lib/datetime'
 
 // A new experiment: say what fills the table, not that a filter hides it.
 const NO_RUNS_YET = (
@@ -191,8 +192,10 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                     : ""
             return {
                 "Run Number": row.original.run_number,
-                "Start Time": startTime ? startTime.toLocaleString() : "",
-                "End Time": endTime ? endTime.toLocaleString() : "",
+                // ISO 8601 with the offset from UTC: the file is opened
+                // elsewhere, by programs, and must say which clock it is.
+                "Start Time": isoWithOffset(startTime),
+                "End Time": isoWithOffset(endTime),
                 "Duration (s)": durationSeconds,
                 "Run Name": row.original.target_name,
                 "Run Type": row.original.run_type,
@@ -202,6 +205,8 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                     [name, (row.original.parameters as RunParameters | undefined)?.[key]?.value ?? ""])),
                 "Accumulated Charge": row.original.accumulated_charge,
                 Flag: row.original.flag,
+                // Demo or test mode: not measured data.
+                Simulated: row.original.simulated ? "yes" : "",
                 Notes: row.original.notes,
             }
         })

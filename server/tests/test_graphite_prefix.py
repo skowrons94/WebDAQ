@@ -14,7 +14,7 @@ import shutil
 import tempfile
 import unittest
 
-from app.services.stats_manager import StatsManager, DEFAULT_GRAPHITE_PREFIX
+from app.services.stats_manager import StatsManager, DEFAULT_GRAPHITE_PREFIX, LEGACY_GRAPHITE_PREFIX
 
 
 class PrefixNormalisationTests(unittest.TestCase):
@@ -91,7 +91,30 @@ class PrefixConfigurationTests(unittest.TestCase):
         with open('conf/stats.json', 'w') as f:
             json.dump(config, f)
         reloaded = StatsManager(graphite_host='localhost', graphite_port=80)
-        self.assertEqual(reloaded.get_graphite_prefix(), DEFAULT_GRAPHITE_PREFIX)
+        # Settings that exist and name no prefix were written when it was
+        # always the old one: the series stay where they are.
+        self.assertEqual(reloaded.get_graphite_prefix(), LEGACY_GRAPHITE_PREFIX)
+        self.assertEqual(self._stored()['graphite_prefix'], LEGACY_GRAPHITE_PREFIX)
+
+    def test_a_new_experiment_gets_a_prefix_that_names_no_laboratory(self):
+        self.assertEqual(DEFAULT_GRAPHITE_PREFIX, 'daq.rates')
+        self.assertEqual(self._stored()['graphite_prefix'], 'daq.rates')
+        self.assertNotIn('ancillary', json.dumps(self._stored()))
+
+    def test_an_experiment_from_before_keeps_publishing_where_it_did(self):
+        # conf/stats.json of an experiment set up before the prefix was a
+        # setting: no key at all. Its trends must not stop at the upgrade.
+        with open('conf/stats.json', 'w') as f:
+            json.dump({'graphite_host': 'graphite.lab', 'graphite_port': 80,
+                       'paths': [{'path': 'lab.vacuum', 'alias': 'Vacuum', 'unit': 'mbar', 'enabled': True}]}, f)
+        upgraded = StatsManager(graphite_host='localhost', graphite_port=80)
+        self.assertEqual(upgraded.get_graphite_prefix(), 'ancillary.rates')
+        self.assertEqual(self._stored()['graphite_prefix'], 'ancillary.rates')      # written down once
+        self.assertEqual([p['path'] for p in upgraded.get_paths()], ['lab.vacuum'])
+        # And one that chose its own keeps exactly that.
+        upgraded.set_graphite_prefix('ancillary.rates.12c12c')
+        again = StatsManager(graphite_host='localhost', graphite_port=80)
+        self.assertEqual(again.get_graphite_prefix(), 'ancillary.rates.12c12c')
 
     def test_an_unusable_prefix_is_refused_and_the_old_one_kept(self):
         self.manager.set_graphite_prefix('ancillary.rates.12c12c')
@@ -136,7 +159,8 @@ class AcquisitionPrefixTests(unittest.TestCase):
         from app.services.caen_acquisition import _graphite_from_stats
         self._write({'graphite_host': 'lunaserver', 'carbon_port': 2003})
         _host, _port, prefix = _graphite_from_stats()
-        self.assertEqual(prefix, DEFAULT_GRAPHITE_PREFIX)
+        # ... and must go on publishing under the prefix of then.
+        self.assertEqual(prefix, LEGACY_GRAPHITE_PREFIX)
 
     def test_a_missing_configuration_sends_to_webdaq_itself_and_keeps_a_prefix(self):
         # An experiment that names no Graphite server keeps its rates in the

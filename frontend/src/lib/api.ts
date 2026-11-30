@@ -35,6 +35,9 @@ const api = axios.create({
     baseURL: apiBase(),
 });
 
+/** The full address of something the DAQ server serves by itself (an image). */
+export const serverAddress = (path: string): string => `${apiBase() ?? ''}${path}`;
+
 api.interceptors.request.use((config) => {
     const token = currentToken();
     if (token) {
@@ -324,14 +327,34 @@ export interface SiteSettings {
     update_check: boolean;
     /** The repository whose releases are looked at (owner/name). */
     update_repository: string;
+    /** The laboratory or institute, where it names itself. */
+    organisation: string;
+    /** '#rrggbb', or '' for the built-in colour. */
+    accent: string;
+    /** Where the logo is served, or null when there is none. */
+    logo: string | null;
+    logo_max_bytes: number;
+    /** 'browser', 'UTC' or a zone such as Europe/Rome. */
+    time_zone: string;
+    date_format: 'browser' | 'iso' | 'dmy' | 'mdy';
 }
 
 export const getSiteSettings = () =>
     api.get('/site/settings').then(res => res.data as SiteSettings);
 
 export const setSiteSettings = (change: { name?: string; modules?: Record<string, boolean>;
-                                         update_check?: boolean; update_repository?: string }) =>
+                                         update_check?: boolean; update_repository?: string;
+                                         organisation?: string; accent?: string;
+                                         time_zone?: string; date_format?: string }) =>
     api.put('/site/settings', change).then(res => res.data as SiteSettings);
+
+/** The installation's logo: the image file itself is the body. */
+export const setSiteLogo = (file: File) =>
+    api.put('/site/logo', file, { headers: { 'Content-Type': file.type || 'application/octet-stream' } })
+       .then(res => res.data as SiteSettings);
+
+export const deleteSiteLogo = () =>
+    api.delete('/site/logo').then(res => res.data as SiteSettings);
 
 /** What the server knows about releases (server/app/services/updates.py; administrators). */
 export interface UpdateStatus {

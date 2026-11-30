@@ -124,7 +124,7 @@ class RootAnalysisTests(unittest.TestCase):
             self.metadata[1]['charge_uC'] = value
             with self.assertRaisesRegex(a.AnalysisError, 'charge must be positive'): a.execute(workflow('1'), self.metadata)
         self.metadata[1].update(charge_uC=2, probe_voltage=None)
-        with self.assertRaisesRegex(a.AnalysisError, 'voltages are required'): a.execute(workflow('1'), self.metadata)
+        with self.assertRaisesRegex(a.AnalysisError, 'no number recorded for the run parameter probe_voltage'): a.execute(workflow('1'), self.metadata)
         self.metadata[1]['complete'] = False
         with self.assertRaisesRegex(a.AnalysisError, 'not completed'): a.execute(workflow('1'), self.metadata)
 

@@ -84,7 +84,9 @@ def _duration(seconds: Optional[float]) -> str:
 
 
 def _stamp(value: Optional[datetime]) -> str:
-    return value.strftime("%Y-%m-%d %H:%M:%S") if value else "-"
+    # With the offset from UTC: a logbook is read by people elsewhere too.
+    from ..utils.times import local_stamp
+    return local_stamp(value)
 
 
 def _bytes(n: int) -> str:
@@ -380,7 +382,8 @@ def _build_text(run, facts: Dict[str, Any]) -> str:
         lines += [f"  {line}" for line in str(run.notes).splitlines()]
         lines.append("")
 
-    lines.append(f"-- drafted by WebDAQ from {run_data.run_dir(facts['run_number'])}")
+    from . import site
+    lines.append(f"-- drafted by {site.name()} from {run_data.run_dir(facts['run_number'])}")
     return "\n".join(lines)
 
 

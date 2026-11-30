@@ -38,7 +38,7 @@ Two more things may be present without being tracked: `manuals/`, which holds th
 | `native/` | Two git submodules: `caendaq/` (the C++/pybind11 acquisition library that reads the boards) and `rureader/` (the `.caendat` → ROOT converter). |
 | `migrations/` | Alembic revisions for `app.db`. The directory next to `main.py` is always the one applied, whichever working directory the server runs in. |
 | `tests/` | The server test suite — plain `unittest`, no hardware, driven by `tests/run_tests.sh`. |
-| `scripts/` | `check_db.sh` (backup, upgrade or stamp `app.db`), `kill-server.sh` (kill a dangling backend), `convert.sh`, `sync.sh`. |
+| `scripts/` | `check_db.sh` (backup, upgrade or stamp `app.db`), `kill-server.sh [port]` (end a backend that no longer answers), `convert.sh`, `sync.sh <working directory> <user@host:path>` (an example of copying an experiment to another computer with rsync; nothing calls it). |
 | `jupyter/` | Offline analysis notebooks. Not part of the running DAQ. |
 | `conf/`, `calib/`, `data/`, `cache/`, `app.db` | Runtime state of whichever working directory the server was started in — see section 4. |
 

@@ -259,7 +259,7 @@ expected a stream of alerts and got one, that is why.
 |---|---|
 | *Port 5001 is still held by a previous WebDAQ server* | `LunaDAQ status` names it, `LunaDAQ stop` clears it. The server refuses to start over a backend that is **taking data**, which is the one case it will not resolve by itself. |
 | *Port … is in use by another process not managed by WebDAQ* | Stop that program, or point `NEXT_PUBLIC_API_URL` at a free port. WebDAQ never kills a process it does not recognise. |
-| `No module named caendaq` | The acquisition module is not in the active environment: `conda activate luna`, then `pip install server/native/caendaq`. |
+| `No module named caendaq` | The acquisition module is not in the active environment: activate the one WebDAQ was installed in (`conda activate luna`, unless `WEBDAQ_CONDA_ENV` named another), then `pip install server/native/caendaq`. |
 | The database will not open | Check which working directory the server was started in. The schema is upgraded automatically at every start; there is nothing to migrate by hand. |
 
 ### It stops when the interface does

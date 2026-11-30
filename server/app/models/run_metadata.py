@@ -7,7 +7,11 @@ from datetime import datetime
 class RunMetadata(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     run_number = db.Column(db.Integer, index=True, unique=True)
-    start_time = db.Column(db.DateTime, default=datetime.utcnow)
+    # Server-local wall-clock time, like end_time: what every writer sets
+    # (routes/experiment.py) and what the run's files are aligned against. The
+    # default was UTC once, an hour or two off from every explicit value; it
+    # is the same clock now. Sent and exported with its offset (utils/times.py).
+    start_time = db.Column(db.DateTime, default=datetime.now)
     end_time = db.Column(db.DateTime)
     notes = db.Column(db.Text)
     accumulated_charge = db.Column(db.Float)

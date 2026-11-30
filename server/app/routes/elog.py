@@ -16,7 +16,7 @@ from flask import Blueprint, request, jsonify, Response
 from ..models.run_metadata import RunMetadata
 from ..utils.jwt_utils import jwt_required_custom, get_current_user, current_account
 from ..services.elog_client import get_elog_client, ElogError
-from ..services import run_report
+from ..services import run_report, site
 
 bp = Blueprint('elog', __name__)
 
@@ -120,7 +120,7 @@ def post_entry():
 
     # Attribution: the shared account authenticates, the WebDAQ user signs.
     if not attributes.get('Author'):
-        attributes['Author'] = current_username() or 'WebDAQ'
+        attributes['Author'] = current_username() or site.name()
 
     try:
         msg_id = elog_client.post_entry(
@@ -202,7 +202,7 @@ def get_run_draft(run_number):
         return jsonify({'message': str(e)}), 404
 
     if not draft['attributes'].get('Author'):
-        draft['attributes']['Author'] = current_username() or 'WebDAQ'
+        draft['attributes']['Author'] = current_username() or site.name()
     return jsonify(draft)
 
 

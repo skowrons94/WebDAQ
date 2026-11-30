@@ -12,6 +12,7 @@ import { useToast } from '@/components/ui/use-toast'
 import {
   createBackup, deleteBackup, downloadBackup, getBackups, setAutomaticBackups, type BackupInfo, type BackupList,
 } from '@/lib/api'
+import { formatDateTime } from '@/lib/datetime'
 
 const said = (error: unknown, fallback: string): string =>
   (error as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback
@@ -24,8 +25,7 @@ export function formatBackupSize(bytes: number): string {
 }
 
 function when(iso: string): string {
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString()
+  return formatDateTime(iso, { seconds: true, empty: iso })
 }
 
 /** What an archive holds, in a few words. */

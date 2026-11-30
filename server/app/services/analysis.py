@@ -104,6 +104,7 @@ def parse_runs(value):
 # choose meant by "the voltage" and by the beam-energy formula.
 LEGACY_FILTER_PARAMETER = 'terminal_voltage'
 LEGACY_SUM_PARAMETERS = ('terminal_voltage', 'probe_voltage')
+LEGACY_BEAM_ENERGY = {'scale': 0.9933, 'offset': -0.41}
 
 
 def run_parameter(row, key):
@@ -182,7 +183,7 @@ def resolve_runs(params, metadata):
 
 def validate_graph(graph):
     if not isinstance(graph, dict) or graph.get('version') != 1:
-        raise AnalysisError('Expected a LUNAdaq analysis workflow, version 1.')
+        raise AnalysisError('Expected a WebDAQ analysis workflow, version 1.')
     nodes, edges = graph.get('nodes'), graph.get('edges')
     if not isinstance(nodes, list) or not 1 <= len(nodes) <= 50 or not isinstance(edges, list) or len(edges) > 150:
         raise AnalysisError('A workflow needs 1–50 nodes and at most 150 connections.')
@@ -197,7 +198,13 @@ def validate_graph(graph):
         params = node.get('params', {})
         if not isinstance(params, dict) or set(params) - set(spec['params']):
             raise AnalysisError(f'{ident}: unknown parameters.')
+        given = params
         params = {key: params.get(key, definition['default']) for key, definition in spec['params'].items()}
+        if kind == 'beam_energy' and not any(str(given.get(key) or '').strip() for key in ('parameter', 'add')):
+            # A workflow written when this node was the beam energy of one
+            # accelerator, and that left its calibration to the defaults of
+            # then: it goes on computing what it computed.
+            params.update({key: old for key, old in LEGACY_BEAM_ENERGY.items() if key not in given})
         for key, value in params.items():
             if spec['params'][key]['type'] == 'number':
                 if isinstance(value, bool) or not isinstance(value, (float, int)) or not math.isfinite(value):

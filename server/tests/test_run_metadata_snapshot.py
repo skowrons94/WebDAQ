@@ -70,7 +70,7 @@ class SnapshotWriterTests(unittest.TestCase):
         with open("data/run42/metadata.json") as source:
             metadata = json.load(source)
 
-        self.assertEqual(metadata["Schema Version"], 4)
+        self.assertEqual(metadata["Schema Version"], 5)
         self.assertEqual(metadata["Run Number"], 42)
         self.assertEqual(metadata["Duration (s)"], 62.345)
         self.assertEqual(metadata["User ID"], 7)
@@ -136,6 +136,12 @@ class MetadataMutationRouteTests(unittest.TestCase):
             db.drop_all(bind_key=None)
 
     def setUp(self):
+        # An experiment that records the two voltages with each run.
+        from unittest import mock
+        from app.services import run_fields
+        patched = mock.patch.object(run_fields, 'load', return_value=[dict(f) for f in run_fields.LEGACY_FIELDS])
+        patched.start()
+        self.addCleanup(patched.stop)
         self.run_directory = os.path.join("data", f"run{self.RUN_NUMBER}")
         os.makedirs(self.run_directory, exist_ok=True)
         with self.app.app_context():

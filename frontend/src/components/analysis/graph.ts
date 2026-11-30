@@ -29,7 +29,7 @@ export function starterGraph(catalog: Record<string, AnalysisNodeSpec>, runs = '
 export function readGraph(value: unknown, catalog: Record<string, AnalysisNodeSpec>): AnalysisGraph {
   const graph = value as AnalysisGraph
   if (!graph || graph.version !== 1 || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges) || graph.nodes.length > 50 || graph.edges.length > 150) {
-    throw new Error('Import a LUNAdaq version 1 workflow (up to 50 nodes).')
+    throw new Error('Import a WebDAQ analysis workflow, version 1 (up to 50 nodes).')
   }
   const ids = new Set<string>()
   for (const node of graph.nodes) {

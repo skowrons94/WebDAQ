@@ -19,6 +19,7 @@ import {
   type AuditEntry, type AuditFilters, type AuditScope,
 } from '@/lib/audit'
 import { exportAudit, getAudit } from '@/lib/audit-api'
+import { formatDate, formatTime } from '@/lib/datetime'
 
 /**
  * Who did what — the audit trail.
@@ -50,7 +51,7 @@ function Entry({ entry, showRun = true }: { entry: AuditEntry; showRun?: boolean
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <time dateTime={entry.at} title={entry.at}
               className="w-36 shrink-0 text-xs tabular-nums text-muted-foreground">
-          {when.toLocaleDateString()} {when.toLocaleTimeString()}
+          {formatDate(when)} {formatTime(when)}
         </time>
         <span className={`w-28 shrink-0 truncate text-sm font-medium ${entry.user ? '' : 'italic text-muted-foreground'}`}
               title={entry.role ? `${whoLabel(entry)} (${entry.role})` : whoLabel(entry)}>

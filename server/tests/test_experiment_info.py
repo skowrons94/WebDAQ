@@ -214,6 +214,9 @@ class RunIdentifierTests(InAScratchDirectory):
 
     def setUp(self):
         super().setUp()
+        # An experiment that records the terminal voltage with its runs.
+        from app.services import run_fields
+        run_fields.save(fields=run_fields.LEGACY_FIELDS)
         self._forget()
 
     def tearDown(self):
@@ -356,7 +359,7 @@ class RunIdentifierTests(InAScratchDirectory):
         with self.app.app_context():
             run = RunMetadata.query.filter_by(run_number=RUN).first()
             snapshot = build_run_metadata_snapshot(run, directory=self._tmp.name)
-        self.assertEqual(snapshot['Schema Version'], 4)
+        self.assertEqual(snapshot['Schema Version'], 5)
         self.assertEqual(snapshot['Identifier'], self.record()['identifier'])
         self.assertEqual(snapshot['DOI'], '10.5281/zenodo.43')
         self.assertEqual(snapshot['Experiment'], {
@@ -365,8 +368,10 @@ class RunIdentifierTests(InAScratchDirectory):
             'License': 'CC-BY-4.0', 'DOI': '10.5281/zenodo.42', 'Funding': ['ERC StG 852016'],
             'Facility': None})
         # Everything the earlier format had is where it was.
+        # ('Probe Voltage' too, for a run that recorded one: this one did not.)
+        self.assertNotIn('Probe Voltage', snapshot)
         for key in ('Run Number', 'Start Time', 'Stop Time', 'Duration (s)', 'Terminal Voltage',
-                    'Probe Voltage', 'Run Type', 'Target Name', 'Accumulated Charge', 'Parameters',
+                    'Run Type', 'Target Name', 'Accumulated Charge', 'Parameters',
                     'Units', 'User ID', 'User', 'Notes', 'Flag', 'Acquisition', 'Files', 'Updated At'):
             self.assertIn(key, snapshot)
         self.assertEqual((snapshot['Terminal Voltage'], snapshot['Target Name']), (380.0, 'TaN'))

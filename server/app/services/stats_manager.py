@@ -559,7 +559,8 @@ class StatsManager:
                 # the column row carries the operator's own name and unit for
                 # each metric, with its Graphite path recorded above so a column
                 # can always be traced back to its source.
-                start_iso = datetime.fromtimestamp(self.run_start_time).isoformat(timespec='seconds')
+                # Local time with its offset from UTC: the file is read elsewhere too.
+                start_iso = datetime.fromtimestamp(self.run_start_time).astimezone().isoformat(timespec='seconds')
                 header_lines = [
                     "# WebDAQ run statistics",
                     f"# Run number: {run_number}",

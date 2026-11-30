@@ -114,6 +114,17 @@ account. The first time the page is opened it asks you to create the
   `backups/` every day (see *Backups* below).
 - Sessions do not expire by default (a control-room browser stays logged in
   for a campaign). Set `WEBDAQ_SESSION_HOURS` to make them expire.
+- **Wrong passwords are slowed down, not locked out.** After 8 wrong passwords
+  for one name from one address within 5 minutes, further attempts for that
+  name from that address are refused (`429`, with the time to wait) until the
+  oldest of them is 5 minutes old. It is counted per name *and* address, so a
+  mistyped password in the control room never locks the same account out
+  elsewhere, and nothing is ever locked for good. The count is kept in the
+  server's memory only: restarting the server clears it (so does a correct
+  password), and it is not shared between two servers. It slows guessing
+  down; it does not replace a good password — and from outside the
+  laboratory network, HTTPS in front of the server. Wrong API tokens are
+  slowed down the same way, per address.
 
 #### Keeping an experiment to its members
 
@@ -167,6 +178,8 @@ mistake does not cost the logbook of a campaign.
 - from each `data/run<N>/` the small record files — `metadata.json`,
   `roi.json`, `current.txt`, `stats.csv` and any other `.json`, `.csv` or
   `.txt` file up to 5 MB;
+- `logbook/`: the attachments of the logbook's entries (see below for where
+  the automatic archives keep them);
 - `manifest.json`: when it was made, by which WebDAQ version, for which
   experiment, what is in it, and a SHA-256 of every file.
 
@@ -197,12 +210,33 @@ lunadaq backup create --with-trends          # with metrics.db (the Stats page's
 lunadaq backup list
 ```
 
+**The logbook's attachments are kept once.** Photographs and files attached
+to logbook entries never change once they are there, and a campaign's worth is
+soon gigabytes. Seven daily archives each holding all of them would be seven
+copies, written again every day. So:
+
+- an **automatic** archive does not hold the attachments. They are kept once,
+  next to the archives, in `backups/attachments/` (each file under its
+  SHA-256), and the archive's manifest lists which ones belong to it. Each
+  day only the attachments added since are copied there. A file is removed
+  from that folder when no archive that is kept names it any more;
+- a backup made **by hand** ("Back up now", `backup create`) holds everything
+  in the one file, attachments included. That is the one to hand to someone
+  or to carry to another computer.
+
+Copy `backups/` as a whole (the `rsync` line below does) and every archive in
+it can be restored. An automatic archive copied on its own restores everything
+except the attachments: `restore` then refuses and says so, and
+`restore --without-attachments` restores the rest. `verify` checks the
+attachments next to an archive as well.
+
 An archive normally contains the passwords and tokens stored in `conf/`; it is
 written readable by its owner only, and only administrators can list or
 download archives. Use `--without-credentials` (or "Leave out the passwords"
 on the page) for one that is handed to someone else.
 
-On the same schedule the accounts database is copied to `backups/` in the
+On the same schedule the accounts database, the list of experiments and the
+installation's own settings (`site.json`, the logo) are copied to `backups/` in the
 installation directory (`server/instance/`, or `WEBDAQ_HOME`), newest 7 kept.
 To get the accounts back, stop the server and copy the newest
 `accounts-<time>.db` over `accounts.db`. The session key (`secret.key`) is
@@ -216,7 +250,8 @@ disk. Copy it elsewhere regularly, for instance from cron on the file server:
 rsync -a daq-pc:/path/to/experiment/backups/ /srv/daq-backups/experiment/
 ```
 
-or download archives from the page. They are a few megabytes each.
+or download archives from the page. They are a few megabytes each (a backup
+made by hand is as large as the logbook's attachments make it).
 
 **Restoring.** From a terminal, into a directory that does not exist yet (or
 is empty) — never over an experiment, so a restore cannot overwrite anything.
@@ -225,6 +260,7 @@ This is also how an experiment is moved to another computer:
 ```bash
 lunadaq backup verify  backup-20260301T080000Z-auto.zip    # checks every checksum
 lunadaq backup restore backup-20260301T080000Z-auto.zip /data/experiment-restored
+lunadaq backup restore <archive> <new directory> --without-attachments   # an automatic archive without its attachments folder
 ```
 
 The archive is checked against its manifest first; one that is damaged or was
@@ -242,7 +278,25 @@ no server name. What a laboratory sets is in three places, all in the pages.
 (administrators; stored in `server/instance/site.json`):
 
 - **Name**: what the header, the browser tab and the login page call the
-  program.
+  program (`WebDAQ` until you choose one). It also signs a drafted logbook
+  entry and a test notification.
+- **Laboratory or institute** (optional): shown under the name on the login
+  page, and named as the publisher of a run packaged for a data repository
+  (`ro-crate-metadata.json`) and in each run's `metadata.json`.
+- **Logo and colour**: an image shown next to the name — PNG, JPEG, GIF, WebP
+  or SVG, at most 512 kB, stored as `site-logo.<type>` next to `site.json` —
+  and the colour of links and buttons (`#rrggbb`). The logo is on the login
+  page, so anybody who can reach the server can fetch it. What is stored is
+  decided by the file's content, not its name. An SVG is accepted only when it
+  is a plain drawing: one with scripts, event handlers, styles, links, other
+  documents or embedded images is refused with the reason (nothing is
+  "cleaned" silently), and the logo is served with a policy under which a
+  browser runs nothing from it.
+- **Dates and times**: the time zone the pages show — each person's own (the
+  default), UTC, or one zone for everybody such as `Europe/Rome` — and the
+  order of a date (the browser's, `2026-10-22 15:45`, `22/10/2026 15:45`, or
+  `10/22/2026 3:45 PM`). This changes only what is *shown*. See
+  [Run data](run-data.md#times) for what is stored and exported.
 - **Modules**: Monitoring (Graphite, Grafana), the ELOG logbook, Struck SIS3316
   boards, online coincidences, Analysis, the Tuner. A module that is switched
   off is not offered anywhere in the pages. Nothing it stored is removed.
@@ -269,9 +323,10 @@ no server name. What a laboratory sets is in three places, all in the pages.
 - *Stats*: the metrics to monitor, and which of them are **pinned** to the top
   of the page — no accelerator's readings are built in. They are part of the
   template (see [Monitoring](monitoring-and-alerts.md#2-the-stats-page)).
-- The conda environment is called `luna` unless `WEBDAQ_CONDA_ENV` names
-  another: set it before `./install.sh` and wherever `lunadaq` or the pages'
-  launcher are started (`~/.bashrc`). Settings read from the environment have
+- The conda environment `install.sh` makes is called `luna` unless
+  `WEBDAQ_CONDA_ENV` names another (the name is only a name): set it before
+  `./install.sh` and wherever `lunadaq` or the pages' launcher are started
+  (`~/.bashrc`). Settings read from the environment have
   `WEBDAQ_` names; the older `LUNA_…` and `LUNADAQ_…` ones still work.
 
 **Upgrading an installation that relied on the old built-in addresses:** an
@@ -280,6 +335,24 @@ and the server detection always tried `lunaserver`. Neither is assumed any
 more: enter the address once under *Settings → Monitoring*, then save the
 template so new experiments have it. Existing working directories keep the
 current-module settings they have.
+
+**Upgrading an installation from before the program was made for any
+laboratory** — nothing an experiment already has is changed without being
+asked:
+
+- *Run parameters.* An experiment that has runs and never chose its run
+  parameters keeps the terminal voltage and the probe voltage (this is written
+  to `conf/run_fields.json` the first time the server opens it). A new
+  experiment starts with none; the setup guide offers ready-made sets, among
+  them *Electrostatic accelerator* with those two.
+- *Metric prefix.* An experiment that publishes its counting rates under
+  `ancillary.rates` goes on doing so, so its trends continue. A new experiment
+  uses `daq.rates`. Either can be changed under *Settings → Monitoring*.
+- *Name.* An installation that never set its name was shown as `LUNADAQ` and
+  is now shown as `WebDAQ`: type the name you want under *Settings →
+  Installation*.
+- *Run times.* They are stored as before (the DAQ computer's local time); what
+  the pages receive and what is exported now carries the offset from UTC.
 
 **Upgrading an installation that had the `luna` account:** it is taken over as
 an administrator, with the password it had, so you can still log in. That
@@ -295,7 +368,7 @@ it until you do.
 ```bash
 LunaDAQ            # start the web interface in the background (freeing its port first)
 LunaDAQ status     # what is holding each port
-LunaDAQ stop       # stop both parts, politely then firmly
+LunaDAQ stop       # stop both parts, politely then firmly (--port N: a server on another port)
 LunaDAQ restart    # stop both, start the interface, and the DAQ server again in its folder
 LunaDAQ logs       # follow the interface's log (Ctrl-C to leave)
 LunaDAQ run        # start the interface in this terminal instead
@@ -682,7 +755,7 @@ in**, and the interface can show it: **DAQ Server → Show logs**.
 cd WebDAQ
 git pull
 git submodule update --init --recursive
-conda activate luna
+conda activate luna   # the environment install.sh made; another name if WEBDAQ_CONDA_ENV was set
 pip install server/native/caendaq     # only if the submodule moved
 cd frontend && npm run build
 LunaDAQ restart
@@ -760,7 +833,7 @@ anywhere is not the project's.
 
 | Symptom | Usual cause |
 |---|---|
-| `caendaq` cannot be imported | The module was built into a different environment. `conda activate luna`, then `pip install server/native/caendaq`. |
+| `caendaq` cannot be imported | The module was built into a different environment. Activate the one WebDAQ was installed in (`conda activate luna`, unless `WEBDAQ_CONDA_ENV` named another), then `pip install server/native/caendaq`. |
 | `No module named flask` when running the tests | The same thing, from the other direction: the shell is not in the `luna` environment. |
 | Port 5001 or 3000 is in use | `LunaDAQ status` names what holds it; `LunaDAQ stop` clears our own leftovers. A port held by an unrelated program is reported, not killed. |
 | The interface loads but every request fails | `NEXT_PUBLIC_API_URL` points somewhere the browser cannot reach, or the frontend was not rebuilt after it changed. |

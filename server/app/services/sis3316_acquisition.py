@@ -190,7 +190,7 @@ class Sis3316Acquisition:
         out_dir, write = getattr(self._daq, "out_dir", ""), getattr(self._daq, "write", False)
         if not write or not out_dir or not os.path.isdir(out_dir):
             return
-        entry = {"time": datetime.now().isoformat(timespec="seconds"),
+        entry = {"time": datetime.now().astimezone().isoformat(timespec="seconds"),
                  "board": str(board.get("id")), "board_name": str(board.get("name")),
                  "settings": settings}
         try:

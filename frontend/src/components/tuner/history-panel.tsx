@@ -12,6 +12,7 @@ import {
 } from '@/lib/tuner-history'
 import { formatControl, type BoardTiming } from '@/components/tuner/units'
 import type { BoardSettings } from '@/components/tuner/controls-panel'
+import { formatRunDate } from '@/lib/run-rows'
 
 function DiffTable({ diffs, timing, aLabel, bLabel }: { diffs: ControlDiff[]; timing: BoardTiming; aLabel: string; bLabel: string }) {
   if (!diffs.length) return <p className="text-sm text-muted-foreground">No differences in the Tuner&apos;s settings.</p>
@@ -173,7 +174,7 @@ export default function HistoryPanel({
           <SelectContent>
             {runs.map((r) => (
               <SelectItem key={r.run_number} value={String(r.run_number)}>
-                Run {r.run_number}{r.start_time ? ` · ${r.start_time.slice(0, 16).replace('T', ' ')}` : ''}{r.run_type ? ` · ${r.run_type}` : ''}
+                Run {r.run_number}{r.start_time ? ` · ${formatRunDate(r.start_time)}` : ''}{r.run_type ? ` · ${r.run_type}` : ''}
               </SelectItem>
             ))}
           </SelectContent>

@@ -95,6 +95,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { formatTime } from '@/lib/datetime'
 
 /**
  * An ROI plus what it currently reads. The definition comes from the server;
@@ -1468,7 +1469,7 @@ export function CardHolder({
                   : 'Loading...'} {metric.unit && displayUnit(metric.unit)}
               </div>
               <p className="text-xs text-muted-foreground">
-                Last updated: {new Date().toLocaleTimeString()}
+                Last updated: {formatTime(new Date())}
               </p>
             </CardContent>
           </Card>
@@ -1499,7 +1500,7 @@ export function CardHolder({
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {currentValues[path.path]?.timestamp
-                    ? new Date(currentValues[path.path].timestamp!).toLocaleTimeString()
+                    ? formatTime(currentValues[path.path].timestamp!)
                     : 'No data'}
                 </p>
               </CardContent>

@@ -11,6 +11,7 @@ from ..models.run_metadata import RunMetadata
 from ..utils.jwt_utils import jwt_required_custom, get_current_user, current_account
 from ..services import accounts
 from ..services import run_fields
+from ..utils.times import local_iso
 from ..services import experiment_info
 from ..services.daq_manager import get_daq_manager, BoardConfigError
 from ..services.spy_manager import get_spy_manager
@@ -636,12 +637,13 @@ def get_run_metadata(run_number):
             # the DOI it was given where it was deposited, if it was.
             'identifier': experiment_info.urn(experiment_info.run_identifier(run_metadata)),
             'doi': run_metadata.doi,
-            # Serialize as a timezone-less ISO string. The stored value is local
-            # wall-clock time (datetime.now()); Flask's default encoder would
-            # otherwise tag it as GMT, making the browser shift it by the local
-            # UTC offset. ISO without a zone is parsed as local time client-side.
-            'start_time': run_metadata.start_time.isoformat() if run_metadata.start_time else None,
-            'end_time': run_metadata.end_time.isoformat() if run_metadata.end_time else None,
+            # The stored value is the server's local wall-clock time
+            # (datetime.now()). Sent as ISO with the server's offset from UTC
+            # (utils/times.py): Flask's default encoder would tag it as GMT,
+            # and a bare ISO string is read by a browser as ITS local time,
+            # which is another moment when it sits in another time zone.
+            'start_time': local_iso(run_metadata.start_time),
+            'end_time': local_iso(run_metadata.end_time),
             'has_data': run_data.run_exists(run_metadata.run_number),
             'notes': run_metadata.notes,
             'target_name': run_metadata.target_name,
@@ -683,10 +685,9 @@ def get_all_run_metadata():
             'run_number': run.run_number,
             'identifier': experiment_info.urn(run.identifier),
             'doi': run.doi,
-            # ISO without timezone so the browser reads it as local wall-clock
-            # time (see get_run_metadata above for the rationale).
-            'start_time': run.start_time.isoformat() if run.start_time else None,
-            'end_time': run.end_time.isoformat() if run.end_time else None,
+            # ISO with the server's offset (see get_run_metadata above).
+            'start_time': local_iso(run.start_time),
+            'end_time': local_iso(run.end_time),
             # Whether data/run<N>/ exists. A row with no end time and no data
             # is a run whose number was never used up (it saved nothing, or the
             # server stopped before it ended); the pages say so instead of

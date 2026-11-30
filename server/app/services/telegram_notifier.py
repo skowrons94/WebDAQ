@@ -25,6 +25,15 @@ def _escape(text: str) -> str:
 _SETTINGS_FILE = 'conf/telegram_settings.json'
 
 
+def _site_name() -> str:
+    """What the installation calls itself: a channel may hear from several."""
+    try:
+        from . import site
+        return site.name()
+    except Exception:
+        return 'WebDAQ'
+
+
 class TelegramNotifier:
     name = 'telegram'
     label = 'Telegram'
@@ -132,7 +141,7 @@ class TelegramNotifier:
         self.enabled = True
         try:
             ok = self.send_message(
-                "🔬 <b>WebDAQ Test Message</b>\n\n"
+                f"🔬 <b>{_escape(_site_name())}: test message</b>\n\n"
                 "Telegram notifications are working correctly!")
         finally:
             self.enabled = original

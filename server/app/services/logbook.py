@@ -81,6 +81,11 @@ class LogbookError(ValueError):
 
 # ── Times ────────────────────────────────────────────────────────────────────
 
+def _site_name() -> str:
+    from . import site
+    return site.name()
+
+
 def utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -1003,7 +1008,7 @@ def post_to_elog(identifier: str, client) -> int:
     if entry.elog_id:
         raise LogbookError(f'This entry is already in the ELOG, as #{entry.elog_id}.', 409)
     s = serialise(entry)
-    attributes = {'Author': s['signed'] or s['author'] or 'WebDAQ'}
+    attributes = {'Author': s['signed'] or s['author'] or _site_name()}
     if s['subject']:
         attributes['Subject'] = s['subject']
     if s['type_label']:

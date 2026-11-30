@@ -35,8 +35,27 @@ Archives are written to <working directory>/backups/. The server makes one
 when it starts and one a day while it runs, and keeps the newest
 KEEP_AUTOMATIC of those; an automatic backup that would be identical to the
 last archive is not kept. Ones made by hand stay until someone removes them.
-On the same schedule the accounts of the installation, and its list of
-experiments, are copied to <installation directory>/backups/.
+On the same schedule the accounts of the installation, its list of
+experiments and its own settings (site.json, the logo) are copied to
+<installation directory>/backups/.
+
+The logbook's attachments and the automatic archives. An attachment is
+written once and never changes, and a logbook with photographs grows to
+gigabytes: seven daily archives each holding every attachment would be seven
+copies of all of them, written again every day. So an AUTOMATIC archive does
+not hold the attachments; they are kept once, next to the archives, in
+
+    backups/attachments/<first two characters>/<SHA-256 of the file>
+
+and the archive's manifest lists them ("attachments_outside": name, SHA-256,
+size). Each day only the attachments added since are copied. A file stays in
+that folder for as long as an archive that is kept names it. Restoring an
+automatic archive takes them from the folder next to it and checks each
+against its SHA-256; an archive copied elsewhere without the folder restores
+everything else and says which attachments are missing (only when asked to:
+`restore --without-attachments`). A backup made BY HAND holds everything in
+the one file, attachments included: that is the one to hand to someone or to
+move to another computer.
 
 Restoring is done from a terminal (scripts/backup.py), into a directory that
 is empty or does not exist yet: never over an experiment, so a restore cannot
@@ -69,8 +88,17 @@ logger = logging.getLogger(__name__)
 # earlier restore would get wrong. 2: the archive may hold metrics.db, which a
 # restore of format 1 refuses as "not part of an experiment". An archive
 # without it is still written as format 1, so that an earlier WebDAQ reads it.
-FORMAT = 2
+# 3: the logbook's attachments are next to the archive, not in it (automatic
+# archives of an experiment that has attachments); an earlier restore would
+# leave them out without a word.
+FORMAT = 3
+FORMAT_WITH_TRENDS = 2
 FORMAT_WITHOUT_TRENDS = 1
+
+# Where the automatic archives keep the logbook's attachments, in backups/.
+ATTACHMENT_STORE = 'attachments'
+_ATTACHMENT_INDEX = 'index.json'
+_ATTACHMENT_PREFIX = 'logbook/attachments/'
 
 # What counts as a record file of a run. Raw data never has one of these
 # endings, and the size limit keeps out a text dump someone left in a run
@@ -203,6 +231,134 @@ def _add(archive: zipfile.ZipFile, path: str, member: str) -> Optional[Dict[str,
     return {'sha256': digest.hexdigest(), 'size': size}
 
 
+# ── The attachments of the automatic archives ────────────────────────────────
+
+def attachment_store(folder: str) -> str:
+    return os.path.join(folder, ATTACHMENT_STORE)
+
+
+def _stored_attachment(folder: str, sha256: str) -> str:
+    return os.path.join(attachment_store(folder), sha256[:2], sha256)
+
+
+def _read_attachment_index(folder: str) -> Dict[str, Any]:
+    """{member: [size, mtime_ns, sha256]}: what was copied before, so that an
+    unchanged attachment is not read again every day. Only a short cut: a
+    missing or damaged index means every file is read once more."""
+    try:
+        with open(os.path.join(attachment_store(folder), _ATTACHMENT_INDEX), 'r', encoding='utf-8') as f:
+            index = json.load(f)
+        return index if isinstance(index, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_attachment_index(folder: str, index: Dict[str, Any]) -> None:
+    store = attachment_store(folder)
+    try:
+        os.makedirs(store, exist_ok=True)
+        fd, temp = tempfile.mkstemp(prefix='.index.', suffix='.tmp', dir=store)
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(index, f)
+        replace_file(temp, os.path.join(store, _ATTACHMENT_INDEX))
+    except OSError as e:
+        logger.warning(f'Backup: the index of {store} could not be written ({e}); it is rebuilt next time')
+
+
+def _keep_attachment(folder: str, path: str, member: str, index: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """
+    Make sure one attachment is in the store, and say what it is.
+
+    Copied only when it is not there yet: by name, size and time first (the
+    index), by content otherwise. The checksum is of the bytes that were copied.
+    """
+    try:
+        status = os.stat(path)
+    except OSError as e:
+        logger.warning(f'Backup: {path} could not be read and is left out ({e})')
+        return None
+    known = index.get(member)
+    if (isinstance(known, list) and len(known) == 3 and known[0] == status.st_size
+            and known[1] == status.st_mtime_ns and isinstance(known[2], str) and _SHA256.match(known[2])):
+        try:
+            if os.path.getsize(_stored_attachment(folder, known[2])) == status.st_size:
+                return {'sha256': known[2], 'size': status.st_size}
+        except OSError:
+            pass                      # gone from the store: copied again below
+    store = attachment_store(folder)
+    digest = hashlib.sha256()
+    size = 0
+    temp = None
+    try:
+        os.makedirs(store, exist_ok=True)
+        _private(store, 0o700)
+        fd, temp = tempfile.mkstemp(prefix='.attachment.', suffix='.tmp', dir=store)
+        with open(path, 'rb') as source, os.fdopen(fd, 'wb') as out:
+            for block in iter(lambda: source.read(1024 * 1024), b''):
+                digest.update(block)
+                size += len(block)
+                out.write(block)
+        sha256 = digest.hexdigest()
+        target = _stored_attachment(folder, sha256)
+        if not (os.path.isfile(target) and os.path.getsize(target) == size):
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            _private(temp, 0o600)
+            replace_file(temp, target)
+            temp = None
+    except OSError as e:
+        logger.warning(f'Backup: {path} could not be copied to {store} and is left out ({e})')
+        return None
+    finally:
+        if temp:
+            try:
+                os.unlink(temp)
+            except OSError:
+                pass
+    index[member] = [size, status.st_mtime_ns, sha256]
+    return {'sha256': sha256, 'size': size}
+
+
+def _outside(manifest: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """The attachments an archive keeps next to itself: {member: {sha256, size}}."""
+    listed = manifest.get('attachments_outside')
+    return listed if isinstance(listed, dict) else {}
+
+
+def prune_attachment_store(folder: str) -> List[str]:
+    """
+    Remove from the store what no archive in the folder names any more.
+    Nothing is removed while one of the archives cannot be read: what it
+    needs is then not known.
+    """
+    store = attachment_store(folder)
+    if not os.path.isdir(store):
+        return []
+    needed = set()
+    for name in _names(folder):
+        try:
+            manifest = _read_manifest(os.path.join(folder, name))
+        except BackupError:
+            return []
+        needed.update(entry.get('sha256') for entry in _outside(manifest).values() if isinstance(entry, dict))
+    removed = []
+    for sub in sorted(os.listdir(store)):
+        directory = os.path.join(store, sub)
+        if not os.path.isdir(directory):
+            continue
+        for name in sorted(os.listdir(directory)):
+            if _SHA256.match(name) and name not in needed:
+                try:
+                    os.unlink(os.path.join(directory, name))
+                    removed.append(name)
+                except OSError as e:
+                    logger.warning(f'The stored attachment {name} could not be removed: {e}')
+        try:
+            os.rmdir(directory)          # only when it is empty now
+        except OSError:
+            pass
+    return removed
+
+
 def _webdaq_version() -> str:
     try:
         from .caen_acquisition import _webdaq_version as version
@@ -231,8 +387,11 @@ def _free_name(folder: str, pattern, template: str) -> str:
 
 
 def _contents(manifest: Dict[str, Any]) -> Dict[str, str]:
-    """What an archive holds, reduced to what makes two archives the same."""
-    return {name: entry.get('sha256') for name, entry in manifest.get('files', {}).items()}
+    """What an archive holds, reduced to what makes two archives the same.
+    An attachment counts the same in the archive or next to it."""
+    return {name: entry.get('sha256')
+            for name, entry in {**manifest.get('files', {}), **_outside(manifest)}.items()
+            if isinstance(entry, dict)}
 
 
 def _copy_metrics(directory: str, destination: str) -> bool:
@@ -264,6 +423,8 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
     already holds exactly this.
     with_trends=True adds the built-in store of rates and trends (metrics.db),
     which can be hundreds of megabytes; see the top of this file.
+    An automatic archive (kind='auto') keeps the logbook's attachments next
+    to itself instead of in itself: see the top of this file.
     """
     if kind not in ('auto', 'manual'):
         raise BackupError('A backup is automatic or manual.')
@@ -288,6 +449,11 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
         metrics_copy = temp + '.metrics.db'
         try:
             files: Dict[str, Dict[str, Any]] = {}
+            # The logbook's attachments of an automatic archive: kept once,
+            # in backups/attachments/, and only listed here.
+            outside: Dict[str, Dict[str, Any]] = {}
+            seen_index: Dict[str, Any] = {}
+            index = _read_attachment_index(folder) if kind == 'auto' else {}
             left_out: List[str] = []
             too_large: List[str] = []
             runs = set()
@@ -309,6 +475,13 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
                             continue
                         # Temporary files of a settings file being written.
                         if relative.endswith('.tmp'):
+                            continue
+                        member = f'{part}/{relative}'
+                        if kind == 'auto' and member.startswith(_ATTACHMENT_PREFIX):
+                            entry = _keep_attachment(folder, os.path.join(root, relative), member, index)
+                            if entry:
+                                outside[member] = entry
+                                seen_index[member] = index[member] if member in index else None
                             continue
                         entry = _add(archive, os.path.join(root, relative), f'{part}/{relative}')
                         if entry:
@@ -337,7 +510,8 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
                             runs.add(run)
 
                 manifest = {
-                    'format': FORMAT if has_trends else FORMAT_WITHOUT_TRENDS,
+                    'format': (FORMAT if outside else FORMAT_WITH_TRENDS if has_trends
+                               else FORMAT_WITHOUT_TRENDS),
                     'created': datetime.now(timezone.utc).isoformat(timespec='seconds'),
                     'webdaq_version': _webdaq_version(),
                     'experiment': os.path.basename(directory),
@@ -350,7 +524,7 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
                         'database': has_database,
                         'conf': sum(1 for name in files if name.startswith('conf/')),
                         'calib': sum(1 for name in files if name.startswith('calib/')),
-                        'logbook': sum(1 for name in files if name.startswith('logbook/')),
+                        'logbook': sum(1 for name in files if name.startswith('logbook/')) + len(outside),
                         'runs': len(runs),
                         'run_files': sum(1 for name in files if name.startswith('data/')),
                     },
@@ -362,8 +536,15 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
                     'records_too_large': too_large,
                     'files': files,
                 }
+                if outside:
+                    # Not in this file: in <this archive's folder>/attachments/,
+                    # each under its SHA-256.
+                    manifest['attachments_outside'] = outside
+                    manifest['attachment_store'] = ATTACHMENT_STORE
                 archive.writestr(MANIFEST_MEMBER, json.dumps(manifest, indent=2, ensure_ascii=False))
 
+            if kind == 'auto':
+                _write_attachment_index(folder, {member: value for member, value in seen_index.items() if value})
             if skip_unchanged:
                 last = _newest_manifest(folder)
                 # Only against a complete one: an archive made without the
@@ -441,6 +622,9 @@ def _describe(folder: str, name: str, manifest: Optional[Dict[str, Any]] = None)
         'includes_trends': bool(manifest.get('includes_trends')) if manifest else None,
         'webdaq_version': manifest.get('webdaq_version') if manifest else None,
         'included': included if isinstance(included, dict) else None,
+        # How many of the logbook's attachments are kept next to the archive
+        # (backups/attachments/) rather than in it: an automatic archive.
+        'attachments_outside': len(_outside(manifest)) if manifest else 0,
     }
 
 
@@ -524,11 +708,44 @@ def _checked_member(name: Any) -> List[str]:
     return parts
 
 
-def verify(archive_path: str) -> Dict[str, Any]:
+def missing_attachments(archive_path: str, manifest: Dict[str, Any]) -> List[str]:
+    """
+    The attachments an automatic archive lists that are not, or not intact,
+    in the folder next to it (attachments/). Also checks that what the
+    manifest says of them can be restored safely.
+    """
+    folder = os.path.dirname(os.path.abspath(archive_path))
+    missing = []
+    for name, entry in _outside(manifest).items():
+        parts = _checked_member(name)
+        if not name.startswith(_ATTACHMENT_PREFIX) or len(parts) < 3:
+            raise BackupError(f'The manifest lists {name!r} as an attachment, which it is not.')
+        expected = entry.get('sha256') if isinstance(entry, dict) else None
+        if not isinstance(expected, str) or not _SHA256.match(expected):
+            raise BackupError(f'The manifest has no checksum for {name}.')
+        try:
+            with open(_stored_attachment(folder, expected), 'rb') as stream:
+                intact = _sha256_of(stream) == expected
+        except OSError:
+            intact = False
+        if not intact:
+            missing.append(name)
+    return missing
+
+
+def _missing_message(archive_path: str, missing: List[str], total: int) -> str:
+    folder = os.path.join(os.path.dirname(os.path.abspath(archive_path)), ATTACHMENT_STORE)
+    return (f'{len(missing)} of the {total} logbook attachments of this automatic backup are not in '
+            f'{folder}, where automatic backups keep them (first: {missing[0]}). Copy that folder next '
+            f'to the archive, or restore everything else with --without-attachments.')
+
+
+def verify(archive_path: str, without_attachments: bool = False) -> Dict[str, Any]:
     """
     Check an archive against its manifest: every file listed is there, is
-    what its SHA-256 says, and nothing is there that is not listed. Returns
-    the manifest.
+    what its SHA-256 says, and nothing is there that is not listed. For an
+    automatic archive also the attachments it keeps next to itself, unless
+    without_attachments. Returns the manifest.
     """
     manifest = _read_manifest(archive_path)
     version = manifest.get('format')
@@ -561,10 +778,15 @@ def verify(archive_path: str) -> Dict[str, Any]:
             EOFError) as e:
         # A member that does not decompress, a wrong CRC, an encrypted entry.
         raise BackupError(f'{os.path.basename(archive_path)} is damaged ({e}).') from e
+    if set(_outside(manifest)) & set(listed):
+        raise BackupError('The manifest lists an attachment both in the archive and next to it.')
+    missing = missing_attachments(archive_path, manifest)
+    if missing and not without_attachments:
+        raise BackupError(_missing_message(archive_path, missing, len(_outside(manifest))))
     return manifest
 
 
-def restore(archive_path: str, directory: str) -> Dict[str, Any]:
+def restore(archive_path: str, directory: str, without_attachments: bool = False) -> Dict[str, Any]:
     """
     Unpack an archive as a new experiment directory.
 
@@ -575,6 +797,10 @@ def restore(archive_path: str, directory: str) -> Dict[str, Any]:
 
     The restored experiment is not running, whatever the server was doing
     when the archive was made.
+
+    An automatic archive's attachments come from the folder next to it.
+    without_attachments=True restores the rest when some of them are not
+    there; the result says which ('attachments_missing').
     """
     if not isinstance(directory, str) or not directory.strip():
         raise BackupError('Say where to restore to: a directory that does not exist yet.')
@@ -594,7 +820,10 @@ def restore(archive_path: str, directory: str) -> Dict[str, Any]:
         existed = False
 
     # Before anything is written: a damaged archive leaves nothing behind.
-    manifest = verify(archive_path)
+    manifest = verify(archive_path, without_attachments=without_attachments)
+    missing = missing_attachments(archive_path, manifest) if _outside(manifest) else []
+    store = os.path.dirname(os.path.abspath(archive_path))
+    restored_attachments = 0
 
     try:
         os.makedirs(directory, exist_ok=True)
@@ -610,6 +839,19 @@ def restore(archive_path: str, directory: str) -> Dict[str, Any]:
                 # Again, on what was actually written.
                 if digest.hexdigest() != entry['sha256']:
                     raise BackupError(f'{name} changed while it was being restored.')
+        for name, entry in _outside(manifest).items():
+            if name in missing:
+                continue
+            target = os.path.join(directory, *_checked_member(name))
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            digest = hashlib.sha256()
+            with open(_stored_attachment(store, entry['sha256']), 'rb') as source, open(target, 'wb') as out:
+                for block in iter(lambda: source.read(1024 * 1024), b''):
+                    digest.update(block)
+                    out.write(block)
+            if digest.hexdigest() != entry['sha256']:
+                raise BackupError(f'{name} changed while it was being restored.')
+            restored_attachments += 1
         for part in ('conf', 'calib', 'data'):
             os.makedirs(os.path.join(directory, part), exist_ok=True)
         _mark_not_running(os.path.join(directory, 'conf', 'settings.json'))
@@ -626,7 +868,9 @@ def restore(archive_path: str, directory: str) -> Dict[str, Any]:
         if isinstance(e, (OSError, zipfile.BadZipFile, EOFError)):
             raise BackupError(f'The backup could not be restored to {directory}: {e}.') from e
         raise
-    return {'directory': directory, 'manifest': manifest, 'files': len(manifest['files'])}
+    return {'directory': directory, 'manifest': manifest,
+            'files': len(manifest['files']) + restored_attachments,
+            'attachments_missing': missing}
 
 
 def _mark_not_running(settings_path: str) -> None:
@@ -723,6 +967,53 @@ def backup_experiment_list(keep: int = KEEP_AUTOMATIC) -> Optional[str]:
                 pass
 
 
+def backup_installation_settings(keep: int = KEEP_AUTOMATIC) -> List[str]:
+    """
+    Copy the installation's own settings (site.json: its name, modules, how
+    times are shown) and its logo next to the accounts' copies, each when it
+    changed since its last copy.
+    """
+    home = instance.instance_dir()
+    folder = accounts_backups_dir()
+    made = []
+    try:
+        names = sorted(os.listdir(home))
+    except OSError:
+        return made
+    for name in names:
+        stem, extension = os.path.splitext(name)
+        if name != 'site.json' and stem != 'site-logo':
+            continue
+        source = os.path.join(home, name)
+        if not os.path.isfile(source) or not re.fullmatch(r'\.[a-z0-9]{1,5}', extension):
+            continue
+        pattern = re.compile(r'^' + re.escape(stem) + r'-(\d{8}T\d{6}Z)' + re.escape(extension) + r'$')
+        with _lock:
+            os.makedirs(folder, exist_ok=True)
+            _private(folder, 0o700)
+            with open(source, 'rb') as f:
+                content = f.read()
+            existing = sorted(n for n in os.listdir(folder) if pattern.match(n))
+            if existing:
+                with open(os.path.join(folder, existing[-1]), 'rb') as last:
+                    if last.read() == content:
+                        continue
+            fd, temp = tempfile.mkstemp(prefix='.site.', suffix='.tmp', dir=folder)
+            try:
+                with os.fdopen(fd, 'wb') as f:
+                    f.write(content)
+                target = os.path.join(folder, _free_name(folder, pattern, stem + '-{}' + extension))
+                replace_file(temp, target)
+                _prune(folder, lambda n, pattern=pattern: bool(pattern.match(n)), keep)
+                made.append(target)
+            finally:
+                try:
+                    os.unlink(temp)
+                except OSError:
+                    pass
+    return made
+
+
 # ── On a schedule ────────────────────────────────────────────────────────────
 
 def automatic(directory: str = '.', database: Optional[str] = None) -> Dict[str, Any]:
@@ -745,6 +1036,8 @@ def automatic(directory: str = '.', database: Optional[str] = None) -> Dict[str,
             logger.info('Backup: nothing changed since the last one')
         with _lock:
             done['removed'] = _prune(backups_dir(directory), _is_automatic, KEEP_AUTOMATIC)
+            # And the attachments only the removed archives still named.
+            prune_attachment_store(backups_dir(directory))
     except _SwitchedOff:
         pass
     except Exception as e:
@@ -757,6 +1050,10 @@ def automatic(directory: str = '.', database: Optional[str] = None) -> Dict[str,
         done['experiments'] = backup_experiment_list()
     except Exception as e:
         logger.error(f'The list of experiments could not be backed up: {e}')
+    try:
+        done['installation'] = backup_installation_settings()
+    except Exception as e:
+        logger.error(f'The settings of the installation could not be backed up: {e}')
     return done
 
 

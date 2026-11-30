@@ -50,6 +50,7 @@ def metadata_snapshot():
     return {r.run_number: {'run_number': r.run_number, 'complete': r.end_time is not None,
                           'charge_uC': r.accumulated_charge, 'parameters': run_fields.values(r),
                           'target_name': r.target_name, 'run_type': r.run_type, 'flag': r.flag,
+                          # Local wall-clock time, as the date filters compare it.
                           'start_time': r.start_time.isoformat() if r.start_time else None,
                           'end_time': r.end_time.isoformat() if r.end_time else None}
             for r in RunMetadata.query.all()}

@@ -32,6 +32,15 @@ _TIMEOUT = 10.0
 DEFAULT_TOPIC = 'WebDAQ alerts'
 
 
+def _site_name() -> str:
+    """What the installation calls itself: a channel may hear from several."""
+    try:
+        from . import site
+        return site.name()
+    except Exception:
+        return 'WebDAQ'
+
+
 class ZulipNotifier:
     """Zulip transport. Same shape as TelegramNotifier: enabled/settings/send."""
 
@@ -186,7 +195,7 @@ class ZulipNotifier:
         self.enabled = True
         try:
             ok = self.send_message(self.format(
-                'WebDAQ test message',
+                f'{_site_name()}: test message',
                 ['Zulip notifications are working correctly.']))
         finally:
             self.enabled = original

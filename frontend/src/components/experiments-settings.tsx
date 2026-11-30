@@ -22,6 +22,7 @@ import {
   cannotOpen, experimentLabel, newNameProblem, runsText, sizeText, visibleExperiments, waitForExperiment,
   type Experiment, type ExperimentList,
 } from '@/lib/experiments'
+import { formatDate } from '@/lib/datetime'
 
 const said = (error: unknown, fallback: string): string =>
   (error as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback
@@ -157,7 +158,7 @@ export function ExperimentsSettings() {
               const label = experimentLabel(experiment)
               const facts = [runsText(experiment), sizeText(experiment),
                 experiment.last_opened && !experiment.current
-                  ? `last opened ${new Date(experiment.last_opened).toLocaleDateString()}` : '']
+                  ? `last opened ${formatDate(experiment.last_opened)}` : '']
                 .filter(Boolean).join(' · ')
               return (
                 <li key={experiment.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
