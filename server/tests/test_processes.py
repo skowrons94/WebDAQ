@@ -108,10 +108,9 @@ class EntryPointTests(unittest.TestCase):
     def test_the_files_that_are_run_rather_than_imported_compile(self):
         # main.py is run, never imported by a test: a syntax error in the part
         # under `if __name__ == '__main__'` once reached the repository unseen.
-        import py_compile
         repo = SERVER_DIR.parent
         for path in (SERVER_DIR / 'main.py', SERVER_DIR / 'server.py',
                      *sorted((SERVER_DIR / 'scripts').glob('*.py')),
                      *sorted((repo / 'scripts').glob('*.py'))):
             with self.subTest(path=str(path)):
-                py_compile.compile(str(path), doraise=True, cfile=os.devnull if os.name != 'nt' else None)
+                compile(path.read_text(encoding='utf-8'), str(path), 'exec')    # raises SyntaxError
