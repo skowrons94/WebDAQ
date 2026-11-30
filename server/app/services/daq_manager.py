@@ -33,6 +33,7 @@ from .telegram_notifier import TelegramNotifier
 from ..utils.board_files import BOARD_FILE_LOCK, write_json_atomic
 from ..utils.safe_registers import is_online_safe
 from ..utils.board_defaults import default_board_config
+from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +90,8 @@ class DAQManager:
                 "conf/settings.json says a run was in progress, but the acquisition "
                 "cannot survive a restart — clearing that flag. Run "
                 f"{self.daq_state.get('run')} ended when the server stopped.")
+            # Closed properly by close_run_left_open(), once there is a database.
+            self._run_left_open = (self.daq_state.get('run'), bool(self.daq_state.get('save')))
             self.daq_state['running'] = False
             self.daq_state['start_time'] = None
         
@@ -219,7 +222,7 @@ class DAQManager:
                 tmp = path + '.tmp'
                 with open(tmp, 'w') as f:
                     json.dump(self.daq_state, f, indent=4)
-                os.replace(tmp, path)
+                replace_file(tmp, path)
             self.logger.debug("Project configuration updated")
         except Exception as e:
             self.logger.error(f"Error updating project: {e}")
@@ -1132,6 +1135,50 @@ class DAQManager:
             self.logger.debug(f"reset: reacquire: {e}")
         self.set_running_state(False)
         return True
+
+    def close_run_left_open(self) -> Optional[int]:
+        """
+        Finish the record of a run the server did not get to stop: it was
+        killed, or the computer lost power. Returns that run's number, or None.
+
+        Without this the run kept no end time, and — worse — the run number was
+        not moved on, so the next Start took the same number and the data just
+        taken were set aside as "overwritten". The end time is that of the last
+        thing written to the run's directory, which is when the data stopped.
+        Needs an application context. Called once, at startup.
+        """
+        left, self._run_left_open = getattr(self, '_run_left_open', None), None
+        if not left:
+            return None
+        run_number, saved = left
+        if not saved or run_number is None:
+            return None
+        try:
+            from app import db
+            from ..models.run_metadata import RunMetadata
+            from . import run_data
+            from .run_metadata_snapshot import sync_run_metadata_file
+            directory = run_data.run_dir(run_number)
+            row = RunMetadata.query.filter_by(run_number=run_number).first()
+            if row is None and not os.path.isdir(directory):
+                return None               # it never got as far as being a run
+            if row is not None and row.end_time is None:
+                last_write = None
+                if os.path.isdir(directory):
+                    times = [os.path.getmtime(os.path.join(directory, name)) for name in os.listdir(directory)]
+                    last_write = max(times) if times else None
+                row.end_time = datetime.fromtimestamp(last_write) if last_write else datetime.now()
+                note = '[The DAQ server stopped without closing this run; the end time is that of its last data.]'
+                row.notes = f"{row.notes.rstrip()}\n\n{note}\n" if row.notes else f"{note}\n"
+                db.session.commit()
+                sync_run_metadata_file(row)
+            self.increment_run_number()
+            self.logger.warning(f"Run {run_number} was left open by a server that did not stop cleanly: "
+                                f"it is closed now, and the next run is {self.daq_state.get('run')}.")
+            return run_number
+        except Exception as e:
+            self.logger.error(f"Run {run_number}, left open by the last server, could not be closed: {e}")
+            return None
 
     def end_interrupted_run(self, why: str) -> None:
         """A run interrupted by a reset or a server shutdown ends as a Stop would, in the

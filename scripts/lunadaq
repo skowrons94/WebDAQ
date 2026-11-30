@@ -381,13 +381,12 @@ cmd_serve() {
     require_dir "$SERVER_DIR"
     activate_env
 
-    if [ ! -f "$FRONTEND_DIR/out/index.html" ]; then
-        info "Building the pages (once; needs Node.js)…"
-        ( cd "$FRONTEND_DIR" && { [ -d node_modules ] || npm install; } && npm run build:static ) || {
-            err "The pages could not be built. The server would run, but without a web interface."
-            exit 1
-        }
-    fi
+    # Built if missing — and again after an update of the checkout, or the
+    # server would go on serving the pages of the version before.
+    python "$REPO_ROOT/scripts/standalone.py" pages || {
+        err "The pages could not be built. The server would run, but without a web interface."
+        exit 1
+    }
 
     if [ "$foreground" = 1 ]; then
         exec python "$SERVER_DIR/main.py" --dir "$dir" "${args[@]}"

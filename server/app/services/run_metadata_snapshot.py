@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from . import run_data
+from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,18 @@ def _artifact_manifest(directory: str) -> List[Dict[str, Any]]:
             "Bytes": size,
         })
     return artifacts
+
+
+def _started_by(run_metadata) -> Optional[str]:
+    """Who started the run, by name — also for a run recorded before the name was kept."""
+    name = getattr(run_metadata, "username", None)
+    if name:
+        return name
+    try:
+        from .accounts import run_username
+        return run_username(run_metadata)
+    except Exception:
+        return None
 
 
 def _parameters(run_metadata) -> List[Dict[str, Any]]:
@@ -119,7 +132,7 @@ def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -
         "Units": {"Duration (s)": "s", "Accumulated Charge": "uC",
                   "Start Time": "ISO 8601, local time", "Stop Time": "ISO 8601, local time"},
         "User ID": run_metadata.user_id,
-        "User": getattr(run_metadata, "username", None),
+        "User": _started_by(run_metadata),
         "Notes": run_metadata.notes,
         "Flag": run_metadata.flag,
         "Acquisition": {
@@ -174,7 +187,7 @@ def sync_run_metadata_file(run_metadata) -> bool:
         # other accounts (analysis, RUReader run by someone else) can read it.
         from ..utils.board_files import _umask
         os.chmod(temp_path, 0o666 & ~_umask())
-        os.replace(temp_path, os.path.join(directory, METADATA_FILENAME))
+        replace_file(temp_path, os.path.join(directory, METADATA_FILENAME))
         return True
     except Exception:
         logger.exception(

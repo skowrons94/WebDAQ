@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime, timezone
 
 from .analysis import AnalysisError, CATALOG
+from ..utils.files import replace as replace_file
 
 lock = threading.RLock()
 
@@ -88,7 +89,7 @@ def write(path, data):
     temporary = path.with_suffix(f'.{uuid.uuid4().hex}.tmp')
     try:
         temporary.write_text(json.dumps(data, allow_nan=False, indent=2))
-        os.replace(temporary, path)
+        replace_file(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
 

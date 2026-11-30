@@ -16,6 +16,7 @@ database is found empty those are taken over as administrators, password and
 all, so an installation that is upgraded can still be logged into.
 """
 
+import functools
 import hmac
 import ipaddress
 import logging
@@ -29,6 +30,8 @@ from typing import List, Optional
 
 from sqlalchemy import func, inspect as sa_inspect, text
 from sqlalchemy.schema import CreateColumn
+
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from app import db
 from app.models.user import ROLES, User
@@ -87,6 +90,14 @@ def ensure_ready(app) -> List[str]:
                     ddl = CreateColumn(column).compile(dialect=engine.dialect)
                     con.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN {ddl}'))
                     actions.append(f'added {table.name}.{column.name}')
+        # Accounts from before sessions carried the account's key get one now
+        # (their open sessions end once, at this upgrade).
+        import secrets as _secrets
+        keyless = User.query.filter((User.key.is_(None)) | (User.key == '')).all()
+        for user in keyless:
+            user.key = _secrets.token_hex(8)
+        if keyless:
+            db.session.commit()
         actions += _adopt_legacy_users()
     return actions
 
@@ -175,8 +186,26 @@ def _refuse_losing_the_last_admin(user: User, what: str) -> None:
 
 
 # ── Changes ──────────────────────────────────────────────────────────────────
+# One at a time. The rules above are "look, then change": two administrators
+# demoting each other in the same instant would each see the other still there,
+# and two first-run setups would each see no account yet.
+_changing = threading.RLock()
 
+
+def _one_at_a_time(function):
+    @functools.wraps(function)
+    def wrapper(*args, **kwargs):
+        with _changing:
+            # What this request read before waiting for its turn may be stale.
+            db.session.expire_all()
+            return function(*args, **kwargs)
+    return wrapper
+
+
+@_one_at_a_time
 def create(username, password, role='operator', email=None) -> User:
+    if email is not None and not isinstance(email, str):
+        raise AccountError('The e-mail address is text.')
     username = check_username(username)
     check_password(password)
     check_role(role)
@@ -189,6 +218,7 @@ def create(username, password, role='operator', email=None) -> User:
     return user
 
 
+@_one_at_a_time
 def create_first_admin(username, password) -> User:
     """The setup step. Only while there is no account at all."""
     if not setup_required():
@@ -244,21 +274,55 @@ def discard_setup_code() -> None:
         pass
 
 
-def is_this_computer(remote_addr, forwarded_for=None) -> bool:
-    """
-    Whether a request comes from the computer the server runs on.
+def behind_proxy() -> bool:
+    """WEBDAQ_BEHIND_PROXY=1: a web server (nginx, Caddy) stands in front of this
+    one, so every visitor arrives from this computer's own address."""
+    return (os.environ.get('WEBDAQ_BEHIND_PROXY') or '').strip().lower() in ('1', 'true', 'yes', 'on')
 
-    Anything that arrived through a proxy does not count, whatever address it
-    shows: behind one, every visitor looks local.
-    """
-    if forwarded_for:
-        return False
+
+def _is_loopback(host) -> bool:
+    host = (host or '').strip().strip('[]').split('%')[0].lower()
+    if host == 'localhost':
+        return True
     try:
-        return ipaddress.ip_address((remote_addr or '').split('%')[0]).is_loopback
+        return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
 
 
+def is_this_computer(remote_addr, forwarded_for=None, origin=None, forwarded=None) -> bool:
+    """
+    Whether a request comes from the computer the server runs on.
+
+    Anything that arrived through a proxy does not count, whatever address it
+    shows: behind one, every visitor looks local. A proxy is recognised by
+    being declared (WEBDAQ_BEHIND_PROXY), by the headers proxies add, or by a
+    browser saying the page it is on was not opened at this computer's own
+    address (Origin). One that adds no header, serving a client that sends no
+    Origin, cannot be told apart from a local request — which is why an
+    installation behind a proxy must declare it.
+    """
+    if behind_proxy() or forwarded_for or forwarded:
+        return False
+    if origin:
+        from urllib.parse import urlparse
+        try:
+            if not _is_loopback(urlparse(origin).hostname):
+                return False
+        except ValueError:
+            return False
+    return _is_loopback(remote_addr)
+
+
+def client_address(remote_addr, forwarded_for=None) -> str:
+    """Who to count wrong passwords against: behind a declared proxy, the
+    address the proxy reports (otherwise everyone would share one count)."""
+    if behind_proxy() and forwarded_for:
+        return forwarded_for.split(',')[0].strip() or (remote_addr or '')
+    return remote_addr or ''
+
+
+@_one_at_a_time
 def update(user: User, role=None, active=None, password=None, email=None) -> User:
     """Change what is given; None leaves a field as it is."""
     if role is not None and role != user.role:
@@ -278,6 +342,7 @@ def update(user: User, role=None, active=None, password=None, email=None) -> Use
     return user
 
 
+@_one_at_a_time
 def set_password(user: User, password, commit=True) -> None:
     check_password(password)
     user.set_password(password)
@@ -287,6 +352,7 @@ def set_password(user: User, password, commit=True) -> None:
         db.session.commit()
 
 
+@_one_at_a_time
 def delete(user: User) -> None:
     _refuse_losing_the_last_admin(user, 'removing this account')
     db.session.delete(user)
@@ -296,7 +362,12 @@ def delete(user: User) -> None:
 def authenticate(username, password) -> Optional[User]:
     """The account these credentials open, or None. Records the login."""
     user = find(username) if isinstance(username, str) else None
-    if user is None or not user.active or not isinstance(password, str):
+    if not isinstance(password, str):
+        return None
+    if user is None or not user.active:
+        # Spend the time a real check takes, so that how long the answer took
+        # does not say whether the name exists.
+        check_password_hash(_DUMMY_HASH, password)
         return None
     if not user.check_password(password):
         return None
@@ -329,6 +400,9 @@ def run_username(run) -> Optional[str]:
         return row[0] if row else None
     except Exception:
         return None
+
+
+_DUMMY_HASH = generate_password_hash('no account has this password')
 
 
 def uses_published_password(username, password) -> bool:

@@ -20,6 +20,7 @@ import json
 import os
 import logging
 from typing import Any, Dict, List, Optional, Tuple
+from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
 
@@ -242,7 +243,7 @@ def ensure_recording_bits(board: Dict[str, Any], logger: logging.Logger) -> bool
         tmp = fn + ".tmp"
         with open(tmp, "w") as f:
             json.dump(data, f, indent=4)
-        os.replace(tmp, fn)
+        replace_file(tmp, fn)
         logger.warning(
             f"Board {board['id']} ({name}): Board Configuration 0x8000 was 0x{value:X}, "
             f"with time stamp and/or energy recording (bits 18/19, which the CAEN "

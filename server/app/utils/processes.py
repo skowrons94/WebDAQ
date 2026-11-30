@@ -85,6 +85,19 @@ def command_line(pid: int) -> Optional[str]:
         return None
 
 
+def working_directory(pid: int) -> Optional[str]:
+    """The directory a process runs in, or None when it cannot be found out."""
+    if psutil is not None:
+        try:
+            return psutil.Process(pid).cwd()
+        except Exception:
+            return None
+    try:
+        return os.readlink(f'/proc/{pid}/cwd')
+    except OSError:
+        return None
+
+
 def listening_pids(port: int) -> Optional[List[int]]:
     """
     The pids LISTENing on a TCP port, or None when this cannot be found out

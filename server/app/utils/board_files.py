@@ -12,6 +12,7 @@ import os
 import shutil
 import tempfile
 import threading
+from .files import replace as replace_file
 
 BOARD_FILE_LOCK = threading.RLock()
 
@@ -36,7 +37,7 @@ def write_json_atomic(path: str, data, indent: int = 4) -> None:
             shutil.copymode(target, tmp)
         else:
             os.chmod(tmp, 0o666 & ~_umask())
-        os.replace(tmp, target)
+        replace_file(tmp, target)
     except BaseException:
         try:
             os.unlink(tmp)

@@ -92,7 +92,11 @@ def main(argv=None) -> int:
                     seen = u.last_login.strftime('%Y-%m-%d %H:%M') if u.last_login else 'never'
                     print(f'{u.username:<24} {u.role:<9} last login {seen}{state}')
             elif args.command == 'add':
-                role_name = args.role or ('admin' if accounts.setup_required() else 'operator')
+                first = accounts.setup_required()
+                role_name = args.role or ('admin' if first else 'operator')
+                if first and role_name != 'admin':
+                    raise accounts.AccountError('The first account of an installation is its '
+                                                'administrator: leave out --role, or give admin.')
                 accounts.check_username(args.name)
                 user = accounts.create(args.name, _ask_password(), role=role_name)
                 print(f'Created {user.username} ({user.role}).')

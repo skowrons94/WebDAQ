@@ -144,6 +144,25 @@ class SetupTests(FreshInstallation):
             # Used once: the file is gone with the need for it.
             self.assertFalse(os.path.exists(os.path.join(self.tmp.name, 'setup.code')))
 
+    def test_a_declared_proxy_or_a_page_opened_elsewhere_is_never_this_computer(self):
+        # A proxy that adds no header makes every visitor look local: declared,
+        # nobody is; and a browser says where the page it is on was opened.
+        self.assertTrue(accounts.is_this_computer('127.0.0.1', origin='http://localhost:5001'))
+        self.assertFalse(accounts.is_this_computer('127.0.0.1', origin='https://daq.example.org'))
+        self.assertFalse(accounts.is_this_computer('127.0.0.1', forwarded='for=203.0.113.9'))
+        with mock.patch.dict(os.environ, {'WEBDAQ_BEHIND_PROXY': '1', 'WEBDAQ_HOME': self.tmp.name}):
+            self.assertFalse(accounts.is_this_computer('127.0.0.1'))
+            self.assertTrue(self.client.get('/auth/status').get_json()['setup_code_required'])
+            self.assertEqual(self.client.post('/auth/setup', json={'username': 'mallory',
+                                                                  'password': PASSWORD}).status_code, 403)
+            # Wrong passwords are counted per visitor, not all against the proxy.
+            self.assertEqual(accounts.client_address('127.0.0.1', '203.0.113.9, 10.0.0.1'), '203.0.113.9')
+        self.assertEqual(accounts.client_address('127.0.0.1', '203.0.113.9'), '127.0.0.1')
+        with mock.patch.dict(os.environ, {'WEBDAQ_HOME': self.tmp.name}):
+            refused = self.client.post('/auth/setup', json={'username': 'mallory', 'password': PASSWORD},
+                                       headers={'Origin': 'https://daq.example.org'})
+        self.assertEqual(refused.status_code, 403)
+
     def test_a_request_through_a_proxy_is_never_this_computer(self):
         self.assertTrue(accounts.is_this_computer('127.0.0.1'))
         self.assertTrue(accounts.is_this_computer('::1'))
@@ -407,6 +426,49 @@ class ManagingAccountsTests(FreshInstallation):
         self.client.delete(f'/users/{olga}', headers=self.admin)
         self.assertEqual(self.client.get('/me', headers=session).status_code, 401)
 
+    def test_a_removed_accounts_session_is_not_the_next_accounts(self):
+        # SQLite hands a new account the row number of the one removed before it.
+        victor = self.make('victor', 'viewer')
+        old_session = self.login('victor')
+        self.client.delete(f'/users/{victor}', headers=self.admin)
+        carol = self.make('carol', 'admin')
+        self.assertEqual(carol, victor, 'the row number is expected to be reused')
+        self.assertEqual(self.client.get('/me', headers=old_session).status_code, 401)
+        self.assertEqual(self.client.get('/users', headers=old_session).status_code, 401)
+        self.assertEqual(self.client.get('/me', headers=self.login('carol')).get_json()['username'], 'carol')
+
+    def test_two_administrators_cannot_demote_each_other_into_none(self):
+        import threading
+        bruno = self.make('bruno', 'admin')
+        other = self.login('bruno')
+        answers = []
+
+        def demote(target, auth):
+            with self.app.test_client() as client:
+                answers.append(client.patch(f'/users/{target}', headers=auth,
+                                            json={'role': 'operator'}).status_code)
+        threads = [threading.Thread(target=demote, args=(bruno, self.admin)),
+                   threading.Thread(target=demote, args=(self.ana, other))]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(sorted(answers)[0], 200)
+        with self.app.app_context():
+            self.assertGreaterEqual(User.query.filter_by(role='admin', active=True).count(), 1)
+
+    def test_wrong_types_are_refusals_not_server_errors(self):
+        olga = self.make('olga')
+        for method, url, body in (
+                ('POST', '/me/password', {'current_password': 5, 'new_password': 'another long one'}),
+                ('POST', '/me/password', {'current_password': ['x'], 'new_password': 'another long one'}),
+                ('POST', '/users', {'username': 'pat', 'password': PASSWORD, 'email': 5}),
+                ('PATCH', f'/users/{olga}', {'email': 5}),
+                ('PATCH', '/users/999999999999999999999999999999', {'role': 'viewer'}),
+                ('DELETE', '/users/999999999999999999999999999999', None)):
+            response = self.client.open(url, method=method, headers=self.admin, json=body)
+            self.assertIn(response.status_code, (400, 403, 404), f'{method} {url} {body}')
+
     def test_a_reset_password_ends_the_sessions_and_the_old_password(self):
         olga = self.make('olga')
         session = self.login('olga')
@@ -540,11 +602,14 @@ class SessionKeyTests(unittest.TestCase):
             path = os.path.join(tmp, 'secret.key')
             if os.name == 'posix':
                 self.assertEqual(os.stat(path).st_mode & 0o077, 0)
-            # A file cut short by a crash is replaced, not used.
-            open(path, 'w').close()
-            replaced = instance.secret_key()
-            self.assertGreaterEqual(len(replaced), 64)
-            self.assertEqual(instance.secret_key(), replaced)
+            # A file cut short by a crash, or holding something else, is
+            # replaced, not used and not a crash.
+            for damaged in (b'', b'short', b'\xff\xfe not a key at all, but long enough to pass a length check'):
+                with open(path, 'wb') as f:
+                    f.write(damaged)
+                replaced = instance.secret_key()
+                self.assertRegex(replaced, r'^[0-9a-f]{64}$')
+                self.assertEqual(instance.secret_key(), replaced)
 
     def test_two_installations_do_not_share_a_key(self):
         keys = set()
@@ -606,6 +671,13 @@ class TerminalToolTests(unittest.TestCase):
 
     def test_it_refuses_what_the_page_refuses(self):
         self.run_tool('add', 'ana', password=PASSWORD)
+        empty = tempfile.TemporaryDirectory()
+        self.addCleanup(empty.cleanup)
+        first = subprocess.run([sys.executable, os.path.join(SERVER_DIR, 'scripts', 'users.py'),
+                                'add', 'victor', '--role', 'viewer'],
+                               env=dict(os.environ, WEBDAQ_HOME=empty.name), input=PASSWORD + '\n',
+                               capture_output=True, text=True, timeout=120)
+        self.assertEqual(first.returncode, 1, 'the first account must be an administrator')
         for args, password in ((('add', 'bo'), PASSWORD), (('add', 'olga'), 'short'),
                                (('add', 'ana'), PASSWORD), (('role', 'ana', 'viewer'), None),
                                (('deactivate', 'ana'), None), (('remove', 'ana'), None),

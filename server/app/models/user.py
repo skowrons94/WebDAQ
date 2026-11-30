@@ -1,4 +1,5 @@
 # app/models/user.py
+import secrets
 from datetime import datetime
 
 from app import db
@@ -27,6 +28,10 @@ class User(db.Model):
     # Carried in every session and compared on every request: raising it ends
     # all of this account's sessions at once (password change, reset).
     session_version = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    # Carried in every session next to the id. SQLite gives a new account the
+    # row number of one that was removed, and a session of the removed account
+    # must not become a session of the new one.
+    key = db.Column(db.String(32), default=lambda: secrets.token_hex(8))
     created_at = db.Column(db.DateTime, default=datetime.now)
     last_login = db.Column(db.DateTime)
 

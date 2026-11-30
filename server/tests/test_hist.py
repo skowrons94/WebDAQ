@@ -118,7 +118,7 @@ class BehaviourTests(unittest.TestCase):
         h.SetContent(np.array([9, 1, 2, 3, 4, 9], dtype=np.float64))
         self.assertEqual(h.Integral(2, 3), 5)
         self.assertEqual(h.Integral(), 10)             # without under- and overflow
-        self.assertEqual(h.Integral(3, 2), 0)
+        self.assertEqual(h.Integral(3, 2), 16)         # a reversed range runs on to the overflow, as in ROOT
 
     def test_bin_centres_follow_the_limits(self):
         h = TH1F('h', 'h', 4, 0, 4)

@@ -45,6 +45,7 @@ import re
 import tempfile
 import threading
 from typing import Any, Dict, List, Optional
+from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,7 @@ _lock = threading.Lock()
 TYPES = ('number', 'text', 'choice')
 _KEY = re.compile(r'^[a-z][a-z0-9_]{0,39}$')
 MAX_FIELDS = 40
+MAX_CHOICES = 50
 
 # Names a parameter cannot take: they are what a run record already has.
 RESERVED_KEYS = frozenset({
@@ -101,6 +103,13 @@ def _text(value, limit, what) -> str:
     return value
 
 
+def _flag(value, what) -> bool:
+    """true or false, and nothing that only looks like one ("false" is a non-empty text)."""
+    if not isinstance(value, bool):
+        raise RunFieldError(f'{what} is true or false.')
+    return value
+
+
 def clean_field(raw) -> Dict[str, Any]:
     """One definition, checked and reduced to what is kept."""
     if not isinstance(raw, dict):
@@ -115,6 +124,9 @@ def clean_field(raw) -> Dict[str, Any]:
     kind = raw.get('type') or 'number'
     if kind not in TYPES:
         raise RunFieldError(f"The type of {key} is one of: {', '.join(TYPES)}.")
+    if key in LEGACY_COLUMNS and kind != 'number':
+        raise RunFieldError(f'{key} is also a number column of every run record: it stays a '
+                            f'number. Use another key for a {kind} parameter.')
 
     field: Dict[str, Any] = {'key': key, 'label': label, 'type': kind}
     unit = _text(raw.get('unit'), 20, f'The unit of {key}')
@@ -124,6 +136,8 @@ def clean_field(raw) -> Dict[str, Any]:
         choices = raw.get('choices')
         if not isinstance(choices, list):
             raise RunFieldError(f'{label} is a choice: give the values it can take.')
+        if len(choices) > MAX_CHOICES:
+            raise RunFieldError(f'{label}: at most {MAX_CHOICES} choices.')
         cleaned = []
         for choice in choices:
             choice = _text(choice, 60, f'A choice of {key}')
@@ -140,7 +154,7 @@ def clean_field(raw) -> Dict[str, Any]:
         if not re.match(r'^https?://\S+$', term):
             raise RunFieldError(f'The vocabulary term of {key} is a web address (https://…).')
         field['term'] = term
-    field['carry_over'] = bool(raw.get('carry_over', True))
+    field['carry_over'] = _flag(raw.get('carry_over', True), f'"carry_over" of {key}')
     return field
 
 
@@ -179,7 +193,7 @@ def clean_run_types(raw) -> List[Dict[str, Any]]:
         seen.add(value)
         types.append({'value': value,
                       'label': _text(item.get('label'), 40, f'The label of {value}') or value,
-                      'beam': bool(item.get('beam', True))})
+                      'beam': _flag(item.get('beam', True), f'"beam" of {value}')})
     return types
 
 
@@ -256,7 +270,7 @@ def save(fields=None, run_types=None) -> Dict[str, List[Dict[str, Any]]]:
                 f.write('\n')
             from ..utils.board_files import _umask
             os.chmod(temp, 0o666 & ~_umask())
-            os.replace(temp, _FILE)
+            replace_file(temp, _FILE)
         finally:
             if os.path.exists(temp):
                 os.unlink(temp)
@@ -275,13 +289,15 @@ def clean_value(field: Dict[str, Any], value):
             raise RunFieldError(f'{label} is a number.')
         try:
             number = float(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise RunFieldError(f'{label} is a number.')
         if not math.isfinite(number):
             raise RunFieldError(f'{label} is a number.')
         return number
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        value = f'{value:g}' if isinstance(value, float) else str(value)
     if not isinstance(value, str):
-        value = str(value)
+        raise RunFieldError(f'{label} is text.')
     value = value.strip()
     if len(value) > 500:
         raise RunFieldError(f'{label} is at most 500 characters.')
@@ -347,9 +363,11 @@ def apply(run, given: Dict[str, Any], fields: Optional[List[Dict[str, Any]]] = N
     if unknown:
         raise RunFieldError(f"Not a run parameter of this experiment: {', '.join(unknown)}. "
                             f"Add it under Settings → Run parameters first.")
+    # Checked as a whole before anything is changed: a refused value must not
+    # leave the run with half of the request, or its columns ahead of its JSON.
+    cleaned = {key: clean_value(by_key[key], raw) for key, raw in given.items()}
     stored = _stored(run)
-    for key, raw in given.items():
-        value = clean_value(by_key[key], raw)
+    for key, value in cleaned.items():
         if value is None:
             stored.pop(key, None)
         else:
@@ -369,8 +387,21 @@ def clear(run) -> None:
 def carried_over(run, fields: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """What the run continuing this one starts with: the carry-over parameters."""
     fields = load() if fields is None else fields
-    have = values(run)
-    return {f['key']: have[f['key']] for f in fields if f.get('carry_over') and f['key'] in have}
+    recorded = entries(run)
+    carried = {}
+    for field in fields:
+        entry = recorded.get(field['key'])
+        if not field.get('carry_over') or entry is None:
+            continue
+        # Only a value that still means the same: one recorded as 350 kV must
+        # not go on as 350 of whatever the unit has been changed to since.
+        if entry.get('type') != field['type'] or (entry.get('unit') or '') != (field.get('unit') or ''):
+            continue
+        try:
+            carried[field['key']] = clean_value(field, entry['value'])
+        except RunFieldError:
+            continue                 # no longer one of the choices, for instance
+    return carried
 
 
 def describe(entry: Dict[str, Any]) -> str:

@@ -11,6 +11,7 @@ The DAQ server serving its own pages (routes/ui.py).
 
 import gzip
 import os
+import time
 import tempfile
 import unittest
 from unittest import mock
@@ -124,9 +125,24 @@ class WithABuild(unittest.TestCase):
         self.assertNotIn('log', status)
         self.assertEqual(self.client.post('/api/server-control', json={'action': 'start'}).get_json(),
                          {'success': True})
-        stop = self.client.post('/api/server-control', json={'action': 'stop'}, headers=self.auth)
-        self.assertEqual(stop.status_code, 409)
-        self.assertIn('started on its own', stop.get_json()['error'])
+
+    def test_an_operator_stops_it_from_the_page_and_nobody_else(self):
+        stopped = []
+        with mock.patch.object(ui, 'shutdown', lambda: stopped.append(True)):
+            self.assertEqual(self.client.post('/api/server-control', json={'action': 'stop'}).status_code, 401)
+            self.assertEqual(self.client.post('/api/server-control', json={'action': 'stop'},
+                                              headers=self.viewer).status_code, 401)
+            self.assertEqual(stopped, [])
+            ok = self.client.post('/api/server-control', json={'action': 'stop'}, headers=self.auth)
+            self.assertEqual(ok.status_code, 200)
+            for _ in range(40):
+                if stopped:
+                    break
+                time.sleep(0.05)
+        self.assertEqual(stopped, [True])
+        # Under a test client nothing registered a shutdown: said, not attempted.
+        self.assertEqual(self.client.post('/api/server-control', json={'action': 'stop'},
+                                          headers=self.auth).status_code, 409)
 
     def test_the_log_is_for_an_operator(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -140,15 +156,21 @@ class WithABuild(unittest.TestCase):
         self.assertIn('last line', body['log'])
         self.assertFalse(body['truncated'])
 
-    def test_view_preferences_are_read_by_anyone_and_saved_with_a_session(self):
+    def test_a_body_that_is_not_an_object_is_not_a_server_error(self):
+        for body in ([1], 'x', 5, None):
+            self.assertEqual(self.client.post('/api/server-control', json=body).status_code, 400, body)
+
+    def test_view_preferences_are_read_by_anyone_and_saved_by_an_operator(self):
         got = self.client.get('/api/cache?type=wave-config').get_json()
         self.assertEqual(got, {'success': True, 'data': {'selectedWaveform': {}}})
         body = {'type': 'wave-config', 'data': {'selectedWaveform': {'0': 2}}}
         self.assertEqual(self.client.post('/api/cache', json=body).status_code, 401)
-        self.assertEqual(self.client.post('/api/cache', json=body, headers=self.viewer).status_code, 200)
+        self.assertEqual(self.client.post('/api/cache', json=body, headers=self.viewer).status_code, 403)
+        self.assertEqual(self.client.post('/api/cache', json=body, headers=self.auth).status_code, 200)
         self.assertEqual(self.client.get('/api/cache?type=wave-config').get_json()['data'],
                          {'selectedWaveform': {'0': 2}})
-        for bad in ({'type': '../../etc/passwd', 'data': {}}, {'type': 'wave-config', 'data': 'x'}, {}):
+        for bad in ({'type': '../../etc/passwd', 'data': {}}, {'type': 'wave-config', 'data': 'x'}, {},
+                    [1], 'x', {'type': ['wave-config'], 'data': {}}):
             self.assertEqual(self.client.post('/api/cache', json=bad, headers=self.auth).status_code, 400, bad)
         self.assertEqual(self.client.get('/api/cache?type=../../secret').status_code, 400)
 

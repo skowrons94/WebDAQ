@@ -216,6 +216,12 @@ class RBD9103Controller:
             bool: True if the configured port path exists on the filesystem.
         """
         try:
+            if os.name == 'nt':
+                # A COM port is not a file that can be looked for: ask the
+                # system which ports it has.
+                from serial.tools import list_ports
+                wanted = str(self.port_name).upper().replace('\\\\.\\', '')
+                return any(str(p.device).upper() == wanted for p in list_ports.comports())
             return os.path.exists(self.port_name)
         except Exception as e:
             self.logger.warning(f"Error checking if RBD 9103 port exists: {e}")

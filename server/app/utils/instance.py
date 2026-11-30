@@ -13,6 +13,7 @@ That place is server/instance/ by default. Set WEBDAQ_HOME to put it elsewhere
 
 import os
 import secrets
+import time
 
 _SERVER_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -40,26 +41,39 @@ def secret_key() -> str:
     lets anyone who has read the repository write themselves a valid session.
     """
     path = os.path.join(instance_dir(), 'secret.key')
-    try:
-        with open(path, 'r', encoding='ascii') as f:
-            key = f.read().strip()
-        if len(key) >= 32:
-            return key
-    except OSError:
-        pass
+    def stored():
+        try:
+            with open(path, 'r', encoding='ascii', errors='replace') as f:
+                key = f.read().strip()
+        except OSError:
+            return None
+        # Only what this function writes: anything else is a damaged file.
+        return key if len(key) >= 32 and all(c in '0123456789abcdef' for c in key) else None
+
+    key = stored()
+    if key:
+        return key
 
     key = secrets.token_hex(32)
-    # Exclusive create, so two servers starting together agree on one key: the
-    # loser reads what the winner wrote.
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        with open(path, 'r', encoding='ascii') as f:
-            existing = f.read().strip()
-        if len(existing) >= 32:
-            return existing
-        # Left empty or cut short by a crash: replace it.
-        fd = os.open(path, os.O_WRONLY | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, 'w', encoding='ascii') as f:
-        f.write(key + '\n')
+        # Exclusive create, so two servers starting together agree on one key:
+        # the loser reads what the winner wrote.
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            # The winner may not have written it yet: give it a moment before
+            # deciding the file was left empty or damaged by a crash.
+            for _ in range(20):
+                existing = stored()
+                if existing:
+                    return existing
+                time.sleep(0.05)
+            fd = os.open(path, os.O_WRONLY | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'w', encoding='ascii') as f:
+            f.write(key + '\n')
+    except OSError as e:
+        raise RuntimeError(
+            f'The session key could not be written to {path} ({e}). The installation directory '
+            f'must be writable by the account the server runs as; set WEBDAQ_HOME to choose '
+            f'another one.') from e
     return key

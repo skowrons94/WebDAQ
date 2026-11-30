@@ -224,6 +224,24 @@ def acquisition_in_progress(settings_file: str = SETTINGS_FILE) -> bool:
         return False
 
 
+def _taking_data(pids: List[int], settings_file: str = SETTINGS_FILE) -> bool:
+    """
+    Whether any of these servers is taking a run.
+
+    Asked of the directory *that* server runs in, not of ours: a server started
+    in another experiment's directory would otherwise read its own, idle,
+    settings and stop one that is in the middle of a run elsewhere. Where a
+    server's directory cannot be found out, ours is the best guess left.
+    """
+    for pid in pids:
+        directory = processes.working_directory(pid)
+        theirs = os.path.join(directory, settings_file) if directory and not os.path.isabs(settings_file) \
+            else settings_file
+        if acquisition_in_progress(theirs):
+            return True
+    return False
+
+
 def stop_process(pid: int, timeout: float = STOP_TIMEOUT) -> bool:
     """
     Ask a process to stop, then insist. True once it is gone.
@@ -305,7 +323,10 @@ def ensure_sole_instance(port: int = DEFAULT_PORT,
             continue
         (blockers if _is_webdaq_process(holder) else foreign).append(holder)
 
-    recorded = running_server_pid(pid_file)
+    # pid_file None: a server with simulated hardware. It shares no digitizer
+    # with anyone, so another server elsewhere on this computer is not in its
+    # way — only whatever holds its own port is.
+    recorded = running_server_pid(pid_file) if pid_file else None
     if recorded is not None and recorded not in blockers and recorded not in foreign:
         blockers.append(recorded)
 
@@ -335,7 +356,7 @@ def ensure_sole_instance(port: int = DEFAULT_PORT,
             f"Check it with 'ss -tanlp | grep {port}', or use "
             f"server/scripts/kill-server.sh to clear it by port.")
 
-    if acquisition_in_progress(settings_file) and not force:
+    if _taking_data(blockers, settings_file) and not force:
         return (
             f"A WebDAQ backend is already running ({_describe(blockers[0])}) and "
             f"it is taking data.\n"

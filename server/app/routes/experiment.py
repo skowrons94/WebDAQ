@@ -448,6 +448,8 @@ def add_note():
 # Appends are read-modify-write on one text field: serialised here so two
 # shifters adding a note at the same moment both keep theirs.
 _note_lock = daq_mgr.notes_lock
+# The same for a run's name, type and parameters.
+_metadata_lock = threading.Lock()
 
 
 def _username(run):
@@ -520,10 +522,23 @@ def add_run_metadata():
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or 'run_number' not in data:
         return jsonify({'message': 'run_number is required'}), 400
+    try:
+        if isinstance(data['run_number'], bool):
+            raise ValueError
+        run_number = int(data['run_number'])
+    except (TypeError, ValueError):
+        return jsonify({'message': 'run_number must be a number'}), 400
 
-    run_metadata = RunMetadata.query.filter_by(run_number=data['run_number']).first()
-    if not run_metadata:
-        return jsonify({'message': 'Run not found'}), 404
+    labels = {}
+    for key, what in (('target_name', 'The run name'), ('run_type', 'The run type')):
+        if key in data:
+            value = data[key]
+            if value is not None and not isinstance(value, str):
+                return jsonify({'message': f'{key} is text'}), 400
+            value = (value or '').strip()
+            if len(value) > 64:
+                return jsonify({'message': f'{what} is at most 64 characters.'}), 400
+            labels[key] = value or None
 
     fields = run_fields.load()
     known = {f['key'] for f in fields}
@@ -532,23 +547,32 @@ def add_run_metadata():
         return jsonify({'message': 'parameters is an object of key and value'}), 400
     parameters = dict(parameters)
     for key in run_fields.LEGACY_COLUMNS:
-        if key in data and key in known and key not in parameters:
+        if key not in data or key in parameters:
+            continue
+        if key in known:
             parameters[key] = data[key]
-    try:
-        run_fields.apply(run_metadata, parameters, fields)
-    except run_fields.RunFieldError as e:
-        db.session.rollback()
-        return jsonify({'message': str(e)}), 400
+        elif data[key] not in (None, '', 0, '0'):
+            # Said out loud: a script written for the two voltages would
+            # otherwise be told "saved" while nothing was.
+            return jsonify({'message': f'{key} is not a run parameter of this experiment. Add it '
+                                       f'under Settings → Run parameters, or leave it out.'}), 400
 
-    for key in ('target_name', 'run_type'):
-        if key in data:
-            value = data[key]
-            if value is not None and not isinstance(value, str):
-                db.session.rollback()
-                return jsonify({'message': f'{key} is text'}), 400
-            setattr(run_metadata, key, (value or '').strip()[:64] or None)
-    db.session.commit()
-    sync_run_metadata_file(run_metadata)
+    # Read, change and write as one step: two people labelling the same run at
+    # the same moment must both keep what they entered.
+    with _metadata_lock:
+        db.session.expire_all()
+        run_metadata = RunMetadata.query.filter_by(run_number=run_number).first()
+        if not run_metadata:
+            return jsonify({'message': 'Run not found'}), 404
+        try:
+            run_fields.apply(run_metadata, parameters, fields)
+        except run_fields.RunFieldError as e:
+            db.session.rollback()
+            return jsonify({'message': str(e)}), 400
+        for key, value in labels.items():
+            setattr(run_metadata, key, value)
+        db.session.commit()
+        sync_run_metadata_file(run_metadata)
     return jsonify({'message': 'Run metadata added successfully'}), 200
 
 @bp.route("/experiment/get_run_metadata/<run_number>", methods=['GET'])

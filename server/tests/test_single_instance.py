@@ -12,6 +12,7 @@ are about the decision, not the message.
 
 import json
 import os
+import shutil
 import socket
 import tempfile
 import unittest
@@ -379,3 +380,47 @@ class SettlingPortTests(unittest.TestCase):
                 5001, self.pid_file, settings_file=self.settings)
         self.assertIsNotNone(message)
         self.assertIn('could not be identified', message)
+
+
+class OtherExperimentTests(unittest.TestCase):
+    """A server started in one experiment's directory, another running elsewhere."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.theirs = os.path.join(self.tmp, 'theirs')
+        os.makedirs(os.path.join(self.theirs, 'conf'))
+        self.ours = os.path.join(self.tmp, 'ours', 'conf', 'settings.json')
+        os.makedirs(os.path.dirname(self.ours))
+        with open(self.ours, 'w') as f:
+            json.dump({'running': False}, f)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def their_state(self, running):
+        with open(os.path.join(self.theirs, 'conf', 'settings.json'), 'w') as f:
+            json.dump({'running': running}, f)
+
+    def test_whether_it_takes_data_is_asked_of_its_directory_not_ours(self):
+        # Ours is idle. Theirs is in a run: it must not be stopped for that.
+        self.their_state(True)
+        with mock.patch.object(single_instance.processes, 'working_directory', return_value=self.theirs):
+            self.assertTrue(single_instance._taking_data([4242], os.path.join('conf', 'settings.json')))
+        self.their_state(False)
+        with mock.patch.object(single_instance.processes, 'working_directory', return_value=self.theirs):
+            self.assertFalse(single_instance._taking_data([4242], os.path.join('conf', 'settings.json')))
+
+    def test_a_server_with_simulated_hardware_leaves_the_installations_server_alone(self):
+        pid_file = os.path.join(self.tmp, 'daq-server.pid')
+        with open(pid_file, 'w') as f:
+            f.write('4242')
+        stopped = []
+        with mock.patch.object(single_instance, 'pids_listening_on', return_value=[]), \
+             mock.patch.object(single_instance, 'port_in_use', return_value=False), \
+             mock.patch.object(single_instance.processes, 'process_alive', return_value=True), \
+             mock.patch.object(single_instance, '_is_webdaq_process', return_value=True), \
+             mock.patch.object(single_instance, 'stop_process', side_effect=lambda pid, **k: stopped.append(pid) or True):
+            self.assertIsNone(single_instance.ensure_sole_instance(port=5999, pid_file=None,
+                                                                    settings_file=self.ours))
+        self.assertEqual(stopped, [])
+        self.assertTrue(os.path.exists(pid_file))

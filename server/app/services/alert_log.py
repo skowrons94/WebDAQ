@@ -19,6 +19,7 @@ import threading
 import time
 import uuid
 from typing import Any, Dict, List, Optional
+from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +60,7 @@ class AlertLog:
             tmp = f"{self.path}.tmp"
             with open(tmp, 'w') as f:
                 json.dump({'events': self.events}, f, indent=2)
-            os.replace(tmp, self.path)      # never leave a half-written log
+            replace_file(tmp, self.path)      # never leave a half-written log
         except Exception as e:
             self.logger.error(f"Error saving the alert log: {e}")
 

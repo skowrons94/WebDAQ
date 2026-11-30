@@ -72,13 +72,24 @@ def generate_token(user):
             return create_access_token(identity=str(user))
         user = found
     return create_access_token(identity=str(user.id),
-                               additional_claims={'ver': user.session_version or 0})
+                               additional_claims={'ver': user.session_version or 0, 'key': user.key})
 
 
 def get_current_user():
     # Identity is stored as a string in the token; cast back to int for callers.
     identity = get_jwt_identity()
     return int(identity) if identity is not None else None
+
+
+def session_matches(user, claims) -> bool:
+    """Whether a token's claims are a live session of this account: issued for
+    this very account (not an earlier one with the same row number) and not
+    ended since by a password change."""
+    try:
+        version = int(claims.get('ver', 0))
+    except (TypeError, ValueError):
+        return False
+    return bool(user.key) and claims.get('key') == user.key and version == (user.session_version or 0)
 
 
 def current_account():
@@ -110,9 +121,9 @@ def require_session():
         user = None
     if user is None or not user.active:
         return _refuse('This account is no longer active. Log in again.', 401, 'account_inactive')
-    if int(get_jwt().get('ver', 0)) != (user.session_version or 0):
-        return _refuse('The password of this account was changed. Log in again.', 401,
-                       'session_ended')
+    if not session_matches(user, get_jwt()):
+        return _refuse('This session has ended (the password was changed, or the account '
+                       'replaced). Log in again.', 401, 'session_ended')
     g.account = user
 
     if user.role == 'viewer':

@@ -2,7 +2,9 @@
 #
 #   git submodule update --init server/native/caendaq server/native/sis3316daq
 #   docker build -t webdaq --build-arg WEBDAQ_VERSION="$(git describe --always --tags)" .
-#   docker run -p 5001:5001 -v webdaq-home:/var/lib/webdaq -v "$PWD/experiment:/experiment" webdaq --test
+#   docker run -p 5001:5001 -v webdaq-home:/var/lib/webdaq -v webdaq-experiment:/experiment webdaq --test
+#
+# (another port: -e WEBDAQ_PORT=8080 -p 8080:8080, so that the health check follows it)
 #
 # What this image is for: trying WebDAQ, simulated set-ups, and instruments
 # reached over the network (Struck SIS3316, a TetrAMM, a monitored Graphite
@@ -55,7 +57,7 @@ VOLUME ["/var/lib/webdaq", "/experiment"]
 EXPOSE 5001
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/experiment/run_active', timeout=4)"
+  CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/experiment/run_active' % (os.environ.get('WEBDAQ_PORT') or 5001), timeout=4)"
 
 # Options of server/main.py follow the image name: --test, --port …
 ENTRYPOINT ["python", "/opt/webdaq/server/main.py", "--dir", "/experiment"]

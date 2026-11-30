@@ -55,6 +55,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
 
@@ -203,7 +204,7 @@ def save_config(cfg: Dict[str, Any], path: str = CONFIG_FILE) -> None:
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
         json.dump(cfg, f, indent=2)
-    os.replace(tmp, path)
+    replace_file(tmp, path)
 
 
 # ──────────────────────────────────────────────────────────── hit sources

@@ -26,6 +26,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +96,7 @@ def _atomic_write(path: str, text: str) -> None:
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
         f.write(text)
-    os.replace(tmp, path)
+    replace_file(tmp, path)
 
 
 def read_table(board_name: str, board_id: str, channels: int) -> List[Tuple[float, float]]:

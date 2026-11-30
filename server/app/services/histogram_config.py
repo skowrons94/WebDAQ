@@ -27,6 +27,7 @@ import os
 import threading
 import uuid
 from typing import Any, Dict, List, Optional
+from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
 
@@ -225,7 +226,7 @@ class HistogramConfigStore:
                 json.dump(config, f, indent=2)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(temporary, self.path)
+            replace_file(temporary, self.path)
         except OSError as e:
             logger.error(f"Could not save {self.path}: {e}")
             try:

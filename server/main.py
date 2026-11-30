@@ -85,7 +85,12 @@ if __name__ == '__main__':
     # still stops the launch.
     _force = (os.environ.get('WEBDAQ_FORCE_RESTART', '').lower() in ('1', 'true', 'yes')
               or _options.force)
-    _conflict = ensure_sole_instance(port=int(os.environ.get('WEBDAQ_PORT') or 5001), force=_force)
+    # With simulated hardware (--test, TEST_FLAG) this server shares no
+    # digitizer with any other: it neither looks for the installation's
+    # running server nor registers as it. Only its own port is its concern.
+    _simulated = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
+    _conflict = ensure_sole_instance(port=int(os.environ.get('WEBDAQ_PORT') or 5001), force=_force,
+                                     **({'pid_file': None} if _simulated else {}))
     if _conflict:
         print(f"Cannot start the WebDAQ backend.\n\n{_conflict}", file=sys.stderr)
         sys.exit(1)
@@ -332,6 +337,51 @@ def _launcher_watchdog(launcher: int):
             return
 
 
+_console_handler = None      # kept: Windows calls it for as long as the process lives
+
+
+def _windows_console() -> None:
+    """
+    Two things a Windows console does to a program that logs to it.
+
+    Closing the window, logging off or shutting down ends the process without
+    Python hearing of it: the run in progress would be left open. Windows does
+    announce it, and waits a few seconds — long enough to stop the run.
+
+    And a click in the window ("QuickEdit" selection) freezes every thread that
+    writes to it until Enter is pressed: a stray click would stop the server
+    answering, in the middle of a run. Selecting by mouse is switched off for
+    this window (the menu's Edit → Mark still works).
+    """
+    global _console_handler
+    if os.name != 'nt':
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.windll.kernel32
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
+        def handler(event):
+            # 2 the window is closed, 5 logoff, 6 shutdown. (0 and 1, Ctrl+C
+            # and Ctrl+Break, are Python's signals above.)
+            if event in (2, 5, 6):
+                cleanup_on_shutdown(event)
+                return True
+            return False
+
+        _console_handler = handler
+        kernel32.SetConsoleCtrlHandler(handler, True)
+
+        ENABLE_QUICK_EDIT_MODE, ENABLE_EXTENDED_FLAGS = 0x0040, 0x0080
+        console_input = kernel32.GetStdHandle(-10)
+        mode = wintypes.DWORD()
+        if kernel32.GetConsoleMode(console_input, ctypes.byref(mode)):
+            kernel32.SetConsoleMode(console_input, (mode.value & ~ENABLE_QUICK_EDIT_MODE) | ENABLE_EXTENDED_FLAGS)
+    except Exception as e:
+        logger.debug(f"Console set-up skipped: {e}")
+
+
 def _launcher_pid():
     try:
         return int(os.environ.get('LUNA_LAUNCHER_PID') or 0) or None
@@ -348,11 +398,29 @@ if __name__ == '__main__':
     except Exception as e:
         logger.error(f"Calibrations made before WebDAQ 5.0 could not be checked: {e}")
 
+    # A run the last server did not get to stop (it was killed, the computer
+    # lost power) is closed now, and the run number moved on.
+    try:
+        from app.services.daq_manager import get_daq_manager
+        with app.app_context():
+            get_daq_manager().close_run_left_open()
+    except Exception as e:
+        logger.error(f"A run left open by the last server could not be closed: {e}")
+
     # Register signal handlers for clean shutdown
     signal.signal(signal.SIGINT, cleanup_on_shutdown)   # CTRL+C
     signal.signal(signal.SIGTERM, cleanup_on_shutdown)  # Termination signal
+    if hasattr(signal, 'SIGBREAK'):
+        signal.signal(signal.SIGBREAK, cleanup_on_shutdown)   # Windows: Ctrl+Break
+    _windows_console()
 
-    _write_pid_file()
+    # A server started on its own can be stopped from the page (routes/ui.py):
+    # on Windows that, and Ctrl+C, are the ways to stop it that close a run.
+    from app.routes import ui as _ui
+    _ui.shutdown = cleanup_on_shutdown
+
+    if not str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on'):
+        _write_pid_file()
     if _launcher_pid():
         threading.Thread(target=_launcher_watchdog, args=(_launcher_pid(),), daemon=True).start()
 

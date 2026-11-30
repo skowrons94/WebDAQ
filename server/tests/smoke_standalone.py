@@ -79,22 +79,28 @@ def main() -> int:
             failed.append(f'{what} [{detail}]' if detail else what)
         print(('  ok   ' if ok else '  FAIL ') + what + (f'  [{detail}]' if detail and not ok else ''), flush=True)
 
-    with open(log_path, 'wb') as output:
-        server = subprocess.Popen(
+    def start():
+        output = open(log_path, 'ab')
+        process = subprocess.Popen(
             [sys.executable, '-X', 'utf8', os.path.join(SERVER, 'main.py'),
              '--dir', work, '--test', '--port', str(port), '--host', '127.0.0.1'],
             env=env, stdout=output, stderr=subprocess.STDOUT)
-    try:
+        output.close()
         deadline = time.time() + 120
-        up = False
-        while time.time() < deadline and server.poll() is None:
+        while time.time() < deadline and process.poll() is None:
             try:
-                up = call(base, '/experiment/run_active')[0] == 200
-                if up:
-                    break
+                if call(base, '/experiment/run_active')[0] == 200:
+                    return process, True
             except OSError:
                 pass
             time.sleep(1)
+        return process, False
+
+    def run_record(run, token):
+        return call(base, f'/experiment/get_run_metadata/{run}', token=token)[1]
+
+    server, up = start()
+    try:
         check('the server starts and answers', up, f'exit code {server.poll()}')
         if not up:
             return 1
@@ -161,6 +167,50 @@ def main() -> int:
                   and parameters.get('gas_pressure', {}).get('Unit') == 'mbar' and bool(metadata.get('Stop Time')),
                   json.dumps(metadata)[:400])
 
+        if args.simulated_run:
+            # A server that is killed, or a computer that loses power, in the
+            # middle of a run: the next start closes that run and moves on.
+            call(base, '/experiment/start_run', 'POST', token=token)
+            killed_run = call(base, '/experiment/run_active')[1].get('run')
+            time.sleep(4)
+            server.kill()
+            server.wait(timeout=20)
+            server, up = start()
+            check('after being killed in a run, the server starts again', up, f'exit code {server.poll()}')
+            if not up:
+                return 1
+            token = call(base, '/login', 'POST', {'username': 'ana', 'password': 'a long password 1'})[1].get('token')
+            record = run_record(killed_run, token)
+            check('the run it was killed in is closed, with an end time',
+                  isinstance(record, dict) and bool(record.get('end_time')), str(record)[:300])
+            next_run = call(base, '/experiment/run_active')[1].get('run')
+            check('and the next run does not take its number', next_run == killed_run + 1,
+                  f'killed in run {killed_run}, next is {next_run}')
+
+            # Stopped from the page in the middle of a run: the way to stop it
+            # that works the same on every system, and closes the run.
+            call(base, '/experiment/start_run', 'POST', token=token)
+            stopped_run = call(base, '/experiment/run_active')[1].get('run')
+            time.sleep(4)
+            status, body = call(base, '/api/server-control', 'POST', {'action': 'stop'}, token=token)
+            check('an operator stops the server from the page', status == 200, str(body)[:200])
+            try:
+                code = server.wait(timeout=45)
+            except subprocess.TimeoutExpired:
+                code = None
+            check('it stops by itself, cleanly', code == 0, f'exit code {code}')
+            try:
+                with open(os.path.join(work, 'data', f'run{stopped_run}', 'metadata.json'), encoding='utf-8') as f:
+                    stop_time = json.load(f).get('Stop Time')
+            except (OSError, ValueError) as e:
+                stop_time = None
+            check('and the run it was taking is closed', bool(stop_time), f'run {stopped_run}')
+            server, up = start()
+            check('and it starts again in the same directory', up, f'exit code {server.poll()}')
+            if not up:
+                return 1
+            token = call(base, '/login', 'POST', {'username': 'ana', 'password': 'a long password 1'})[1].get('token')
+
         if args.pages:
             status, body = call(base, '/', accept='text/html')
             check('the pages are served', status == 200 and '<html' in str(body).lower(), str(body)[:120])
@@ -171,7 +221,8 @@ def main() -> int:
         else:
             check('without built pages, a page address is a 404', call(base, '/dashboard', accept='text/html')[0] == 404)
     finally:
-        server.terminate()
+        if server.poll() is None:
+            server.terminate()
         try:
             server.wait(timeout=30)
         except subprocess.TimeoutExpired:

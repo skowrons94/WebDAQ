@@ -83,6 +83,21 @@ class ListTests(InAScratchDirectory):
                 run_fields.save(bad)
         self.assertFalse(os.path.exists('conf/run_fields.json'))
 
+    def test_what_only_looks_like_true_or_false_is_refused(self):
+        for bad in ([dict(PRESSURE, carry_over='false')], [dict(PRESSURE, carry_over=0)]):
+            with self.assertRaises(RunFieldError, msg=bad):
+                run_fields.save(bad)
+        with self.assertRaises(RunFieldError):
+            run_fields.save(run_types=[{'value': 'bg', 'label': 'Background', 'beam': 'false'}])
+        with self.assertRaises(RunFieldError):
+            run_fields.save([dict(BEAM, choices=[str(n) for n in range(51)])])
+
+    def test_the_two_voltages_stay_numbers(self):
+        # They are also number columns of the run record.
+        for kind in ('text', 'choice'):
+            with self.assertRaises(RunFieldError):
+                run_fields.save([{'key': 'terminal_voltage', 'label': 'Terminal', 'type': kind, 'choices': ['a']}])
+
     def test_a_file_edited_into_nonsense_does_not_stop_runs(self):
         os.makedirs('conf')
         for content in ('{not json', '[]', '{"fields": [{"key": "Bad Key"}]}'):
@@ -110,10 +125,14 @@ class ValueTests(InAScratchDirectory):
     def test_values_that_do_not_fit_are_refused_and_nothing_is_changed(self):
         run_fields.apply(self.run, {'gas_pressure': 1}, self.fields)
         for given in ({'gas_pressure': 'high'}, {'gas_pressure': float('nan')}, {'gas_pressure': True},
+                      {'gas_pressure': 10 ** 400}, {'shift_crew': True}, {'shift_crew': {'a': 1}},
+                      # one bad value among good ones: none of them is applied
+                      {'terminal_voltage': 380, 'beam': 'neutron'},
                       {'beam': 'neutron'}, {'no_such_thing': 1}, {'shift_crew': 'x' * 501}, 'text'):
             with self.assertRaises(RunFieldError, msg=given):
                 run_fields.apply(self.run, given, self.fields)
         self.assertEqual(run_fields.values(self.run), {'gas_pressure': 1.0})
+        self.assertIsNone(self.run.terminal_voltage)      # the column did not get ahead of the record
 
     def test_an_empty_value_clears_and_only_what_is_named_changes(self):
         run_fields.apply(self.run, {'gas_pressure': 2, 'shift_crew': 'A, B'}, self.fields)
@@ -148,6 +167,17 @@ class ValueTests(InAScratchDirectory):
         # Entered again, it is recorded as the list reads now.
         run_fields.apply(self.run, {'gas_pressure': 35}, later)
         self.assertEqual(run_fields.entries(self.run)['gas_pressure']['unit'], 'Pa')
+
+    def test_a_value_is_not_carried_into_another_unit_or_out_of_its_choices(self):
+        run_fields.apply(self.run, {'gas_pressure': 350, 'terminal_voltage': 380}, self.fields)
+        later = run_fields.clean_fields([dict(PRESSURE, unit='Pa')] + run_fields.DEFAULT_FIELDS)
+        # 350 mbar must not go on as 350 Pa; the voltage, unchanged, does.
+        self.assertEqual(run_fields.carried_over(self.run, later), {'terminal_voltage': 380.0})
+        choice = run_fields.clean_fields([dict(BEAM, carry_over=True)])
+        run_fields.apply(self.run, {'beam': 'p'}, choice)
+        self.assertEqual(run_fields.carried_over(self.run, choice), {'beam': 'p'})
+        only_alpha = run_fields.clean_fields([dict(BEAM, carry_over=True, choices=['alpha'])])
+        self.assertEqual(run_fields.carried_over(self.run, only_alpha), {})
 
     def test_only_carry_over_parameters_go_on_to_the_next_run(self):
         run_fields.apply(self.run, {'gas_pressure': 0.35, 'beam': 'p'}, self.fields)
@@ -248,11 +278,23 @@ class RouteTests(InAScratchDirectory):
         self.assertEqual((record['terminal_voltage'], record['probe_voltage']), (380.0, 12.0))
         self.assertEqual(record['parameters']['terminal_voltage']['unit'], 'kV')
 
+    def test_a_voltage_the_experiment_does_not_record_is_refused_not_dropped(self):
+        self.client.put('/experiment/run_fields', headers=self.auth, json={'fields': [PRESSURE]})
+        response = self.label(target_name='from a script', terminal_voltage=400, probe_voltage=10)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('terminal_voltage', response.get_json()['message'])
+        # The page of before, which sent zeros where nothing was entered, is not refused.
+        self.assertEqual(self.label(target_name='ok', terminal_voltage=0, probe_voltage=0).status_code, 200)
+
     def test_refusals(self):
         self.assertEqual(self.label(parameters={'no_such_thing': 1}).status_code, 400)
         self.assertEqual(self.label(parameters={'terminal_voltage': 'high'}).status_code, 400)
         self.assertEqual(self.label(parameters=[1]).status_code, 400)
         self.assertEqual(self.label(target_name=5).status_code, 400)
+        self.assertEqual(self.label(target_name='x' * 65).status_code, 400)
+        self.assertEqual(self.label(parameters={'terminal_voltage': 10 ** 400}).status_code, 400)
+        self.assertEqual(self.client.post('/experiment/add_run_metadata', headers=self.auth,
+                                          json={'run_number': {'a': 1}}).status_code, 400)
         self.assertEqual(self.client.post('/experiment/add_run_metadata', headers=self.auth,
                                           json={'run_number': 987654321}).status_code, 404)
         self.assertEqual(self.client.post('/experiment/add_run_metadata', headers=self.auth,

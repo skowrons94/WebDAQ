@@ -255,7 +255,7 @@ class TH1F(_Histogram):
         first = 1 if first is None else max(0, int(first))
         last = n if last is None else min(n + 1, int(last))
         if last < first:
-            return 0.0
+            last = n + 1             # as ROOT does: on to the overflow
         return float(self.content[first:last + 1].sum())
 
     def Rebin(self, group: int = 2) -> 'TH1F':

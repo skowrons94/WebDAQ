@@ -3,12 +3,21 @@ The current module of an experiment that measures no beam current.
 
 Not every set-up has a picoammeter. Rather than have every caller ask "is
 there one?", this stands where a device would: it is never connected, never
-acquiring, has no readings and no charge, and accepts every setting without
-doing anything. The pages show no current for it, and a run is simply taken
-without a current log.
+acquiring, has no readings and no charge, and accepts every command without
+doing anything. It answers in the shape of a single-channel module (one
+current, not a set of channels). The pages show no current for it, and a run
+is simply taken without a current log.
 """
 
 from typing import Any
+
+import numpy as np
+
+# What callers tell a device to do. Anything else asked of this object is an
+# attribute it does not have — so `getattr(controller, name, default)` gives the
+# default, as it does for a real module without that attribute.
+_COMMANDS = ('initialize', 'reset', 'disconnect', 'stop_acquisition', 'start_acquisition',
+             'configure', 'write_settings', 'reset_accumulated_charge')
 
 
 class NoCurrentController:
@@ -18,6 +27,8 @@ class NoCurrentController:
     last_error = None
     socket = None
     serial_port = None
+    save_data = False
+    uncovered_s = 0.0
 
     def __init__(self):
         self._total = 0.0
@@ -31,11 +42,14 @@ class NoCurrentController:
     def check_thread(self) -> bool:
         return True          # nothing to restart
 
+    def is_accumulating(self) -> bool:
+        return False
+
     def get_data(self) -> float:
         return 0.0
 
-    def get_data_array(self) -> list:
-        return []
+    def get_data_array(self):
+        return np.zeros(0, dtype=np.float64)
 
     def get_history(self, since: float = 0.0, max_points: int = 20000) -> list:
         return []
@@ -56,10 +70,8 @@ class NoCurrentController:
         return None
 
     def __getattr__(self, name: str):
-        # initialize, reset, disconnect, set_*, configure…: accepted, no effect.
-        if name.startswith('_'):
-            raise AttributeError(name)
-
-        def _nothing(*args, **kwargs):
-            return None
-        return _nothing
+        if name in _COMMANDS or name.startswith('set_'):
+            def _nothing(*args, **kwargs):
+                return None
+            return _nothing
+        raise AttributeError(name)

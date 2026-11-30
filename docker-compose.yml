@@ -18,11 +18,17 @@ services:
     ports:
       - "5001:5001"
     volumes:
-      # The experiment: its settings, its run database and its data.
-      - ./experiment:/experiment
+      # The experiment: its settings, its run database and its data. A named
+      # volume, which the container can always write. To keep it in a
+      # directory of this computer instead, make one the container's user
+      # (uid 1000) may write and mount that:
+      #     mkdir experiment && sudo chown 1000:1000 experiment
+      #     - ./experiment:/experiment        (add :z on SELinux systems)
+      - webdaq-experiment:/experiment
       # The installation: accounts, session key, name, modules, template.
       - webdaq-home:/var/lib/webdaq
     restart: unless-stopped
 
 volumes:
+  webdaq-experiment:
   webdaq-home:

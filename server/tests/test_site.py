@@ -122,6 +122,24 @@ class TemplateTests(InItsOwnInstallation):
         self.assertEqual(site.apply_template(other), ['stats.json'])
         self.assertEqual(self.read(os.path.join(other, 'current.json')), {'module_type': 'rbd9103'})
 
+    def test_an_experiment_that_was_started_before_is_left_alone(self):
+        # It never set up a logbook: it must not be handed the laboratory's.
+        self.write('elog_settings.json', {'url': 'https://elog', 'password': 'secret'})
+        self.write('current.json', {'module_type': 'none'})
+        site.save_template()
+        old = os.path.join(self._tmp.name, 'last-year', 'conf')
+        os.makedirs(old)
+        with open(os.path.join(old, 'settings.json'), 'w') as f:
+            json.dump({'run': 412, 'boards': []}, f)
+        self.assertEqual(site.apply_template(old), [])
+        self.assertEqual(os.listdir(old), ['settings.json'])
+
+    def test_a_damaged_settings_file_is_said_not_a_server_error(self):
+        with open('conf/current.json', 'w') as f:
+            f.write('{not json')
+        with self.assertRaises(SiteError):
+            site.save_template()
+
     def test_saving_again_replaces_the_template_as_a_whole(self):
         self.write('current.json', {'module_type': 'none'})
         self.write('elog_settings.json', {'url': 'https://elog', 'password': 'secret'})
@@ -161,6 +179,12 @@ class NothingBuiltInTests(unittest.TestCase):
             source = inspect.getsource(module)
             for address in ('169.254.145.10', '172.18.9.54', 'usbserial-A50285BI'):
                 self.assertFalse(address in source, f'{address} in {module.__name__}')
+
+    def test_asking_it_for_something_a_module_may_lack_gives_the_default(self):
+        nothing = NoCurrentController()
+        self.assertIsNone(getattr(nothing, 'acquisition_interval', None))
+        self.assertEqual(float(getattr(nothing, 'uncovered_s', 0.0) or 0.0), 0.0)
+        self.assertEqual(len(nothing.get_data_array()), 0)
 
     def test_no_current_module_behaves_as_a_device_that_is_not_there(self):
         nothing = NoCurrentController()

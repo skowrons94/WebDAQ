@@ -29,12 +29,14 @@ import mimetypes
 import os
 import re
 import threading
+import time
 
 from flask import Blueprint, Response, jsonify, redirect, request, send_from_directory
 from flask_jwt_extended import verify_jwt_in_request
 from werkzeug.utils import safe_join
 
 from ..utils import instance
+from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
 
@@ -60,13 +62,14 @@ def _session_account():
     from .. import db
     from ..models.user import User
     from flask_jwt_extended import get_jwt, get_jwt_identity
+    from ..utils.jwt_utils import session_matches
     try:
         if verify_jwt_in_request(optional=True) is None:
             return None
         user = db.session.get(User, int(get_jwt_identity()))
+        if user is None or not user.active or not session_matches(user, get_jwt()):
+            return None
     except Exception:
-        return None
-    if user is None or not user.active or int(get_jwt().get('ver', 0)) != (user.session_version or 0):
         return None
     return user
 
@@ -110,16 +113,38 @@ def server_status():
     return jsonify(body), 200
 
 
+# Set by main.py to its clean shutdown (stop the run, release the hardware).
+shutdown = None
+
+
 @bp.route('/api/server-control', methods=['POST'])
 def server_control():
-    data = request.get_json(silent=True) or {}
-    if data.get('action') == 'start':
-        # Asked of a server that answers: it is started.
+    """
+    start: nothing to do — a server that answers is started.
+    stop:  for an operator. The server stops itself the way Ctrl+C would,
+           closing a run in progress, and has to be started again on the DAQ
+           computer: this page cannot do that.
+    """
+    data = request.get_json(silent=True)
+    action = data.get('action') if isinstance(data, dict) else None
+    if action == 'start':
         return jsonify({'success': True}), 200
-    return jsonify({'success': False, 'standalone': True,
-                    'error': 'This DAQ server was started on its own, not from this page. Stop or '
-                             'restart it where it was started: the terminal, lunadaq, or the '
-                             'service manager of the computer.'}), 409
+    if action == 'stop':
+        user = _session_account()
+        if user is None or not user.has_role('operator'):
+            return jsonify({'success': False,
+                            'error': 'Log in first: this needs a valid WebDAQ session.'}), 401
+        if shutdown is None:
+            return jsonify({'success': False, 'standalone': True,
+                            'error': 'This server cannot be stopped from the page.'}), 409
+        logger.warning(f'The DAQ server is being stopped from the page by {user.username}')
+
+        def later():
+            time.sleep(0.5)          # let this answer reach the page first
+            shutdown()
+        threading.Thread(target=later, name='stop-from-page', daemon=True).start()
+        return jsonify({'success': True, 'standalone': True}), 200
+    return jsonify({'success': False, 'standalone': True, 'error': 'Unknown action.'}), 400
 
 
 _CACHE_DEFAULTS = {
@@ -155,15 +180,26 @@ def read_cache():
 
 @bp.route('/api/cache', methods=['POST'])
 def write_cache():
-    if _session_account() is None:
+    # Shared by everyone who opens the pages: not for an account that only looks.
+    user = _session_account()
+    if user is None:
         return jsonify({'success': False, 'error': 'Log in first.'}), 401
-    body = request.get_json(silent=True) or {}
+    if not user.has_role('operator'):
+        return jsonify({'success': False, 'error': 'This account can look but not change anything.',
+                        'code': 'read_only'}), 403
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
     kind, data = body.get('type'), body.get('data')
-    if kind not in _CACHE_DEFAULTS or not isinstance(data, dict):
+    if not isinstance(kind, str) or kind not in _CACHE_DEFAULTS or not isinstance(data, dict):
         return jsonify({'success': False, 'error': 'Invalid data type'}), 400
+    text = json.dumps(data, indent=2)
+    if len(text) > 256 * 1024:
+        return jsonify({'success': False, 'error': 'Too large'}), 413
     try:
-        with open(_cache_path(kind), 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2)
+        path = _cache_path(kind)
+        with open(path + '.tmp', 'w', encoding='utf-8') as f:
+            f.write(text)
+        replace_file(path + '.tmp', path)
     except OSError as e:
         logger.error(f'Could not save the {kind} preferences: {e}')
         return jsonify({'success': False, 'error': 'Failed to write cache data'}), 500
@@ -229,6 +265,8 @@ def page(path):
         return _not_found(None)
 
     if path == 'api/jsroot':
+        if not os.path.isfile(os.path.join(root, 'api', 'jsroot')):
+            return _not_found(root)
         return _send(root, 'api/jsroot', mimetype='text/javascript', max_age=86400)
 
     # A run's page used to be /logbook/<number>; links and bookmarks still are.

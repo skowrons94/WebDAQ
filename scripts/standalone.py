@@ -17,11 +17,18 @@ installed. Nothing is installed outside this directory.
 What it cannot give: ROOT (so no conversion of runs to ROOT files) and the
 ELOG client, which only conda provides — see doc/installation.md.
 """
+import sys
+
+if sys.version_info < (3, 10):
+    sys.exit('WebDAQ needs Python 3.10 or later; this is Python %d.%d (%s).\n'
+             'Install a current one from https://www.python.org/downloads/ and run this again with it.'
+             % (sys.version_info[0], sys.version_info[1], sys.executable))
+
 import argparse
+import hashlib
 import os
 import shutil
 import subprocess
-import sys
 import venv
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,6 +48,56 @@ def pages_dir() -> str:
 
 def pages_built() -> bool:
     return os.path.isfile(os.path.join(pages_dir(), 'index.html'))
+
+
+def _pages_source_id() -> str:
+    """What the pages would be built from, as one short identifier: it changes
+    when the checkout is updated. '' where there is no source to build from."""
+    digest = hashlib.sha256()
+    source = os.path.join(FRONTEND, 'src')
+    if not os.path.isdir(source):
+        return ''
+    for root, dirs, files in os.walk(source):
+        dirs.sort()
+        for name in sorted(files):
+            path = os.path.join(root, name)
+            digest.update(os.path.relpath(path, FRONTEND).replace(os.sep, '/').encode())
+            with open(path, 'rb') as f:
+                digest.update(f.read())
+    for name in ('package.json', 'package-lock.json', 'next.config.mjs'):
+        try:
+            with open(os.path.join(FRONTEND, name), 'rb') as f:
+                digest.update(f.read())
+        except OSError:
+            pass
+    return digest.hexdigest()[:16]
+
+
+def _built_from() -> str:
+    try:
+        with open(os.path.join(pages_dir(), 'BUILT_FROM'), encoding='ascii') as f:
+            return f.read().strip()
+    except OSError:
+        return ''
+
+
+def pages_current() -> bool:
+    """Built, and from the source that is here now. Pages unpacked from a
+    release (no BUILT_FROM) are taken as they are."""
+    if not pages_built():
+        return False
+    built_from = _built_from()
+    return not built_from or built_from == _pages_source_id()
+
+
+def build_pages() -> bool:
+    lock = os.path.isfile(os.path.join(FRONTEND, 'package-lock.json'))
+    if not (run([npm(), 'ci' if lock else 'install', '--no-audit', '--no-fund'], cwd=FRONTEND)
+            and run([npm(), 'run', 'build:static'], cwd=FRONTEND)):
+        return False
+    with open(os.path.join(pages_dir(), 'BUILT_FROM'), 'w', encoding='ascii') as f:
+        f.write(_pages_source_id() + '\n')
+    return True
 
 
 def say(mark: str, text: str) -> None:
@@ -104,17 +161,20 @@ def setup(_args) -> int:
     else:
         say('!', 'CAEN backend not checked out (git submodule update --init server/native/caendaq)')
 
-    if pages_built():
+    if pages_current():
         say('+', f'Pages already built ({pages_dir()})')
     elif npm():
-        say('·', 'Building the pages (a few minutes)')
-        lock = os.path.isfile(os.path.join(FRONTEND, 'package-lock.json'))
-        if (run([npm(), 'ci' if lock else 'install', '--no-audit', '--no-fund'], cwd=FRONTEND)
-                and run([npm(), 'run', 'build:static'], cwd=FRONTEND)):
+        say('·', 'Building the pages (a few minutes)' if not pages_built()
+            else 'The pages were built from an earlier version: building them again (a few minutes)')
+        if build_pages():
             say('+', 'Pages built')
         else:
             say('x', 'The pages could not be built.')
             return 1
+    elif pages_built():
+        say('!', 'The pages were built from an earlier version of WebDAQ and Node.js is not installed '
+                 'to build them again: install it (https://nodejs.org) and run setup again, or unpack '
+                 f'the pages of the matching release into {pages_dir()}.')
     else:
         say('!', 'Node.js is not installed, so the pages cannot be built here. Install it '
                  '(https://nodejs.org) and run setup again, or unpack the pages of a release '
@@ -143,8 +203,24 @@ def check(_args) -> int:
         say('+' if there else ('x' if needed else '-'), f"{what}: {'installed' if there else 'not installed'}")
         ready = ready and (there or not needed)
     built = pages_built()
-    say('+' if built else 'x', f"Pages: {'built' if built else 'not built'} ({pages_dir()})")
-    return 0 if ready and built else 1
+    current = pages_current()
+    say('+' if current else 'x',
+        f"Pages: {'built' if current else 'built from an earlier version: run setup again' if built else 'not built'} ({pages_dir()})")
+    return 0 if ready and current else 1
+
+
+def pages(_args) -> int:
+    """Build the pages if they are missing or were built from an earlier version."""
+    if pages_current():
+        return 0
+    if not npm():
+        if pages_built():
+            say('!', 'The pages are from an earlier version and Node.js is not installed to rebuild them.')
+            return 0
+        say('x', 'The pages are not built and Node.js is not installed (https://nodejs.org).')
+        return 1
+    say('·', 'Building the pages (a few minutes)')
+    return 0 if build_pages() else 1
 
 
 # ── serve, users ─────────────────────────────────────────────────────────────
@@ -166,12 +242,28 @@ def serve(args) -> int:
     # -X utf8: text files in UTF-8 whatever the system's default is (on
     # Windows it is a legacy code page that cannot hold every character).
     command = [venv_python(), '-X', 'utf8', os.path.join(SERVER, 'main.py'), '--dir', args.directory] + args.options
+    if not pages_current():
+        print('NOTE: the pages were built from an earlier version of WebDAQ than this checkout.\n'
+              '      Run  python scripts/standalone.py setup  to build them again.\n', flush=True)
     print('Starting WebDAQ in', os.path.abspath(args.directory))
-    print('Stop it with Ctrl+C in this window.\n', flush=True)
-    try:
-        return subprocess.call(command)
-    except KeyboardInterrupt:
-        return 0
+    print('Stop it with Ctrl+C in this window, or with "Stop server" on the page: both close a run\n'
+          'in progress properly. Closing the window does too, but gives it only a few seconds.\n', flush=True)
+    server = subprocess.Popen(command)
+    while True:
+        try:
+            return server.wait()
+        except KeyboardInterrupt:
+            # Ctrl+C reached the server as well: it is stopping the run and
+            # releasing the hardware. Wait for it rather than cut it short.
+            print('\nStopping (closing the run, releasing the hardware)…', flush=True)
+            try:
+                return server.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                print('The server did not stop within a minute: ending it.', flush=True)
+                server.kill()
+                return 1
+            except KeyboardInterrupt:
+                continue                 # a second Ctrl+C: keep waiting
 
 
 def users(args) -> int:
@@ -185,6 +277,8 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('setup', help='create the environment, install, build the pages').set_defaults(run=setup)
     sub.add_parser('check', help='say what is and is not in place').set_defaults(run=check)
+    sub.add_parser('pages', help='build the pages if they are missing or from an earlier version'
+                   ).set_defaults(run=pages)
     s = sub.add_parser('serve', help='start the DAQ server in a working directory')
     s.add_argument('directory')
     s.set_defaults(run=serve)

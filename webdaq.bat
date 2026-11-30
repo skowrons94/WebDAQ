@@ -7,18 +7,21 @@ rem   webdaq users add <name>
 rem   webdaq check
 rem
 rem Needs Python 3.10 or later (python.org; tick "Add python.exe to PATH").
+rem "where python" is not enough to tell: Windows ships a placeholder of that
+rem name that only opens the Store. So each candidate is asked to run.
 setlocal
 set "HERE=%~dp0"
-where py >nul 2>nul
-if %errorlevel%==0 (
+py -3 -c "import sys" >nul 2>nul
+if not errorlevel 1 (
     py -3 "%HERE%scripts\standalone.py" %*
-) else (
-    where python >nul 2>nul
-    if errorlevel 1 (
-        echo Python is not installed, or not on the PATH. Install it from https://www.python.org/downloads/
-        echo and tick "Add python.exe to PATH" in its installer.
-        exit /b 1
-    )
-    python "%HERE%scripts\standalone.py" %*
+    exit /b
 )
-exit /b %errorlevel%
+python -c "import sys" >nul 2>nul
+if not errorlevel 1 (
+    python "%HERE%scripts\standalone.py" %*
+    exit /b
+)
+echo Python is not installed, or not on the PATH.
+echo Install Python 3.10 or later from https://www.python.org/downloads/
+echo and tick "Add python.exe to PATH" in its installer, then run this again.
+exit /b 1

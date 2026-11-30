@@ -40,7 +40,7 @@ _TOTAL_SAVE_THRESHOLD_UC = 50.0
 _last_saved_total = 0.0
 
 # The modules that report a single current rather than a set of channels.
-SINGLE_CHANNEL_MODULES = ("rbd9103", "graphite")
+SINGLE_CHANNEL_MODULES = ("rbd9103", "graphite", "none")
 
 # What the current plot may ask for in one request. `bins` is what the chart
 # actually draws (a plot cannot show more points than it has pixels); the raw
@@ -124,6 +124,8 @@ if module_type == "none":
     # This experiment measures no beam current (utils/no_current.py).
     from ..utils.no_current import NoCurrentController
     controller = NoCurrentController()
+    # What an earlier module accumulated is kept for when one is chosen again.
+    controller.set_total_accumulated_charge(settings.get("total_accumulated", 0))
 elif module_type == "graphite":
     # Deliberately not simulated under TEST_FLAG: this module needs no hardware
     # in the first place, so the useful thing in test mode is the real one
@@ -288,14 +290,14 @@ def set_ip_port(ip, port):
 @jwt_required_custom
 def get_ip_port():
     global settings
-    return jsonify(settings["tetramm_ip"])
+    return jsonify(settings.get("tetramm_ip", DEFAULT_TETRAMM_IP))
 
 # Get port
 @bp.route('/current/get_port', methods=['GET'])
 @jwt_required_custom
 def get_port():
     global settings
-    return jsonify(settings["tetramm_port"])
+    return jsonify(settings.get("tetramm_port", 10001))
 
 # Connect to TetrAMM
 @bp.route('/current/connect', methods=['GET'])

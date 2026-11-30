@@ -14,10 +14,11 @@ to [section 4](#4-starting-it).
 | **CAEN libraries** | CAENVMElib, CAENComm and CAENDigitizer, for real hardware. Without them WebDAQ still runs in test mode with simulated boards. |
 | **Build tools** | `git`, `cmake`, `make`, a C++ compiler, `curl`. The installer puts them in place on a fresh machine. |
 | **conda** | Miniforge, installed by the installer if no conda is present. Everything lives in an environment called `luna`. |
-| **ROOT** | Comes from the `luna` environment. It is needed for the spectra and for the offline converter. |
+| **ROOT** | Comes from the `luna` environment. It is needed for the offline converter (runs to ROOT files); the spectra are drawn without it too. |
 
-Nothing runs in Docker, and there is no container to start. Acquisition happens
-inside the server process through CaenDAQ.
+A DAQ computer needs no Docker: acquisition happens inside the server process
+through CaenDAQ. (There is a container image for trying WebDAQ and for
+simulated or network-only set-ups; see section 4.3.)
 
 ```{note}
 Versions before 4.0 ran acquisition as XDAQ inside a Docker container, with a
@@ -255,10 +256,37 @@ python server/main.py --dir <working directory> [--test] [--port 5001] [--host 1
 - `WEBDAQ_UI_DIR` points at the built pages if they are not in `frontend/out/`
   (for a packaged installation); `WEBDAQ_HOME` at the accounts and the session
   key; `WEBDAQ_PORT` and `WEBDAQ_HOST` do what the options do.
-- To reach it from outside the laboratory network, put a web server that
-  speaks HTTPS in front of it (nginx, Caddy) and let the DAQ server listen on
-  `127.0.0.1` only. Passwords and sessions otherwise cross the network in
-  clear.
+- **Stopping it.** Ctrl+C in its window, *Stop server* on the page (the DAQ
+  Server badge; operators and administrators), `lunadaq stop`, or stopping its
+  service: all of them close a run in progress properly. On Windows, closing
+  the console window does too, but Windows gives it only a few seconds; ending
+  the process from the Task Manager does not. A run left open that way — or by
+  a power cut — is closed at the next start: it gets the time of its last
+  data as its end, and the run number moves on.
+- **From outside the laboratory network**, put a web server that speaks HTTPS
+  in front of it and let the DAQ server listen on this computer only;
+  passwords and sessions otherwise cross the network in clear. Tell the DAQ
+  server it is behind one with `WEBDAQ_BEHIND_PROXY=1`: every visitor then
+  arrives from this computer's own address, and without that setting the
+  first-run setup would take all of them for someone sitting at it.
+
+  ```nginx
+  server {
+      listen 443 ssl;
+      server_name daq.example.org;
+      # ssl_certificate …; ssl_certificate_key …;
+      location / {
+          proxy_pass http://127.0.0.1:5001;
+          proxy_set_header Host $host;
+          proxy_set_header X-Forwarded-For $remote_addr;
+          proxy_read_timeout 120s;
+      }
+  }
+  ```
+
+  ```bash
+  WEBDAQ_BEHIND_PROXY=1 python server/main.py --dir <working directory> --host 127.0.0.1
+  ```
 
 **Without conda.** The server itself needs only what is in
 `server/requirements.txt`:
@@ -310,8 +338,25 @@ cannot be redistributed), so CAEN boards are simulated only, and no ROOT, so
 runs are not converted to ROOT files in it. A DAQ computer with CAEN boards on
 USB or an optical link is installed with `install.sh`.
 
-**Windows.** The server, the pages and the simulated hardware run on Windows
-with `scripts\standalone.py` as above. At every change the tests are run on a
+**Windows.** What it needs: Python 3.10 or later (python.org, with "Add
+python.exe to PATH" ticked), Git, Node.js (to build the pages; or unpack the
+pages of a release), and — to build the CAEN backend — Microsoft's C++ Build
+Tools. Then, in a Command Prompt in the checkout:
+
+```bat
+git submodule update --init server\native\caendaq server\native\sis3316daq
+webdaq setup
+webdaq serve C:\experiments\test --test
+```
+
+`webdaq.bat` is `scripts\standalone.py` for a Windows prompt. The first start
+makes Windows ask whether to let Python through the firewall: allow it on
+private networks, or other computers cannot open the page. The accounts and
+the session key are in `server\instance\`; on Windows they are protected by
+that folder's permissions, so keep the checkout somewhere only the DAQ account
+can read.
+
+The server, the pages and the simulated hardware run on Windows this way. At every change the tests are run on a
 Windows machine, and the server is started there and used (first
 administrator, login, settings, the pages). No DAQ has been run on Windows
 with real instruments yet: treat that part as new. Not available there: `lunadaq` and `install.sh` (shell scripts), the
@@ -367,6 +412,11 @@ pip install server/native/caendaq     # only if the submodule moved
 cd frontend && npm run build
 LunaDAQ restart
 ```
+
+An installation that runs as one process (section 4.3) builds its pages
+differently: `lunadaq serve` and `standalone.py setup` notice that the checkout
+changed and build them again; by hand it is `npm run build:static` in
+`frontend/`.
 
 The database schema is brought up to date every time the server starts, so there
 is nothing to migrate by hand. `migrations/` is part of the repository — do not

@@ -447,14 +447,13 @@ export function ServerStatus({ align = 'right', showLabel = false }: { align?: '
                                 </div>
                                 <p className="mt-1 text-xs text-muted-foreground">
                                     {standalone
-                                        ? 'This server was started on the DAQ computer, not from this page: it is stopped, or started in another directory, there.'
+                                        ? 'This server was started on the DAQ computer, not from this page. It can be stopped here; starting it again, or in another directory, is done there.'
                                         : 'To work in another directory, stop the server, then start it there.'}
                                 </p>
                             </div>
                             <div className="flex gap-2">
                                 {/* Outline with destructive text: still behind its
                                     confirmation, but no longer the loudest thing here. */}
-                                {!standalone && (
                                 <Button
                                     variant="outline"
                                     size="sm"
@@ -465,7 +464,6 @@ export function ServerStatus({ align = 'right', showLabel = false }: { align?: '
                                     <Square className="h-3.5 w-3.5 mr-1.5" />
                                     {loading ? 'Stopping…' : 'Stop server'}
                                 </Button>
-                                )}
                                 <Button
                                     variant="outline"
                                     size="sm"
@@ -655,6 +653,12 @@ export function ServerStatus({ align = 'right', showLabel = false }: { align?: '
                             The DAQ server process is shut down. Until it is started again
                             nothing is acquired, monitored or alerted, and every page loses its data.
                         </p>
+                        {standalone && (
+                            <p className="font-semibold">
+                                This page cannot start it again: that is done on the DAQ computer
+                                (<code>lunadaq serve</code>, <code>webdaq serve</code>, or its service).
+                            </p>
+                        )}
                     </>
                 }
                 confirmLabel={runActive ? 'Stop server during the run' : 'Stop server'}

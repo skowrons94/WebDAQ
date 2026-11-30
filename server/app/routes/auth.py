@@ -41,7 +41,15 @@ def status():
 
 
 def _from_this_computer() -> bool:
-    return accounts.is_this_computer(request.remote_addr, request.headers.get('X-Forwarded-For'))
+    headers = request.headers
+    return accounts.is_this_computer(
+        request.remote_addr,
+        forwarded_for=headers.get('X-Forwarded-For') or headers.get('X-Real-IP'),
+        origin=headers.get('Origin'), forwarded=headers.get('Forwarded'))
+
+
+def _client() -> str:
+    return accounts.client_address(request.remote_addr, request.headers.get('X-Forwarded-For'))
 
 
 @bp.route('/auth/setup', methods=['POST'])
@@ -50,11 +58,11 @@ def setup():
     data = _body()
     if accounts.setup_required() and not _from_this_computer():
         # Guessing the code is slowed down like guessing a password.
-        wait = login_throttle.retry_after(request.remote_addr, '<setup>')
+        wait = login_throttle.retry_after(_client(), '<setup>')
         if wait:
             return jsonify({'message': 'Too many wrong codes. Try again in a few minutes.'}), 429
         if not accounts.setup_code_matches(data.get('setup_code')):
-            login_throttle.failed(request.remote_addr, '<setup>')
+            login_throttle.failed(_client(), '<setup>')
             return jsonify({'message': 'From another computer the setup needs the setup code. It is '
                                        'in the DAQ server log and in the file setup.code of the '
                                        'installation directory. Or open this page on the DAQ '
@@ -70,7 +78,7 @@ def login():
     if not username or not password:
         return jsonify({'message': 'Username and password are required'}), 400
 
-    wait = login_throttle.retry_after(request.remote_addr, username)
+    wait = login_throttle.retry_after(_client(), username)
     if wait:
         response = jsonify({'message': f'Too many wrong passwords. Try again in '
                                        f'{(wait + 59) // 60} minute(s).'})
@@ -79,11 +87,11 @@ def login():
 
     user = accounts.authenticate(username, password)
     if user is None:
-        login_throttle.failed(request.remote_addr, username)
+        login_throttle.failed(_client(), username)
         # The same answer for a wrong name, a wrong password and a deactivated
         # account: none of them is anybody else's business.
         return jsonify({'message': 'Invalid username or password'}), 401
-    login_throttle.succeeded(request.remote_addr, username)
+    login_throttle.succeeded(_client(), username)
     # default_password: this is the account and password every installation
     # used to be created with — the page asks for it to be changed.
     return _session(user, default_password=accounts.uses_published_password(username, password)), 200
@@ -126,7 +134,8 @@ def change_password():
     carries on with the token returned."""
     data = _body()
     user = current_account()
-    if not user.check_password(data.get('current_password') or ''):
+    current = data.get('current_password')
+    if not isinstance(current, str) or not user.check_password(current):
         return jsonify({'message': 'The current password is not right.'}), 403
     accounts.set_password(user, data.get('new_password'))
     return _session(user), 200
@@ -154,7 +163,8 @@ def create_user():
 
 
 def _user_or_404(user_id):
-    user = db.session.get(User, user_id)
+    # A number SQLite cannot hold is no account's id.
+    user = db.session.get(User, user_id) if user_id < 2 ** 63 else None
     if user is None:
         raise AccountError('No such account.', 404)
     return user

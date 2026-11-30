@@ -27,6 +27,7 @@ import threading
 from typing import Any, Dict, List
 
 from ..utils import instance
+from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +136,7 @@ def _write_json(path: str, content: Any) -> None:
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
             json.dump(content, f, indent=4, ensure_ascii=False)
             f.write('\n')
-        os.replace(temp, path)
+        replace_file(temp, path)
     finally:
         if os.path.exists(temp):
             os.unlink(temp)
@@ -176,8 +177,12 @@ def save_template(conf_dir: str = 'conf') -> List[str]:
                     continue
                 if name == 'current.json':
                     # The charge a target has seen belongs to that experiment.
-                    with open(source, 'r', encoding='utf-8') as f:
-                        content = json.load(f)
+                    try:
+                        with open(source, 'r', encoding='utf-8') as f:
+                            content = json.load(f)
+                    except ValueError:
+                        raise SiteError('conf/current.json of this experiment is not readable: '
+                                        'open Settings → Current module and save it again.')
                     if isinstance(content, dict):
                         content['total_accumulated'] = 0
                     with open(os.path.join(staging, name), 'w', encoding='utf-8') as f:
@@ -218,6 +223,13 @@ def apply_template(conf_dir: str = 'conf') -> List[str]:
     try:
         names = template_files()
         if not names:
+            return copied
+        # Only an experiment that has not been started before. The server
+        # writes settings.json (boards, run number) the first time it runs in
+        # a directory; one that has it is an existing experiment, and must not
+        # be handed the laboratory's logbook password or alert rules because
+        # it happens never to have set its own.
+        if os.path.exists(os.path.join(conf_dir, 'settings.json')):
             return copied
         os.makedirs(conf_dir, exist_ok=True)
         from ..utils.board_files import _umask
