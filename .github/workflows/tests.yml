@@ -33,6 +33,15 @@ jobs:
         run: pip install -r server/requirements.txt
       - name: Install the SIS3316 backend (pure Python)
         run: pip install -e server/native/sis3316daq
+      - name: Windows only, until CaenDAQ has it — name the module's import library apart
+        # The library is caendaq.lib and the Python module (caendaq.pyd) would
+        # write an import library of the same name next to it.
+        if: runner.os == 'Windows'
+        shell: bash
+        run: >
+          sed -i 's/set_target_properties(caendaq_py PROPERTIES OUTPUT_NAME caendaq)/set_target_properties(caendaq_py PROPERTIES OUTPUT_NAME caendaq ARCHIVE_OUTPUT_NAME caendaq_py)/'
+          server/native/caendaq/CMakeLists.txt
+          && grep -n ARCHIVE_OUTPUT_NAME server/native/caendaq/CMakeLists.txt
       - name: Build the CAEN backend without the CAEN libraries (simulated boards only)
         # Standard C++17 and pybind11: gcc on Linux, MSVC on Windows. Without it
         # the tests that start a run are skipped, not failed.
