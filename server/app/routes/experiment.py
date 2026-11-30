@@ -488,20 +488,22 @@ def append_run_note():
 @bp.route("/experiment/run_fields", methods=['GET'])
 @jwt_required_custom
 def get_run_fields():
-    """The run parameters this experiment records (services/run_fields.py)."""
-    return jsonify({'fields': run_fields.load(), 'types': list(run_fields.TYPES)}), 200
+    """The run parameters and run types of this experiment (services/run_fields.py)."""
+    return jsonify({**run_fields.load_all(), 'types': list(run_fields.TYPES)}), 200
 
 
 @bp.route("/experiment/run_fields", methods=['PUT'])
 @jwt_required_custom
 def set_run_fields():
-    """Replace the list. Runs already taken keep what they recorded."""
+    """Replace `fields`, `run_types`, or both. Runs already taken keep what they recorded."""
     data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not ({'fields', 'run_types'} & set(data)):
+        return jsonify({'message': 'Give fields, run_types, or both.'}), 400
     try:
-        fields = run_fields.save((data or {}).get('fields') if isinstance(data, dict) else None)
+        saved = run_fields.save(fields=data.get('fields'), run_types=data.get('run_types'))
     except run_fields.RunFieldError as e:
         return jsonify({'message': str(e)}), 400
-    return jsonify({'fields': fields, 'types': list(run_fields.TYPES)}), 200
+    return jsonify({**saved, 'types': list(run_fields.TYPES)}), 200
 
 
 @bp.route("/experiment/add_run_metadata", methods=['POST'])

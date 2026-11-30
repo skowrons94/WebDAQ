@@ -130,7 +130,7 @@ export function NotificationSettings() {
     } catch {
       setTestResult((r) => ({
         ...r,
-        [transport]: { success: false, message: 'The LUNADAQ server could not be reached.' },
+        [transport]: { success: false, message: 'The DAQ server could not be reached.' },
       }))
     } finally {
       setBusy(null)
@@ -258,7 +258,7 @@ export function NotificationSettings() {
             <div className="space-y-2">
               <Label htmlFor="zulip-topic">Topic</Label>
               <Input id="zulip-topic" value={topic} onChange={(e) => setTopic(e.target.value)}
-                     placeholder="LUNADAQ alerts" />
+                     placeholder="DAQ alerts" />
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">

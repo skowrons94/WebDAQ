@@ -173,11 +173,48 @@ export interface RunParameter {
 
 export type RunParameters = Record<string, RunParameter>;
 
-export const getRunFields = () =>
-    api.get('/experiment/run_fields').then(res => res.data as { fields: RunField[]; types: RunFieldType[] });
+/** A kind of run the experiment tells apart (a long run, a background…). */
+export interface RunType {
+    /** What a run records. */
+    value: string;
+    label: string;
+    /** Taken with beam on target (a background is not): stated in its logbook entry. */
+    beam: boolean;
+}
 
-export const setRunFields = (fields: RunField[]) =>
-    api.put('/experiment/run_fields', { fields }).then(res => res.data as { fields: RunField[] });
+export interface RunSetup { fields: RunField[]; run_types: RunType[] }
+
+export const getRunFields = () =>
+    api.get('/experiment/run_fields').then(res => res.data as RunSetup & { types: RunFieldType[] });
+
+/** Replace the run parameters, the run types, or both; what is left out stays. */
+export const setRunFields = (change: Partial<RunSetup>) =>
+    api.put('/experiment/run_fields', change).then(res => res.data as RunSetup);
+
+// ── The installation ─────────────────────────────────────────────────────────
+// Its name, the modules in use, and the template new experiments start from
+// (server/app/services/site.py; Settings → Installation, administrators).
+
+export interface SiteSettings {
+    name: string;
+    modules: Record<string, boolean>;
+    available_modules: { key: string; label: string; description: string }[];
+    /** The settings files a new experiment starts with; empty when none were saved. */
+    template: string[];
+}
+
+export const getSiteSettings = () =>
+    api.get('/site/settings').then(res => res.data as SiteSettings);
+
+export const setSiteSettings = (change: { name?: string; modules?: Record<string, boolean> }) =>
+    api.put('/site/settings', change).then(res => res.data as SiteSettings);
+
+/** Make the running experiment's settings what a new experiment starts with. */
+export const saveExperimentTemplate = () =>
+    api.post('/site/template').then(res => res.data as { template: string[] });
+
+export const clearExperimentTemplate = () =>
+    api.delete('/site/template').then(res => res.data as { template: string[] });
 
 /** Label a run. `parameters`: {key: value as typed}; '' clears one. */
 export const addRunMetadata = (runNumber: number, targetName: string, runType: string,

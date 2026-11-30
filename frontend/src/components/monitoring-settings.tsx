@@ -126,7 +126,7 @@ export function MonitoringSettings() {
     try {
       setDetection(await detectMonitoringServers())
     } catch (e: any) {
-      toast({ title: 'Detection failed', description: e?.response?.data?.error ?? 'The LUNADAQ server did not answer.', variant: 'destructive' })
+      toast({ title: 'Detection failed', description: e?.response?.data?.error ?? 'The DAQ server did not answer.', variant: 'destructive' })
     } finally {
       setDetecting(false)
     }
@@ -188,7 +188,7 @@ export function MonitoringSettings() {
     try {
       setTestResult(await testGrafanaConnection())
     } catch {
-      setTestResult({ success: false, message: 'The LUNADAQ server could not be reached.' })
+      setTestResult({ success: false, message: 'The DAQ server could not be reached.' })
     } finally {
       setTesting(false)
     }
@@ -337,7 +337,7 @@ export function MonitoringSettings() {
               <CardTitle>Grafana</CardTitle>
               <CardDescription>
                 The Grafana whose alert rules the Alerts page manages, and that run control activates
-                and silences with the run. The LUNADAQ server makes these requests, so the address must
+                and silences with the run. The DAQ server makes these requests, so the address must
                 be reachable from the server machine.
               </CardDescription>
             </div>

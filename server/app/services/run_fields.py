@@ -25,6 +25,12 @@ experiment's list has changed, been renamed or dropped a parameter, and a copy
 of the run directory alone is enough to read them (FAIR: the data carry their
 own description). Changing the list never rewrites runs already taken.
 
+The same file holds the experiment's **run types** — the kinds of run it
+tells apart (a long run, a scan, a background, a calibration; or whatever the
+experiment distinguishes). Each has a value, which is what a run records, a
+label, and whether the beam is on target in such a run, which the logbook
+entry of a run states.
+
 `terminal_voltage` and `probe_voltage` are the two parameters every run had
 before the list existed. They are its default content, and their values are
 also kept in the two database columns of that name, which the analysis and
@@ -66,6 +72,16 @@ DEFAULT_FIELDS: List[Dict[str, Any]] = [
     {'key': 'probe_voltage', 'label': 'Probe voltage', 'type': 'number', 'unit': 'kV',
      'description': 'Ion source probe (extraction) voltage during the run', 'carry_over': True},
 ]
+
+
+DEFAULT_RUN_TYPES: List[Dict[str, Any]] = [
+    {'value': 'longrun', 'label': 'Long run', 'beam': True},
+    {'value': 'scan', 'label': 'Scan', 'beam': True},
+    {'value': 'background', 'label': 'Background', 'beam': False},
+    {'value': 'calibration', 'label': 'Calibration', 'beam': True},
+]
+_TYPE_VALUE = re.compile(r'^[a-z0-9][a-z0-9_-]{0,31}$')
+MAX_RUN_TYPES = 30
 
 
 class RunFieldError(ValueError):
@@ -143,29 +159,100 @@ def clean_fields(raw) -> List[Dict[str, Any]]:
     return fields
 
 
-def load() -> List[Dict[str, Any]]:
-    """This experiment's parameters; the default two where none were chosen."""
+def clean_run_types(raw) -> List[Dict[str, Any]]:
+    if not isinstance(raw, list):
+        raise RunFieldError('The run types are a list.')
+    if not raw:
+        raise RunFieldError('An experiment needs at least one run type.')
+    if len(raw) > MAX_RUN_TYPES:
+        raise RunFieldError(f'At most {MAX_RUN_TYPES} run types.')
+    types, seen = [], set()
+    for item in raw:
+        if not isinstance(item, dict):
+            raise RunFieldError('A run type is an object with a value and a label.')
+        value = item.get('value')
+        if not isinstance(value, str) or not _TYPE_VALUE.match(value):
+            raise RunFieldError(f'{value!r} is not a usable run type value: lower-case letters, '
+                                f'digits, dashes and underscores, at most 32 characters.')
+        if value in seen:
+            raise RunFieldError(f'Two run types share the value "{value}".')
+        seen.add(value)
+        types.append({'value': value,
+                      'label': _text(item.get('label'), 40, f'The label of {value}') or value,
+                      'beam': bool(item.get('beam', True))})
+    return types
+
+
+def load_all() -> Dict[str, List[Dict[str, Any]]]:
+    """
+    This experiment's run parameters and run types.
+
+    Each falls back to its default on its own: the two voltages and the four
+    run types every experiment had before they could be chosen.
+    """
+    result = {'fields': [dict(f) for f in DEFAULT_FIELDS],
+              'run_types': [dict(t) for t in DEFAULT_RUN_TYPES]}
     try:
         with open(_FILE, 'r', encoding='utf-8') as f:
-            return clean_fields(json.load(f).get('fields'))
+            stored = json.load(f)
+        if not isinstance(stored, dict):
+            raise ValueError('not an object')
     except FileNotFoundError:
-        pass
-    except (OSError, ValueError, AttributeError) as e:
+        return result
+    except (OSError, ValueError) as e:
         # Unreadable or edited into something invalid: say so, and carry on
         # with the default rather than refuse to start runs.
-        logger.error(f'{_FILE} could not be used ({e}); using the default run parameters')
-    return [dict(field) for field in DEFAULT_FIELDS]
+        logger.error(f'{_FILE} could not be used ({e}); using the default run parameters and types')
+        return result
+    for key, clean in (('fields', clean_fields), ('run_types', clean_run_types)):
+        if key not in stored:
+            continue
+        try:
+            result[key] = clean(stored[key])
+        except RunFieldError as e:
+            logger.error(f'{_FILE}: {e} Using the default for {key}.')
+    return result
 
 
-def save(raw) -> List[Dict[str, Any]]:
-    """Replace the list. Runs already taken keep what they recorded."""
-    fields = clean_fields(raw)
+def load() -> List[Dict[str, Any]]:
+    """This experiment's parameters; the default two where none were chosen."""
+    return load_all()['fields']
+
+
+def load_run_types() -> List[Dict[str, Any]]:
+    return load_all()['run_types']
+
+
+def beam_is_on(run_type: Optional[str]) -> bool:
+    """Whether a run of this type is taken with beam on target (unknown types: yes)."""
+    for item in load_run_types():
+        if item['value'] == run_type:
+            return item['beam']
+    return True
+
+
+def run_type_label(run_type: Optional[str]) -> str:
+    for item in load_run_types():
+        if item['value'] == run_type:
+            return item['label']
+    return run_type or ''
+
+
+def save(fields=None, run_types=None) -> Dict[str, List[Dict[str, Any]]]:
+    """
+    Replace the parameters, the run types, or both; what is None stays.
+    Runs already taken keep what they recorded.
+    """
     with _lock:
+        current = load_all()
+        content = {'version': SCHEMA_VERSION,
+                   'fields': current['fields'] if fields is None else clean_fields(fields),
+                   'run_types': current['run_types'] if run_types is None else clean_run_types(run_types)}
         os.makedirs(os.path.dirname(_FILE), exist_ok=True)
         fd, temp = tempfile.mkstemp(prefix='.run_fields.', suffix='.tmp', dir=os.path.dirname(_FILE))
         try:
             with os.fdopen(fd, 'w', encoding='utf-8') as f:
-                json.dump({'version': SCHEMA_VERSION, 'fields': fields}, f, indent=4, ensure_ascii=False)
+                json.dump(content, f, indent=4, ensure_ascii=False)
                 f.write('\n')
             from ..utils.board_files import _umask
             os.chmod(temp, 0o666 & ~_umask())
@@ -173,7 +260,7 @@ def save(raw) -> List[Dict[str, Any]]:
         finally:
             if os.path.exists(temp):
                 os.unlink(temp)
-    return fields
+    return {'fields': content['fields'], 'run_types': content['run_types']}
 
 
 # ── Values ───────────────────────────────────────────────────────────────────

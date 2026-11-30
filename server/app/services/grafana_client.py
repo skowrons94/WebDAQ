@@ -24,8 +24,10 @@ logger = logging.getLogger(__name__)
 
 _SETTINGS_FILE = 'conf/grafana_settings.json'
 
-# Where Grafana ran before this was configurable.
-DEFAULT_URL = 'http://lunaserver:3000'
+# Until one is set under Settings → Monitoring: a Grafana on this computer, on
+# the port scripts/monitoring.sh gives it (3000 is the web interface's own).
+# No laboratory's server name is built in.
+DEFAULT_URL = 'http://localhost:3001'
 
 _ALERT_RULES = '/api/v1/provisioning/alert-rules'
 

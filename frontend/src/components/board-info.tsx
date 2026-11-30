@@ -215,7 +215,7 @@ export default function BoardInfoPanel() {
         </CardHeader>
         <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-x-8">
           <div>
-            <Field label="LUNADAQ" value={sw.webdaq} mono />
+            <Field label="WebDAQ" value={sw.webdaq} mono />
             <Field label="CaenDAQ" value={sw.caendaq ?? undefined} mono />
             <Field
               label="CAEN hardware support"

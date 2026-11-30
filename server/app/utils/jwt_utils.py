@@ -17,13 +17,17 @@ from flask import g, jsonify, request
 from flask_jwt_extended import (create_access_token, get_jwt, get_jwt_identity, jwt_required,
                                 verify_jwt_in_request)
 
-# Open without a session: logging in, the first-run setup, and whether a run is
-# going (asked by scripts/lunadaq before it stops the server).
+# Open without a session: logging in, the first-run setup, whether a run is
+# going (asked by scripts/lunadaq before it stops the server), and what the
+# installation is called.
 PUBLIC_ENDPOINTS = frozenset({
     'auth.login',
     'auth.status',
     'auth.setup',
     'experiment.run_active',
+    # The installation's name and which modules it uses: the login page shows
+    # the first, and nothing in either is a secret.
+    'site.get_site',
     'static',
 })
 

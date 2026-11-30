@@ -44,7 +44,9 @@ import {
 } from "@/components/ui/select"
 import { mkConfig, generateCsv, download } from "export-to-csv"
 import { COLUMN_LABELS } from "./columns"
-import type { RunParameters } from "@/lib/api"
+import type { RunParameters, RunType } from "@/lib/api"
+import { useRunTypes } from "@/components/run-parameters"
+import { runTypeLabel } from "@/lib/run-parameters"
 
 interface DataTableProps<TData extends { [k: string]: any;[k: number]: any }, TValue> {
     columns: ColumnDef<TData, TValue>[]
@@ -105,6 +107,20 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
             console.error("Failed to save column visibility:", e)
         }
     }, [columnVisibility])
+
+    // The types to filter by: the experiment's, and any a listed run recorded
+    // before the list changed.
+    const runTypes = useRunTypes()
+    const typeChoices = React.useMemo(() => {
+        const choices: RunType[] = [...runTypes]
+        for (const row of data) {
+            const value = (row as { run_type?: string | null }).run_type
+            if (value && !choices.some((t) => t.value === value)) {
+                choices.push({ value, label: runTypeLabel(runTypes, value), beam: true })
+            }
+        }
+        return choices
+    }, [runTypes, data])
 
     // A run parameter's column is hidden until someone asks for it in the
     // Columns picker: the experiment may record many, and they arrive after
@@ -235,10 +251,9 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                     </SelectTrigger>
                     <SelectContent>
                         <SelectItem value="all">All types</SelectItem>
-                        <SelectItem value="longrun">Long Run</SelectItem>
-                        <SelectItem value="scan">Scan</SelectItem>
-                        <SelectItem value="background">Background</SelectItem>
-                        <SelectItem value="calibration">Calibration</SelectItem>
+                        {typeChoices.map((type) => (
+                            <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>
+                        ))}
                     </SelectContent>
                 </Select>
 

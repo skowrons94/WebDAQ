@@ -7,6 +7,7 @@ import { getAuthStatus, login, setupFirstAdmin, type Session } from '@/lib/api';
 import useAuthStore from '@/store/auth-store';
 import { useToast } from '@/components/ui/use-toast';
 import { safeNextPath } from '@/lib/safe-redirect';
+import { useSite } from '@/store/site-store';
 
 /** What the server said, for a refusal it worded for the person at the screen. */
 const said = (error: unknown): string | undefined =>
@@ -17,6 +18,7 @@ export default function LoginPage() {
     const setToken = useAuthStore((state) => state.setToken);
     const setDefaultPassword = useAuthStore((state) => state.setDefaultPassword);
     const { toast } = useToast();
+    const site = useSite();
     // Where to go after logging in, and whether we arrived here because a
     // session ran out. Read from the URL on the client, so no Suspense boundary
     // is needed around useSearchParams.
@@ -25,6 +27,8 @@ export default function LoginPage() {
     // A new installation has no account: the page then creates the first
     // administrator instead of asking for a login nobody has.
     const [setup, setSetup] = useState<{ required: boolean; code: boolean }>({ required: false, code: false });
+
+    useEffect(() => { document.title = site.name; }, [site.name]);
 
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
@@ -97,7 +101,7 @@ export default function LoginPage() {
         <main className="flex min-h-screen items-center justify-center px-4 py-8">
             <div className="w-full max-w-md">
                 <p className="mb-1 text-center text-sm font-semibold text-primary">
-                    LUNADAQ
+                    {site.name}
                 </p>
                 <h1 className="mb-6 text-center text-2xl font-bold">
                     {setup.required ? 'Create the administrator' : 'Log in'}

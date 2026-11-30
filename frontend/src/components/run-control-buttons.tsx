@@ -66,7 +66,11 @@ import { useVisualizationStore } from '@/store/visualization-settings-store'
 import { useGrafanaAlertsStore } from '@/store/grafana-alerts-store'
 import { unpauseAlertNonBlocking } from '@/lib/grafana-api'
 import type { RunParameters } from '@/lib/api'
-import { RunParameterInputs, parameterPayload, parameterProblem, useRunFields } from '@/components/run-parameters'
+import {
+  RunParameterInputs, parameterPayload, parameterProblem, runTypeLabel, useRunFields, useRunTypes,
+} from '@/components/run-parameters'
+import { runTypeChoices } from '@/lib/run-parameters'
+import { useCurrentModuleType } from '@/hooks/use-current-module'
 import { forceResetSequence, stopRunSequence } from '@/lib/run-actions'
 import { noteRunAction } from '@/hooks/use-run-status'
 import { StopRunBody } from '@/components/stop-run-body'
@@ -131,7 +135,7 @@ export function RunControlButtons({
   const { toast } = useToast()
   const setIsRunningStore = useRunControlStore((state) => state.setIsRunning)
   const setStartTimeStore = useRunControlStore((state) => state.setStartTime)
-  const currentEnabled = useVisualizationStore((state) => state.settings.currentEnabled !== false)
+  const currentWanted = useVisualizationStore((state) => state.settings.currentEnabled !== false)
   const autoManageUids = useGrafanaAlertsStore((state) => state.autoManageUids)
 
   // Dialog states
@@ -163,6 +167,10 @@ export function RunControlButtons({
   const [runType, setRunType] = useState<string>('')
   // The experiment's run parameters (Settings → Run parameters), as typed.
   const runFields = useRunFields()
+  const runTypes = useRunTypes()
+  // An experiment that measures no beam current (Settings → Current module).
+  const noCurrentModule = useCurrentModuleType() === 'none'
+  const currentEnabled = currentWanted && !noCurrentModule
   const [parameters, setParameters] = useState<Record<string, string>>({})
   const parametersProblem = parameterProblem(runFields, parameters)
 
@@ -647,9 +655,6 @@ export function RunControlButtons({
     />
   )
 
-  const runTypeLabel: Record<string, string> = {
-    longrun: 'Long run', scan: 'Scan', background: 'Background', calibration: 'Calibration',
-  }
   // Phones, during a run: one line (what is being taken, and Stop) instead of
   // a screen of disabled fields above the beam and the rates.
   const folded = isRunning && !phoneDetailsOpen
@@ -668,7 +673,7 @@ export function RunControlButtons({
             >
               <span className="min-w-0 truncate">
                 <span className="font-semibold">{runNumber !== null ? `Run ${runNumber}` : 'Run'}</span>
-                {' · '}{targetName.trim() || 'Untitled'}{runType ? ` · ${runTypeLabel[runType] ?? runType}` : ''}
+                {' · '}{targetName.trim() || 'Untitled'}{runType ? ` · ${runTypeLabel(runTypes, runType)}` : ''}
               </span>
               <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', phoneDetailsOpen && 'rotate-180')} aria-hidden="true" />
               <span className="sr-only">{phoneDetailsOpen ? 'Fold the run details' : 'Show the run details'}</span>
@@ -702,10 +707,9 @@ export function RunControlButtons({
                 <SelectValue placeholder="Select" />
               </SelectTrigger>
               <SelectContent position="popper">
-                <SelectItem value="longrun">Long run</SelectItem>
-                <SelectItem value="scan">Scan</SelectItem>
-                <SelectItem value="background">Background</SelectItem>
-                <SelectItem value="calibration">Calibration</SelectItem>
+                {runTypeChoices(runTypes, runType).map((type) => (
+                  <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>

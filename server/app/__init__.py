@@ -88,6 +88,16 @@ def create_app(config_class=Config):
         app.logger.error(f'The accounts database could not be prepared '
                          f"({binds['accounts']}): {e}")
 
+    # A measurement directory new to this installation starts from the
+    # laboratory's template (services/site.py). Before the routes are
+    # imported: several of them read conf/ as they load.
+    from app.services import site as site_settings
+    for name in site_settings.apply_template():
+        app.logger.info(f'conf/{name} taken from the experiment template')
+
+    from app.routes import site as site_routes
+    app.register_blueprint(site_routes.bp)
+
     from app.routes import auth, experiment, stats, calib, current, digitizer, histograms, data, elog, grafana, notifications, sis3316, coincidences, monitoring, analysis
     app.register_blueprint(auth.bp)
     app.register_blueprint(experiment.bp)

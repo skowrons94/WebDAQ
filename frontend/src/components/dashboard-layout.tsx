@@ -46,6 +46,7 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import useAuthStore from '@/store/auth-store'
 import { useAccount } from '@/hooks/use-account'
+import { useSite } from '@/store/site-store'
 import { useRouter } from 'next/navigation'
 import { ModeToggle } from '@/components/ui/mode-toggle'
 import { NotificationBell } from '@/components/notification-bell'
@@ -69,6 +70,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
     const clearToken = useAuthStore((state) => state.clearToken)
     const defaultPassword = useAuthStore((state) => state.defaultPassword)
     const account = useAccount()
+    const site = useSite()
     const router = useRouter()
     const setDashboardTab = useDashboardTabStore((state) => state.setTab)
     const [open, setOpen] = useState(false)
@@ -84,8 +86,8 @@ export function Layout({ children, fullHeight = false }: { children: React.React
     // "<Page> · LUNADAQ" in the browser tab, so a row of tabs in the control
     // room can be told apart.
     useEffect(() => {
-        document.title = activeItem ? `${activeItem.label} · LUNADAQ` : "LUNADAQ"
-    }, [activeItem])
+        document.title = activeItem ? `${activeItem.label} · ${site.name}` : site.name
+    }, [activeItem, site.name])
 
     // Ctrl+K (⌘K on a Mac) opens Search from anywhere, as the button hints.
     useEffect(() => {
@@ -163,7 +165,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                     >
                         <SheetTitle className="flex items-center gap-2 text-lg font-semibold">
                             <MoonStarIcon className="h-7 w-7 text-primary" aria-hidden="true" />
-                            LUNADAQ
+                            {site.name}
                         </SheetTitle>
                         <NavList wrap={(link, key) => <SheetClose asChild key={key}>{link}</SheetClose>} />
                         <div className="grid gap-3 border-t pt-4">
@@ -188,10 +190,10 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                 <Link
                     href="/dashboard"
                     className="flex shrink-0 items-center gap-2 text-base font-semibold pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-                    aria-label="LUNADAQ dashboard"
+                    aria-label={`${site.name} dashboard`}
                 >
                     <MoonStarIcon className="h-7 w-7 text-primary" aria-hidden="true" />
-                    <span className="hidden sm:inline">LUNADAQ</span>
+                    <span className="hidden sm:inline">{site.name}</span>
                 </Link>
                 <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
                     <Button
@@ -226,18 +228,22 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                     <FlaskConical className="mr-2 h-4 w-4" />
                                     <span>Logbook</span>
                                 </CommandItem>
+                                {site.has('analysis') && (
                                 <CommandItem onSelect={() => go('/analysis')}>
                                     <GitBranch className="mr-2 h-4 w-4" />
                                     <span>Analysis workflows</span>
                                 </CommandItem>
+                                )}
                                 <CommandItem onSelect={() => go('/board')}>
                                     <Cpu className="mr-2 h-4 w-4" />
                                     <span>Boards: discover and add</span>
                                 </CommandItem>
+                                {site.has('monitoring') && (
                                 <CommandItem onSelect={() => go('/stats')}>
                                     <LineChart className="mr-2 h-4 w-4" />
                                     <span>Stats</span>
                                 </CommandItem>
+                                )}
                                 <CommandItem onSelect={() => go('/troubleshoot')}>
                                     <BellRing className="mr-2 h-4 w-4" />
                                     <span>Troubleshoot &amp; recovery</span>
@@ -261,10 +267,12 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                     <AudioWaveform className="mr-2 h-4 w-4" />
                                     <span>Waveforms</span>
                                 </CommandItem>
+                                {site.has('coincidences') && (
                                 <CommandItem onSelect={() => goToTab('coincidences')}>
                                     <GitMerge className="mr-2 h-4 w-4" />
                                     <span>Coincidences</span>
                                 </CommandItem>
+                                )}
                             </CommandGroup>
                             <CommandSeparator />
                             <CommandGroup heading="Settings">
@@ -272,10 +280,12 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                     <Cpu className="mr-2 h-4 w-4" />
                                     <span>Boards</span>
                                 </CommandItem>
+                                {site.has('monitoring') && (
                                 <CommandItem onSelect={() => go('/settings?view=monitoring')}>
                                     <LineChart className="mr-2 h-4 w-4" />
                                     <span>Monitoring servers (Graphite, Grafana)</span>
                                 </CommandItem>
+                                )}
                                 <CommandItem onSelect={() => go('/settings?view=current')}>
                                     <Gauge className="mr-2 h-4 w-4" />
                                     <span>Current module</span>
@@ -351,7 +361,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                         {children}
                     </main>
                     <footer className={`mt-auto flex h-16 items-center justify-center bg-background text-sm text-muted-foreground ${fullHeight ? 'xl:hidden' : ''}`}>
-                        <span>LUNADAQ</span>
+                        <span>{site.name}</span>
                     </footer>
                 </div>
             </div>

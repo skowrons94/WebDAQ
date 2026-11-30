@@ -62,12 +62,12 @@ class StatsManager:
     data collection threads for real-time statistics monitoring.
     """
 
-    def __init__(self, graphite_host: str = 'lunaserver', graphite_port: int = 80):
+    def __init__(self, graphite_host: str = 'localhost', graphite_port: int = 80):
         """
         Initialize Stats Manager.
 
         Args:
-            graphite_host: Graphite server hostname (default: 'lunaserver')
+            graphite_host: Graphite server hostname (default: 'localhost')
             graphite_port: Graphite server port (default: 80)
         """
         self.logger = logging.getLogger(__name__ + '.StatsManager')

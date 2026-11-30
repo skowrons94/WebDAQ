@@ -27,6 +27,8 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from . import run_data
 
+from . import run_fields
+
 logger = logging.getLogger(__name__)
 
 STATS_FILE = "stats.csv"
@@ -259,7 +261,6 @@ def _build_text(run, facts: Dict[str, Any]) -> str:
         if run.target_name:
             summary.append(["Target", str(run.target_name)])
         # The experiment's run parameters, each with the unit it was recorded in.
-        from . import run_fields
         for entry in run_fields.entries(run).values():
             summary.append([entry.get("label", ""), run_fields.describe(entry)])
         if run.flag:
@@ -444,11 +445,13 @@ def _map_attributes(run, facts: Dict[str, Any], fields: Sequence[Dict[str, Any]]
         elif "run name" in name or name in ("run", "run number", "run no"):
             value = str(run_number)
         elif name == "type" or name.endswith(" type"):
-            value = _pick_option(options, run_type) if options else (run_type or None)
+            value = _pick_option(options, run_type, run_fields.run_type_label(run_type)) \
+                if options else (run_type or None)
         elif name == "category":
             # Only when the logbook's categories are actually about beam state;
             # many are subject areas instead, where any guess would be wrong.
-            beam_state = "measurement beam off" if (run_type == "background" or not beam_on) \
+            # A run type the experiment marks as taken without beam (a background).
+            beam_state = "measurement beam off" if (not run_fields.beam_is_on(run_type) or not beam_on) \
                 else "measurement beam on"
             value = _pick_option(options, beam_state, run_type) if options else None
         elif re.match(r"^i[ _](upstream|downstream|tube|target|beam)", name):

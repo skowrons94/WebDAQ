@@ -32,7 +32,7 @@ function BuiltInNotificationsCard() {
           <StatusBadge state={state} label={label} />
         </div>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          Board failure, stalled buffers and beam-current rules, sent by LUNADAQ itself to
+          Board failure, stalled buffers and beam-current rules, sent by the DAQ itself to
           Telegram or Zulip.
           {known && (
             <> {enabledRules} rule{enabledRules === 1 ? '' : 's'} on, {destinations.length
@@ -53,7 +53,7 @@ function AlertsPageContent() {
       <div className="max-w-4xl mx-auto">
         <PageHeader
           title="Alerts"
-          description="Grafana's alert rules on the accelerator and DAQ metrics. LUNADAQ's own notifications are set up separately."
+          description="Grafana's alert rules on the accelerator and DAQ metrics. The DAQ's own notifications are set up separately."
         />
         <BuiltInNotificationsCard />
         <GrafanaAlertManager />

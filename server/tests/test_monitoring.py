@@ -319,7 +319,8 @@ class MonitoringRouteTests(unittest.TestCase):
         self.assertEqual(response.get_json(), found)
         hosts = detect.call_args.args[0]
         self.assertIn('localhost', hosts)
-        self.assertIn('lunaserver', hosts)
+        # No laboratory's server name is built in.
+        self.assertNotIn('lunaserver', hosts)
 
     def test_the_current_module_no_longer_takes_its_own_address(self):
         response = self.client.post('/current/graphite_config', headers=self.auth,

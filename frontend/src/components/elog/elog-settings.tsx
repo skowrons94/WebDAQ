@@ -79,7 +79,7 @@ export function ElogSettings() {
       toast({
         title: checked ? 'Posting enabled' : 'Posting disabled',
         description: checked
-          ? 'LUNADAQ may submit entries to the logbook.'
+          ? 'The DAQ may submit entries to the logbook.'
           : 'Entries can be read but not submitted.',
       })
     } catch (error) {
@@ -114,8 +114,8 @@ export function ElogSettings() {
     <Card>
       <CardContent className="space-y-6 pt-6">
         <p className="text-sm text-muted-foreground">
-          Connect LUNADAQ to the collaboration&apos;s PSI ELOG logbook. One shared account is used for
-          the connection; each entry is signed with the LUNADAQ user who writes it.
+          Connect the DAQ to the collaboration&apos;s PSI ELOG logbook. One shared account is used for
+          the connection; each entry is signed with the DAQ user who writes it.
         </p>
         {settings && !settings.available && (
           <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
@@ -214,7 +214,7 @@ export function ElogSettings() {
             checked={settings?.enabled ?? false}
             onCheckedChange={(checked) => handleEnabledChange(checked === true)}
           />
-          <Label htmlFor="elog-enabled">Allow LUNADAQ to post entries</Label>
+          <Label htmlFor="elog-enabled">Allow the DAQ to post entries</Label>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

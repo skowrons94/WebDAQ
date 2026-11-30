@@ -6,10 +6,11 @@ import {Logbook} from '@/components/logbook-table/logbook-page';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ElogPanel } from '@/components/elog/elog-panel';
 import { PageHeader } from '@/components/page-header';
+import { useSite } from '@/store/site-store';
 
 
 function LogbookPageContent() {
-    
+    const site = useSite()
 
     return (
         <>
@@ -23,14 +24,16 @@ function LogbookPageContent() {
                 <Tabs defaultValue="runs" className="space-y-4">
                     <TabsList>
                         <TabsTrigger value="runs">Runs</TabsTrigger>
-                        <TabsTrigger value="elog">ELOG</TabsTrigger>
+                        {site.has('elog') && <TabsTrigger value="elog">ELOG</TabsTrigger>}
                     </TabsList>
                     <TabsContent value="runs">
                         <Logbook />
                     </TabsContent>
-                    <TabsContent value="elog">
-                        <ElogPanel />
-                    </TabsContent>
+                    {site.has('elog') && (
+                        <TabsContent value="elog">
+                            <ElogPanel />
+                        </TabsContent>
+                    )}
                 </Tabs>
             </Layout>
         </>

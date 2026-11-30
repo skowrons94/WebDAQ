@@ -44,3 +44,30 @@ describe('run parameters', () => {
       .toEqual({ gas_pressure: '0.35', beam: '', crew: 'A, B' })
   })
 })
+
+import { runTypeChoices, runTypeLabel, typeValueFromLabel } from '@/lib/run-parameters'
+import type { RunType } from '@/lib/api'
+
+describe('run types', () => {
+  const types: RunType[] = [
+    { value: 'source', label: 'Source run', beam: false },
+    { value: 'in-beam', label: 'In beam', beam: true },
+  ]
+  it('a type is shown by the experiment\'s label; one from an earlier list by its value, tidied', () => {
+    expect(runTypeLabel(types, 'source')).toBe('Source run')
+    expect(runTypeLabel(types, 'long_run')).toBe('Long run')
+    expect(runTypeLabel(types, null)).toBe('')
+  })
+  it('a run keeps its own type among the choices even after the list dropped it', () => {
+    expect(runTypeChoices(types, 'in-beam')).toHaveLength(2)
+    expect(runTypeChoices(types, '')).toHaveLength(2)
+    expect(runTypeChoices(types, 'longrun').map((t) => t.value)).toEqual(['source', 'in-beam', 'longrun'])
+  })
+  it('a value is made from a label the way the server accepts it', () => {
+    expect(typeValueFromLabel('Long run')).toBe('long-run')
+    expect(typeValueFromLabel(' Étalonnage (60Co) ')).toBe('etalonnage-60co')
+    for (const label of ['Long run', 'Étalonnage (60Co)', '2 sources']) {
+      expect(typeValueFromLabel(label)).toMatch(/^[a-z0-9][a-z0-9_-]{0,31}$/)
+    }
+  })
+})

@@ -633,7 +633,7 @@ export function ServerStatus({ align = 'right', showLabel = false }: { align?: '
                             </p>
                         )}
                         <p>
-                            The LUNADAQ server process is shut down. Until it is started again
+                            The DAQ server process is shut down. Until it is started again
                             nothing is acquired, monitored or alerted, and every page loses its data.
                         </p>
                     </>

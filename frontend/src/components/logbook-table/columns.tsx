@@ -39,7 +39,8 @@ import {
 } from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { addRunMetadata, updateRunFlag, updateRunNotes, type AlertEvent, type RunField, type RunParameters } from "@/lib/api"
+import { addRunMetadata, updateRunFlag, updateRunNotes, type AlertEvent, type RunField, type RunParameters, type RunType } from "@/lib/api"
+import { runTypeChoices, runTypeLabel } from "@/lib/run-parameters"
 import {
     RunParameterInputs, fieldLabel, parameterInputs, parameterPayload, parameterProblem,
 } from "@/components/run-parameters"
@@ -80,11 +81,12 @@ interface EditRunFormProps {
     runData: RunMetadata
     /** The run parameters of the experiment: what can be entered. */
     runFields: RunField[]
+    runTypes: RunType[]
     onSubmit: (data: EditRunFormData) => void
     onCancel: () => void
 }
 
-const EditRunForm = ({ runData, runFields, onSubmit, onCancel }: EditRunFormProps) => {
+const EditRunForm = ({ runData, runFields, runTypes, onSubmit, onCancel }: EditRunFormProps) => {
     const form = useForm({
         defaultValues: {
             run_number: runData.run_number,
@@ -149,10 +151,9 @@ const EditRunForm = ({ runData, runFields, onSubmit, onCancel }: EditRunFormProp
                                     </SelectTrigger>
                                 </FormControl>
                                 <SelectContent>
-                                    <SelectItem value="longrun">Long Run</SelectItem>
-                                    <SelectItem value="scan">Scan</SelectItem>
-                                    <SelectItem value="background">Background</SelectItem>
-                                    <SelectItem value="calibration">Calibration</SelectItem>
+                                    {runTypeChoices(runTypes, runData.run_type).map((type) => (
+                                        <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>
+                                    ))}
                                 </SelectContent>
                             </Select>
                             <FormMessage />
@@ -174,6 +175,8 @@ interface ColumnsProps {
     alertsByRun?: Map<number, AlertEvent[]>;
     /** The run parameters of the experiment: one column each, and the edit form's inputs. */
     runFields?: RunField[];
+    /** The kinds of run the experiment tells apart. */
+    runTypes?: RunType[];
 }
 
 // Reusable sortable header with friendly label.
@@ -251,13 +254,6 @@ export function startedWithin(start: string | null | undefined, range: string | 
     return true
 }
 
-const RUN_TYPE_LABEL: Record<string, string> = {
-    longrun: "Long run",
-    scan: "Scan",
-    background: "Background",
-    calibration: "Calibration",
-}
-
 export const COLUMN_LABELS: Record<string, string> = {
     run_number: "Run number",
     start_time: "Start time",
@@ -292,7 +288,7 @@ const parameterColumns = (runFields: RunField[]): ColumnDef<RunMetadata>[] => ru
     },
 }))
 
-export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [] }: ColumnsProps = {}): ColumnDef<RunMetadata>[] => [
+export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTypes = [] }: ColumnsProps = {}): ColumnDef<RunMetadata>[] => [
     {
         accessorKey: "run_number",
         meta: { label: COLUMN_LABELS.run_number },
@@ -567,7 +563,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [] }: Col
         cell: ({ row }) => {
             const type = row.original.run_type
             return (
-                <div className="text-sm">{RUN_TYPE_LABEL[type] ?? type ?? "—"}</div>
+                <div className="text-sm">{runTypeLabel(runTypes, type) || "—"}</div>
             )
         },
     },
@@ -638,6 +634,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [] }: Col
                             <EditRunForm
                                 runData={data}
                                 runFields={runFields}
+                                runTypes={runTypes}
                                 onSubmit={handleEditSubmit}
                                 onCancel={() => setOpen(false)}
                             />

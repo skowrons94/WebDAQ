@@ -66,7 +66,7 @@ class ListTests(InAScratchDirectory):
 
     def test_a_unit_belongs_to_a_number(self):
         saved = run_fields.save([dict(COMMENT, unit='mm')])
-        self.assertNotIn('unit', saved[0])
+        self.assertNotIn('unit', saved['fields'][0])
 
     def test_definitions_that_could_not_be_relied_on_are_refused(self):
         for bad in ([{'key': 'Gas Pressure', 'label': 'x'}],                 # not a key

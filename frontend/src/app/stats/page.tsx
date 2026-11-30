@@ -91,7 +91,7 @@ function StatsPageContent() {
         const status = await getStatsConnection()
         setConnection({ reachable: status.reachable, error: status.error })
       } catch {
-        setConnection({ reachable: false, error: 'The LUNADAQ server did not answer.' })
+        setConnection({ reachable: false, error: 'The DAQ server did not answer.' })
       }
     }
     check()

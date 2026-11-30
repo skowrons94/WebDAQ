@@ -25,7 +25,7 @@ import {
   type RunSummary, type RunDetail, type CurrentData, type RunStatsData,
   type ConversionStatus, type ConversionOptions, type AlertEvent,
 } from "@/lib/api"
-import { parameterText } from "@/components/run-parameters"
+import { parameterText, runTypeLabel, useRunTypes } from "@/components/run-parameters"
 import { alertCount, getAlertsByRun } from "@/lib/run-alerts"
 import { formatCharge } from "@/lib/format-charge"
 import { useRunStatus } from "@/hooks/use-run-status"
@@ -943,7 +943,7 @@ function OverviewTab({ detail }: { detail: RunDetail }) {
             hint="'daisy-chain' means the boards were armed and started together, so their timestamps share one time origin."
           />
           <Field label="Boards" value={detail.board_info.length || undefined} />
-          <Field label="LUNADAQ" value={sw.webdaq} />
+          <Field label="WebDAQ" value={sw.webdaq} />
           <Field label="CaenDAQ" value={sw.caendaq ?? undefined} />
           <Field
             label="Acquisition mode" value={sw.acquisition_mode}
@@ -1005,16 +1005,8 @@ function LogbookRunHeader({
   detail: RunDetail
   action?: React.ReactNode
 }) {
-  const runTypeLabels: Record<string, string> = {
-    longrun: "Long run",
-    background: "Background",
-    calibration: "Calibration",
-    scan: "Scan",
-  }
-  const runType = detail.run_type
-    ? runTypeLabels[detail.run_type.toLowerCase()]
-      ?? detail.run_type.replace(/[-_]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase())
-    : "Unspecified run type"
+  const runTypes = useRunTypes()
+  const runType = runTypeLabel(runTypes, detail.run_type) || "Unspecified run type"
 
   const duration = useRunDuration(detail)
 
@@ -1256,7 +1248,7 @@ function LogbookOverviewTab({ detail }: { detail: RunDetail }) {
           <dl className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2 xl:grid-cols-5">
             {([
               ["Mode", sw.acquisition_mode, "'mock' means the data was generated in test mode, not read from real boards."],
-              ["LUNADAQ", sw.webdaq],
+              ["WebDAQ", sw.webdaq],
               ["CaenDAQ", sw.caendaq ?? undefined],
               ["Python", sw.python],
               ["Platform", sw.platform],

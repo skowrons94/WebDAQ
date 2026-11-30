@@ -13,22 +13,25 @@ import { ElogSettings } from '@/components/elog/elog-settings';
 import { MonitoringSettings } from '@/components/monitoring-settings';
 import { MyAccountSettings, UsersSettings } from '@/components/account-settings';
 import { RunFieldsSettings } from '@/components/run-fields-settings';
+import { InstallationSettings } from '@/components/installation-settings';
+import { useSite, type SiteModule } from '@/store/site-store';
 import { useAccount } from '@/hooks/use-account';
 
 
 // The sections, grouped by what they are about. Each says in one line what
 // it is for, so the list reads as a map rather than a row of names.
+// module: only where the laboratory uses that module (Settings → Installation).
 // adminOnly: listed, and reachable by its link, only for an administrator
 // (the server refuses everyone else whatever the page shows).
-const ALL_SECTIONS: { id: string; group: string; label: string; description: string; Component: React.ComponentType; adminOnly?: boolean }[] = [
-    { id: 'run-parameters', group: 'Experiment', label: 'Run parameters',
-      description: 'What is recorded with each run, besides its name and type', Component: RunFieldsSettings },
+const ALL_SECTIONS: { id: string; group: string; label: string; description: string; Component: React.ComponentType; adminOnly?: boolean; module?: SiteModule }[] = [
+    { id: 'run-parameters', group: 'Experiment', label: 'Run types and parameters',
+      description: 'The kinds of run, and what is recorded with each besides its name', Component: RunFieldsSettings },
     { id: 'current', group: 'Hardware', label: 'Current module',
       description: 'The picoammeter that measures the beam current and charge', Component: CurrentModuleSettings },
     { id: 'monitoring', group: 'Services', label: 'Monitoring (Graphite, Grafana)',
-      description: 'Where rates and beam current are written, metrics read, and alerts evaluated', Component: MonitoringSettings },
+      description: 'Where rates and beam current are written, metrics read, and alerts evaluated', Component: MonitoringSettings, module: 'monitoring' },
     { id: 'elog', group: 'Services', label: 'Logbook (ELOG)',
-      description: 'Where run entries are posted', Component: ElogSettings },
+      description: 'Where run entries are posted', Component: ElogSettings, module: 'elog' },
     { id: 'notifications', group: 'Alerts', label: 'Notifications',
       description: 'Who is told, and how, when something goes wrong', Component: NotificationSettings },
     { id: 'appearance', group: 'Interface', label: 'Appearance',
@@ -37,6 +40,9 @@ const ALL_SECTIONS: { id: string; group: string; label: string; description: str
       description: 'Who is logged in here, and their password', Component: MyAccountSettings },
     { id: 'users', group: 'Accounts', label: 'Users',
       description: 'Who can log in, and what each of them may do', Component: UsersSettings, adminOnly: true },
+    { id: 'installation', group: 'Installation', label: 'Name, modules and template',
+      description: 'The name, the modules this laboratory uses, and what a new experiment starts with',
+      Component: InstallationSettings, adminOnly: true },
 ]
 // Sections that were merged into another; old links and bookmarks land there.
 const RENAMED: Record<string, string> = { graphite: 'monitoring', grafana: 'monitoring' }
@@ -44,7 +50,8 @@ const RENAMED: Record<string, string> = { graphite: 'monitoring', grafana: 'moni
 function SettingsPageContent() {
     const router = useRouter();
     const { isAdmin } = useAccount();
-    const SECTIONS = ALL_SECTIONS.filter((s) => !s.adminOnly || isAdmin);
+    const site = useSite();
+    const SECTIONS = ALL_SECTIONS.filter((s) => (!s.adminOnly || isAdmin) && (!s.module || site.has(s.module)));
     const GROUPS = Array.from(new Set(SECTIONS.map((s) => s.group)));
     // The section lives in the URL (?view=…) and nowhere else, so a reload
     // keeps it and the browser's Back goes from a section to the list on a

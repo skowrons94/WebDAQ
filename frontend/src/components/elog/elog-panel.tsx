@@ -88,7 +88,7 @@ export function ElogPanel() {
           <div>
             <CardTitle>ELOG</CardTitle>
             <CardDescription>
-              Entries from the shared logbook. Posting signs your LUNADAQ user as the author.
+              Entries from the shared logbook. Posting signs your DAQ user as the author.
             </CardDescription>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">

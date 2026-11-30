@@ -17,6 +17,7 @@ import { useToast } from "@/components/ui/use-toast"
 import { Cpu, Plus, Trash2 } from 'lucide-react'
 import { BoardScan } from '@/components/board-scan'
 import { Sis3316AddBoard } from '@/components/sis3316/sis3316-add-board'
+import { useSite } from '@/store/site-store'
 import { boardLabel } from '@/lib/board-label'
 
 const formSchema = z.object({
@@ -47,6 +48,7 @@ export function Board() {
   const [boards, setBoards] = useState<ConfiguredBoard[]>([])
   const [connectivity, setConnectivity] = useState<Record<string, Connectivity>>({})
   const { toast } = useToast()
+  const site = useSite()
   const addFormRef = useRef<HTMLDivElement>(null)
 
   const form = useForm<BoardData>({
@@ -411,12 +413,14 @@ export function Board() {
         </Card>
 
         {/* Struck SIS3316 over Ethernet: no CAEN link, found by IP address */}
-        <Sis3316AddBoard
-          existingIds={boards.map((b) => String(b.id))}
-          existingHosts={boards.filter((b) => b.vendor === "sis3316").map((b) => String(b.link_num))}
-          disabled={runActive}
-          onAdded={() => { fetchBoardConfiguration(); fetchConnectivity() }}
-        />
+        {site.has('sis3316') && (
+          <Sis3316AddBoard
+            existingIds={boards.map((b) => String(b.id))}
+            existingHosts={boards.filter((b) => b.vendor === "sis3316").map((b) => String(b.link_num))}
+            disabled={runActive}
+            onAdded={() => { fetchBoardConfiguration(); fetchConnectivity() }}
+          />
+        )}
     </div>
   )
 }

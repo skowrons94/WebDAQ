@@ -47,7 +47,7 @@ def detect():
     Probe the hosts WebDAQ knows of for Graphite (web API and Carbon) and Grafana.
 
     The hosts are the configured Graphite host, the Grafana host, the beam
-    current's old Graphite host from conf/current.json, this PC and lunaserver.
+    current's old Graphite host from conf/current.json, and this PC.
     Takes at most a few seconds whatever the network does.
     """
     stats = _read_json(monitoring.STATS_FILE)

@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useRunStatus } from '@/hooks/use-run-status'
 import { useState, useEffect } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
@@ -34,6 +35,7 @@ const METRIC_UNITS = [
 ] as const
 
 const MODULE_LABELS: Record<string, string> = {
+  none: 'no current module',
   tetramm: 'TetrAMM',
   rbd9103: 'RBD 9103',
   graphite: 'Monitored value',
@@ -71,6 +73,7 @@ function RunGoingNote() {
 
 export function CurrentModuleSettings() {
   const { toast } = useToast()
+  const queryClient = useQueryClient()
   const [moduleType, setModuleTypeState] = useState<string>('tetramm')
   const [moduleSettings, setModuleSettings] = useState<ModuleSettings | null>(null)
   const [status, setStatus] = useState<any>(null)
@@ -78,7 +81,7 @@ export function CurrentModuleSettings() {
   const [switching, setSwitching] = useState(false)
 
   // TetrAMM settings
-  const [tetramIp, setTetramIp] = useState('169.254.145.10')
+  const [tetramIp, setTetramIp] = useState('')
   const [tetramPort, setTetramPort] = useState('10001')
   const [tetramChn, setTetramChn] = useState('4')
   const [tetramChargeChannel, setTetramChargeChannel] = useState('0')
@@ -86,7 +89,7 @@ export function CurrentModuleSettings() {
   const [tetramNrSamp, setTetramNrSamp] = useState('10000')
 
   // RBD 9103 settings
-  const [rbdPort, setRbdPort] = useState('/dev/tty.usbserial-A50285BI')
+  const [rbdPort, setRbdPort] = useState('')
   const [serialPorts, setSerialPorts] = useState<SerialPort[]>([])
   const [manualPort, setManualPort] = useState(false)
   const [rbdBaudrate, setRbdBaudrate] = useState('57600')
@@ -155,7 +158,7 @@ export function CurrentModuleSettings() {
 
       // Populate form fields based on module type
       if (settingsResponse.module_type === 'tetramm') {
-        setTetramIp(settingsResponse.ip || '169.254.145.10')
+        setTetramIp(settingsResponse.ip || '')
         setTetramPort(String(settingsResponse.port || 10001))
         setTetramChargeChannel(String(settingsResponse.charge_channel ?? 0))
         if (settingsResponse.settings) {
@@ -240,6 +243,8 @@ export function CurrentModuleSettings() {
       // Reload settings
       await loadSettings()
       setModuleTypeState(newModuleType)
+      // The run panel and the dashboard show or hide the beam current by it.
+      queryClient.invalidateQueries({ queryKey: ['current-module-type'] })
 
     } catch (error: any) {
       console.error('Error switching module:', error)
@@ -394,6 +399,7 @@ export function CurrentModuleSettings() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="none">None: this experiment measures no beam current</SelectItem>
                   <SelectItem value="tetramm">TetrAMM (4-channel TCP/IP)</SelectItem>
                   <SelectItem value="rbd9103">RBD 9103 (single-channel serial)</SelectItem>
                   <SelectItem value="graphite">Monitored value (Graphite metric)</SelectItem>
@@ -401,7 +407,9 @@ export function CurrentModuleSettings() {
               </Select>
             </div>
             <div className="flex min-h-10 items-center gap-2">
-              {status?.connected ? (
+              {moduleType === 'none' ? (
+                <Badge variant="outline">Not used</Badge>
+              ) : status?.connected ? (
                 <Badge variant="default" className="bg-success text-success-foreground hover:bg-success/90">Connected</Badge>
               ) : (
                 <Badge variant="secondary">Disconnected</Badge>
@@ -419,8 +427,15 @@ export function CurrentModuleSettings() {
         </CardContent>
       </Card>
 
+      {moduleType === 'none' && (
+        <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
+          Runs are taken without a beam-current log or an accumulated charge, and the pages show no
+          current. Choose a module above when this set-up has one.
+        </p>
+      )}
+
       {/* Module-specific settings */}
-      <Tabs value={moduleType} className="w-full">
+      <Tabs value={moduleType} className={moduleType === 'none' ? 'hidden' : 'w-full'}>
         {/* Wraps on a phone rather than squeezing three labels into each other. */}
         <TabsList className="flex h-auto w-full flex-wrap">
           <TabsTrigger value="tetramm" className="flex-1">TetrAMM</TabsTrigger>
@@ -445,7 +460,7 @@ export function CurrentModuleSettings() {
                     id="tetram-ip"
                     value={tetramIp}
                     onChange={(e) => setTetramIp(e.target.value)}
-                    placeholder="169.254.145.10"
+                    placeholder="192.168.0.10"
                   />
                 </div>
                 <div className="space-y-2">

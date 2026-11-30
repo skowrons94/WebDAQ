@@ -7,10 +7,12 @@ import { Label } from '@/components/ui/label'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
-import { getRunFields, type RunField } from '@/lib/api'
+import { getRunFields, type RunField, type RunType } from '@/lib/api'
 import { fieldLabel } from '@/lib/run-parameters'
 
-export { fieldLabel, parameterInputs, parameterPayload, parameterProblem, parameterText } from '@/lib/run-parameters'
+export {
+  fieldLabel, parameterInputs, parameterPayload, parameterProblem, parameterText, runTypeLabel,
+} from '@/lib/run-parameters'
 
 /** The run parameters this experiment records (Settings → Run parameters). */
 export function useRunFields(): RunField[] {
@@ -18,6 +20,13 @@ export function useRunFields(): RunField[] {
   return data?.fields ?? EMPTY
 }
 const EMPTY: RunField[] = []
+
+/** The kinds of run this experiment tells apart (same request as the parameters). */
+export function useRunTypes(): RunType[] {
+  const { data } = useQuery({ queryKey: ['run-fields'], queryFn: getRunFields, staleTime: 30_000 })
+  return data?.run_types ?? NO_TYPES
+}
+const NO_TYPES: RunType[] = []
 
 /** One input per run parameter of the experiment, by its type. */
 export function RunParameterInputs({ fields, values, onChange, disabled = false, idPrefix }: {

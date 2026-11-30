@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { useDashboardTabStore } from '@/store/dashboard-tab-store'
 import { useVisualizationStore } from '@/store/visualization-settings-store'
+import { useSite, type SiteModule } from '@/store/site-store'
 
 export type NavItem = {
   label: string
@@ -26,6 +27,8 @@ export type NavItem = {
   icon: React.ElementType
   /** A view of the Dashboard page: selected by its tab, not by the path. */
   tab?: string
+  /** Offered only where the laboratory uses this module (Settings → Installation). */
+  module?: SiteModule
 }
 
 export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
@@ -34,7 +37,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { label: 'Overview', href: '/dashboard?tab=overview', tab: 'overview', icon: LayoutDashboard },
       { label: 'Data rates', href: '/dashboard?tab=runstats', tab: 'runstats', icon: Activity },
-      { label: 'Stats', href: '/stats', icon: LineChart },
+      { label: 'Stats', href: '/stats', icon: LineChart, module: 'monitoring' },
       { label: 'Board health', href: '/dashboard?tab=health', tab: 'health', icon: HeartPulse },
     ],
   },
@@ -44,7 +47,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       { label: 'Histograms', href: '/dashboard?tab=histograms', tab: 'histograms', icon: BarChart3 },
       { label: 'Waveforms', href: '/dashboard?tab=waveforms', tab: 'waveforms', icon: AudioWaveform },
       { label: 'PSD', href: '/dashboard?tab=psd', tab: 'psd', icon: ScatterChart },
-      { label: 'Coincidences', href: '/dashboard?tab=coincidences', tab: 'coincidences', icon: GitMerge },
+      { label: 'Coincidences', href: '/dashboard?tab=coincidences', tab: 'coincidences', icon: GitMerge, module: 'coincidences' },
     ],
   },
   {
@@ -52,14 +55,14 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { label: 'Boards', href: '/board', icon: Cpu },
       { label: 'DAQ settings', href: '/DAQ', icon: SlidersHorizontal },
-      { label: 'Tuner', href: '/tuner', icon: Wrench },
+      { label: 'Tuner', href: '/tuner', icon: Wrench, module: 'tuner' },
     ],
   },
   {
     title: 'Records',
     items: [
       { label: 'Logbook', href: '/logbook', icon: BookOpen },
-      { label: 'Analysis', href: '/analysis', icon: GitBranch },
+      { label: 'Analysis', href: '/analysis', icon: GitBranch, module: 'analysis' },
     ],
   },
   {
@@ -72,16 +75,17 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   },
 ]
 
-/** Views switched off under Settings → Appearance are not offered. */
+/** Views switched off under Settings → Appearance, and modules the laboratory does not use, are not offered. */
 function useVisibleGroups() {
   const { settings } = useVisualizationStore()
+  const site = useSite()
   const hidden = new Set<string>([
     ...(settings.showHistograms ? [] : ['histograms']),
     ...(settings.showWaveforms ? [] : ['waveforms']),
     ...((settings.showPSD ?? true) ? [] : ['psd']),
   ])
   return NAV_GROUPS
-    .map((g) => ({ ...g, items: g.items.filter((i) => !i.tab || !hidden.has(i.tab)) }))
+    .map((g) => ({ ...g, items: g.items.filter((i) => (!i.tab || !hidden.has(i.tab)) && (!i.module || site.has(i.module))) }))
     .filter((g) => g.items.length)
 }
 

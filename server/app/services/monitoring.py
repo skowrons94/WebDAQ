@@ -40,8 +40,10 @@ GRAPHITE_WEB_PORTS = (80, 8080, 8000, 8081, 2080)
 # Grafana's default is 3000, which on the DAQ PC is taken by WebDAQ itself, so
 # a local Grafana sits on the next ports (scripts/monitoring.sh uses 3001).
 GRAFANA_PORTS = (3000, 3001, 3002, 3030)
-# Hosts worth trying even when nothing names them: this PC and the lab server.
-DEFAULT_HOSTS = ("localhost", "lunaserver")
+# Hosts worth trying even when nothing names them: this PC. A laboratory's
+# server is found once it is named in the settings (and stays named for new
+# experiments through the experiment template, services/site.py).
+DEFAULT_HOSTS = ("localhost",)
 
 # Per probe. These are hosts on the local network: anything slower than this is
 # not a server an operator wants the DAQ to depend on.

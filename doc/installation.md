@@ -113,6 +113,47 @@ account. The first time the page is opened it asks you to create the
 - Sessions do not expire by default (a control-room browser stays logged in
   for a campaign). Set `WEBDAQ_SESSION_HOURS` to make them expire.
 
+### Making it yours
+
+Nothing about one laboratory is built into the program: no instrument address,
+no server name. What a laboratory sets is in three places, all in the pages.
+
+**For the installation** — *Settings → Name, modules and template*
+(administrators; stored in `server/instance/site.json`):
+
+- **Name**: what the header, the browser tab and the login page call the
+  program.
+- **Modules**: Monitoring (Graphite, Grafana), the ELOG logbook, Struck SIS3316
+  boards, online coincidences, Analysis, the Tuner. A module that is switched
+  off is not offered anywhere in the pages. Nothing it stored is removed.
+- **What a new experiment starts with**: set up one experiment the way your
+  set-up is (the current module and its address, the monitoring server, the
+  logbook, the notification channels, the run types and parameters, the alert
+  rules), then press *Use this experiment's settings as the template*. Every
+  experiment started in a new working directory then begins with those
+  settings. The boards, the run number, the calibrations, the dashboard layout
+  and the accumulated charge are never part of it, and an experiment that
+  already has its own settings keeps them.
+
+**For an experiment** — in its working directory's `conf/`:
+
+- *Settings → Run types and parameters*: the kinds of run the experiment tells
+  apart, and what it records with each run (see
+  [Run data](run-data.md#run-parameters)).
+- *Settings → Current module*: a TetrAMM, an RBD 9103, a value monitored in
+  Graphite, or **None** for a set-up that measures no beam current — runs are
+  then taken without a current log and the pages show no current. A new
+  experiment starts with None unless the template says otherwise.
+- *Settings → Monitoring*, *Logbook (ELOG)*, *Notifications*: the servers and
+  channels, where those modules are in use.
+
+**Upgrading an installation that relied on the old built-in addresses:** an
+experiment that never saved its own Grafana address used `lunaserver:3000`,
+and the server detection always tried `lunaserver`. Neither is assumed any
+more: enter the address once under *Settings → Monitoring*, then save the
+template so new experiments have it. Existing working directories keep the
+current-module settings they have.
+
 **Upgrading an installation that had the `luna` account:** it is taken over as
 an administrator, with the password it had, so you can still log in. That
 password is published with the source code — the page reminds you to change

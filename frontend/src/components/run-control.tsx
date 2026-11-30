@@ -28,6 +28,7 @@ import { TabLoading } from '@/components/ui/tab-loading'
 
 // The beam chart (recharts) arrives after the status cards and the run
 // controls, which are what has to be on screen first.
+import { useCurrentModuleType } from '@/hooks/use-current-module'
 const BeamControlPanel = dynamic(
   () => import('@/components/beam-control-panel').then((m) => m.BeamControlPanel),
   { ssr: false, loading: TabLoading },
@@ -64,7 +65,8 @@ export function RunControl() {
   const setStartTime = runStatus.setStartTime
   const settings = useVisualizationStore((state) => state.settings)
   const updateVisualizationSettings = useVisualizationStore((state) => state.updateSettings)
-  const currentEnabled = settings.currentEnabled !== false
+  // Not for an experiment that measures no beam current (Settings → Current module).
+  const currentEnabled = settings.currentEnabled !== false && useCurrentModuleType() !== 'none'
   const beamVisible = currentEnabled && settings.showCurrent !== false
   const beamPlacement = settings.beamPanelPlacement ?? 'beside-controls'
   const statusPanelRef = useRef<HTMLDivElement>(null)

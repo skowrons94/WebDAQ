@@ -48,17 +48,25 @@ SINGLE_CHANNEL_MODULES = ("rbd9103", "graphite")
 MAX_HISTORY_BINS = 5000
 MAX_RAW_HISTORY_POINTS = 200000
 
+# A usual out-of-the-box TetrAMM address, offered as a starting point; the
+# laboratory's own is set under Settings → Current module.
+DEFAULT_TETRAMM_IP = "192.168.0.10"
+
 # Open conf/current.json if exists, create default if not
 if os.path.exists("conf/current.json"):
     with open("conf/current.json") as f:
         settings = json.load(f)
 else:
     settings = {
-        "module_type": "tetramm",  # "tetramm", "rbd9103" or "graphite"
-        "tetramm_ip": "169.254.145.10",
+        # "none", "tetramm", "rbd9103" or "graphite". A new experiment measures
+        # no current until it is told with what: no instrument's address is
+        # built in. A laboratory sets its own once and saves it as the
+        # experiment template (services/site.py).
+        "module_type": "tetramm" if TEST_FLAG else "none",   # test mode: the simulated one
+        "tetramm_ip": DEFAULT_TETRAMM_IP,
         "tetramm_port": 10001,
         "tetramm_charge_channel": 0,
-        "rbd9103_port": "/dev/tty.usbserial-A50285BI",
+        "rbd9103_port": "",
         "rbd9103_baudrate": 57600,
         "rbd9103_high_speed": False,
         # Beam current read from a monitored Graphite metric instead of from a
@@ -112,7 +120,11 @@ def _is_single_channel() -> bool:
 # Initialize the selected module
 module_type = settings.get("module_type", "tetramm")
 
-if module_type == "graphite":
+if module_type == "none":
+    # This experiment measures no beam current (utils/no_current.py).
+    from ..utils.no_current import NoCurrentController
+    controller = NoCurrentController()
+elif module_type == "graphite":
     # Deliberately not simulated under TEST_FLAG: this module needs no hardware
     # in the first place, so the useful thing in test mode is the real one
     # pointed at a real metric. With no metric configured it simply reports
@@ -150,7 +162,7 @@ elif module_type == "tetramm":
     controller = tetramm_ctrl
 elif module_type == "rbd9103":
     rbd9103_ctrl = _push_to_monitoring(rbd9103_controller)
-    rbd9103_ctrl.set_port(settings.get("rbd9103_port", "/dev/tty.usbserial-A50285BI"))
+    rbd9103_ctrl.set_port(settings.get("rbd9103_port", ""))
     rbd9103_ctrl.set_baudrate(settings.get("rbd9103_baudrate", 57600))
     rbd9103_ctrl.set_high_speed(settings.get("rbd9103_high_speed", False))
     rbd9103_ctrl.set_total_accumulated_charge(settings.get("total_accumulated", 0))
@@ -835,8 +847,8 @@ def set_module_type():
     data = request.get_json()
     new_module_type = data.get('module_type')
 
-    if new_module_type not in ['tetramm', 'rbd9103', 'graphite']:
-        return jsonify({"error": "Invalid module type. Must be 'tetramm', 'rbd9103' or 'graphite'"}), 400
+    if new_module_type not in ['none', 'tetramm', 'rbd9103', 'graphite']:
+        return jsonify({"error": "Invalid module type. Must be 'none', 'tetramm', 'rbd9103' or 'graphite'"}), 400
 
     if new_module_type == settings.get("module_type"):
         return jsonify({"message": "Module type already set"}), 200
@@ -864,6 +876,12 @@ def set_module_type():
 
     # Initialize new controller
     try:
+        if new_module_type == "none":
+            from ..utils.no_current import NoCurrentController
+            controller = NoCurrentController()
+            controller.set_total_accumulated_charge(settings.get("total_accumulated", 0))
+            return jsonify({"message": "This experiment now measures no beam current"}), 200
+
         if new_module_type == "graphite":
             # Needs no hardware, so it is the real module in test mode too.
             if not graphite_ctrl:
@@ -896,7 +914,7 @@ def set_module_type():
         if new_module_type == "tetramm":
             if not tetramm_ctrl:
                 tetramm_ctrl = _push_to_monitoring(TetrAMMController(
-                    ip=settings.get("tetramm_ip", "169.254.145.10"),
+                    ip=settings.get("tetramm_ip", DEFAULT_TETRAMM_IP),
                     port=settings.get("tetramm_port", 10001)
                 ))
             tetramm_ctrl.set_total_accumulated_charge(settings.get("total_accumulated", 0))
@@ -906,7 +924,7 @@ def set_module_type():
         else:  # rbd9103
             if not rbd9103_ctrl:
                 rbd9103_ctrl = _push_to_monitoring(RBD9103Controller(
-                    port=settings.get("rbd9103_port", "/dev/tty.usbserial-A50285BI"),
+                    port=settings.get("rbd9103_port", ""),
                     baudrate=settings.get("rbd9103_baudrate", 57600),
                     high_speed=settings.get("rbd9103_high_speed", False)
                 ))
@@ -935,6 +953,9 @@ def get_module_settings():
     # controller only has them once it has initialised (and the simulated module
     # has none at all), so reading the controller alone reports "nothing
     # configured" for a device that is perfectly well configured.
+    if module_type == "none":
+        return jsonify({"module_type": "none", "settings": {}})
+
     if module_type == "graphite":
         # No device file: the module IS its configuration.
         return jsonify({
@@ -967,7 +988,7 @@ def get_module_settings():
     if module_type == "tetramm":
         return jsonify({
             "module_type": "tetramm",
-            "ip": settings.get("tetramm_ip", "169.254.145.10"),
+            "ip": settings.get("tetramm_ip", DEFAULT_TETRAMM_IP),
             "port": settings.get("tetramm_port", 10001),
             "charge_channel": settings.get("tetramm_charge_channel", 0),
             "settings": controller_settings
@@ -975,7 +996,7 @@ def get_module_settings():
     else:  # rbd9103
         return jsonify({
             "module_type": "rbd9103",
-            "port": settings.get("rbd9103_port", "/dev/tty.usbserial-A50285BI"),
+            "port": settings.get("rbd9103_port", ""),
             "baudrate": settings.get("rbd9103_baudrate", 57600),
             "high_speed": settings.get("rbd9103_high_speed", False),
             "settings": controller_settings
@@ -990,6 +1011,8 @@ def update_module_settings():
     data = request.get_json()
     module_type = settings.get("module_type", "tetramm")
     warning = None
+    if module_type == "none":
+        return jsonify({"error": "This experiment measures no beam current: choose a current module first"}), 400
 
     try:
         if module_type == "graphite":

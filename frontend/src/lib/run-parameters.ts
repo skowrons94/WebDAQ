@@ -1,6 +1,6 @@
 // Pure helpers for the experiment's run parameters (no React, no requests):
 // see components/run-parameters.tsx and server/app/services/run_fields.py.
-import type { RunField, RunParameter, RunParameters } from '@/lib/api'
+import type { RunField, RunParameter, RunParameters, RunType } from '@/lib/api'
 
 /** "Gas pressure (mbar)". */
 export const fieldLabel = (field: { label: string; unit?: string }): string =>
@@ -50,3 +50,26 @@ export function keyFromLabel(label: string): string {
   return key.slice(0, 40)
 }
 
+
+/**
+ * A run's type as a person reads it: the experiment's label for it, or — for a
+ * type a run recorded before the list changed — the value itself, tidied.
+ */
+export function runTypeLabel(types: RunType[], value: string | null | undefined): string {
+  if (!value) return ''
+  const known = types.find((t) => t.value === value)
+  if (known) return known.label
+  return value.replace(/[-_]/g, ' ').replace(/^\w/, (letter) => letter.toUpperCase())
+}
+
+/** The types to offer for a run: the experiment's, and the run's own if it is not one of them. */
+export function runTypeChoices(types: RunType[], current: string | null | undefined): RunType[] {
+  if (!current || types.some((t) => t.value === current)) return types
+  return [...types, { value: current, label: runTypeLabel(types, current), beam: true }]
+}
+
+/** "Long run" → "long-run": what the server accepts as a run type value. */
+export function typeValueFromLabel(label: string): string {
+  return label.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32)
+}

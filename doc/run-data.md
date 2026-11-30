@@ -40,12 +40,21 @@ another machine still knows its target, its charge and the firmware that took it
 
 ---
 
+### Run types
+
+The kinds of run an experiment tells apart are its own too, in the same place
+(*Settings → Run types and parameters*): a label, the value a run records, and
+whether such a run is taken with beam on target — switched off for a
+background, which the ELOG entry of the run then states. A new experiment has
+long run, scan, background and calibration. A run keeps the type it recorded
+when the list later changes.
+
 ### Run parameters
 
 Every run has a name and a type. What else is recorded with it is the
 experiment's own choice — a terminal voltage at an accelerator, a gas pressure
-or a source position somewhere else — and is set under *Settings → Run
-parameters*. The list belongs to the working directory (`conf/run_fields.json`),
+or a source position somewhere else — and is set under *Settings → Run types
+and parameters*. The list belongs to the working directory (`conf/run_fields.json`),
 so each experiment has its own; a new one starts with the terminal and probe
 voltage.
 

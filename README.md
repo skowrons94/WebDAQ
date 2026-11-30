@@ -85,6 +85,12 @@ There is no built-in account: the first time, the page asks you to create the
 (read-only), operator or administrator. From a terminal: `lunadaq users add
 <name>`. See [installation](doc/installation.md#accounts).
 
+Nothing about one laboratory is built in. The name, the modules in use, the
+current module (or none), the run types and the parameters recorded with each
+run are all set from *Settings*, and one experiment's settings can be saved as
+the template every new one starts from. See
+[Making it yours](doc/installation.md#making-it-yours).
+
 ### Without hardware
 
 ```bash

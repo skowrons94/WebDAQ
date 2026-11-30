@@ -52,9 +52,9 @@ class TetrAMMController:
     """
     
     def __init__(self, 
-                 ip: str = '169.254.145.10', 
+                 ip: str = '192.168.0.10', 
                  port: int = 10001, 
-                 graphite_host: str = '172.18.9.54', 
+                 graphite_host: str = '', 
                  graphite_port: int = 2003):
         """
         Initialize TetrAMM controller with network parameters.
