@@ -51,6 +51,14 @@ def _annotate(result) -> None:
 
 
 def main(argv) -> int:
+    # A console that is not UTF-8 (Windows) must not stop the report of a
+    # failure whose text it cannot show.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="backslashreplace")
+        except (AttributeError, ValueError):
+            pass
+
     pattern = f"test_*{argv[0]}*.py" if argv else "test_*.py"
 
     workdir = tempfile.mkdtemp(prefix="webdaq-tests.")

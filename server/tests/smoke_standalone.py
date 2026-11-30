@@ -69,8 +69,12 @@ def main() -> int:
     log_path = os.path.join(scratch, 'output.log')
     checks = []
 
+    failed = []
+
     def check(what, ok, detail=''):
         checks.append(ok)
+        if not ok:
+            failed.append(f'{what} [{detail}]' if detail else what)
         print(('  ok   ' if ok else '  FAIL ') + what + (f'  [{detail}]' if detail and not ok else ''), flush=True)
 
     with open(log_path, 'wb') as output:
@@ -140,9 +144,15 @@ def main() -> int:
         stopped = server.poll() is not None
         check('the server stops when told to', stopped)
         if not all(checks):
-            print('\n── the server\'s output ──')
             with open(log_path, 'r', encoding='utf-8', errors='replace') as f:
-                print(f.read()[-6000:])
+                output_text = f.read()
+            print('\n-- the server\'s output --')
+            print(output_text[-6000:])
+            if os.environ.get('GITHUB_ACTIONS'):
+                # Where the run's summary shows it, without opening the log.
+                message = 'Failed: ' + '; '.join(failed) + '\n' + '\n'.join(output_text.strip().splitlines()[-25:])
+                encoded = message[:3500].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                print(f'::error title=standalone smoke test::{encoded}', flush=True)
         shutil.rmtree(scratch, ignore_errors=True)
     print('\nAll checks passed.' if all(checks) else '\nSome checks FAILED.')
     return 0 if all(checks) else 1
