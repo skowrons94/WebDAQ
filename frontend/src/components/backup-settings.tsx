@@ -10,7 +10,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { ConfirmAction } from '@/components/ui/confirm-action'
 import { useToast } from '@/components/ui/use-toast'
 import {
-  createBackup, deleteBackup, downloadBackup, getBackups, type BackupInfo, type BackupList,
+  createBackup, deleteBackup, downloadBackup, getBackups, setAutomaticBackups, type BackupInfo, type BackupList,
 } from '@/lib/api'
 
 const said = (error: unknown, fallback: string): string =>
@@ -65,6 +65,19 @@ export function BackupSettings() {
       await load()
     } catch (error) {
       toast({ title: 'No backup was made', description: said(error, 'The server could not write it.'), variant: 'destructive' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function automatic(on: boolean) {
+    try {
+      setBusy(true)
+      const saved = await setAutomaticBackups(on)
+      setList((l) => (l ? { ...l, automatic: saved.automatic } : l))
+      toast({ title: saved.automatic ? 'Daily backups switched on' : 'Daily backups switched off' })
+    } catch (error) {
+      toast({ title: 'Not changed', description: said(error, 'The server did not accept it.'), variant: 'destructive' })
     } finally {
       setBusy(false)
     }
@@ -127,6 +140,17 @@ export function BackupSettings() {
               writes one when it starts and one a day while it runs, unless nothing changed, and
               keeps the newest {list.keep_automatic}; the ones made here stay until removed.
             </p>
+          </div>
+          <div className="flex items-start gap-2">
+            <Checkbox id="backup-automatic" className="mt-0.5" disabled={busy} checked={list.automatic !== false}
+              onCheckedChange={(checked) => automatic(checked === true)} />
+            <Label htmlFor="backup-automatic" className="grid gap-0.5 font-normal">
+              <span>Make a backup every day</span>
+              <span className="text-xs text-muted-foreground">
+                Switched off, archives are only made with the button below. The accounts of the
+                installation are still copied every day.
+              </span>
+            </Label>
           </div>
           <p role="note" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
             <strong>The raw data are not in a backup.</strong> The data files of the runs

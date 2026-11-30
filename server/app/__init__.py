@@ -145,6 +145,10 @@ def create_app(config_class=Config):
     from app.routes import audit as audit_routes
     app.register_blueprint(audit_routes.bp)
 
+    # The setup guide of a new installation, and demo mode (simulated boards).
+    from app.routes import setup as setup_routes
+    app.register_blueprint(setup_routes.bp)
+
     # Every route needs a session unless utils/jwt_utils.py lists it as public.
     from app.utils.jwt_utils import require_session
     app.before_request(require_session)

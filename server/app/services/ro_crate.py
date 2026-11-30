@@ -332,6 +332,9 @@ def _description(snapshot: Dict[str, Any], experiment: Dict[str, Any]) -> str:
     if snapshot.get('Flag') and snapshot['Flag'] != 'unknown':
         details.append(f"quality flag: {snapshot['Flag']}")
     text = sentence + (f" ({', '.join(details)})" if details else '') + ', taken with WebDAQ.'
+    if snapshot.get('Simulated'):
+        # First thing a reader of the crate sees about the data.
+        text = 'SIMULATED DATA: no hardware was read; these are not measured data. ' + text
     if snapshot.get('Notes'):
         text += f"\n\n{snapshot['Notes']}"
     return text
@@ -406,6 +409,10 @@ def build(snapshot: Dict[str, Any], directory: Optional[str] = None) -> Dict[str
         'hasPart': _files(graph, snapshot, directory),
         'variableMeasured': _parameters(graph, snapshot),
     }
+    if snapshot.get('Simulated'):
+        root['additionalProperty'] = [graph.add({
+            '@id': '#simulated', '@type': 'PropertyValue', 'name': 'simulated', 'value': True,
+            'description': 'The run was taken in demo or test mode: no hardware was read.'})]
     _funding(graph, experiment.get('Funding') or [], [_reference('./'), part_of])
 
     # How the data came to be: one action, with the people and things involved.

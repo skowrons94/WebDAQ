@@ -214,6 +214,11 @@ def save_template(conf_dir: str = 'conf') -> List[str]:
                                         'open Settings → Current module and save it again.')
                     if isinstance(content, dict):
                         content['total_accumulated'] = 0
+                        # The simulated beam of demo mode (services/demo.py) is
+                        # not a laboratory's instrument: a template saved while
+                        # trying the program starts new experiments without one.
+                        if content.get('module_type') == 'simulated':
+                            content['module_type'] = 'none'
                     with open(os.path.join(staging, name), 'w', encoding='utf-8') as f:
                         json.dump(content, f, indent=4)
                 else:

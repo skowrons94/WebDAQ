@@ -7,6 +7,7 @@ WebDAQ without conda and without a shell: set up and start it on any system.
     python scripts/standalone.py serve <directory> --test --port 8080
     python scripts/standalone.py serve <directory> --pin
                                                        this experiment only: the page cannot open another
+    python scripts/standalone.py serve <directory> --demo     try it without hardware
     python scripts/standalone.py users add <name>      accounts, from a terminal
     python scripts/standalone.py users token create <name> <token name>
                                                        API tokens for scripts (doc/api.md)

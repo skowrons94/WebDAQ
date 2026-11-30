@@ -65,6 +65,9 @@ class ModuleInfo:
     source: str = 'built in'
     available: bool = True
     error: Optional[str] = None
+    # Offered only while the experiment is in demo mode (services/demo.py):
+    # the simulated beam of hardware/current/simulated.py.
+    demo_only: bool = False
 
     def describe(self) -> Dict[str, Any]:
         return {
@@ -203,7 +206,8 @@ def _info_from_class(module_class: Any, source: str) -> ModuleInfo:
         description=str(module_class.description or '').strip(),
         single_channel=single, schema=schema,
         factory=lambda settings, _class=module_class: _class(settings),
-        builtin=False, source=source)
+        builtin=False, source=source,
+        demo_only=bool(getattr(module_class, 'demo_only', False)))
 
 
 def register(module_class: Any, source: str = 'registered in code') -> bool:
@@ -322,6 +326,9 @@ def load_plugins() -> None:
         _plugins.clear()
         del _unavailable[:]
         _loaded = True
+        # First, so that no plug-in can take its key.
+        from .simulated import SimulatedBeamCurrent
+        register(SimulatedBeamCurrent, 'built in (demo mode)')
         _load_entry_points()
         directory = plugins_dir()
         try:
@@ -343,22 +350,33 @@ def _ensure_loaded() -> None:
 
 # ── what the routes ask ──────────────────────────────────────────────────────
 
+def _offered(info: Optional[ModuleInfo]) -> bool:
+    """A demo-only module exists only while the experiment is in demo mode:
+    outside it, it is not listed and cannot be chosen."""
+    if info is None or not info.demo_only:
+        return info is not None
+    from ...services import demo
+    return demo.enabled()
+
+
 def get(key: Any) -> Optional[ModuleInfo]:
     """An available module, or None."""
     _ensure_loaded()
     if not isinstance(key, str):
         return None
     with _lock:
-        return _builtins.get(key) or _plugins.get(key)
+        info = _builtins.get(key) or _plugins.get(key)
+    return info if _offered(info) else None
 
 
 def modules() -> List[ModuleInfo]:
     """Everything there is to list: built in, added, and what could not be loaded."""
     _ensure_loaded()
     with _lock:
-        return (list(_builtins.values())
-                + sorted(_plugins.values(), key=lambda info: info.label.lower())
-                + list(_unavailable))
+        found = (list(_builtins.values())
+                 + sorted(_plugins.values(), key=lambda info: info.label.lower())
+                 + list(_unavailable))
+    return [info for info in found if _offered(info)]
 
 
 def keys() -> List[str]:
@@ -389,6 +407,9 @@ def why_unavailable(key: Any) -> Optional[str]:
         for info in _unavailable:
             if info.key == key:
                 return info.error
+        hidden = _plugins.get(key) if isinstance(key, str) else None
+    if hidden is not None and not _offered(hidden):
+        return 'it is only offered in demo mode (Settings, Demo mode).'
     return None
 
 

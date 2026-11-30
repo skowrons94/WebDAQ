@@ -46,6 +46,10 @@ def _standalone_options(argv):
                             'in this one where there is none yet. For a service')
     parser.add_argument('--test', action='store_true',
                         help='simulated boards and current module: no hardware is opened')
+    parser.add_argument('--demo', action='store_true',
+                        help='switch demo mode on for this experiment directory: a simulated board '
+                             'and beam current can be added from the pages, and its runs are marked '
+                             'as simulated. It stays on until switched off under Settings.')
     parser.add_argument('--port', type=int, help='port to listen on (default 5001)')
     parser.add_argument('--host', help='address to listen on (default: every address)')
     parser.add_argument('--log', metavar='FILE', help='also write the log to this file')
@@ -79,6 +83,14 @@ def _standalone_options(argv):
                 _SET_FOR_THIS_DIRECTORY.append(name)
     if options.test:
         os.environ['TEST_FLAG'] = 'True'
+    if options.demo:
+        # A property of the experiment directory, not of this process
+        # (app/services/demo.py): written before anything of the application
+        # reads conf/, and found again at the next start without the option.
+        os.makedirs('conf', exist_ok=True)
+        with open(os.path.join('conf', 'demo.json.tmp'), 'w', encoding='utf-8') as f:
+            f.write('{\n    "enabled": true\n}\n')
+        os.replace(os.path.join('conf', 'demo.json.tmp'), os.path.join('conf', 'demo.json'))
     if options.port:
         os.environ['WEBDAQ_PORT'] = str(options.port)
     if options.host:
@@ -86,6 +98,18 @@ def _standalone_options(argv):
     if options.log:
         os.environ['WEBDAQ_LOG_FILE'] = os.path.abspath(options.log)
     return options
+
+
+def _demo_directory() -> bool:
+    """Whether the working directory is an experiment in demo mode
+    (conf/demo.json, app/services/demo.py), read without the application."""
+    try:
+        import json
+        with open(os.path.join('conf', 'demo.json'), 'r', encoding='utf-8-sig') as f:
+            stored = json.load(f)
+        return isinstance(stored, dict) and stored.get('enabled') is True
+    except (OSError, ValueError):
+        return False
 
 
 # Before anything else: creating the app opens the digitizers and the
@@ -122,7 +146,11 @@ if __name__ == '__main__':
     # With simulated hardware (--test, TEST_FLAG) this server shares no
     # digitizer with any other: it neither looks for the installation's
     # running server nor registers as it. Only its own port is its concern.
-    _simulated = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
+    # The same goes for an experiment directory in demo mode (--demo, or
+    # switched on from its pages earlier): it opens no digitizer, and trying
+    # the program must never stop the server that is taking the data.
+    _simulated = (str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
+                  or _demo_directory())
     _conflict = ensure_sole_instance(port=int(os.environ.get('WEBDAQ_PORT') or 5001), force=_force,
                                      **({'pid_file': None} if _simulated else {}))
     if _conflict:
@@ -591,7 +619,7 @@ if __name__ == '__main__':
     from app.utils import control_token as _control_token
     _control_token.start(int(os.environ.get('WEBDAQ_PORT') or 5001))
 
-    if not str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on'):
+    if not _simulated:
         _write_pid_file()
     if _launcher_pid():
         threading.Thread(target=_launcher_watchdog, args=(_launcher_pid(),), daemon=True).start()

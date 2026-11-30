@@ -22,6 +22,7 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 from ..utils.files import replace as replace_file
 from ..utils import platform_hints
+from . import demo
 
 logger = logging.getLogger(__name__)
 
@@ -451,6 +452,10 @@ class CaenAcquisition:
             return False
         try:
             graphite_host, graphite_port, graphite_prefix = _graphite_from_stats()
+            if any(demo.is_simulated(b) for b in caen_boards):
+                # Rates that were never measured are not sent to the
+                # laboratory's monitoring server.
+                graphite_host = ""
             stats_interval_ms, stats_first_ms = _sampling_from_stats()
             self.daq = _construct_daq(self._caendaq, out_dir, self.logger,
                                       run=int(run),
@@ -473,7 +478,8 @@ class CaenAcquisition:
                     node=0,
                     base=int(str(board.get("vme", "0")), 16),
                     config=config,
-                    mock=self.test_flag,   # hardware-free source in test mode
+                    # hardware-free source: test mode, or a board of demo mode
+                    mock=self.test_flag or demo.is_simulated(board),
                     decode=decode,
                     write=bool(write),
                     mock_waveforms=_waveforms_enabled(board),  # mock mirrors the real board
@@ -483,6 +489,7 @@ class CaenAcquisition:
                 if idx < 0:
                     self.logger.error(f"Failed to add board {board.get('id')} to caendaq")
                     return False
+            self._model_simulated_boards(caen_boards)
             self._boards = list(boards)
             self.logger.info(f"Acquisition configured with {len(self._boards)} board(s), run {run}")
             return True
@@ -490,6 +497,25 @@ class CaenAcquisition:
             self.logger.error(f"Error configuring acquisition: {e}")
             self.daq = None
             return False
+
+    def _model_simulated_boards(self, caen_boards: List[Dict[str, Any]]) -> None:
+        """Demo mode: the spectra and rates of the simulated boards come from
+        services/demo_source.py rather than from the backend's test source."""
+        from .demo_source import DemoDaq, SimulatedBoard
+        modelled = {}
+        for index, board in enumerate(caen_boards):
+            if demo.is_simulated(board):
+                psd = str(board.get("dpp", "")).upper().endswith("PSD")
+                # The backend's own spectrum lengths (15-bit energy, 16-bit charge).
+                modelled[index] = (SimulatedBoard(65536 if psd else 32768),
+                                   "qlong" if psd else "energy")
+        if modelled:
+            self.daq = DemoDaq(self.daq, modelled)
+
+    def simulated(self) -> bool:
+        """Whether the configured run is simulated data (test mode, or the
+        boards of demo mode)."""
+        return demo.run_is_simulated(self._boards)
 
     def start(self) -> bool:
         if self.daq is None and not self._sis_boards:
@@ -752,8 +778,11 @@ class CaenAcquisition:
             "platform": platform.platform(),
             "caendaq": None,
             "caendaq_has_caen": None,
-            "acquisition_mode": "mock" if self.test_flag else "hardware",
+            "acquisition_mode": "mock" if self.simulated() else "hardware",
         }
+        if self.simulated():
+            # Said in so many words, for whoever reads the record later.
+            info["simulated"] = True
         sis_version = self._sis().software_version() if self._sis_boards else None
         if sis_version:
             info["sis3316daq"] = sis_version

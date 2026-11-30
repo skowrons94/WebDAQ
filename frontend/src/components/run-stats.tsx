@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { StatusBadge } from '@/components/ui/status-badge'
 import { deriveRunBadge } from '@/hooks/use-run-badge'
 import { useRunStatus } from '@/hooks/use-run-status'
@@ -570,8 +571,9 @@ export default function RunStats() {
             <CardContent className="flex flex-col items-center gap-2 py-8 text-center">
               <Cpu className="h-7 w-7 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">
-                No boards configured. Add one in Settings → Boards.
+                No board yet, so there are no rates to show. Add one on the Boards page.
               </p>
+              <Button asChild size="sm" variant="outline"><Link href="/board">Add a board</Link></Button>
             </CardContent>
           </Card>
         )}

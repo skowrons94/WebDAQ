@@ -401,7 +401,7 @@ class ClosedToTokens(WithTokens):
             # the installation: settings, template, updates, backups
             'site.get_settings', 'site.set_settings', 'site.save_template', 'site.clear_template',
             'updates.get_updates', 'updates.check_updates',
-            'backup.list_backups', 'backup.create_backup', 'backup.download_backup', 'backup.delete_backup',
+            'backup.list_backups', 'backup.set_backup_settings', 'backup.create_backup', 'backup.download_backup', 'backup.delete_backup',
             # who may open this experiment
             'access.set_access',
         }

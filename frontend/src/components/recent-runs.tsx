@@ -21,6 +21,8 @@ interface RunRow {
   end_time?: string | null
   has_data?: boolean
   flag?: string
+  /** Taken in demo or test mode: not measured data. */
+  simulated?: boolean
 }
 
 const SHOWN = 5
@@ -90,7 +92,9 @@ export function RecentRuns() {
         ) : runs === null ? (
           <p className="px-2 py-3 text-sm text-muted-foreground">Loading…</p>
         ) : runs.length === 0 ? (
-          <p className="px-2 py-3 text-sm text-muted-foreground">No runs recorded yet.</p>
+          <p className="px-2 py-3 text-sm text-muted-foreground">
+            No runs yet. Switch Save on and press Start: the first run appears here when it begins.
+          </p>
         ) : (
           <ul className="divide-y">
             {runs.map((run) => {
@@ -109,6 +113,11 @@ export function RecentRuns() {
                   >
                     <span className="w-16 shrink-0 font-semibold tabular-nums">Run {run.run_number}</span>
                     <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+                      {run.simulated && (
+                        <span className="mr-1.5 rounded border border-warning/50 px-1 text-xs text-warning" title="Taken in demo mode: not measured data">
+                          Simulated
+                        </span>
+                      )}
                       {run.target_name || 'Untitled run'}
                       {run.start_time && (
                         <span className="hidden sm:inline">

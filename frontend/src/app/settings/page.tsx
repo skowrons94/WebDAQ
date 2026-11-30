@@ -19,6 +19,7 @@ import { InstallationSettings } from '@/components/installation-settings';
 import { BackupSettings } from '@/components/backup-settings';
 import { ExperimentsSettings } from '@/components/experiments-settings';
 import { AccessSettings } from '@/components/access-settings';
+import { DemoSettings } from '@/components/demo-settings';
 import { useSite, type SiteModule } from '@/store/site-store';
 import { useAccount } from '@/hooks/use-account';
 
@@ -39,6 +40,8 @@ const ALL_SECTIONS: { id: string; group: string; label: string; description: str
       description: 'Who took the data, under what licence, and the identifier runs refer to', Component: ExperimentInfoSettings },
     { id: 'access', group: 'Experiment', label: 'Access',
       description: 'Who may open this experiment, and as what', Component: AccessSettings },
+    { id: 'demo', group: 'Experiment', label: 'Demo mode',
+      description: 'Try the program with a simulated board and beam, without hardware', Component: DemoSettings },
     { id: 'current', group: 'Hardware', label: 'Current module',
       description: 'The picoammeter that measures the beam current and charge', Component: CurrentModuleSettings },
     { id: 'monitoring', group: 'Services', label: 'Monitoring (Graphite, Grafana)',

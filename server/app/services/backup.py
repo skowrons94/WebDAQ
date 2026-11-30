@@ -90,6 +90,10 @@ class BackupError(ValueError):
     """A refusal with a message meant for the person at the screen."""
 
 
+class _SwitchedOff(Exception):
+    """automatic(): the experiment asked for no daily archive."""
+
+
 # ── Where things are ─────────────────────────────────────────────────────────
 
 def backups_dir(directory: str = '.') -> str:
@@ -684,6 +688,9 @@ def automatic(directory: str = '.', database: Optional[str] = None) -> Dict[str,
     """
     done: Dict[str, Any] = {'backup': None, 'removed': [], 'accounts': None, 'experiments': None}
     try:
+        if not automatic_enabled(directory):
+            logger.info('Backup: the automatic backups of this experiment are switched off')
+            raise _SwitchedOff()
         made = create(directory, database=database, kind='auto', skip_unchanged=True)
         if made:
             done['backup'] = made['name']
@@ -692,6 +699,8 @@ def automatic(directory: str = '.', database: Optional[str] = None) -> Dict[str,
             logger.info('Backup: nothing changed since the last one')
         with _lock:
             done['removed'] = _prune(backups_dir(directory), _is_automatic, KEEP_AUTOMATIC)
+    except _SwitchedOff:
+        pass
     except Exception as e:
         logger.error(f'The automatic backup of the experiment failed: {e}')
     try:
@@ -703,6 +712,45 @@ def automatic(directory: str = '.', database: Optional[str] = None) -> Dict[str,
     except Exception as e:
         logger.error(f'The list of experiments could not be backed up: {e}')
     return done
+
+
+# ── Whether the daily backup is made ─────────────────────────────────────────
+# On unless the experiment says otherwise (conf/backup.json, set from the
+# setup guide or Settings → Backups). Off stops the archives of the
+# experiment only: the accounts of the installation are still copied, and
+# "Back up now" still works.
+
+def _settings_path(directory: str = '.') -> str:
+    return os.path.join(directory, 'conf', 'backup.json')
+
+
+def automatic_enabled(directory: str = '.') -> bool:
+    try:
+        with open(_settings_path(directory), 'r', encoding='utf-8-sig') as f:
+            stored = json.load(f)
+        return not (isinstance(stored, dict) and stored.get('automatic') is False)
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError) as e:
+        logger.error(f'{_settings_path(directory)} could not be read ({e}); automatic backups stay on')
+        return True
+
+
+def set_automatic(value: Any, directory: str = '.') -> bool:
+    if not isinstance(value, bool):
+        raise BackupError('automatic is true or false.')
+    path = _settings_path(directory)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, temp = tempfile.mkstemp(prefix='.backup.', suffix='.tmp', dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump({'automatic': value}, f, indent=4)
+            f.write('\n')
+        replace_file(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+    return value
 
 
 _stop = threading.Event()
