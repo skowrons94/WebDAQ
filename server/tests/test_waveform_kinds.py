@@ -18,9 +18,8 @@ from tests import test_account  # noqa: E402
 SIS_ID = 78
 
 
-# The traces are drawn through PyROOT, which pip does not provide: these run
-# in the full (conda) environment only.
-@unittest.skipUnless(importlib.util.find_spec('ROOT'), 'needs PyROOT (the conda environment)')
+# Needs the CAEN backend to start a run (its simulated boards will do).
+@unittest.skipUnless(importlib.util.find_spec('caendaq'), 'needs the CAEN backend: pip install server/native/caendaq')
 class WaveformKindTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

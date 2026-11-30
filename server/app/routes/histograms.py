@@ -5,6 +5,7 @@ from app.utils.jwt_utils import jwt_required_custom
 
 from ..services.daq_manager import get_daq_manager
 from ..services.spy_manager import get_spy_manager
+from ..utils.hist import ROOT
 from ..services import roi_analysis
 from ..services.histogram_config import get_histogram_config
 

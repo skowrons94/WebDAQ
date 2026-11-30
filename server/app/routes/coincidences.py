@@ -28,12 +28,9 @@ def _builder():
 
 
 def _root():
-    try:
-        import ROOT
-        ROOT.gErrorIgnoreLevel = ROOT.kError
-        return ROOT
-    except ImportError:
-        return None
+    # PyROOT, or its stand-in where ROOT is not installed (utils/hist.py).
+    from ..utils.hist import ROOT
+    return ROOT
 
 
 def _th1(name, title, arr, xmin, xmax, xtitle):

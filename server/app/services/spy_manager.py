@@ -275,8 +275,9 @@ class SpyManager:
             ROOT histogram object with ROI styling or None
         """
         try:
-            from ROOT import TH1F
-            
+            from ..utils.hist import ROOT
+            TH1F = ROOT.TH1F
+
             histo = self.get_histogram(board_id, channel, boards, rebin=rebin)
             
             if histo:
@@ -483,13 +484,9 @@ class SpyManager:
             JSON string representation or None if error
         """
         try:
-            from ROOT import TBufferJSON
-            
-            if histogram:
-                obj = TBufferJSON.ConvertToJSON(histogram)
-                return str(obj.Data())
-            else:
-                return None
+            # Works with PyROOT and without it (utils/hist.py).
+            from ..utils.hist import to_json
+            return to_json(histogram) if histogram is not None else None
                 
         except Exception as e:
             self.logger.error(f"Error converting histogram to JSON: {e}")

@@ -270,9 +270,11 @@ pip install -e server/native/sis3316daq             # Struck SIS3316 backend, pu
 pip install server/native/caendaq                   # CAEN backend; needs a C++ compiler
 ```
 
-conda remains the way to a complete DAQ computer: it brings ROOT (for the
-RUReader converter and the plots drawn through PyROOT), the ELOG client and
-the compilers.
+The spectra, waveforms and PSD maps are drawn without ROOT installed: where
+PyROOT is missing the server builds the same plot data itself
+(`server/app/utils/hist.py`). conda remains the way to a complete DAQ
+computer: it brings ROOT for the RUReader converter (runs to ROOT files), the
+ELOG client and the compilers.
 
 **Windows.** The server, the pages and the simulated hardware are written to
 run on Windows this way (`python server\main.py --dir C:\experiments\test

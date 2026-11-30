@@ -99,8 +99,7 @@ class Sis3316RouteTests(unittest.TestCase):
             self.assertIn(str(BOARD_ID), json.dumps(diag))
             histo = self.get(f'/histograms/{BOARD_ID}/2')
             self.assertEqual(histo.status_code, 200)
-            if importlib.util.find_spec('ROOT'):     # spectra are served through PyROOT
-                self.assertIn('TH1', histo.get_data(as_text=True))
+            self.assertIn('TH1', histo.get_data(as_text=True))
             # Raw length fixes the run file's waveform width: refused mid-run
             s = self.get(f'/sis3316/{BOARD_ID}/settings').get_json()['settings']
             s['board']['raw_samples'] = 64

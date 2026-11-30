@@ -28,6 +28,28 @@ SETTINGS = {
 }
 
 
+def _annotate(result) -> None:
+    """
+    On GitHub Actions, say each failure where the run's summary shows it, so
+    what failed can be read without opening the log. GitHub keeps ten
+    annotations of each kind per step, so the kinds are used in turn.
+    """
+    if not os.environ.get("GITHUB_ACTIONS"):
+        return
+    problems = [("failed", t, text) for t, text in result.failures] + \
+               [("error", t, text) for t, text in result.errors]
+    kinds = ["error"] * 10 + ["warning"] * 10 + ["notice"] * 10
+    for (what, test, text), kind in zip(problems, kinds):
+        lines = [line for line in text.strip().splitlines() if line.strip()]
+        # The end of the traceback: where it happened in our code, and why.
+        message = "\n".join(lines[-8:])[:1500]
+        encoded = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        title = f"{what}: {test.id()}".replace(",", " ").replace("::", ":")[:200]
+        print(f"::{kind} title={title}::{encoded}", flush=True)
+    if len(problems) > len(kinds):
+        print(f"::notice title=more failures::{len(problems) - len(kinds)} more, see the log", flush=True)
+
+
 def main(argv) -> int:
     pattern = f"test_*{argv[0]}*.py" if argv else "test_*.py"
 
@@ -53,6 +75,7 @@ def main(argv) -> int:
         suite = unittest.defaultTestLoader.discover(
             os.path.join(SERVER_DIR, "tests"), pattern=pattern, top_level_dir=SERVER_DIR)
         result = unittest.TextTestRunner(verbosity=2).run(suite)
+        _annotate(result)
         print("\nAll tests passed." if result.wasSuccessful() else "\nTests FAILED.")
         return 0 if result.wasSuccessful() else 1
     finally:

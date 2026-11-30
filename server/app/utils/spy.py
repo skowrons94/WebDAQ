@@ -22,13 +22,10 @@ except ImportError:
     np = None
     logger.error("numpy is required for the spy interface")
 
-try:
-    import ROOT
-    ROOT_AVAILABLE = True
-    ROOT.gErrorIgnoreLevel = ROOT.kError
-except ImportError as e:
-    ROOT_AVAILABLE = False
-    logger.warning(f"ROOT framework not available: {e}")
+# PyROOT where it is installed, and otherwise a stand-in that builds the same
+# JSON: the plots no longer depend on ROOT being there (utils/hist.py).
+from .hist import ROOT, USING_ROOT
+ROOT_AVAILABLE = True
 
 # Default bin counts (match the caendaq HistogramStore array sizes).
 _BINS = {"energy": 32768, "qshort": 32768, "qlong": 65536}
@@ -214,7 +211,7 @@ class ReadoutUnitSpy:
             'backend': 'caendaq',
             'caendaq_available': acq.is_available(),
             'test_mode': TEST_FLAG,
-            'root_available': ROOT_AVAILABLE,
+            'root_available': USING_ROOT,
         }
 
 
