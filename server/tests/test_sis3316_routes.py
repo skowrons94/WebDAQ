@@ -79,6 +79,8 @@ class Sis3316RouteTests(unittest.TestCase):
         self.assertNotEqual(r.status_code, 500)
         self.assertEqual(self.get('/sis3316/0/info').status_code in (400, 404), True)
 
+    @unittest.skipUnless(importlib.util.find_spec('caendaq'),
+                         'starts a run next to a CAEN board: needs the CAEN backend too')
     def test_a_run_produces_rates_spectra_and_an_hdf5_file(self):
         self.enable_channel(2)
         self.post('/experiment/set_save_data', {'value': True})
@@ -114,6 +116,8 @@ class Sis3316RouteTests(unittest.TestCase):
         if listed.status_code == 200:
             self.assertIn('.h5', json.dumps(listed.get_json()))
 
+    @unittest.skipUnless(importlib.util.find_spec('caendaq'),
+                         'starts a run next to a CAEN board: needs the CAEN backend too')
     def test_scalers_live_time_counter_input_and_integrity_note(self):
         self.enable_channel(2)
         s = self.get(f'/sis3316/{BOARD_ID}/settings').get_json()['settings']

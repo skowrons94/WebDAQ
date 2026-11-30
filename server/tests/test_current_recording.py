@@ -47,6 +47,7 @@ class FileLoggingFailureTests(unittest.TestCase):
         with open(os.path.join(gone, 'current.txt')) as f:
             self.assertEqual(len(f.read().strip().splitlines()), 1)
 
+    @unittest.skipIf(os.name == 'nt', 'a directory cannot be made read-only this way on Windows')
     def test_an_unwritable_destination_switches_logging_off_instead_of_spamming(self):
         readonly = os.path.join(self.tmp, 'readonly')
         os.makedirs(readonly)

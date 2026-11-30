@@ -120,11 +120,18 @@ def port_in_use(port: int = DEFAULT_PORT) -> bool:
     """
     probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if os.name == 'nt':
+            # On Windows SO_REUSEADDR means something else: it lets a second
+            # socket bind a port that is in use, so the probe would always
+            # succeed. Ask for the port exclusively instead.
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         probe.bind(('0.0.0.0', port))
         return False
     except OSError as e:
-        return e.errno in (errno.EADDRINUSE, errno.EACCES)
+        # Windows reports these with its own numbers (10048, 10013).
+        return e.errno in (errno.EADDRINUSE, errno.EACCES, 10048, 10013)
     finally:
         probe.close()
 

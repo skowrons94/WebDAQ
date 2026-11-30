@@ -103,6 +103,8 @@ def listening_pids(port: int) -> Optional[List[int]]:
 
 def terminate(pid: int) -> bool:
     """Ask a process to stop (SIGTERM; on Windows that is an immediate end). False if it could not be asked."""
+    if not process_alive(pid):
+        return True                 # nothing to ask (Windows reports this as a plain OSError)
     try:
         os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:

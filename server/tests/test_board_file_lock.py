@@ -99,7 +99,8 @@ class BoardFileLockTests(unittest.TestCase):
             regs = client.get('/digitizer/0/registers', headers=self.auth).get_json()
             key = sorted(regs)[0]
             self.assertEqual(client.get(f'/digitizer/0/{key}/7', headers=self.auth).get_json(), 0)
-            self.assertEqual(os.stat(path).st_mode & 0o777, 0o640)
+            if os.name == 'posix':     # Windows has no such permission bits to keep
+                self.assertEqual(os.stat(path).st_mode & 0o777, 0o640)
             client.post('/waveforms/activate/0', headers=self.auth)
             self.assertEqual(os.stat(path).st_mode & 0o777, 0o640)
             leftovers = [f for f in os.listdir(os.path.dirname(path) or '.') if f.endswith('.tmp')]

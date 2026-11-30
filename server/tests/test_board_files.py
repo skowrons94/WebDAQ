@@ -21,7 +21,8 @@ class WriteJsonAtomicTests(unittest.TestCase):
         write_json_atomic(self.path, {'a': 2})
         with open(self.path) as f:
             self.assertEqual(json.load(f), {'a': 2})
-        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o640)
+        if os.name == 'posix':     # Windows has no such permission bits to keep
+            self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o640)
 
     def test_a_symlink_stays_a_symlink(self):
         link = os.path.join(self.dir, 'link.json')

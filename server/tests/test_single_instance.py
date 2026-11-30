@@ -84,7 +84,8 @@ class PortProbeTests(unittest.TestCase):
 
     def test_a_listening_port_is_detected(self):
         held = socket.socket()
-        held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if os.name != 'nt':        # as waitress does; on Windows the option means "share the port"
+            held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         held.bind(('0.0.0.0', 0))
         held.listen(1)
         try:
