@@ -117,11 +117,33 @@ def server_status():
 shutdown = None
 
 
+def _stop_from_this_computer() -> bool:
+    """
+    A stop that needs no session: sent from the computer the server runs on,
+    with the token the server wrote to its private file at start
+    (utils/control_token.py). Both, always — the token alone is not enough
+    from another address or through a proxy, where it could only have leaked.
+    """
+    from ..services import accounts
+    from ..utils import control_token
+    headers = request.headers
+    given = headers.get(control_token.HEADER)
+    if not given:
+        return False
+    if not accounts.is_this_computer(
+            request.remote_addr,
+            forwarded_for=headers.get('X-Forwarded-For') or headers.get('X-Real-IP'),
+            origin=headers.get('Origin'), forwarded=headers.get('Forwarded')):
+        return False
+    return control_token.matches(given)
+
+
 @bp.route('/api/server-control', methods=['POST'])
 def server_control():
     """
     start: nothing to do — a server that answers is started.
-    stop:  for an operator. The server stops itself the way Ctrl+C would,
+    stop:  for an operator, or for this computer itself showing the server's
+           control token. The server stops itself the way Ctrl+C would,
            closing a run in progress, and has to be started again on the DAQ
            computer: this page cannot do that.
     """
@@ -130,14 +152,20 @@ def server_control():
     if action == 'start':
         return jsonify({'success': True}), 200
     if action == 'stop':
-        user = _session_account()
-        if user is None or not user.has_role('operator'):
+        # Either this computer, showing the token the server wrote for it
+        # (`standalone.py stop`, a service being stopped), or an operator.
+        local = _stop_from_this_computer()
+        user = None if local else _session_account()
+        if not local and (user is None or not user.has_role('operator')):
             return jsonify({'success': False,
                             'error': 'Log in first: this needs a valid WebDAQ session.'}), 401
         if shutdown is None:
             return jsonify({'success': False, 'standalone': True,
                             'error': 'This server cannot be stopped from the page.'}), 409
-        logger.warning(f'The DAQ server is being stopped from the page by {user.username}')
+        if local:
+            logger.warning('The DAQ server is being stopped from this computer (the stop command)')
+        else:
+            logger.warning(f'The DAQ server is being stopped from the page by {user.username}')
 
         def later():
             time.sleep(0.5)          # let this answer reach the page first

@@ -295,6 +295,12 @@ def cleanup_on_shutdown(signum=None, frame=None):
         logger.error(f"Error during cleanup: {e}")
 
     _remove_pid_file()
+    try:
+        # This server's control token (utils/control_token.py) ends with it.
+        from app.utils import control_token
+        control_token.stop()
+    except Exception as e:
+        logger.debug(f"control token: {e}")
     # Exit
     os._exit(0)
 
@@ -419,6 +425,12 @@ if __name__ == '__main__':
     from app.routes import ui as _ui
     _ui.shutdown = cleanup_on_shutdown
 
+    # And by this computer without a session: a script, a service manager or
+    # the Task Scheduler shows the token written here (`standalone.py stop`).
+    # On Windows that is their only way to stop it that closes a run.
+    from app.utils import control_token as _control_token
+    _control_token.start(int(os.environ.get('WEBDAQ_PORT') or 5001))
+
     if not str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on'):
         _write_pid_file()
     if _launcher_pid():
@@ -432,6 +444,14 @@ if __name__ == '__main__':
         get_alert_manager().start()
     except Exception as e:
         logger.error(f"Could not start the alert watcher: {e}")
+
+    # Once a day, whether a newer release exists (services/updates.py): a
+    # setting of the installation, and never more than a question.
+    try:
+        from app.services import updates as _updates
+        _updates.start()
+    except Exception as e:
+        logger.debug(f"update check not started: {e}")
 
     logger.info(f"Starting WebDAQ server (pid {os.getpid()}) on port {os.environ.get('WEBDAQ_PORT') or 5001}...")
     logger.info("Press CTRL+C for clean shutdown")

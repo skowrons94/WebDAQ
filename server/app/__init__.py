@@ -97,6 +97,9 @@ def create_app(config_class=Config):
 
     from app.routes import site as site_routes
     app.register_blueprint(site_routes.bp)
+    # Whether a newer release exists (administrators; services/updates.py).
+    from app.routes import updates as updates_routes
+    app.register_blueprint(updates_routes.bp)
 
     from app.routes import auth, experiment, stats, calib, current, digitizer, histograms, data, elog, grafana, notifications, sis3316, coincidences, monitoring, analysis
     app.register_blueprint(auth.bp)
