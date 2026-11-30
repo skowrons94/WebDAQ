@@ -13,6 +13,7 @@ import { ElogSettings } from '@/components/elog/elog-settings';
 import { MonitoringSettings } from '@/components/monitoring-settings';
 import { MyAccountSettings, UsersSettings } from '@/components/account-settings';
 import { RunFieldsSettings } from '@/components/run-fields-settings';
+import { ExperimentInfoSettings } from '@/components/experiment-info-settings';
 import { InstallationSettings } from '@/components/installation-settings';
 import { useSite, type SiteModule } from '@/store/site-store';
 import { useAccount } from '@/hooks/use-account';
@@ -26,6 +27,8 @@ import { useAccount } from '@/hooks/use-account';
 const ALL_SECTIONS: { id: string; group: string; label: string; description: string; Component: React.ComponentType; adminOnly?: boolean; module?: SiteModule }[] = [
     { id: 'run-parameters', group: 'Experiment', label: 'Run types and parameters',
       description: 'The kinds of run, and what is recorded with each besides its name', Component: RunFieldsSettings },
+    { id: 'experiment-description', group: 'Experiment', label: 'Experiment description',
+      description: 'Who took the data, under what licence, and the identifier runs refer to', Component: ExperimentInfoSettings },
     { id: 'current', group: 'Hardware', label: 'Current module',
       description: 'The picoammeter that measures the beam current and charge', Component: CurrentModuleSettings },
     { id: 'monitoring', group: 'Services', label: 'Monitoring (Graphite, Grafana)',

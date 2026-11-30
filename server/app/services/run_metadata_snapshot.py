@@ -19,8 +19,12 @@ logger = logging.getLogger(__name__)
 
 # 2: "Parameters" — the experiment's run parameters, each with its label, unit,
 #    description and vocabulary term; "User"; units for the fixed quantities.
-METADATA_SCHEMA_VERSION = 2
+# 3: "Identifier" (and "DOI" once the run has one), and "Experiment": which
+#    experiment the run is of, its creators and its licence. Nothing removed.
+METADATA_SCHEMA_VERSION = 3
 METADATA_FILENAME = "metadata.json"
+# The same description for other people's tools (services/ro_crate.py).
+CRATE_FILENAME = "ro-crate-metadata.json"
 
 
 def _isoformat(value: Optional[datetime]) -> Optional[str]:
@@ -52,6 +56,8 @@ def _artifact_manifest(directory: str) -> List[Dict[str, Any]]:
     for name in names:
         path = os.path.join(directory, name)
         if name == METADATA_FILENAME or name.startswith(".metadata."):
+            continue
+        if name == CRATE_FILENAME or name.startswith(".ro-crate."):
             continue
         if not os.path.isfile(path):
             continue
@@ -97,6 +103,26 @@ def _parameters(run_metadata) -> List[Dict[str, Any]]:
     return out
 
 
+def _identity(run_metadata) -> Dict[str, Any]:
+    """
+    What the run is called outside this directory, and what it belongs to.
+
+    Never raises: a run is recorded whatever state the description is in.
+    """
+    from . import experiment_info
+    try:
+        identifier = experiment_info.urn(experiment_info.run_identifier(run_metadata))
+    except Exception:
+        logger.exception("Could not read the identifier of run %s", run_metadata.run_number)
+        identifier = None
+    identity: Dict[str, Any] = {"Identifier": identifier}
+    doi = getattr(run_metadata, "doi", None)
+    if doi:
+        identity["DOI"] = doi
+    identity["Experiment"] = experiment_info.summary()
+    return identity
+
+
 def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -> Dict[str, Any]:
     """Build the complete, versioned metadata document for one run."""
     directory = directory or run_data.run_dir(run_metadata.run_number)
@@ -115,6 +141,10 @@ def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -
         "Schema Version": METADATA_SCHEMA_VERSION,
         "Updated At": datetime.now().isoformat(),
         "Run Number": run_metadata.run_number,
+        # "Identifier": urn:uuid:… of this run; "DOI" where it has one;
+        # "Experiment": identifier, title, creators, licence, DOI, funding
+        # (services/experiment_info.py).
+        **_identity(run_metadata),
         "Start Time": _isoformat(run_metadata.start_time),
         "Stop Time": _isoformat(run_metadata.end_time),
         "Duration (s)": duration,
@@ -150,6 +180,7 @@ def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -
             "ROOT": by_role.get("root", []),
             "Other": by_role.get("other", []),
             "Metadata": METADATA_FILENAME,
+            "RO-Crate": CRATE_FILENAME,
             "Total Artifact Bytes": sum(item["Bytes"] for item in artifacts),
             "Manifest": artifacts,
         },
@@ -188,6 +219,10 @@ def sync_run_metadata_file(run_metadata) -> bool:
         from ..utils.board_files import _umask
         os.chmod(temp_path, 0o666 & ~_umask())
         replace_file(temp_path, os.path.join(directory, METADATA_FILENAME))
+        # After metadata.json, which the crate lists with its size. Its own
+        # failure is logged there and is not this file's.
+        from . import ro_crate
+        ro_crate.write(snapshot, directory)
         return True
     except Exception:
         logger.exception(

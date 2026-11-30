@@ -17,7 +17,7 @@ from flask import Blueprint, jsonify, request
 from ..models.run_metadata import RunMetadata
 from .experiment import _username
 from ..utils.jwt_utils import jwt_required_custom
-from ..services import run_data, run_fields
+from ..services import run_data, run_fields, experiment_info
 from ..services.run_data import get_conversion_manager
 
 bp = Blueprint('data', __name__)
@@ -84,6 +84,8 @@ def run_detail(run_number):
         'probe_voltage': run.probe_voltage,
         'user_id': run.user_id,
         'username': _username(run),
+        'identifier': experiment_info.urn(experiment_info.run_identifier(run)),
+        'doi': run.doi,
         # Captured at run start from the CAEN API — model, serial, firmware and
         # the acquisition registers each board actually ran with.
         'board_info': run.get_board_info(),

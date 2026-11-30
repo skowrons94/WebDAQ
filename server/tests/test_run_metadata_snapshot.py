@@ -70,7 +70,7 @@ class SnapshotWriterTests(unittest.TestCase):
         with open("data/run42/metadata.json") as source:
             metadata = json.load(source)
 
-        self.assertEqual(metadata["Schema Version"], 2)
+        self.assertEqual(metadata["Schema Version"], 3)
         self.assertEqual(metadata["Run Number"], 42)
         self.assertEqual(metadata["Duration (s)"], 62.345)
         self.assertEqual(metadata["User ID"], 7)

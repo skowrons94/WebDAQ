@@ -75,6 +75,8 @@ Two more things may be present without being tracked: `manuals/`, which holds th
 | `graphite_reader.py` | Read-side Graphite access for everything that plots history. |
 | `run_data.py` | A finished run directory: its files, its current, its charge, and the ROOT conversion. |
 | `run_metadata_snapshot.py` | Keeps each run's `metadata.json` in step with its database row. |
+| `experiment_info.py` | The experiment's description and identifier (`conf/experiment.json`), and the identifiers of runs. |
+| `ro_crate.py` | Writes each run's `ro-crate-metadata.json`: the run record as an RO-Crate, for repositories and other tools. |
 | `run_report.py` | Assembles a finished run into a draft ELOG entry. |
 | `alerting.py` | The alert rules, the watcher thread that evaluates them, and the dispatch to transports. |
 | `alert_log.py` | The durable record of every alert and recovery, in `conf/alert_log.json`. |

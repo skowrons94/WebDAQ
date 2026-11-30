@@ -30,6 +30,7 @@ fills spectra and publishes rates, it just writes nothing.
 | `stats.csv` | during | The accelerator readings you selected on the Stats page, one row per sampling tick. |
 | `stats.csv.part1`, … | during | Earlier rows of the same run, kept aside when the statistics were restarted mid-run (see [Troubleshooting](troubleshooting.md)). |
 | `metadata.json` | at every change | The run's record — times, name, type, the experiment's run parameters with their units, charge, flag, notes, who started it, the boards and the software versions — written again whenever anything changes. |
+| `ro-crate-metadata.json` | with `metadata.json` | The same record in the form repositories and other people's tools read (an RO-Crate): the run's identifier, creators and licence, every file with its size and what it is, every parameter with its unit. See [Identifiers, licence and RO-Crate](#identifiers-licence-and-ro-crate). |
 | `roi.json` | at stop | Every region of interest defined at the time, with its counts. |
 | `run<N>.root` | on request | The converted file, produced by RUReader from every `.caendat` in the directory. Besides the data it holds the run record (`RunMetadata`, and each field under `Run/`), every configuration file above verbatim (`RunFiles/`), the beam current and the charge (`Current/`) and the monitored metrics (`Stats/`): the file alone says how its data was taken. |
 
@@ -92,10 +93,103 @@ the run metadata reusable by someone who was not there (the *I* and *R* of
 FAIR); filling in descriptions and, where one exists, a vocabulary term is what
 makes it so in practice.
 
-`metadata.json` carries `"Schema Version": 2` since the parameters were added.
-`"Terminal Voltage"` and `"Probe Voltage"` are still written at the top level
-for readers of version 1; both are in kV. `"User"` is the name of the account
-that started the run.
+`metadata.json` carried `"Schema Version": 2` since the parameters were added,
+and carries `3` since the identifiers were (next section); nothing was removed
+either time. `"Terminal Voltage"` and `"Probe Voltage"` are still written at the
+top level for readers of version 1; both are in kV. `"User"` is the name of the
+account that started the run.
+
+### Identifiers, licence and RO-Crate
+
+A run number means something only inside one measurement directory: every
+experiment has a run 12. To be found, cited and reused by someone else, data
+need a name that means the same everywhere, the names of the people who took
+them, and a statement of what others may do with them. That is the *F* and the
+*R* of FAIR, and it is three things here.
+
+**Identifiers.** Each run gets an identifier when it starts, and the experiment
+— the working directory — gets one the first time it is needed. Both are UUIDs,
+written as `urn:uuid:…`; they are made once and never change, whatever is
+edited afterwards. Runs taken before this existed were given theirs when the
+database was brought up to date. The run's is on its page (Run details →
+Overview, with a copy button) and in its files; the experiment's is under
+**Settings → Experiment description**.
+
+- What it buys you: a run can be referred to in a paper, a logbook or another
+  dataset without ambiguity, and a file that has travelled can be traced back
+  to the run and the experiment it came from.
+- Starting a run under a number that already has one makes a new identifier:
+  new data are another dataset. A copied or restored working directory keeps
+  its experiment identifier (it is the same experiment); a new experiment made
+  from the installation's template gets its own.
+- A UUID is not a link: nobody can look it up on the web. That is what a DOI
+  is for, below.
+
+**The experiment description** (Settings → Experiment description; kept in
+`conf/experiment.json`). A title, a description, keywords, the facility, the
+funding, and the **creators** — the people to be named when the data are cited,
+each optionally with an [ORCID iD](https://orcid.org) and an affiliation with
+its [ROR](https://ror.org) id. The ORCID iD is checked to its last digit, so a
+typing mistake cannot credit somebody else. All of it is copied into every run
+directory, so a single run that reaches a colleague still says whose it is.
+It is written the next time the run's record changes (start, stop, a note, a
+flag, a label), not into all old runs at once.
+
+**The licence.** Under what terms others may reuse the data. Four are offered
+by name — CC-BY-4.0 (reuse with attribution; the usual choice for research
+data), CC0-1.0 (no conditions), CC-BY-SA-4.0, CC-BY-NC-4.0 — or you can enter
+the web address of another licence, or a sentence ("embargoed until 2028").
+**None is chosen by default, and data without a licence may not be reused by
+anyone but their creators**, however openly they are stored: the page says so
+until one is chosen, and the run's files say so in words. Choosing a licence is
+a decision of the collaboration (and sometimes of the funder or the
+laboratory); WebDAQ only records it.
+
+**`ro-crate-metadata.json`.** `metadata.json` is complete, but in WebDAQ's own
+words. Next to it, every run directory gets the same content as an
+[RO-Crate](https://www.researchobject.org/ro-crate/) (version 1.1): a JSON-LD
+file in the schema.org vocabulary. It states the run (identifier, name,
+description, start and stop, creators, licence, the experiment it is part of,
+the funding), every file in the directory (name, size, format, what it is),
+each run parameter as a value with its unit and — where you gave one — its
+vocabulary term, and how the run was taken (who started it, the boards with
+model, serial number and firmware, the software versions).
+
+- What it buys you: the directory is a research object as it stands. Zenodo,
+  Dataverse, WorkflowHub and RO-Crate tools read this file, so a run zipped and
+  uploaded describes itself there, and a script can find "the beam-current
+  file" or "the gas pressure and its unit" without knowing WebDAQ.
+- It is rewritten whenever `metadata.json` is, from the same content, so the
+  two cannot disagree. You never need to edit it.
+
+```json
+{ "@id": "./", "@type": "Dataset",
+  "identifier": "urn:uuid:3f0c8a4e-6f1d-4c58-9d6b-0e2a51c7b9aa",
+  "name": "Run 1276 — TaN #3",
+  "creator": [{ "@id": "https://orcid.org/0000-0002-1825-0097" }],
+  "license": { "@id": "https://creativecommons.org/licenses/by/4.0/" },
+  "isPartOf": { "@id": "urn:uuid:156cdf07-a588-4341-88ce-5f84572c6849" },
+  "hasPart": [{ "@id": "run_1276_0000.caendat" }, { "@id": "current.txt" }],
+  "variableMeasured": [{ "@id": "#parameter-gas-pressure" }] }
+```
+
+**What WebDAQ does not do.** It does not publish anything, does not upload
+anything, and does not make DOIs. Nothing leaves the acquisition machine
+because of these settings. Depositing is yours:
+
+1. Choose a licence and name the creators, before the data leave the machine.
+2. Deposit the run directories (or the whole experiment) in a repository that
+   keeps data and gives DOIs — [Zenodo](https://zenodo.org), or the one your
+   institution or funder asks for.
+3. The repository gives you a DOI. Record it here: for the experiment as a
+   whole under Settings → Experiment description, for a single run on that
+   run's page (Overview → DOI). It is checked for its shape only
+   (`10.5281/zenodo.1234567`), not looked up. From then on `metadata.json` and
+   the crate carry it, so later copies of the run point at the published one.
+
+In `metadata.json` (version 3) this is `"Identifier"`, `"DOI"` (only once the
+run has one) and an `"Experiment"` block with the experiment's identifier,
+title, creators, licence, DOI and funding.
 
 ## 2. The data file
 

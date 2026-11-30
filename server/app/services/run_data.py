@@ -31,6 +31,7 @@ DATA_DIR = "data"
 CURRENT_FILE = "current.txt"
 STATS_FILE = "stats.csv"
 METADATA_FILE = "metadata.json"
+CRATE_FILE = "ro-crate-metadata.json"   # services/ro_crate.py
 
 # The converter installed by install.sh. Overridable for unusual setups.
 RUREADER_BIN = os.getenv("RUREADER_BIN", "RUReader")
@@ -88,6 +89,8 @@ def list_files(run_number: int) -> Dict[str, Any]:
             out["current"] = entry
         elif name == METADATA_FILE:
             out["metadata"] = entry
+        elif name == CRATE_FILE:
+            pass                      # the run's description, not a board's registers
         elif name.endswith(".json"):
             out["board_config"].append(entry)
     return out

@@ -191,6 +191,54 @@ export const getRunFields = () =>
 export const setRunFields = (change: Partial<RunSetup>) =>
     api.put('/experiment/run_fields', change).then(res => res.data as RunSetup);
 
+// ── The experiment's description ─────────────────────────────────────────────
+// Who took the data, under what licence they may be reused, and the identifier
+// runs refer to (server/app/services/experiment_info.py; Settings → Experiment
+// description).
+
+export interface ExperimentCreator {
+    name: string;
+    /** ORCID iD, as 0000-0002-1825-0097. */
+    orcid?: string;
+    affiliation?: string;
+    /** ROR id of the affiliation, as 05a28rw58. */
+    ror?: string;
+}
+
+export interface LicenseOption { id: string; name: string; url: string; summary: string }
+
+export interface ExperimentDescription {
+    title: string;
+    description: string;
+    keywords: string[];
+    creators: ExperimentCreator[];
+    /** An SPDX identifier from `licenses`, a web address or a sentence; '' while none is chosen. */
+    license: string;
+    funding: string[];
+    /** Of the experiment as a whole, once deposited somewhere that gives one. */
+    doi: string;
+    facility: string;
+}
+
+export interface ExperimentInfo extends ExperimentDescription {
+    /** Made once by the server, never changed; null only where conf/ cannot be written. */
+    identifier: string | null;
+    /** The same as it is written into files: urn:uuid:… */
+    identifier_uri: string | null;
+    licenses: LicenseOption[];
+}
+
+export const getExperimentInfo = () =>
+    api.get('/experiment/info').then(res => res.data as ExperimentInfo);
+
+/** Change the fields given; the others, and the identifier, stay. */
+export const setExperimentInfo = (change: Partial<ExperimentDescription>) =>
+    api.put('/experiment/info', change).then(res => res.data as ExperimentInfo);
+
+/** Record the DOI a repository gave a run; '' takes it away. */
+export const setRunDoi = (runNumber: number, doi: string) =>
+    api.post('/experiment/add_run_metadata', { run_number: runNumber, doi });
+
 // ── The installation ─────────────────────────────────────────────────────────
 // Its name, the modules in use, and the template new experiments start from
 // (server/app/services/site.py; Settings → Installation, administrators).
@@ -546,6 +594,10 @@ export interface BoardConfigDump {
 }
 
 export interface RunDetail extends RunSummary {
+    /** What the run is called outside this directory: urn:uuid:… */
+    identifier?: string | null
+    /** Given by the repository the run was deposited in, if it was. */
+    doi?: string | null
     probe_voltage: number | null
     user_id: number | null
     username?: string | null

@@ -186,7 +186,7 @@ class ValueTests(InAScratchDirectory):
     def test_the_run_directory_describes_its_own_numbers(self):
         run_fields.apply(self.run, {'gas_pressure': 0.35, 'terminal_voltage': 380}, self.fields)
         snapshot = build_run_metadata_snapshot(self.run, directory=self._tmp.name)
-        self.assertEqual(snapshot['Schema Version'], 2)
+        self.assertEqual(snapshot['Schema Version'], 3)
         by_key = {p['Key']: p for p in snapshot['Parameters']}
         self.assertEqual(by_key['gas_pressure'], {
             'Key': 'gas_pressure', 'Label': 'Gas pressure', 'Value': 0.35, 'Type': 'number',
