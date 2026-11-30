@@ -109,8 +109,8 @@ export function LogbookTypesSettings() {
         </div>
         <ul className="space-y-2">
           {rows.map((row, index) => (
-            <li key={index} className="grid items-end gap-3 rounded-md border p-3 sm:grid-cols-[minmax(0,1fr)_9rem_auto_auto]">
-              <div className="space-y-1.5">
+            <li key={index} className="flex flex-wrap items-end gap-3 rounded-md border p-3">
+              <div className="min-w-[12rem] flex-1 space-y-1.5">
                 <Label htmlFor={`lb-type-${index}-label`} className="flex items-center gap-2">
                   Name
                   {row.label.trim() && <TypeBadge label={row.label.trim()} color={row.color} />}
@@ -118,7 +118,7 @@ export function LogbookTypesSettings() {
                 <Input id={`lb-type-${index}-label`} value={row.label} maxLength={40} disabled={!canManage}
                        placeholder="e.g. Vacuum" onChange={(e) => change(index, { label: e.target.value })} />
               </div>
-              <div className="space-y-1.5">
+              <div className="w-36 space-y-1.5">
                 <Label htmlFor={`lb-type-${index}-color`}>Colour</Label>
                 <div className="flex items-center gap-2">
                   <span className={`h-4 w-4 shrink-0 rounded-full ${dotClass(row.color)}`} aria-hidden="true" />
@@ -131,7 +131,7 @@ export function LogbookTypesSettings() {
               <div className="flex h-10 items-center gap-2">
                 <Checkbox id={`lb-type-${index}-trackable`} checked={row.trackable} disabled={!canManage}
                           onCheckedChange={(checked) => change(index, { trackable: checked === true })} />
-                <Label htmlFor={`lb-type-${index}-trackable`} className="font-normal">Can be marked done</Label>
+                <Label htmlFor={`lb-type-${index}-trackable`} className="whitespace-nowrap font-normal">Can be marked done</Label>
               </div>
               {canManage && (
                 <div className="flex h-10 items-center">

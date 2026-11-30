@@ -227,7 +227,7 @@ export function LogbookTimeline() {
                         className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border px-2 py-1.5 text-left text-sm hover:bg-muted pointer-coarse:min-h-11">
                   <TypeBadge label={entry.type_label} color={entry.color} />
                   <OpenBadge entry={entry} />
-                  <span className="min-w-0 flex-1 break-words font-medium [overflow-wrap:anywhere]">{entryTitle(entry)}</span>
+                  <span className="min-w-[10rem] flex-1 break-words font-medium">{entryTitle(entry)}</span>
                   <span className="text-xs text-muted-foreground">
                     {entryAuthor(entry)} · {localDateTime(entry.created)}
                     {entry.run_number !== null ? ` · run ${entry.run_number}` : ""}

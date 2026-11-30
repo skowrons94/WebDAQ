@@ -13,7 +13,7 @@ import {
   updateLogEntry,
 } from "@/lib/api"
 import {
-  attachmentProblem, formatBytes, notifyLogbookChanged, parseTags, pastedName, serverMessage,
+  attachmentProblem, dotClass, formatBytes, notifyLogbookChanged, parseTags, pastedName, serverMessage,
   type LogEntry, type LogbookType,
 } from "@/lib/logbook"
 import { rememberNoteAuthor, savedNoteAuthor } from "@/lib/run-actions"
@@ -21,7 +21,6 @@ import { useAccount } from "@/hooks/use-account"
 import { useSite } from "@/store/site-store"
 import { cn } from "@/lib/utils"
 import { AttachmentView } from "./attachment"
-import { dotClass } from "@/lib/logbook"
 
 const SELECT = "flex h-9 w-full rounded-md border border-input bg-background px-2 text-sm pointer-coarse:min-h-11"
 
@@ -54,7 +53,7 @@ export function EntryComposer({
   const { toast } = useToast()
   const { username } = useAccount()
   const site = useSite()
-  const [type, setType] = useState(editing?.type ?? replyTo?.type ?? types[0]?.value ?? "")
+  const [type, setType] = useState(editing?.type ?? types[0]?.value ?? "")
   const [subject, setSubject] = useState(editing?.subject ?? "")
   const [text, setText] = useState(editing?.text ?? "")
   const [run, setRun] = useState(
