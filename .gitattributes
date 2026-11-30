@@ -1,0 +1,3 @@
+webdaq.bat text eol=crlf
+*.sh text eol=lf
+scripts/lunadaq text eol=lf

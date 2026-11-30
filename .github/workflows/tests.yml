@@ -13,9 +13,6 @@ jobs:
   server:
     name: server (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # Windows is not a platform the DAQ has been run on yet: its result is
-    # shown, and does not fail the run, until it has been seen to pass.
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -33,27 +30,10 @@ jobs:
         run: pip install -r server/requirements.txt
       - name: Install the SIS3316 backend (pure Python)
         run: pip install -e server/native/sis3316daq
-      - name: Windows only, until CaenDAQ has it — name the module's import library apart
-        # The library is caendaq.lib and the Python module (caendaq.pyd) would
-        # write an import library of the same name next to it.
-        if: runner.os == 'Windows'
-        shell: bash
-        run: >
-          sed -i 's/set_target_properties(caendaq_py PROPERTIES OUTPUT_NAME caendaq)/set_target_properties(caendaq_py PROPERTIES OUTPUT_NAME caendaq ARCHIVE_OUTPUT_NAME caendaq_py)/'
-          server/native/caendaq/CMakeLists.txt
-          && grep -n ARCHIVE_OUTPUT_NAME server/native/caendaq/CMakeLists.txt
       - name: Build the CAEN backend without the CAEN libraries (simulated boards only)
         # Standard C++17 and pybind11: gcc on Linux, MSVC on Windows. Without it
         # the tests that start a run are skipped, not failed.
-        # On Windows the build is being brought up: when it fails the tests
-        # still run without it, and the compiler's errors are shown with the run.
-        continue-on-error: ${{ runner.os == 'Windows' }}
         shell: bash
-        env:
-          # Windows headers define min and max as macros, which breaks
-          # std::min in GraphiteClient.cpp. Until CaenDAQ defines NOMINMAX
-          # itself before including winsock2.h, it is defined here.
-          CXXFLAGS: ${{ runner.os == 'Windows' && '-DNOMINMAX' || '' }}
         run: |
           if ! pip install -v server/native/caendaq > caendaq-build.log 2>&1; then
             python - <<'PY'
@@ -106,7 +86,6 @@ jobs:
     name: standalone (${{ matrix.os }})
     needs: frontend
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -130,3 +109,42 @@ jobs:
           pip install -e server/native/sis3316daq
       - name: Start it and use it
         run: python server/tests/smoke_standalone.py --pages frontend/out
+
+  # The way a laboratory installs it without conda: one script that makes the
+  # environment, builds the acquisition modules and the pages, and starts the
+  # server. Run as written in doc/installation.md, on both systems.
+  install:
+    name: install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Set it up
+        run: python scripts/standalone.py setup
+      - name: Everything is in place
+        run: python scripts/standalone.py check
+      - name: An account from the terminal
+        shell: bash
+        run: |
+          echo 'a long password 1' | python scripts/standalone.py users add ana
+          python scripts/standalone.py users list
+      - name: Start what was installed, and use it (Linux)
+        if: runner.os != 'Windows'
+        run: .venv/bin/python server/tests/smoke_standalone.py --pages frontend/out --simulated-run
+      - name: Start what was installed, and use it (Windows, through webdaq.bat)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call webdaq.bat check
+          .venv\Scripts\python.exe server\tests\smoke_standalone.py --pages frontend\out --simulated-run

@@ -57,6 +57,8 @@ def call(base, path, method='GET', body=None, token=None, accept=None):
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument('--pages', help='the built pages (frontend/out); without them only the DAQ routes are checked')
+    parser.add_argument('--simulated-run', action='store_true',
+                        help='also take a run with a simulated board (needs the CAEN backend installed)')
     args = parser.parse_args()
 
     scratch = tempfile.mkdtemp(prefix='webdaq-smoke.')
@@ -124,6 +126,40 @@ def main() -> int:
         check('the server tells the page it was started on its own',
               status == 200 and body.get('standalone') is True and body.get('testMode') is True, str(body))
         check('its log is written in the working directory', os.path.getsize(os.path.join(work, 'server.log')) > 0)
+
+        if args.simulated_run:
+            board = {'id': 0, 'dpp': 'DPP-PSD', 'link_type': 'USB', 'link_num': 0, 'vme': '0',
+                     'name': 'V1730', 'chan': 16}
+            status, body = call(base, '/experiment/add_board', 'POST', board, token=token)
+            check('a simulated board is added', status == 200, str(body)[:200])
+            call(base, '/experiment/set_save_data', 'POST', {'value': True}, token=token)
+            status, body = call(base, '/experiment/start_run', 'POST', token=token)
+            check('a run starts', status == 200, str(body)[:300])
+            run = call(base, '/experiment/run_active')[1].get('run')
+            call(base, '/experiment/add_run_metadata', 'POST', token=token, body={
+                'run_number': run, 'target_name': 'smoke test', 'run_type': 'calibration',
+                'parameters': {'gas_pressure': '0.35'}})
+            time.sleep(6)
+            status, body = call(base, '/histograms/0/0', token=token)
+            check('its spectrum fills and is sent as a plot',
+                  status == 200 and isinstance(body, dict) and body.get('_typename') == 'TH1F'
+                  and body.get('fEntries', 0) > 0, str(body)[:200])
+            status, body = call(base, '/experiment/stop_run', 'POST', token=token)
+            check('the run stops', status == 200, str(body)[:300])
+            run_dir = os.path.join(work, 'data', f'run{run}')
+            check('its data are in the working directory',
+                  os.path.isdir(run_dir) and any(n.endswith('.caendat') for n in os.listdir(run_dir)),
+                  str(os.listdir(run_dir)) if os.path.isdir(run_dir) else 'no run directory')
+            try:
+                with open(os.path.join(run_dir, 'metadata.json'), encoding='utf-8') as f:
+                    metadata = json.load(f)
+            except (OSError, ValueError) as e:
+                metadata = {'error': str(e)}
+            parameters = {p.get('Key'): p for p in metadata.get('Parameters', [])}
+            check('and say who took them, and their parameters with units',
+                  metadata.get('User') == 'ana' and parameters.get('gas_pressure', {}).get('Value') == 0.35
+                  and parameters.get('gas_pressure', {}).get('Unit') == 'mbar' and bool(metadata.get('Stop Time')),
+                  json.dumps(metadata)[:400])
 
         if args.pages:
             status, body = call(base, '/', accept='text/html')
