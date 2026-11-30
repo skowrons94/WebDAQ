@@ -40,3 +40,4 @@ repository.
    details.md
    directory-structure.md
    server-architecture.md
+   hardware-plugins.md

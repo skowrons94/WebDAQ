@@ -200,6 +200,8 @@ On stop the run's charge is written into its metadata row from the same listener
 
 If the server is restarted mid-run, the module picks the integration back up at import rather than sitting there switched off.
 
+Which modules there are is answered by a registry, `app/hardware/current/registry.py`: the built-in ones as listed above, and a laboratory's own, found in `<installation directory>/plugins/current/` or installed as a package. `app/hardware/current/base.py` writes down the interface they share as a base class a plug-in derives from. [Adding your own hardware](hardware-plugins.md) is the guide.
+
 ---
 
 ## 12. Graphite: two endpoints, two directions
