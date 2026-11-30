@@ -34,8 +34,8 @@ jobs:
       - name: Install the SIS3316 backend (pure Python)
         run: pip install -e server/native/sis3316daq
       - name: Build the CAEN backend without the CAEN libraries (simulated boards only)
-        # Without it the tests that start a run are skipped, not failed.
-        if: runner.os == 'Linux'
+        # Standard C++17 and pybind11: gcc on Linux, MSVC on Windows. Without it
+        # the tests that start a run are skipped, not failed.
         run: pip install server/native/caendaq
       - name: Run the server tests
         working-directory: server
