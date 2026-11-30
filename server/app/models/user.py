@@ -56,3 +56,35 @@ class User(db.Model):
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'last_login': self.last_login.isoformat() if self.last_login else None,
         }
+
+
+class ApiToken(db.Model):
+    """
+    A credential for a script, a slow-control system or a cron job
+    (services/api_tokens.py): it acts as the account that made it, with a role
+    no higher than that account's, and can be taken away on its own.
+
+    Only a SHA-256 of the secret is kept. In the accounts database, with the
+    accounts: a token is good for every experiment its owner may open.
+    """
+    __bind_key__ = 'accounts'
+
+    id = db.Column(db.Integer, primary_key=True)
+    # The part of the token that is not secret: it finds the row, so that no
+    # request ever compares its secret against every token there is.
+    token_id = db.Column(db.String(16), unique=True, index=True, nullable=False)
+    secret_hash = db.Column(db.String(64), nullable=False)
+    # No foreign key: the owner is checked on every request anyway, by id AND
+    # by key — SQLite gives a new account the row number of a removed one, and
+    # that account must not inherit the tokens.
+    user_id = db.Column(db.Integer, index=True, nullable=False)
+    user_key = db.Column(db.String(32), nullable=False)
+    name = db.Column(db.String(64), nullable=False)
+    role = db.Column(db.String(16), nullable=False, default='viewer', server_default='viewer')
+    read_only = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+    created_at = db.Column(db.DateTime, default=datetime.now)
+    expires_at = db.Column(db.DateTime)          # None: never (asked for in so many words)
+    revoked_at = db.Column(db.DateTime)
+    revoked_by = db.Column(db.String(64))
+    last_used_at = db.Column(db.DateTime)
+    last_used_address = db.Column(db.String(64))

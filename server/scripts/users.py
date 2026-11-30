@@ -7,6 +7,10 @@
     python scripts/users.py deactivate <name>
     python scripts/users.py activate <name>
     python scripts/users.py remove <name>
+    python scripts/users.py token list [<name>]
+    python scripts/users.py token create <name> <token name> [--role viewer|operator]
+                                         [--days N | --never] [--read-only]
+    python scripts/users.py token revoke <name> <token name>
 
 For what the page cannot do for itself: the first administrator on a machine
 without a browser, and an administrator password nobody remembers (`passwd`).
@@ -15,6 +19,10 @@ login.
 
 Passwords are asked for, never taken from the command line (where they would
 end up in the shell history). For a script, pipe one in:  ... passwd ana < file
+
+`token` manages the API tokens scripts and other systems use instead of a
+password (doc/api.md). `token create` prints the token once; it cannot be shown
+again.
 
 Builds a bare Flask app with only the accounts database, so it is safe to run
 while the DAQ server is taking data: it does not open the digitizers or the
@@ -34,7 +42,7 @@ from flask import Flask                                  # noqa: E402
 
 from app import db                                       # noqa: E402
 from app.models.user import ROLES, User                  # noqa: E402
-from app.services import accounts                        # noqa: E402
+from app.services import accounts, api_tokens            # noqa: E402
 from app.utils import instance                           # noqa: E402
 
 
@@ -65,6 +73,48 @@ def _existing(name: str) -> User:
     return user
 
 
+def _token(args) -> None:
+    if args.token_command == 'list':
+        if args.name:
+            owner = _existing(args.name)
+            rows = [(t, owner) for t in api_tokens.tokens_of(owner)]
+        else:
+            rows = api_tokens.all_tokens()
+        if not rows:
+            print('No API tokens.')
+        for token, owner in rows:
+            ends = token.expires_at.strftime('%Y-%m-%d') if token.expires_at else 'never'
+            used = token.last_used_at.strftime('%Y-%m-%d %H:%M') if token.last_used_at else 'never'
+            if token.last_used_at and token.last_used_address:
+                used += f' from {token.last_used_address}'
+            state = api_tokens.state(token, owner)
+            what = token.role + (', read-only' if token.read_only else '')
+            print(f"{(owner.username if owner else '(removed)'):<20} {token.name:<28} {what:<20} "
+                  f"expires {ends:<10}  last used {used}"
+                  f"{'' if state == 'active' else f'  ({state}: opens nothing)'}")
+    elif args.token_command == 'create':
+        owner = _existing(args.name)
+        token, text = api_tokens.create(owner, args.token_name, role=args.role, expires_in_days=args.days,
+                                        never_expires=True if args.never else None,
+                                        read_only=args.read_only)
+        ends = f'until {token.expires_at:%Y-%m-%d}' if token.expires_at else 'with no end date'
+        # The explanation on stderr, the token alone on stdout: a script that
+        # makes one can capture it.
+        print(f'Token "{token.name}" of {owner.username} ({token.role}'
+              f"{', read-only' if token.read_only else ''}), good {ends}.\n"
+              f'It is shown this once and cannot be shown again:', file=sys.stderr)
+        print(text)
+    elif args.token_command == 'revoke':
+        owner = _existing(args.name)
+        wanted = ' '.join(args.token_name.split()).lower()
+        found = [t for t in api_tokens.tokens_of(owner) if t.name.lower() == wanted]
+        if not found:
+            raise accounts.AccountError(f'{owner.username} has no token called {args.token_name}.')
+        for token in found:
+            api_tokens.revoke(token, by='the users.py command')
+        print(f'Revoked the token "{found[0].name}" of {owner.username}: it no longer works.')
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog='users.py', description=__doc__.split('\n\n')[0])
     sub = parser.add_subparsers(dest='command', required=True)
@@ -79,6 +129,24 @@ def main(argv=None) -> int:
     role = sub.add_parser('role', help='change what an account may do')
     role.add_argument('name')
     role.add_argument('role', choices=ROLES)
+    token = sub.add_parser('token', help='API tokens for scripts: list, create, revoke')
+    token_sub = token.add_subparsers(dest='token_command', required=True)
+    token_list = token_sub.add_parser('list', help="show the tokens (everyone's, or one account's)")
+    token_list.add_argument('name', nargs='?')
+    token_create = token_sub.add_parser('create', help='make a token for an account; printed once')
+    token_create.add_argument('name', help='the account the token acts as')
+    token_create.add_argument('token_name', help='what will use it, e.g. "night-shift monitor"')
+    token_create.add_argument('--role', choices=api_tokens.TOKEN_ROLES, default='viewer',
+                              help='default viewer; never higher than the account itself')
+    ends = token_create.add_mutually_exclusive_group()
+    ends.add_argument('--days', type=int, default=None,
+                      help=f'how long it works (default {api_tokens.DEFAULT_DAYS})')
+    ends.add_argument('--never', action='store_true', help='it never expires')
+    token_create.add_argument('--read-only', action='store_true',
+                              help='it never changes anything, whatever its role')
+    token_revoke = token_sub.add_parser('revoke', help='take a token away, at once')
+    token_revoke.add_argument('name', help='the account it belongs to')
+    token_revoke.add_argument('token_name')
     args = parser.parse_args(argv)
 
     with _app().app_context():
@@ -114,6 +182,8 @@ def main(argv=None) -> int:
                 user = _existing(args.name)
                 accounts.delete(user)
                 print(f'Removed {user.username}.')
+            elif args.command == 'token':
+                _token(args)
         except accounts.AccountError as e:
             print(f'✗ {e}', file=sys.stderr)
             return 1

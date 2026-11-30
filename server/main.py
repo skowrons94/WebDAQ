@@ -5,12 +5,21 @@
 #
 #     python server/main.py --dir <working directory> [--test] [--port 5001]
 #
+# --dir pins the server to that experiment. Started with --open or
+# --default-dir instead (the launchers and the services do), it can be sent to
+# another experiment from Settings → Installation: it then stops cleanly and
+# starts again there. See experiment_choice.py and app/services/experiments.py.
+#
 # On its own it also serves the pages, once they are built (npm run
 # build:static in frontend/): one process, one port. See app/routes/ui.py.
 import os
 import signal
 import sys
 import logging
+
+
+_SET_FOR_THIS_DIRECTORY = []     # environment variables _standalone_options set
+_STARTED_IN = os.getcwd()        # before any --dir: what relative paths on the command line mean
 
 
 def _standalone_options(argv):
@@ -24,9 +33,17 @@ def _standalone_options(argv):
     parser = argparse.ArgumentParser(
         prog='main.py', description='The WebDAQ server. Without options it runs in the current '
                                     'directory, as the web interface launches it.')
-    parser.add_argument('--dir', metavar='DIRECTORY',
-                        help='the working directory of the experiment (created if missing); '
-                             'its run database is <DIRECTORY>/app.db and its log <DIRECTORY>/server.log')
+    where = parser.add_mutually_exclusive_group()
+    where.add_argument('--dir', metavar='DIRECTORY',
+                       help='the working directory of the experiment (created if missing); '
+                            'its run database is <DIRECTORY>/app.db and its log <DIRECTORY>/server.log. '
+                            'The server stays in it: the page cannot open another experiment')
+    where.add_argument('--open', metavar='DIRECTORY',
+                       help='start in this experiment and remember it as the one to open; '
+                            'another can be opened from Settings, Installation')
+    where.add_argument('--default-dir', metavar='DIRECTORY',
+                       help='start in the experiment last opened from the page (or with --open); '
+                            'in this one where there is none yet. For a service')
     parser.add_argument('--test', action='store_true',
                         help='simulated boards and current module: no hardware is opened')
     parser.add_argument('--port', type=int, help='port to listen on (default 5001)')
@@ -36,13 +53,30 @@ def _standalone_options(argv):
                         help='replace a server that is already running, even during a run')
     options = parser.parse_args(argv)
 
-    if options.dir:
-        directory = os.path.abspath(os.path.expanduser(options.dir))
+    # Which experiment: experiment_choice.py (standard library only — nothing
+    # of the application may be imported yet).
+    import experiment_choice
+    start = experiment_choice.starting_directory(pinned=options.dir, opened=options.open,
+                                                 default=options.default_dir)
+    options.start = start
+    # A run database named from outside does not follow the directory, so the
+    # experiment cannot be changed by changing directory.
+    options.database_from_outside = bool(os.environ.get('DATABASE_URL'))
+    if start:
+        directory = start['directory']
+        if start['fell_back']:
+            print(f"WARNING: the experiment that was open last, {start['fell_back']}, is not there "
+                  f"(a disk that is not mounted?). Starting in {directory} instead.", file=sys.stderr)
         for sub in ('conf', 'calib', 'data'):
             os.makedirs(os.path.join(directory, sub), exist_ok=True)
         os.chdir(directory)
-        os.environ.setdefault('DATABASE_URL', 'sqlite:///' + os.path.join(directory, 'app.db'))
-        os.environ.setdefault('WEBDAQ_LOG_FILE', os.path.join(directory, 'server.log'))
+        # What is set here is taken away again before the server restarts in
+        # another experiment (_restart_elsewhere): it belongs to this directory.
+        for name, value in (('DATABASE_URL', 'sqlite:///' + os.path.join(directory, 'app.db')),
+                            ('WEBDAQ_LOG_FILE', os.path.join(directory, 'server.log'))):
+            if not os.environ.get(name):
+                os.environ[name] = value
+                _SET_FOR_THIS_DIRECTORY.append(name)
     if options.test:
         os.environ['TEST_FLAG'] = 'True'
     if options.port:
@@ -309,8 +343,94 @@ def cleanup_on_shutdown(signum=None, frame=None):
         control_token.stop()
     except Exception as e:
         logger.debug(f"control token: {e}")
+    if _restart_after_cleanup is not None:
+        # Asked to open another experiment: everything above has closed this
+        # one; now become the server of the other (it does not return).
+        try:
+            _restart_after_cleanup()
+        except Exception as e:
+            logger.error(f"The server could not start itself again in the other experiment: {e}")
+            os._exit(1)      # a service manager starts it again, in the experiment chosen
     # Exit: 0 for a stop that was asked for, otherwise what went wrong.
     os._exit(_exit_code)
+
+
+# ---------------------------------------------------------------------------
+# Opening another experiment (Settings → Installation).
+#
+# Not done inside this process. Where the experiment is, is everywhere in it:
+# the run database's address is read when config.py is imported and the engine
+# bound to it; the route modules hold what they loaded from conf/ when they
+# were imported (the board list and its open digitizers, the current module's
+# controller, the histogram dashboard, the statistics and alert watchers, the
+# ELOG and Grafana clients); the log handler has the old server.log open; the
+# backup thread was given the old database's path. Re-pointing each of them
+# would be a second, rarely exercised way of starting the server, and anything
+# missed would write one experiment's data into another's records. So the
+# server does what an operator would: it stops cleanly and starts again in the
+# other directory — the one start-up path there is.
+# ---------------------------------------------------------------------------
+_restart_after_cleanup = None
+
+
+def _how_to_restart(options):
+    """
+    (function, None) where this server can restart itself in another
+    experiment, or (None, why not) — a word the page turns into a sentence
+    (app/services/experiments.py PINNED).
+    """
+    import experiment_choice
+    start = getattr(options, 'start', None)
+    if start is None:
+        # Started where it stands: by the web interface's launcher, which has
+        # its own way to choose the directory, or by hand.
+        return None, 'launcher' if _launcher_pid() else 'no_directory'
+    if start['how'] == 'dir':
+        return None, 'pinned'
+    if options.database_from_outside:
+        return None, 'database'
+
+    if os.environ.get(experiment_choice.SUPERVISED_ENV):
+        # Something restarts this server when it exits with the code that asks
+        # for it (standalone.py serve, the Windows task's supervisor).
+        def by_exiting():
+            os._exit(experiment_choice.RESTART_EXIT_CODE)
+        return by_exiting, None
+
+    if os.name != 'posix':
+        # Windows cannot replace a running process by another, and nothing is
+        # there to start a new one.
+        return None, 'unsupervised'
+
+    def by_replacing_itself():
+        # The same process number, so whatever started this server — systemd,
+        # a container, a terminal — is still looking at its server.
+        arguments = experiment_choice.restart_arguments(list(sys.orig_argv))
+        for name in _SET_FOR_THIS_DIRECTORY:
+            os.environ.pop(name, None)
+        # A relative path on the command line (the script, a directory) means
+        # what it meant when this server was started.
+        os.chdir(_STARTED_IN)
+        logging.shutdown()
+        # Nothing of this experiment may stay open in the next one: the
+        # listening socket, a library's handle on a digitizer.
+        try:
+            os.closerange(3, 4096)
+        except OSError:
+            pass
+        os.execv(sys.executable, arguments)
+    return by_replacing_itself, None
+
+
+def restart_in_chosen_experiment():
+    """Stop as Ctrl+C would, then start again in the experiment that
+    experiment_choice says is open. Called from a thread of its own."""
+    global _restart_after_cleanup
+    restart, _ = _how_to_restart(_options)
+    if restart is None:
+        raise RuntimeError('this server cannot restart itself')
+    _restart_after_cleanup = restart
+    cleanup_on_shutdown()
 
 
 # ---------------------------------------------------------------------------
@@ -453,6 +573,17 @@ if __name__ == '__main__':
     # on Windows that, and Ctrl+C, are the ways to stop it that close a run.
     from app.routes import ui as _ui
     _ui.shutdown = cleanup_on_shutdown
+
+    # And sent to another experiment (routes/experiments.py), where the way it
+    # was started allows that.
+    from app.services import experiments as _experiments
+    _restart, _why_not = _how_to_restart(_options)
+    _experiments.configure(restart=restart_in_chosen_experiment if _restart else None,
+                           pinned=_why_not)
+    try:
+        _experiments.remember_current()
+    except Exception as e:
+        logger.warning(f"The list of experiments could not be updated: {e}")
 
     # And by this computer without a session: a script, a service manager or
     # the Task Scheduler shows the token written here (`standalone.py stop`).

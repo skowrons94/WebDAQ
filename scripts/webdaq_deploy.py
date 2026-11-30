@@ -174,10 +174,24 @@ def stop(port: int = DEFAULT_PORT, timeout: float = 60.0) -> int:
 
 # ── What the service runs ────────────────────────────────────────────────────
 
-def server_arguments(directory: str, test: bool = False, port=None) -> list:
-    """The arguments after the interpreter: the server, in UTF-8 mode, in one
-    working directory. What `standalone.py serve` runs."""
-    arguments = ['-X', 'utf8', os.path.join(SERVER, 'main.py'), '--dir', directory]
+# What a server that was asked to open another experiment exits with, and the
+# variable that tells it something is here to start it again. Written a second
+# time in server/experiment_choice.py; a test keeps the two in step.
+RESTART_EXIT_CODE = 75
+SUPERVISED_ENV = 'WEBDAQ_SUPERVISED'
+
+
+def server_arguments(directory: str, test: bool = False, port=None, how: str = 'default') -> list:
+    """
+    The arguments after the interpreter: the server, in UTF-8 mode.
+
+    how 'default'  what a service runs: the experiment last opened from the
+                   page, and `directory` where none was (--default-dir)
+        'open'     what a launcher runs first: `directory`, remembered (--open)
+        'pin'      `directory` and no other, whatever the page says (--dir)
+    """
+    option = {'default': '--default-dir', 'open': '--open', 'pin': '--dir'}[how]
+    arguments = ['-X', 'utf8', os.path.join(SERVER, 'main.py'), option, directory]
     if test:
         arguments.append('--test')
     if port:
@@ -355,8 +369,24 @@ def _need_administrator() -> bool:
     return False
 
 
+def remember_experiment(directory: str) -> bool:
+    """Make `directory` the experiment the server opens next (the person
+    installing a service or starting the server named it). False when the
+    installation directory could not be written."""
+    try:
+        if SERVER not in sys.path:
+            sys.path.insert(0, SERVER)
+        import experiment_choice          # standard library only, like this file
+        experiment_choice.choose(directory)
+        return True
+    except Exception as e:
+        say('!', f'The choice of experiment could not be written down ({e}): the server starts in '
+                 f'the experiment that was open last, if there was one.')
+        return False
+
+
 def supervise(python: str, arguments: list, first_wait: float = 5.0, longest_wait: float = 60.0,
-              sleep=time.sleep) -> int:
+              sleep=time.sleep, after_restart=None) -> int:
     """
     Keep the server running: start it, and start it again when it ends badly.
 
@@ -369,16 +399,29 @@ def supervise(python: str, arguments: list, first_wait: float = 5.0, longest_wai
     page, Ctrl+C — and stays stopped. Anything else is a crash or a kill: it
     is started again after a pause that grows while it keeps failing straight
     away, so a server that cannot start does not spin.
+
+    A server that exits with RESTART_EXIT_CODE was asked from the page to open
+    another experiment: it is started again at once (it reads which one from
+    the installation directory). `after_restart`, where given, are the
+    arguments for every start after such an exit.
     """
     wait = first_wait
+    environment = dict(os.environ, **{SUPERVISED_ENV: '1'})
     while True:
         started = time.monotonic()
         try:
-            code = subprocess.call([python] + list(arguments))
+            code = subprocess.call([python] + list(arguments), env=environment)
         except KeyboardInterrupt:
             return 0
         if code == 0:
             return 0
+        if code == RESTART_EXIT_CODE:
+            print(f'{time.strftime("%Y-%m-%d %H:%M:%S")} the DAQ server is opening another experiment',
+                  flush=True)
+            if after_restart is not None:
+                arguments = after_restart
+            wait = first_wait
+            continue
         if time.monotonic() - started > 120:
             wait = first_wait                # it ran for a while: not a start that keeps failing
         print(f'{time.strftime("%Y-%m-%d %H:%M:%S")} the DAQ server ended with code {code}; '
@@ -387,13 +430,16 @@ def supervise(python: str, arguments: list, first_wait: float = 5.0, longest_wai
         wait = min(wait * 2, longest_wait)
 
 
-def _windows_install(python, directory, test, port, user, name) -> int:
+def _windows_install(python, directory, test, port, user, name, pin=False) -> int:
     if not _need_administrator():
         return 1
     # Not the server itself but its supervisor (see supervise), which restarts
     # it after a crash. The server's own arguments follow, so the port can
     # still be read back from the task's definition.
-    arguments = [os.path.abspath(__file__), 'supervise'] + server_arguments(directory, test, port)
+    arguments = [os.path.abspath(__file__), 'supervise'] + server_arguments(directory, test, port,
+                                                                              'pin' if pin else 'default')
+    if not pin:
+        remember_experiment(directory)
     fd, xml_file = tempfile.mkstemp(prefix='webdaq-task.', suffix='.xml')
     try:
         # UTF-16 with its byte-order mark: what the declaration says and what
@@ -575,7 +621,7 @@ def _by_hand(text: str, path: str, commands: list, why: str) -> int:
     return 1
 
 
-def _linux_install(python, directory, test, port, user, name, print_only=False) -> int:
+def _linux_install(python, directory, test, port, user, name, print_only=False, pin=False) -> int:
     system = _is_root()
     me = os.environ.get('USER') or ''
     if not system and user and user != me:
@@ -594,7 +640,7 @@ def _linux_install(python, directory, test, port, user, name, print_only=False) 
     except OSError as e:
         say('x', f'scripts/webdaq.service could not be read: {e}')
         return 1
-    arguments = server_arguments(directory, test, port)
+    arguments = server_arguments(directory, test, port, 'pin' if pin else 'default')
     text = unit_text(template, python, arguments, user if system else None, _kept_environment())
     path = unit_path(system, name)
     commands = systemctl('install', system, name)
@@ -612,6 +658,10 @@ def _linux_install(python, directory, test, port, user, name, print_only=False) 
             f.write(text)
     except OSError as e:
         return _by_hand(text, path, commands, f'{path} could not be written: {e}')
+    if not pin:
+        # The directory named here is where it starts, until another
+        # experiment is opened from the page.
+        remember_experiment(directory)
     for command in commands:
         ok, output = _run(command, show=False)
         if not ok:
@@ -706,7 +756,8 @@ NOT_ON_MACOS = ('Starting WebDAQ with the computer is not supported on macOS yet
 
 
 def service(action: str, python: str, directory=None, test=False, port=None, user=None,
-            name: str = SERVICE_NAME, timeout: float = 60.0, print_only: bool = False) -> int:
+            name: str = SERVICE_NAME, timeout: float = 60.0, print_only: bool = False,
+            pin: bool = False) -> int:
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,40}', name or ''):
         say('x', 'The name of the service is 1 to 40 letters, digits, - or _.')
         return 2
@@ -719,8 +770,8 @@ def service(action: str, python: str, directory=None, test=False, port=None, use
             return 2
         directory = os.path.abspath(os.path.expanduser(directory))
         if WINDOWS:
-            return _windows_install(python, directory, test, port, user, name)
-        return _linux_install(python, directory, test, port, user, name, print_only)
+            return _windows_install(python, directory, test, port, user, name, pin)
+        return _linux_install(python, directory, test, port, user, name, print_only, pin)
     if WINDOWS:
         if action == 'start':
             return _windows_start(name)

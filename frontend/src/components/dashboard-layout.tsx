@@ -46,6 +46,7 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import useAuthStore from '@/store/auth-store'
 import { useAccount } from '@/hooks/use-account'
+import { headerExperiment } from '@/lib/experiments'
 import { useSite } from '@/store/site-store'
 import { useRouter } from 'next/navigation'
 import { ModeToggle } from '@/components/ui/mode-toggle'
@@ -70,6 +71,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
     const clearToken = useAuthStore((state) => state.clearToken)
     const defaultPassword = useAuthStore((state) => state.defaultPassword)
     const account = useAccount()
+    const experimentName = headerExperiment(account.experiment)
     const site = useSite()
     const router = useRouter()
     const setDashboardTab = useDashboardTabStore((state) => state.setTab)
@@ -195,6 +197,19 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                     <MoonStarIcon className="h-7 w-7 text-primary" aria-hidden="true" />
                     <span className="hidden sm:inline">{site.name}</span>
                 </Link>
+                {/* Which experiment this is: always shown, at every width —
+                    one server can be sent from one experiment to another
+                    (Settings → Experiments), and a run must not be started
+                    in the wrong one. */}
+                {experimentName && (
+                    <span
+                        className="min-w-0 max-w-[40vw] shrink truncate border-l pl-2 text-sm text-muted-foreground sm:pl-3 lg:max-w-[16rem]"
+                        title={`Experiment: ${experimentName}`}
+                    >
+                        <span className="sr-only">Experiment: </span>
+                        {experimentName}
+                    </span>
+                )}
                 <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
                     <Button
                         variant="outline"

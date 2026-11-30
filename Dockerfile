@@ -50,14 +50,19 @@ COPY --from=pages /src/frontend/out/ /opt/webdaq/pages/
 # Not root: the server needs to write only its working directory, its
 # installation directory and its pid file.
 RUN useradd --create-home --uid 1000 webdaq \
- && mkdir -p /experiment /var/lib/webdaq /opt/webdaq/server/cache \
- && chown -R webdaq:webdaq /experiment /var/lib/webdaq /opt/webdaq/server/cache
+ && mkdir -p /experiment /experiments /var/lib/webdaq /opt/webdaq/server/cache \
+ && chown -R webdaq:webdaq /experiment /experiments /var/lib/webdaq /opt/webdaq/server/cache
 USER webdaq
-VOLUME ["/var/lib/webdaq", "/experiment"]
+# /experiments: where "New experiment" on the page makes further ones.
+ENV WEBDAQ_EXPERIMENTS_DIR=/experiments
+VOLUME ["/var/lib/webdaq", "/experiment", "/experiments"]
 EXPOSE 5001
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/experiment/run_active' % (os.environ.get('WEBDAQ_PORT') or 5001), timeout=4)"
 
 # Options of server/main.py follow the image name: --test, --port …
-ENTRYPOINT ["python", "/opt/webdaq/server/main.py", "--dir", "/experiment"]
+# --default-dir: /experiment until another experiment is opened from the page
+# (Settings, Installation). Others must be on a volume too, or they are lost
+# with the container: mount one and make it the folder for new experiments.
+ENTRYPOINT ["python", "/opt/webdaq/server/main.py", "--default-dir", "/experiment"]

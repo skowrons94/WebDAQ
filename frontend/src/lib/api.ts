@@ -4,6 +4,8 @@ import { toast } from '@/components/ui/use-toast';
 import type {
     LogEntry, LogbookSettings, LogbookType, TimelinePage,
 } from '@/lib/logbook';
+import type { ApiToken, TokenLimits } from '@/lib/api-tokens';
+import type { CurrentExperiment, Experiment, ExperimentList } from '@/lib/experiments';
 
 // The address of the DAQ server, as built in (NEXT_PUBLIC_API_URL). Built as
 // localhost, it only means "the machine this page comes from": a phone or a
@@ -142,6 +144,25 @@ export const updateAccount = (id: number, change: { role?: Role; active?: boolea
 
 export const deleteAccount = (id: number) =>
     api.delete(`/users/${id}`);
+
+// ── API tokens ───────────────────────────────────────────────────────────────
+// What a script sends instead of a password (doc/api.md; lib/api-tokens.ts).
+export const listMyTokens = () =>
+    api.get('/me/tokens').then(res => res.data as { tokens: ApiToken[] } & TokenLimits);
+
+/** The answer carries the token itself, once: the server keeps only its hash. */
+export const createMyToken = (body: Record<string, unknown>) =>
+    api.post('/me/tokens', body).then(res => res.data as { token: string; details: ApiToken });
+
+export const revokeMyToken = (id: number) =>
+    api.delete(`/me/tokens/${id}`);
+
+/** Everyone's tokens (administrators of the installation). */
+export const listAllTokens = () =>
+    api.get('/tokens').then(res => res.data as { tokens: ApiToken[] });
+
+export const revokeAnyToken = (id: number) =>
+    api.delete(`/tokens/${id}`);
 
 // ── Access to this experiment ────────────────────────────────────────────────
 // Accounts are the installation's; an experiment can be kept to its members,
@@ -337,6 +358,33 @@ export const saveExperimentTemplate = () =>
 
 export const clearExperimentTemplate = () =>
     api.delete('/site/template').then(res => res.data as { template: string[] });
+
+// ── Experiments ──────────────────────────────────────────────────────────────
+// The experiments this installation knows, and opening another one
+// (server/app/services/experiments.py; Settings → Experiments, administrators).
+
+export const listExperiments = () =>
+    api.get('/experiments').then(res => res.data as ExperimentList);
+
+/** Which experiment the server runs: also asked while waiting for it to come back in another. */
+export const getCurrentExperiment = () =>
+    api.get('/experiments/current', { timeout: 4000 }).then(res => res.data as CurrentExperiment);
+
+export const createExperiment = (name: string) =>
+    api.post('/experiments', { name }).then(res => res.data.experiment as Experiment);
+
+export const addExistingExperiment = (directory: string) =>
+    api.post('/experiments/existing', { directory }).then(res => res.data.experiment as Experiment);
+
+export const setExperimentsBase = (directory: string) =>
+    api.put('/experiments/base', { directory }).then(res => res.data.base as string);
+
+export const setExperimentArchived = (id: string, archived: boolean) =>
+    api.patch(`/experiments/${id}`, { archived }).then(res => res.data.experiment as Experiment);
+
+/** The server answers, then stops and starts again in that experiment. */
+export const openExperiment = (id: string) =>
+    api.post(`/experiments/${id}/open`).then(res => res.data as { restarting: boolean; experiment: Experiment });
 
 // ── Backups ──────────────────────────────────────────────────────────────────
 // Archives of the experiment's records — the run database, conf/, calib/ and

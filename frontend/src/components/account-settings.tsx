@@ -18,6 +18,7 @@ import {
 import { useToast } from '@/components/ui/use-toast'
 import { useAccount } from '@/hooks/use-account'
 import useAuthStore from '@/store/auth-store'
+import { AllApiTokens, MyApiTokens } from '@/components/api-token-settings'
 import {
   changeOwnPassword, createAccount, deleteAccount, listAccounts, updateAccount,
   type Account, type Role,
@@ -107,6 +108,7 @@ export function MyAccountSettings() {
   }
 
   return (
+    <>
     <Card>
       <CardContent className="space-y-6 pt-6">
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -139,6 +141,8 @@ export function MyAccountSettings() {
         </form>
       </CardContent>
     </Card>
+    <MyApiTokens />
+    </>
   )
 }
 
@@ -328,6 +332,8 @@ export function UsersSettings() {
           </form>
         </CardContent>
       </Card>
+
+      <AllApiTokens />
 
       <Dialog open={!!resetting} onOpenChange={(open) => { if (!open) setResetting(null) }}>
         <DialogContent>

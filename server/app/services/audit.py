@@ -59,9 +59,10 @@ MAX_TEXT = 200
 MAX_ITEMS = 20
 MAX_DEPTH = 6
 MAX_DETAIL_BYTES = 4000
+MAX_NAME_SHOWN = 64
 
 # Blueprints whose requests are about the installation, not this experiment.
-INSTALLATION_BLUEPRINTS = frozenset({'auth', 'site', 'backup', 'updates'})
+INSTALLATION_BLUEPRINTS = frozenset({'auth', 'site', 'backup', 'updates', 'experiments'})
 
 _READ_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 
@@ -326,11 +327,15 @@ def record(action: str, summary: str, *, user: Optional[str] = None, role: Optio
            address: str = '', method: str = '', path: str = '', status: Optional[int] = None,
            run: Optional[int] = None, details: Optional[Dict[str, Any]] = None,
            message: str = '', kind: str = '', scope: str = 'experiment',
-           at: Optional[float] = None, cleaned: bool = False) -> Optional[Dict[str, Any]]:
+           at: Optional[float] = None, cleaned: bool = False,
+           via: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """
     Write one entry. `scope` is 'experiment', 'installation' or 'both'.
     Returns the entry, or None when it could not be made. Never raises.
     `cleaned`: the details have been through `sanitise` already.
+    `via`: the name of the API token the request was made with ("ana via token
+    night-shift monitor"); the entry's `user` stays the account, so that a
+    search for what ana did finds what her scripts did too.
     """
     try:
         ts, iso = _now(at)
@@ -352,6 +357,8 @@ def record(action: str, summary: str, *, user: Optional[str] = None, role: Optio
         }
         if message:
             entry['message'] = _clean_text(str(message))
+        if via:
+            entry['via'] = f'token {str(via)[:MAX_NAME_SHOWN]}'
         if scope in ('experiment', 'both'):
             experiment_log.append(entry)
         if scope in ('installation', 'both'):
@@ -371,7 +378,7 @@ def record_server_event(action: str, summary: str, **details) -> None:
 # ── What an entry is about ───────────────────────────────────────────────────
 # A coarse grouping for the page's "kind of action" filter.
 _KIND_BY_BLUEPRINT = {
-    'auth': 'accounts', 'site': 'installation', 'backup': 'backup',
+    'auth': 'accounts', 'site': 'installation', 'experiments': 'installation', 'backup': 'backup',
     'digitizer': 'boards', 'sis3316': 'boards', 'current': 'current',
     'calib': 'calibration', 'histograms': 'histograms', 'coincidences': 'histograms',
     'stats': 'settings', 'elog': 'settings', 'grafana': 'settings',
@@ -498,6 +505,15 @@ def _resolve_entry(a):
     if a.has('subject'):
         text += f" \"{a.get('subject')}\""
     return text + (' as done' if done is not False else '')
+
+
+def _update_experiment(a):
+    which = a.get('experiment', a.get('experiment_id'))
+    if isinstance(a.body.get('archived'), bool):
+        return f"{'Archived' if a.body['archived'] else 'Took out of the archive'} the experiment {which}"
+    if 'name' in a.body:
+        return f"Renamed the experiment {which} to {a.get('name')}"
+    return f'Changed the experiment {which} on the list'
 
 
 def _server_control(a):
@@ -627,9 +643,20 @@ SENTENCES: Dict[str, Any] = {
     'auth.create_user': 'Created the account {username} ({role})',
     'auth.update_user': _update_user,
     'auth.delete_user': lambda a: f"Removed the account {a.get('target', '#' + a.get('user_id'))}",
+    'auth.create_token': lambda a: (f"Made the API token {a.get('name')} ({a.get('role', 'viewer')}"
+                                    f"{', read-only' if a.body.get('read_only') is True else ''})"),
+    'auth.revoke_token': lambda a: f"Revoked their API token {a.get('api_token', '#' + a.get('token_row_id'))}",
+    'auth.revoke_any_token': lambda a: (f"Revoked the API token {a.get('api_token', '#' + a.get('token_row_id'))}"
+                                        f" of {a.get('target', 'an account that is gone')}"),
     'site.set_settings': "Changed the installation's settings",
     'updates.check_updates': 'Asked whether a newer version of WebDAQ exists',
     'access.set_access': 'Changed who may open this experiment',
+    'experiments.create_experiment': 'Made the new experiment {name}',
+    'experiments.add_experiment': 'Put the folder {directory} on the list of experiments',
+    'experiments.set_base': 'Set the folder for new experiments to {directory}',
+    'experiments.update_experiment': lambda a: _update_experiment(a),
+    'experiments.open_experiment': lambda a: (f"Opened the experiment {a.get('experiment', a.get('experiment_id'))}"
+                                              f"{': the DAQ server restarts in it' if a.ok else ''}"),
     'site.save_template': 'Saved this experiment as the template for new ones',
     'site.clear_template': 'Removed the template for new experiments',
     # The server
@@ -800,6 +827,22 @@ def _note_before():
                 user = db.session.get(User, user_id)
                 if user is not None:
                     g.audit_target = user.username
+        elif endpoint in ('experiments.update_experiment', 'experiments.open_experiment'):
+            from . import experiments
+            import experiment_choice
+            wanted = (request.view_args or {}).get('experiment_id')
+            for entry in experiment_choice.read()['experiments']:
+                if experiments.ident(entry['directory']) == wanted:
+                    g.audit_experiment = entry['name']
+                    break
+        elif endpoint in ('auth.revoke_token', 'auth.revoke_any_token'):
+            from . import api_tokens
+            token = api_tokens.get((request.view_args or {}).get('token_row_id'))
+            if token is not None:
+                g.audit_api_token = token.name
+                owner = api_tokens.owner_of(token)
+                if owner is not None and endpoint == 'auth.revoke_any_token':
+                    g.audit_target = owner.username
     except Exception as e:
         logger.debug(f'audit, before the request: {e}')
     return None
@@ -910,6 +953,16 @@ def _record_request(response):
     if target:
         extra['target'] = target
         details['account'] = target
+    experiment = getattr(g, 'audit_experiment', None)
+    if experiment:
+        extra['experiment'] = experiment
+        details['experiment'] = experiment
+    revoked = getattr(g, 'audit_api_token', None)
+    if revoked:
+        # Under a name the cleaning does not take for a secret: it is the
+        # token's label, not the token.
+        extra['api_token'] = revoked
+        details['revoked'] = revoked
 
     user = account.username if account is not None else None
     # What they were in this experiment (its access list may give another role
@@ -921,6 +974,15 @@ def _record_request(response):
         user = answer.get('username') if isinstance(answer.get('username'), str) else None
         role = answer.get('role') if isinstance(answer.get('role'), str) else None
 
+    # A request made with an API token is its owner's, and says which token.
+    via = None
+    try:
+        from ..utils.jwt_utils import current_token
+        token = current_token()
+        via = token.name if token is not None else None
+    except Exception:
+        via = None
+
     message = ''
     if status >= 400:
         said = answer.get('message') or answer.get('error') or answer.get('msg')
@@ -930,7 +992,7 @@ def _record_request(response):
     blueprint = endpoint.split('.', 1)[0]
     record(endpoint, without(sentence(endpoint, status, args, clean_body, extra), removed),
            user=user, role=role, address=address, method=request.method, path=path,
-           status=status, run=run, details=details, message=message, cleaned=True,
+           status=status, run=run, details=details, message=message, cleaned=True, via=via,
            scope='installation' if blueprint in INSTALLATION_BLUEPRINTS else 'experiment')
 
 
@@ -1094,12 +1156,19 @@ CSV_COLUMNS = ('time', 'user', 'role', 'address', 'kind', 'action', 'summary', '
                'message', 'run', 'method', 'path', 'details')
 
 
+def who(entry: Dict[str, Any]) -> Optional[str]:
+    """The account, and the API token it acted through where it did:
+    "ana via token night-shift monitor"."""
+    user, via = entry.get('user'), entry.get('via')
+    return f'{user} via {via}' if user and via else user
+
+
 def csv_rows(entries) -> Iterator[List[str]]:
     """Rows for a spreadsheet, header first."""
     yield list(CSV_COLUMNS)
     for e in entries:
         details = e.get('details')
-        row = [e.get('at'), e.get('user'), e.get('role'), e.get('address'), e.get('kind'),
+        row = [e.get('at'), who(e), e.get('role'), e.get('address'), e.get('kind'),
                e.get('action'), e.get('summary'), e.get('status'), e.get('message'),
                e.get('run'), e.get('method'), e.get('path'),
                json.dumps(details, ensure_ascii=False, default=str) if details else '']

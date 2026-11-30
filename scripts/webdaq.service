@@ -15,6 +15,11 @@
 #
 # Stopping the service stops a run in progress, as stopping the server always
 # does: the run is closed properly first.
+#
+# --default-dir: the server starts in the experiment last opened from the page
+# (Settings, Installation), and in this directory where none was. It restarts
+# itself there as the same process, so systemd sees one service throughout.
+# Write --dir instead to keep it to one experiment.
 [Unit]
 Description=WebDAQ data acquisition server
 After=network-online.target
@@ -23,7 +28,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=daq
-ExecStart=/opt/conda/envs/luna/bin/python /opt/WebDAQ/server/main.py --dir /data/experiments/current
+ExecStart=/opt/conda/envs/luna/bin/python /opt/WebDAQ/server/main.py --default-dir /data/experiments/current
 # A clean stop closes the run and releases the digitizers; give it time.
 KillSignal=SIGTERM
 TimeoutStopSec=30

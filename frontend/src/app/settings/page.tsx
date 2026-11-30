@@ -17,6 +17,7 @@ import { LogbookTypesSettings } from '@/components/logbook/types-settings';
 import { ExperimentInfoSettings } from '@/components/experiment-info-settings';
 import { InstallationSettings } from '@/components/installation-settings';
 import { BackupSettings } from '@/components/backup-settings';
+import { ExperimentsSettings } from '@/components/experiments-settings';
 import { AccessSettings } from '@/components/access-settings';
 import { useSite, type SiteModule } from '@/store/site-store';
 import { useAccount } from '@/hooks/use-account';
@@ -49,12 +50,15 @@ const ALL_SECTIONS: { id: string; group: string; label: string; description: str
     { id: 'appearance', group: 'Interface', label: 'Appearance',
       description: 'Theme, and which views the dashboard offers', Component: VisualizationSettings },
     { id: 'account', group: 'Accounts', label: 'My account',
-      description: 'Who is logged in here, and their password', Component: MyAccountSettings },
+      description: 'Who is logged in here, their password, and their API tokens for scripts', Component: MyAccountSettings },
     { id: 'users', group: 'Accounts', label: 'Users',
       description: 'Who can log in, and what each of them may do', Component: UsersSettings, adminOnly: true },
     { id: 'installation', group: 'Installation', label: 'Name, modules and template',
       description: 'The name, the modules this laboratory uses, and what a new experiment starts with',
       Component: InstallationSettings, adminOnly: true },
+    { id: 'experiments', group: 'Installation', label: 'Experiments',
+      description: 'The experiments on this computer: make a new one, open another, archive',
+      Component: ExperimentsSettings, adminOnly: true },
     { id: 'backups', group: 'Installation', label: 'Backups',
       description: 'Copies of the run database, the settings and the run records, and how to restore one',
       Component: BackupSettings, adminOnly: true },

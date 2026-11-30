@@ -31,6 +31,8 @@ export type AuditEntry = {
   details: Record<string, unknown>
   /** What the server said when it refused. */
   message?: string
+  /** Set when the request came with an API token: "token night-shift monitor". */
+  via?: string
 }
 
 export type AuditPage = {
@@ -154,8 +156,9 @@ export function outcomeLabel(entry: Pick<AuditEntry, 'status'>): string | null {
 }
 
 /** Who to show: the account, or what an entry without one was. */
-export function whoLabel(entry: Pick<AuditEntry, 'user' | 'action'>): string {
-  if (entry.user) return entry.user
+export function whoLabel(entry: Pick<AuditEntry, 'user' | 'action' | 'via'>): string {
+  // A script's request is its account's, and says which token it used.
+  if (entry.user) return entry.via ? `${entry.user} via ${entry.via}` : entry.user
   return entry.action.startsWith('server.') ? 'the server' : 'nobody logged in'
 }
 

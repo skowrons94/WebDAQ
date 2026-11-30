@@ -357,6 +357,9 @@ def set_password(user: User, password, commit=True) -> None:
 @_one_at_a_time
 def delete(user: User) -> None:
     _refuse_losing_the_last_admin(user, 'removing this account')
+    # Its API tokens go with it (services/api_tokens.py).
+    from . import api_tokens
+    api_tokens.forget_tokens_of(user)
     db.session.delete(user)
     db.session.commit()
 
