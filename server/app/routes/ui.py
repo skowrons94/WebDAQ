@@ -74,6 +74,14 @@ def _session_account():
     return user
 
 
+def _operates(user) -> bool:
+    """Whether this account is an operator of THIS experiment: its role here,
+    which is not always its role in the installation, and is none at all for
+    someone who is not a member (services/experiment_access.py)."""
+    from ..services import experiment_access
+    return user is not None and experiment_access.has_role_in_experiment(user, 'operator')
+
+
 # ── What the pages ask the web server ────────────────────────────────────────
 
 def _test_mode() -> bool:
@@ -105,7 +113,7 @@ def server_status():
             'standalone': True}
     if request.args.get('logs') == '1':
         user = _session_account()
-        if user is None or not user.has_role('operator'):
+        if not _operates(user):
             return jsonify({'success': False,
                             'error': 'Log in first: this needs a valid WebDAQ session.'}), 401
         content, size = _log_tail()
@@ -153,10 +161,11 @@ def server_control():
         return jsonify({'success': True}), 200
     if action == 'stop':
         # Either this computer, showing the token the server wrote for it
-        # (`standalone.py stop`, a service being stopped), or an operator.
+        # (`standalone.py stop`, a service being stopped), or someone who
+        # operates this experiment.
         local = _stop_from_this_computer()
         user = None if local else _session_account()
-        if not local and (user is None or not user.has_role('operator')):
+        if not local and not _operates(user):
             return jsonify({'success': False,
                             'error': 'Log in first: this needs a valid WebDAQ session.'}), 401
         if shutdown is None:
@@ -212,7 +221,7 @@ def write_cache():
     user = _session_account()
     if user is None:
         return jsonify({'success': False, 'error': 'Log in first.'}), 401
-    if not user.has_role('operator'):
+    if not _operates(user):
         return jsonify({'success': False, 'error': 'This account can look but not change anything.',
                         'code': 'read_only'}), 403
     body = request.get_json(silent=True)

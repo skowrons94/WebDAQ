@@ -8,8 +8,8 @@ from app import db
 from app.models.user import ROLES, User
 from ..services import accounts
 from ..services.accounts import AccountError, login_throttle
-from ..utils.jwt_utils import (admin_required, current_account, generate_token,
-                               jwt_required_custom)
+from ..utils.jwt_utils import (installation_admin_required, current_account, generate_token,
+                               has_experiment_role, jwt_required_custom)
 
 bp = Blueprint('auth', __name__)
 
@@ -112,7 +112,9 @@ def protected():
     if wanted:
         if wanted not in ROLES:
             return jsonify({'message': f'Unknown role {wanted!r}'}), 400
-        if not current_account().has_role(wanted):
+        # The role in this experiment: the launcher starts and stops the server
+        # of the experiment it is running, not the installation.
+        if not has_experiment_role(wanted):
             return jsonify({'message': f'This needs the {wanted} role', 'code': 'role'}), 403
     return jsonify({'message': 'This is a protected route'}), 200
 
@@ -120,11 +122,28 @@ def protected():
 @bp.route('/me', methods=['GET'])
 @jwt_required_custom
 def me():
-    """The signed-in account's name and role. The name is shown, for example,
-    as the placeholder of the quick note's "Your name": the account is often
-    shared by the shift."""
+    """
+    The signed-in account's name, and what it is here.
+
+    `role` is the role in this experiment — what the pages decide by — and is
+    null for an account that may not open it (`member` false): the page then
+    explains, with the experiment's name and whom to ask. `installation_role`
+    is the account's own. The name is shown, for example, as the placeholder of
+    the quick note's "Your name": the account is often shared by the shift.
+    """
+    from ..services import experiment_access
+    from ..utils.jwt_utils import experiment_role, is_installation_admin
     user = current_account()
-    return jsonify({'id': user.id, 'username': user.username, 'role': user.role}), 200
+    role = experiment_role()
+    body = {'id': user.id, 'username': user.username, 'role': role,
+            'installation_role': user.role, 'installation_admin': is_installation_admin(),
+            'member': role is not None, 'experiment_admin': role == 'admin',
+            'experiment': experiment_access.experiment_name()}
+    if role is None:
+        access = experiment_access.load()
+        body['ask'] = experiment_access.experiment_admins(access)
+        body['message'] = experiment_access.not_member_message(access)
+    return jsonify(body), 200
 
 
 @bp.route('/me/password', methods=['POST'])
@@ -145,7 +164,7 @@ def change_password():
 
 @bp.route('/users', methods=['GET'])
 @jwt_required_custom
-@admin_required
+@installation_admin_required
 def list_users():
     users = User.query.order_by(User.username.collate('NOCASE')).all()
     return jsonify({'users': [u.to_dict() for u in users], 'roles': list(ROLES),
@@ -154,7 +173,7 @@ def list_users():
 
 @bp.route('/users', methods=['POST'])
 @jwt_required_custom
-@admin_required
+@installation_admin_required
 def create_user():
     data = _body()
     user = accounts.create(data.get('username'), data.get('password'),
@@ -172,7 +191,7 @@ def _user_or_404(user_id):
 
 @bp.route('/users/<int:user_id>', methods=['PATCH'])
 @jwt_required_custom
-@admin_required
+@installation_admin_required
 def update_user(user_id):
     """Change a role, (de)activate, or set a new password for someone who lost theirs."""
     data = _body()
@@ -190,7 +209,7 @@ def update_user(user_id):
 
 @bp.route('/users/<int:user_id>', methods=['DELETE'])
 @jwt_required_custom
-@admin_required
+@installation_admin_required
 def delete_user(user_id):
     """Remove an account. The runs it started keep its name."""
     user = _user_or_404(user_id)

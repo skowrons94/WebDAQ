@@ -3,7 +3,7 @@
 from flask import Blueprint, jsonify, request
 
 from ..services import site
-from ..utils.jwt_utils import admin_required, jwt_required_custom
+from ..utils.jwt_utils import installation_admin_required, jwt_required_custom
 
 bp = Blueprint('site', __name__)
 
@@ -22,14 +22,14 @@ def get_site():
 
 @bp.route('/site/settings', methods=['GET'])
 @jwt_required_custom
-@admin_required
+@installation_admin_required
 def get_settings():
     return jsonify(site.describe()), 200
 
 
 @bp.route('/site/settings', methods=['PUT'])
 @jwt_required_custom
-@admin_required
+@installation_admin_required
 def set_settings():
     site.save(request.get_json(silent=True))
     return jsonify(site.describe()), 200
@@ -37,7 +37,7 @@ def set_settings():
 
 @bp.route('/site/template', methods=['POST'])
 @jwt_required_custom
-@admin_required
+@installation_admin_required
 def save_template():
     """Make the running experiment's settings what a new experiment starts with."""
     files = site.save_template()
@@ -46,7 +46,7 @@ def save_template():
 
 @bp.route('/site/template', methods=['DELETE'])
 @jwt_required_custom
-@admin_required
+@installation_admin_required
 def clear_template():
     site.clear_template()
     return jsonify({'template': []}), 200

@@ -3,14 +3,14 @@
 from flask import Blueprint, jsonify
 
 from ..services import updates
-from ..utils.jwt_utils import admin_required, jwt_required_custom
+from ..utils.jwt_utils import installation_admin_required, jwt_required_custom
 
 bp = Blueprint('updates', __name__)
 
 
 @bp.route('/site/updates', methods=['GET'])
 @jwt_required_custom
-@admin_required
+@installation_admin_required
 def get_updates():
     """What is known: asks nobody."""
     return jsonify(updates.status()), 200
@@ -18,7 +18,7 @@ def get_updates():
 
 @bp.route('/site/updates/check', methods=['POST'])
 @jwt_required_custom
-@admin_required
+@installation_admin_required
 def check_updates():
     """Ask GitHub now. Refused while the check is switched off: an installation
     that said it contacts nobody does not, whoever presses the button."""

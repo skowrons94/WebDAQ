@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import useAuthStore from '@/store/auth-store'
+import { NotMemberGate } from '@/components/not-member'
 
 // One QueryClient for the whole app (each page used to create its own).
 const queryClient = new QueryClient()
@@ -44,5 +45,11 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   if (!isClient || !hydrated || !token) return null
 
-  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  // NotMemberGate: an account that may not open this experiment gets one
+  // screen that says so, instead of pages full of refused requests.
+  return (
+    <QueryClientProvider client={queryClient}>
+      <NotMemberGate>{children}</NotMemberGate>
+    </QueryClientProvider>
+  )
 }

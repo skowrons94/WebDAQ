@@ -13,7 +13,7 @@ import os
 from flask import Blueprint, current_app, jsonify, request, send_file
 
 from ..services import backup
-from ..utils.jwt_utils import admin_required, jwt_required_custom
+from ..utils.jwt_utils import installation_admin_required, jwt_required_custom
 
 bp = Blueprint('backup', __name__)
 
@@ -34,7 +34,7 @@ def _database():
 
 @bp.route('/backups', methods=['GET'])
 @jwt_required_custom
-@admin_required
+@installation_admin_required
 def list_backups():
     return jsonify({
         'backups': backup.list_backups(),
@@ -47,7 +47,7 @@ def list_backups():
 
 @bp.route('/backups', methods=['POST'])
 @jwt_required_custom
-@admin_required
+@installation_admin_required
 def create_backup():
     """Body (optional): {"with_credentials": false} for an archive without the passwords."""
     body = request.get_json(silent=True)
@@ -62,7 +62,7 @@ def create_backup():
 
 @bp.route('/backups/<name>', methods=['GET'])
 @jwt_required_custom
-@admin_required
+@installation_admin_required
 def download_backup(name):
     return send_file(backup.path_of(name), mimetype='application/zip', as_attachment=True,
                      download_name=f'{os.path.basename(os.getcwd()) or "experiment"}-{name}')
@@ -70,7 +70,7 @@ def download_backup(name):
 
 @bp.route('/backups/<name>', methods=['DELETE'])
 @jwt_required_custom
-@admin_required
+@installation_admin_required
 def delete_backup(name):
     backup.delete(name)
     return jsonify({'backups': backup.list_backups()}), 200

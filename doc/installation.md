@@ -115,6 +115,44 @@ account. The first time the page is opened it asks you to create the
 - Sessions do not expire by default (a control-room browser stays logged in
   for a campaign). Set `WEBDAQ_SESSION_HOURS` to make them expire.
 
+#### Keeping an experiment to its members
+
+An installation shared by several groups can say "this experiment is ours".
+Under *Settings → Access*, switch on **Only members can open this experiment**
+and list who belongs to it, each with a role *in this experiment*: someone can
+be an operator here and only a viewer — or nothing — in the experiment next
+door. The list is `conf/access.json` in the working directory. It is not part
+of the experiment template: the next experiment starts open, with no members.
+
+- While the switch is off (every experiment made before this existed, and
+  every new one) nothing changes: every account gets in, with its own role.
+  The list is kept but decides nothing.
+- While it is on, an account gets in only if it is listed, with the role the
+  list gives it. A name can be listed before its account exists; removing an
+  account needs nothing done to the lists.
+- There are two kinds of administrator:
+
+  | | Decides | Gets into |
+  |---|---|---|
+  | **Administrator of the installation** (the account's own role) | the accounts, the installation's name, modules and template, the backups — and everything below | every experiment, as administrator, whatever its list says |
+  | **Administrator of an experiment** (the role the list gives a member) | who may open that experiment, and everything an operator may in it | that experiment |
+
+  An administrator of an experiment cannot take their own role away (leave
+  the list, lower their role, or switch the restriction off): another of its
+  administrators, or one of the installation, does that. Restricting an
+  experiment is for an administrator of the installation, who can also always
+  repair a list that locks everyone out.
+- Someone who logs in with a good account that is not on the list sees one
+  screen: *"You have an account on this installation, but not access to the
+  experiment … Ask …"*, naming the experiment's administrators. They can log
+  out and change their own password, nothing else; every other request is
+  refused (`403`, code `not_member`), the launcher's start and stop included.
+- If `conf/access.json` is edited by hand into something that cannot be read,
+  the experiment is treated as restricted with no members — only
+  administrators of the installation get in — until one of them saves the
+  list again from the page (the damaged file is kept beside the new one).
+  Deleting the file opens the experiment to every account.
+
 ### Backups
 
 The server keeps copies of an experiment's records, so that a failed disk or a
