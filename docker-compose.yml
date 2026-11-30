@@ -25,10 +25,13 @@ services:
       #     mkdir experiment && sudo chown 1000:1000 experiment
       #     - ./experiment:/experiment        (add :z on SELinux systems)
       - webdaq-experiment:/experiment
+      # Further experiments made from the page (Settings, Installation).
+      - webdaq-experiments:/experiments
       # The installation: accounts, session key, name, modules, template.
       - webdaq-home:/var/lib/webdaq
     restart: unless-stopped
 
 volumes:
   webdaq-experiment:
+  webdaq-experiments:
   webdaq-home:

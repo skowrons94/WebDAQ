@@ -5,6 +5,8 @@ WebDAQ without conda and without a shell: set up and start it on any system.
     python scripts/standalone.py setup                 once: environment, modules, pages
     python scripts/standalone.py serve <directory>     start it there, on port 5001
     python scripts/standalone.py serve <directory> --test --port 8080
+    python scripts/standalone.py serve <directory> --pin
+                                                       this experiment only: the page cannot open another
     python scripts/standalone.py users add <name>      accounts, from a terminal
     python scripts/standalone.py users token create <name> <token name>
                                                        API tokens for scripts (doc/api.md)
@@ -277,7 +279,13 @@ def serve(args) -> int:
         return 1
     # -X utf8: text files in UTF-8 whatever the system's default is (on
     # Windows it is a legacy code page that cannot hold every character).
-    command = [venv_python(), '-X', 'utf8', os.path.join(SERVER, 'main.py'), '--dir', args.directory] + args.options
+    # --pin: this experiment and no other. Without it the server starts in the
+    # directory named here, and Settings, Installation can send it to another:
+    # it then exits asking to be started again, which is done below.
+    options = [o for o in args.options if o != '--pin']
+    pin = len(options) != len(args.options)
+    first = [venv_python()] + deploy.server_arguments(args.directory, how='pin' if pin else 'open') + options
+    again = [venv_python()] + deploy.server_arguments(args.directory, how='pin' if pin else 'default') + options
     if not pages_current():
         print('NOTE: the pages were built from an earlier version of WebDAQ than this checkout.\n'
               '      Run  python scripts/standalone.py setup  to build them again.\n', flush=True)
@@ -285,7 +293,23 @@ def serve(args) -> int:
     print('Stop it with Ctrl+C in this window, with "Stop server" on the page, or from another window\n'
           'with  standalone.py stop : all close a run in progress properly. Closing the window does\n'
           'too, but gives it only a few seconds.\n', flush=True)
-    server = subprocess.Popen(command)
+    return _serve_until_stopped(first, again)
+
+
+def _serve_until_stopped(first, again, popen=subprocess.Popen) -> int:
+    """Run the server; start it again each time it exits asking for that (it
+    was told from the page to open another experiment)."""
+    environment = dict(os.environ, **{deploy.SUPERVISED_ENV: '1'})
+    command = first
+    while True:
+        code = _wait_for(popen(command, env=environment))
+        if code != deploy.RESTART_EXIT_CODE:
+            return code
+        print('\nThe server is opening another experiment…', flush=True)
+        command = again
+
+
+def _wait_for(server) -> int:
     while True:
         try:
             return server.wait()
@@ -328,7 +352,8 @@ def service(args) -> int:
     # on Linux), the interpreter this was started with.
     python = venv_python() if os.path.isfile(venv_python()) else sys.executable
     return deploy.service(args.action, python, directory=args.directory, test=args.test, port=args.port,
-                          user=args.user, name=args.name, timeout=args.timeout, print_only=args.print_only)
+                          user=args.user, name=args.name, timeout=args.timeout, print_only=args.print_only,
+                          pin=args.pin)
 
 
 def users(args) -> int:
@@ -370,6 +395,8 @@ def main(argv=None) -> int:
     v.add_argument('action', choices=('install', 'start', 'stop', 'status', 'remove'))
     v.add_argument('directory', nargs='?', help='install: the working directory of the experiment')
     v.add_argument('--test', action='store_true', help='install: simulated boards and current module')
+    v.add_argument('--pin', action='store_true',
+                   help='install: always this experiment; it cannot be changed from the page')
     v.add_argument('--port', type=int, help='install: the port to serve on (default 5001)')
     v.add_argument('--user', metavar='NAME',
                    help='install: the account the server runs as (Windows: default SYSTEM; '

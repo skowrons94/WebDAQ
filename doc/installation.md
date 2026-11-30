@@ -366,6 +366,39 @@ another operating system needs:
 python server/main.py --dir <working directory> [--test] [--port 5001] [--host 127.0.0.1]
 ```
 
+### More than one experiment
+
+One server works in one experiment at a time: its working directory. The
+installation keeps a list of the experiments it knows (`experiments.json` in
+the installation directory), and an administrator manages it under
+*Settings → Experiments*: make a new one from the laboratory's template, put an
+existing folder on the list, archive one (nothing is ever deleted from there),
+and **open** another. The name of the open experiment is shown in the header.
+
+Opening another experiment restarts the DAQ server in it: the server stops
+cleanly and starts again in the other directory, which takes about half a
+minute. It is refused while a run is going. Nobody is logged out — accounts and
+sessions belong to the installation, not to an experiment — and the page that
+asked reloads by itself when the server is back.
+
+Whether the page can do this depends on how the server was started:
+
+| Started with | Where it starts | Can the page open another? |
+|--------------|-----------------|----------------------------|
+| `main.py --dir X` | always `X` | No: the server is pinned to `X`, and the page says so. |
+| `main.py --open X` (what `lunadaq serve X` and `standalone.py serve X` run) | `X`, which is remembered | Yes. |
+| `main.py --default-dir X` (the systemd unit, the Windows task, the container) | the experiment opened last; `X` where there is none yet | Yes. |
+| by the web interface's launcher | the directory chosen with the DAQ Server button | No: choose the directory there. |
+
+`serve <dir> --pin` and `service install <dir> --pin` use `--dir`, for a
+computer that must stay on one experiment. On Linux the server restarts as the
+same process, so systemd, a container or a terminal keeps seeing its server; on
+Windows it is started again by `standalone.py serve` or by the service, and a
+server started by hand with `python server\main.py` cannot be switched. If the
+experiment opened last is not there at a start (a disk that is not mounted),
+the server starts in `X` and says so in its log. A run database set with
+`DATABASE_URL` does not follow the directory, so switching is off there too.
+
 - The working directory is created if it does not exist; its log is
   `<working directory>/server.log`, readable from the page (the DAQ Server
   badge → *Show logs*).

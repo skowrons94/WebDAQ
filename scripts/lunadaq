@@ -18,7 +18,7 @@
 #                     again in the folder it was using
 #   lunadaq status    show what is holding each port
 #   lunadaq logs      follow the frontend's log (Ctrl-C to leave)
-#   lunadaq serve <dir> [--test] [--port N] [--foreground]
+#   lunadaq serve <dir> [--test] [--port N] [--foreground] [--pin]
 #                     one process instead of two: the DAQ server alone, in
 #                     <dir>, serving the pages itself on its port (5001). For a
 #                     computer that runs it as a service, or without Node.js at
@@ -391,10 +391,14 @@ cmd_backend() {
 
 # The DAQ server on its own, serving the pages itself (server/app/routes/ui.py).
 cmd_serve() {
-    local dir="" foreground=0 args=()
+    # --open: start in this directory and remember it; another experiment can
+    # then be opened from Settings, Installation (the server restarts itself
+    # there, as the same process). --pin: this directory and no other.
+    local dir="" foreground=0 args=() where="--open"
     while [ $# -gt 0 ]; do
         case "$1" in
             --foreground) foreground=1 ;;
+            --pin) where="--dir" ;;
             --test|--force) args+=("$1") ;;
             --port|--host|--log) args+=("$1" "${2:?$1 needs a value}"); [ "$1" = "--port" ] && BACKEND_PORT="$2"; shift ;;
             -*) err "Unknown option '$1'"; exit 2 ;;
@@ -402,7 +406,7 @@ cmd_serve() {
         esac
         shift
     done
-    [ -n "$dir" ] || { err "Usage: lunadaq serve <working directory> [--test] [--port N] [--foreground]"; exit 2; }
+    [ -n "$dir" ] || { err "Usage: lunadaq serve <working directory> [--test] [--port N] [--foreground] [--pin]"; exit 2; }
     require_dir "$SERVER_DIR"
     activate_env
 
@@ -414,7 +418,7 @@ cmd_serve() {
     }
 
     if [ "$foreground" = 1 ]; then
-        exec python "$SERVER_DIR/main.py" --dir "$dir" "${args[@]}"
+        exec python "$SERVER_DIR/main.py" "$where" "$dir" "${args[@]}"
     fi
 
     mkdir -p "$LOG_DIR"
@@ -422,9 +426,9 @@ cmd_serve() {
     info "Starting the DAQ server in ${dir} on port ${BACKEND_PORT}…"
     { echo; echo "── $(date '+%Y-%m-%d %H:%M:%S') lunadaq serve ${dir} ──"; } >> "$out"
     if command -v setsid >/dev/null 2>&1; then
-        setsid nohup python "$SERVER_DIR/main.py" --dir "$dir" "${args[@]}" >> "$out" 2>&1 < /dev/null &
+        setsid nohup python "$SERVER_DIR/main.py" "$where" "$dir" "${args[@]}" >> "$out" 2>&1 < /dev/null &
     else
-        nohup python "$SERVER_DIR/main.py" --dir "$dir" "${args[@]}" >> "$out" 2>&1 < /dev/null &
+        nohup python "$SERVER_DIR/main.py" "$where" "$dir" "${args[@]}" >> "$out" 2>&1 < /dev/null &
     fi
     local waited=0
     until curl -s -m 2 -o /dev/null "http://127.0.0.1:${BACKEND_PORT}/experiment/run_active"; do

@@ -86,11 +86,17 @@ def main() -> int:
             failed.append(f'{what} [{detail}]' if detail else what)
         print(('  ok   ' if ok else '  FAIL ') + what + (f'  [{detail}]' if detail and not ok else ''), flush=True)
 
-    def start():
+    def start(where='--dir', supervised=False):
+        """--dir: this experiment only. --open / --default-dir: one the page
+        can leave. supervised: under what the Windows task runs, which starts
+        the server again when it exits asking for that."""
         output = open(log_path, 'ab')
+        command = ['-X', 'utf8', os.path.join(SERVER, 'main.py'),
+                   where, work, '--test', '--port', str(port), '--host', '127.0.0.1']
+        if supervised:
+            command = [os.path.join(os.path.dirname(SERVER), 'scripts', 'webdaq_deploy.py'), 'supervise'] + command
         process = subprocess.Popen(
-            [sys.executable, '-X', 'utf8', os.path.join(SERVER, 'main.py'),
-             '--dir', work, '--test', '--port', str(port), '--host', '127.0.0.1'],
+            [sys.executable] + command,
             env=env, stdout=output, stderr=subprocess.STDOUT)
         output.close()
         deadline = time.time() + 120
@@ -297,6 +303,119 @@ def main() -> int:
             check('the plotting library is served', status == 200 and len(str(body)) > 100000)
         else:
             check('without built pages, a page address is a 404', call(base, '/dashboard', accept='text/html')[0] == 404)
+
+        # ── An API token: what a script uses instead of the password ──
+        status, body = call(base, '/me/tokens', 'POST', token=token,
+                            body={'name': 'smoke test', 'role': 'operator', 'expires_in_days': 1})
+        api_token = body.get('token') if isinstance(body, dict) else None
+        check('an API token is made', status == 201 and str(api_token).startswith('wdq_'), str(body)[:200])
+        status, body = call(base, '/data/runs', token=api_token)
+        check('a script reads the run list with it', status == 200 and isinstance(body.get('runs'), list), str(body)[:200])
+        if status == 200 and body['runs']:
+            newest = body['runs'][0]['run_number']
+            status, body = call(base, '/experiment/append_run_note', 'POST', token=api_token,
+                                body={'run_number': newest, 'text': 'from a script', 'author': 'smoke'})
+            check('and pushes a note to a run', status == 200 and 'from a script' in body.get('notes', ''), str(body)[:200])
+        check('but cannot make itself another token',
+              call(base, '/me/tokens', 'POST', token=api_token, body={'name': 'more'})[0] == 403)
+
+        # ── Another experiment, opened from the page ──
+        def experiments():
+            return call(base, '/experiments', token=token)[1]
+
+        def wait_for_experiment(ident, seconds=120):
+            deadline = time.time() + seconds
+            while time.time() < deadline:
+                try:
+                    status, body = call(base, '/experiments/current', token=token)
+                    if status == 200 and body.get('id') == ident:
+                        return True
+                except OSError:
+                    pass                 # between the two servers
+                time.sleep(0.5)
+            return False
+
+        def labels():
+            return [f.get('label') for f in call(base, '/experiment/run_fields', token=token)[1].get('fields', [])]
+
+        def runs():
+            return [r['run_number'] for r in call(base, '/data/runs', token=token)[1].get('runs', [])]
+
+        listed = experiments()
+        mine = [e for e in listed.get('experiments', []) if e.get('current')]
+        check('the experiment the server runs in is on the list', len(mine) == 1 and os.path.samefile(mine[0]['directory'], work), str(listed)[:300])
+        check('a server started with --dir says it stays in its experiment',
+              listed.get('switching', {}).get('possible') is False and listed['switching'].get('reason') == 'pinned', str(listed.get('switching')))
+        status, body = call(base, '/experiments', 'POST', token=token, body={'name': 'Second experiment'})
+        second = body.get('experiment', {}) if isinstance(body, dict) else {}
+        check('a new experiment is made next to it', status == 201 and os.path.isdir(os.path.join(second.get('directory', scratch + '/none'), 'conf')), str(body)[:300])
+        status, body = call(base, f"/experiments/{second.get('id')}/open", 'POST', token=token)
+        check('and the pinned server refuses to open it, saying why', status == 409 and '--dir' in str(body), str(body)[:200])
+        first_id = mine[0]['id'] if mine else None
+        a_runs = runs()
+
+        def there_and_back(how):
+            status, body = call(base, f"/experiments/{second.get('id')}/open", 'POST', token=token)
+            check(f'{how}: opening the other experiment is accepted', status == 202, str(body)[:300])
+            check(f'{how}: the server comes back in it', wait_for_experiment(second.get('id')))
+            check(f'{how}: the session is still good, and the runs and settings are the other experiment\'s',
+                  runs() == [] and label not in labels(), f'{runs()} {labels()}')
+            check(f'{how}: its database and log are in its own directory',
+                  os.path.isfile(os.path.join(second['directory'], 'app.db'))
+                  and os.path.isfile(os.path.join(second['directory'], 'server.log')))
+            check(f'{how}: the API token still works there', call(base, '/data/runs', token=api_token)[0] == 200)
+            status, body = call(base, f'/experiments/{first_id}/open', 'POST', token=token)
+            check(f'{how}: opening the first one again is accepted', status == 202, str(body)[:300])
+            check(f'{how}: the server comes back in it', wait_for_experiment(first_id))
+            check(f'{how}: with its runs and its settings', runs() == a_runs and label in labels(), f'{runs()} {labels()}')
+
+        def stop_and_wait():
+            subprocess.run(stop_command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+            try:
+                return server.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                return None
+
+        check('the pinned server stops', stop_and_wait() == 0)
+
+        # Started as the launchers start it. On Linux it replaces itself (the
+        # same process throughout); on Windows nothing is there to start it
+        # again, and it says so.
+        server, up = start('--open')
+        check('started with --open, the server starts in the directory named', up and wait_for_experiment(first_id, 10))
+        token = call(base, '/login', 'POST', {'username': 'ana', 'password': 'a long password 1'})[1].get('token')
+        if os.name == 'posix':
+            if args.simulated_run:
+                call(base, '/experiment/start_run', 'POST', token=token)
+                status, body = call(base, f"/experiments/{second.get('id')}/open", 'POST', token=token)
+                check('while a run is going, opening another experiment is refused',
+                      status == 409 and 'run' in str(body).lower() and wait_for_experiment(first_id, 5), str(body)[:200])
+                call(base, '/experiment/stop_run', 'POST', token=token)
+                a_runs = runs()
+            pid = server.pid
+            there_and_back('by itself')
+            check('by itself: it is the same process throughout', server.poll() is None and server.pid == pid)
+        else:
+            switching = experiments().get('switching', {})
+            check('on Windows, a server started by hand says it cannot restart itself',
+                  switching.get('possible') is False and switching.get('reason') == 'unsupervised', str(switching))
+        check('it stops', stop_and_wait() == 0)
+
+        # Under the supervisor (what the Windows task runs, and the same code
+        # on every system): the server exits asking to be started again.
+        server, up = start('--default-dir', supervised=True)
+        check('under the supervisor, the server starts where it was last', up and wait_for_experiment(first_id, 10))
+        token = call(base, '/login', 'POST', {'username': 'ana', 'password': 'a long password 1'})[1].get('token')
+        there_and_back('supervised')
+        check('supervised: the supervisor is still the one running it', server.poll() is None)
+        status, body = call(base, f"/experiments/{second.get('id')}", 'PATCH', token=token, body={'archived': True})
+        check('an experiment is archived', status == 200 and body['experiment']['archived'] is True, str(body)[:200])
+        status, body = call(base, f"/experiments/{second.get('id')}/open", 'POST', token=token)
+        check('and is not opened while it is', status == 409, str(body)[:200])
+        check('nothing of it was removed', os.path.isfile(os.path.join(second['directory'], 'app.db')))
+        check('a stop that was asked for ends the supervisor too', stop_and_wait() == 0)
+        server, up = start()
+        check('and the server starts once more', up, f'exit code {server.poll()}')
     finally:
         if server.poll() is None:
             server.terminate()

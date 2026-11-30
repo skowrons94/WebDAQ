@@ -2,6 +2,7 @@ import axios from 'axios';
 import useAuthStore, { currentToken } from '@/store/auth-store';
 import { toast } from '@/components/ui/use-toast';
 import type { ApiToken, TokenLimits } from '@/lib/api-tokens';
+import type { CurrentExperiment, Experiment, ExperimentList } from '@/lib/experiments';
 
 // The address of the DAQ server, as built in (NEXT_PUBLIC_API_URL). Built as
 // localhost, it only means "the machine this page comes from": a phone or a
@@ -354,6 +355,33 @@ export const saveExperimentTemplate = () =>
 
 export const clearExperimentTemplate = () =>
     api.delete('/site/template').then(res => res.data as { template: string[] });
+
+// ── Experiments ──────────────────────────────────────────────────────────────
+// The experiments this installation knows, and opening another one
+// (server/app/services/experiments.py; Settings → Experiments, administrators).
+
+export const listExperiments = () =>
+    api.get('/experiments').then(res => res.data as ExperimentList);
+
+/** Which experiment the server runs: also asked while waiting for it to come back in another. */
+export const getCurrentExperiment = () =>
+    api.get('/experiments/current', { timeout: 4000 }).then(res => res.data as CurrentExperiment);
+
+export const createExperiment = (name: string) =>
+    api.post('/experiments', { name }).then(res => res.data.experiment as Experiment);
+
+export const addExistingExperiment = (directory: string) =>
+    api.post('/experiments/existing', { directory }).then(res => res.data.experiment as Experiment);
+
+export const setExperimentsBase = (directory: string) =>
+    api.put('/experiments/base', { directory }).then(res => res.data.base as string);
+
+export const setExperimentArchived = (id: string, archived: boolean) =>
+    api.patch(`/experiments/${id}`, { archived }).then(res => res.data.experiment as Experiment);
+
+/** The server answers, then stops and starts again in that experiment. */
+export const openExperiment = (id: string) =>
+    api.post(`/experiments/${id}/open`).then(res => res.data as { restarting: boolean; experiment: Experiment });
 
 // ── Backups ──────────────────────────────────────────────────────────────────
 // Archives of the experiment's records — the run database, conf/, calib/ and

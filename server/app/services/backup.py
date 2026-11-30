@@ -21,8 +21,8 @@ Archives are written to <working directory>/backups/. The server makes one
 when it starts and one a day while it runs, and keeps the newest
 KEEP_AUTOMATIC of those; an automatic backup that would be identical to the
 last archive is not kept. Ones made by hand stay until someone removes them.
-On the same schedule the accounts of the installation are copied to
-<installation directory>/backups/.
+On the same schedule the accounts of the installation, and its list of
+experiments, are copied to <installation directory>/backups/.
 
 Restoring is done from a terminal (scripts/backup.py), into a directory that
 is empty or does not exist yet: never over an experiment, so a restore cannot
@@ -630,6 +630,46 @@ def backup_accounts(keep: int = KEEP_AUTOMATIC) -> Optional[str]:
                 pass
 
 
+_EXPERIMENTS_NAME = re.compile(r'^experiments-(\d{8}T\d{6}Z)\.json$')
+
+
+def backup_experiment_list(keep: int = KEEP_AUTOMATIC) -> Optional[str]:
+    """
+    Copy the installation's list of experiments (experiments.json: which
+    directories it knows, which are archived) next to the accounts' copies.
+    The experiments themselves are directories with backups of their own; the
+    list is what says where they all are. None where there is no list, or it
+    has not changed since the last copy.
+    """
+    source = os.path.join(instance.instance_dir(), 'experiments.json')
+    if not os.path.isfile(source):
+        return None
+    folder = accounts_backups_dir()
+    with _lock:
+        os.makedirs(folder, exist_ok=True)
+        _private(folder, 0o700)
+        with open(source, 'rb') as f:
+            content = f.read()
+        existing = sorted(name for name in os.listdir(folder) if _EXPERIMENTS_NAME.match(name))
+        if existing:
+            with open(os.path.join(folder, existing[-1]), 'rb') as last:
+                if last.read() == content:
+                    return None
+        fd, temp = tempfile.mkstemp(prefix='.experiments.', suffix='.tmp', dir=folder)
+        try:
+            with os.fdopen(fd, 'wb') as f:
+                f.write(content)
+            target = os.path.join(folder, _free_name(folder, _EXPERIMENTS_NAME, 'experiments-{}.json'))
+            replace_file(temp, target)
+            _prune(folder, lambda name: bool(_EXPERIMENTS_NAME.match(name)), keep)
+            return target
+        finally:
+            try:
+                os.unlink(temp)
+            except OSError:
+                pass
+
+
 # ── On a schedule ────────────────────────────────────────────────────────────
 
 def automatic(directory: str = '.', database: Optional[str] = None) -> Dict[str, Any]:
@@ -639,7 +679,7 @@ def automatic(directory: str = '.', database: Optional[str] = None) -> Dict[str,
     copy of the accounts. Never raises: a backup that cannot be made is said
     in the log and must not stop a measurement.
     """
-    done: Dict[str, Any] = {'backup': None, 'removed': [], 'accounts': None}
+    done: Dict[str, Any] = {'backup': None, 'removed': [], 'accounts': None, 'experiments': None}
     try:
         made = create(directory, database=database, kind='auto', skip_unchanged=True)
         if made:
@@ -655,6 +695,10 @@ def automatic(directory: str = '.', database: Optional[str] = None) -> Dict[str,
         done['accounts'] = backup_accounts()
     except Exception as e:
         logger.error(f'The accounts could not be backed up: {e}')
+    try:
+        done['experiments'] = backup_experiment_list()
+    except Exception as e:
+        logger.error(f'The list of experiments could not be backed up: {e}')
     return done
 
 

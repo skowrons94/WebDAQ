@@ -101,6 +101,11 @@ def create_app(config_class=Config):
     from app.routes import updates as updates_routes
     app.register_blueprint(updates_routes.bp)
 
+    # The experiments this installation knows, and opening another one
+    # (administrators; services/experiments.py).
+    from app.routes import experiments as experiments_routes
+    app.register_blueprint(experiments_routes.bp)
+
     # Backups of the experiment: list, make, download (administrators).
     from app.routes import backup as backup_routes
     app.register_blueprint(backup_routes.bp)

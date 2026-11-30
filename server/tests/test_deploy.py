@@ -47,14 +47,14 @@ def quiet(function, *args, **kwargs):
 class WhatTheServiceRuns(unittest.TestCase):
     def test_it_is_what_serve_runs(self):
         main = os.path.join(deploy.SERVER, 'main.py')
-        self.assertEqual(deploy.server_arguments('/data/exp'), ['-X', 'utf8', main, '--dir', '/data/exp'])
+        self.assertEqual(deploy.server_arguments('/data/exp'), ['-X', 'utf8', main, '--default-dir', '/data/exp'])
         self.assertEqual(deploy.server_arguments('/data/exp', test=True, port=8080),
-                         ['-X', 'utf8', main, '--dir', '/data/exp', '--test', '--port', '8080'])
+                         ['-X', 'utf8', main, '--default-dir', '/data/exp', '--test', '--port', '8080'])
 
     def test_the_port_is_read_back_from_what_was_installed(self):
-        self.assertEqual(deploy.installed_port('ExecStart=/x/python -X utf8 /x/main.py --dir /d --port 8080'), 8080)
-        self.assertEqual(deploy.installed_port('<Arguments>-X utf8 main.py --dir "C:\\a b" --test --port 5099</Arguments>'), 5099)
-        self.assertEqual(deploy.installed_port('ExecStart=/x/python /x/main.py --dir /d'), 5001)
+        self.assertEqual(deploy.installed_port('ExecStart=/x/python -X utf8 /x/main.py --default-dir /d --port 8080'), 8080)
+        self.assertEqual(deploy.installed_port('<Arguments>-X utf8 main.py --default-dir "C:\\a b" --test --port 5099</Arguments>'), 5099)
+        self.assertEqual(deploy.installed_port('ExecStart=/x/python /x/main.py --default-dir /d'), 5001)
         self.assertEqual(deploy.installed_port(''), 5001)
 
 
@@ -83,7 +83,7 @@ class WindowsTaskTests(unittest.TestCase):
         self.assertEqual(self.find(action, 't:Command').text, PYTHON)
         main = os.path.join(deploy.SERVER, 'main.py')
         self.assertEqual(self.find(action, 't:Arguments').text,
-                         f'-X utf8 {main} --dir "C:\\experiments\\run 1 & 2" --test --port 5099')
+                         f'-X utf8 {main} --default-dir "C:\\experiments\\run 1 & 2" --test --port 5099')
         self.assertEqual(self.find(action, 't:WorkingDirectory').text, deploy.REPO)
 
     def test_it_is_restarted_after_a_failure_and_never_ended_for_running_long(self):
@@ -155,7 +155,7 @@ class SystemdUnitTests(unittest.TestCase):
     def test_a_system_unit_runs_as_the_named_account_and_starts_with_the_computer(self):
         text = self.unit(user='daq')
         main = os.path.join(deploy.SERVER, 'main.py')
-        self.assertIn(f'\nExecStart=/opt/WebDAQ/.venv/bin/python -X utf8 {main} --dir /data/exp --port 8080\n', text)
+        self.assertIn(f'\nExecStart=/opt/WebDAQ/.venv/bin/python -X utf8 {main} --default-dir /data/exp --port 8080\n', text)
         self.assertIn('\nUser=daq\n', text)
         self.assertIn('\nWantedBy=multi-user.target\n', text)
         self.assertEqual(text.count('ExecStart='), 1)
@@ -174,7 +174,7 @@ class SystemdUnitTests(unittest.TestCase):
 
     def test_paths_with_spaces_and_systemds_own_characters_are_quoted(self):
         text = self.unit(directory='/data/my exp/50% $HOME "x"', user='daq')
-        self.assertIn('--dir "/data/my exp/50%% $$HOME \\"x\\"" --port 8080\n', text)
+        self.assertIn('--default-dir "/data/my exp/50%% $$HOME \\"x\\"" --port 8080\n', text)
 
     def test_what_the_installing_shell_had_set_is_kept_for_the_service(self):
         text = self.unit(user='daq', environment={'WEBDAQ_HOME': '/var/lib/web daq', 'WEBDAQ_BEHIND_PROXY': '1'})

@@ -62,7 +62,7 @@ MAX_DETAIL_BYTES = 4000
 MAX_NAME_SHOWN = 64
 
 # Blueprints whose requests are about the installation, not this experiment.
-INSTALLATION_BLUEPRINTS = frozenset({'auth', 'site', 'backup', 'updates'})
+INSTALLATION_BLUEPRINTS = frozenset({'auth', 'site', 'backup', 'updates', 'experiments'})
 
 _READ_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 
@@ -378,7 +378,7 @@ def record_server_event(action: str, summary: str, **details) -> None:
 # ── What an entry is about ───────────────────────────────────────────────────
 # A coarse grouping for the page's "kind of action" filter.
 _KIND_BY_BLUEPRINT = {
-    'auth': 'accounts', 'site': 'installation', 'backup': 'backup',
+    'auth': 'accounts', 'site': 'installation', 'experiments': 'installation', 'backup': 'backup',
     'digitizer': 'boards', 'sis3316': 'boards', 'current': 'current',
     'calib': 'calibration', 'histograms': 'histograms', 'coincidences': 'histograms',
     'stats': 'settings', 'elog': 'settings', 'grafana': 'settings',
@@ -481,6 +481,15 @@ def _update_user(a):
     if 'email' in a.body:
         changes.append('e-mail')
     return f"Changed the account {who}" + (f" ({', '.join(changes)})" if changes else '')
+
+
+def _update_experiment(a):
+    which = a.get('experiment', a.get('experiment_id'))
+    if isinstance(a.body.get('archived'), bool):
+        return f"{'Archived' if a.body['archived'] else 'Took out of the archive'} the experiment {which}"
+    if 'name' in a.body:
+        return f"Renamed the experiment {which} to {a.get('name')}"
+    return f'Changed the experiment {which} on the list'
 
 
 def _server_control(a):
@@ -608,6 +617,12 @@ SENTENCES: Dict[str, Any] = {
     'site.set_settings': "Changed the installation's settings",
     'updates.check_updates': 'Asked whether a newer version of WebDAQ exists',
     'access.set_access': 'Changed who may open this experiment',
+    'experiments.create_experiment': 'Made the new experiment {name}',
+    'experiments.add_experiment': 'Put the folder {directory} on the list of experiments',
+    'experiments.set_base': 'Set the folder for new experiments to {directory}',
+    'experiments.update_experiment': lambda a: _update_experiment(a),
+    'experiments.open_experiment': lambda a: (f"Opened the experiment {a.get('experiment', a.get('experiment_id'))}"
+                                              f"{': the DAQ server restarts in it' if a.ok else ''}"),
     'site.save_template': 'Saved this experiment as the template for new ones',
     'site.clear_template': 'Removed the template for new experiments',
     # The server
@@ -778,6 +793,14 @@ def _note_before():
                 user = db.session.get(User, user_id)
                 if user is not None:
                     g.audit_target = user.username
+        elif endpoint in ('experiments.update_experiment', 'experiments.open_experiment'):
+            from . import experiments
+            import experiment_choice
+            wanted = (request.view_args or {}).get('experiment_id')
+            for entry in experiment_choice.read()['experiments']:
+                if experiments.ident(entry['directory']) == wanted:
+                    g.audit_experiment = entry['name']
+                    break
         elif endpoint in ('auth.revoke_token', 'auth.revoke_any_token'):
             from . import api_tokens
             token = api_tokens.get((request.view_args or {}).get('token_row_id'))
@@ -887,6 +910,10 @@ def _record_request(response):
     if target:
         extra['target'] = target
         details['account'] = target
+    experiment = getattr(g, 'audit_experiment', None)
+    if experiment:
+        extra['experiment'] = experiment
+        details['experiment'] = experiment
     revoked = getattr(g, 'audit_api_token', None)
     if revoked:
         # Under a name the cleaning does not take for a secret: it is the
