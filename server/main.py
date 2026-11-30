@@ -60,6 +60,20 @@ def _standalone_options(argv):
 # to happen above these imports, not in __main__ below, because `app =
 # create_app()` runs at import time.
 if __name__ == '__main__':
+    if os.name == 'nt' and not sys.flags.utf8_mode:
+        # On Windows a text file is written in the console's legacy encoding
+        # unless Python is told otherwise, and a run note with a character
+        # outside it would fail to be saved. Start again in UTF-8 mode, which
+        # is what every other system does by default.
+        import subprocess
+        try:
+            sys.exit(subprocess.call([sys.executable, '-X', 'utf8', os.path.abspath(__file__)] + sys.argv[1:]))
+        except KeyboardInterrupt:
+            sys.exit(0)
+
+    from app.utils.console import tolerant_output
+    tolerant_output()
+
     _options = _standalone_options(sys.argv[1:])
 
     from app.utils.single_instance import ensure_sole_instance

@@ -27,6 +27,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from app.utils.console import tolerant_output            # noqa: E402
+tolerant_output()
+
 from flask import Flask                                  # noqa: E402
 
 from app import db                                       # noqa: E402

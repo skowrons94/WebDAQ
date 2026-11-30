@@ -165,7 +165,7 @@ def sync_run_metadata_file(run_metadata) -> bool:
         snapshot = build_run_metadata_snapshot(run_metadata, directory)
         fd, temp_path = tempfile.mkstemp(
             prefix=".metadata.", suffix=".tmp", dir=directory, text=True)
-        with os.fdopen(fd, "w") as output:
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
             json.dump(snapshot, output, indent=4, ensure_ascii=False)
             output.write("\n")
             output.flush()

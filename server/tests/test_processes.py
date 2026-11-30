@@ -74,3 +74,31 @@ class ProcessTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ConsoleTests(unittest.TestCase):
+    """A terminal that is not UTF-8 (the Windows default) must not stop a script."""
+
+    def run_script(self, *args, stdin=None, env=None):
+        environment = dict(os.environ, PYTHONIOENCODING='cp1252', **(env or {}))
+        environment.pop('PYTHONUTF8', None)
+        return subprocess.run([sys.executable, *args], env=environment, input=stdin,
+                              capture_output=True, timeout=120)
+
+    def test_the_account_tool_prints_its_refusals(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as home:
+            result = self.run_script(str(SERVER_DIR / 'scripts' / 'users.py'), 'passwd', 'nobody',
+                                     stdin=b'whatever it is\n', env={'WEBDAQ_HOME': home})
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(b'There is no account called nobody', result.stderr)
+        self.assertNotIn(b'UnicodeEncodeError', result.stderr)
+
+    def test_the_database_check_prints_its_result(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self.run_script(str(SERVER_DIR / 'scripts' / 'ensure_db.py'), str(SERVER_DIR / 'migrations'),
+                                     env={'DATABASE_URL': 'sqlite:///' + os.path.join(tmp, 'app.db'),
+                                          'TEST_FLAG': 'True'})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(b'Database up to date', result.stdout)
