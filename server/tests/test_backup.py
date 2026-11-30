@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from unittest import mock
@@ -136,7 +137,8 @@ class WhatIsInAnArchive(InItsOwnExperiment):
     def test_the_manifest_says_what_the_archive_is(self):
         made = backup.create(self.work)
         manifest = self.manifest(made)
-        self.assertEqual(manifest['format'], backup.FORMAT)
+        # Without the trends: the format an earlier WebDAQ restores too.
+        self.assertEqual(manifest['format'], backup.FORMAT_WITHOUT_TRENDS)
         self.assertEqual(manifest['experiment'], 'Li7-campaign')
         self.assertEqual(manifest['webdaq_version'], '9.9-test')
         self.assertEqual(manifest['kind'], 'manual')
@@ -668,6 +670,151 @@ class RouteTests(InItsOwnExperiment):
             self.assertIn(method(f'/backups/{name}', headers=self.admin, json={'directory': 'x'}).status_code,
                           (404, 405))
         self.assertIn(self.client.post('/backups/restore', headers=self.admin).status_code, (404, 405))
+
+
+class TheTrends(InItsOwnExperiment):
+    """metrics.db, the built-in store of rates and trends: left out unless a
+    backup made by hand asks for it, because it is large and changes every
+    second; what a run needs of it is in the run's own stats.csv."""
+
+    def setUp(self):
+        super().setUp()
+        from app.services.metric_store import MetricStore
+        self.now = 1_764_500_000
+        self.store = MetricStore(os.path.join(self.work, 'metrics.db'), clock=lambda: self.now)
+        self.store.add_many([('ancillary.rates.bo_0.ch_0.totalRate', 100.0 + i, self.now - 600 + i)
+                             for i in range(600)])
+        self.assertTrue(self.store.flush())
+        self.addCleanup(self.store.close)
+
+    def test_they_are_not_in_a_backup_unless_asked_for(self):
+        made = backup.create(self.work)
+        self.assertNotIn('metrics.db', self.members(made))
+        self.assertIs(made['includes_trends'], False)
+        manifest = self.manifest(made)
+        self.assertIs(manifest['includes_trends'], False)
+        # Still an archive an earlier WebDAQ restores.
+        self.assertEqual(manifest['format'], 1)
+
+    def test_the_daily_backup_never_holds_them_and_is_still_skipped_when_nothing_changed(self):
+        first = backup.automatic(self.work)
+        self.assertTrue(first['backup'])
+        self.store.add('ancillary.rates.bo_0.ch_0.totalRate', 5.0, self.now)
+        self.store.flush()
+        again = backup.automatic(self.work)
+        self.assertIsNone(again['backup'])              # the trends changing is not a change
+        (only,) = backup.list_backups(self.work)
+        self.assertNotIn('metrics.db', self.members(only))
+
+    def test_asked_for_they_are_a_database_and_restore_as_one(self):
+        made = backup.create(self.work, with_trends=True)
+        self.assertIn('metrics.db', self.members(made))
+        self.assertIs(made['includes_trends'], True)
+        manifest = backup.verify(self.archive(made))
+        self.assertEqual((manifest['format'], manifest['includes_trends']), (2, True))
+        self.assertIn('metrics.db', manifest['files'])
+
+        target = os.path.join(self._tmp.name, 'restored')
+        backup.restore(self.archive(made), target)
+        from app.services.metric_store import MetricStore
+        restored = MetricStore(os.path.join(target, 'metrics.db'), clock=lambda: self.now)
+        try:
+            self.assertEqual(restored.names(), ['ancillary.rates.bo_0.ch_0.totalRate'])
+            _s, _e, _step, values = restored.fetch('ancillary.rates.bo_0.ch_0.totalRate',
+                                                   self.now - 601, self.now - 1)
+            self.assertEqual(values, [100.0 + i for i in range(600)])
+            with sqlite3.connect(os.path.join(target, 'metrics.db')) as db:
+                self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+            db.close()
+        finally:
+            restored.close()
+
+    def test_the_copy_is_consistent_while_rates_are_being_written(self):
+        stop = threading.Event()
+
+        def write():
+            i = 0
+            while not stop.is_set():
+                self.store.add_many([(f'lab.m{j}', float(i), self.now - (i % 3000)) for j in range(50)])
+                i += 1
+                time.sleep(0.001)
+        writer = threading.Thread(target=write)
+        writer.start()
+        try:
+            for _ in range(3):
+                made = backup.create(self.work, with_trends=True)
+                backup.verify(self.archive(made))
+                with zipfile.ZipFile(self.archive(made)) as z:
+                    copy = os.path.join(self._tmp.name, 'copy.db')
+                    with open(copy, 'wb') as f:
+                        f.write(z.read('metrics.db'))
+                with sqlite3.connect(copy) as db:
+                    self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+                db.close()
+        finally:
+            stop.set()
+            writer.join()
+
+    def test_an_experiment_without_a_store_has_nothing_to_include(self):
+        self.store.close()
+        os.remove(os.path.join(self.work, 'metrics.db'))
+        for leftover in ('metrics.db-wal', 'metrics.db-shm'):
+            if os.path.exists(os.path.join(self.work, leftover)):
+                os.remove(os.path.join(self.work, leftover))
+        made = backup.create(self.work, with_trends=True)
+        self.assertIs(made['includes_trends'], False)
+        self.assertNotIn('metrics.db', self.members(made))
+
+    def test_the_setting_is_true_or_false(self):
+        with self.assertRaises(backup.BackupError):
+            backup.create(self.work, with_trends='yes')
+
+    def test_nothing_else_may_be_called_metrics_db_in_an_archive(self):
+        made = backup.create(self.work, with_trends=True)
+        for name in ('conf/../metrics.db', 'metrics.db/x', 'other.db'):
+            with self.assertRaises(backup.BackupError, msg=name):
+                backup._checked_member(name)
+        self.assertEqual(backup._checked_member('metrics.db'), ['metrics.db'])
+        self.assertTrue(made['size'] > 0)
+
+
+class TheTrendsFromThePageAndTheTerminal(InItsOwnExperiment):
+    setUpClass = classmethod(RouteTests.setUpClass.__func__)
+    make = RouteTests.make
+
+    def setUp(self):
+        super().setUp()
+        from app.services.metric_store import MetricStore
+        store = MetricStore(os.path.join(self.work, 'metrics.db'))
+        store.add('lab.pressure', 1.0)
+        self.assertTrue(store.flush())
+        store.close()
+
+    def test_the_page_can_ask_for_them_and_is_told_how_large_they_are(self):
+        listed = self.client.get('/backups', headers=self.admin).get_json()
+        self.assertGreater(listed['trends_bytes'], 0)
+        self.assertIs(self.make()['includes_trends'], False)
+        made = self.make(json={'with_trends': True})
+        self.assertIs(made['includes_trends'], True)
+        self.assertIn('metrics.db', self.members(made))
+        response = self.client.post('/backups', headers=self.admin, json={'with_trends': 'yes'})
+        self.assertEqual(response.status_code, 400)
+
+    def test_the_terminal_command_has_the_same_choice(self):
+        environment = {**os.environ, 'PYTHONIOENCODING': 'utf-8'}
+        environment.pop('DATABASE_URL', None)
+        script = [sys.executable, os.path.join(SERVER_DIR, 'scripts', 'backup.py')]
+        plain = subprocess.run([*script, 'create'], cwd=self.work, env=environment, capture_output=True,
+                               text=True, encoding='utf-8', timeout=120)
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertNotIn('trends', plain.stdout)
+        with_trends = subprocess.run([*script, 'create', '--with-trends'], cwd=self.work, env=environment,
+                                     capture_output=True, text=True, encoding='utf-8', timeout=120)
+        self.assertEqual(with_trends.returncode, 0, with_trends.stderr)
+        self.assertIn('with the trends (metrics.db)', with_trends.stdout)
+        listed = subprocess.run([*script, 'list'], cwd=self.work, env=environment, capture_output=True,
+                                text=True, encoding='utf-8', timeout=120)
+        self.assertEqual(listed.stdout.count('(with trends)'), 1)
 
 
 if __name__ == '__main__':

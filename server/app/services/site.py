@@ -41,7 +41,7 @@ DEFAULT_UPDATE_REPOSITORY = 'skowrons94/WebDAQ'
 
 # key: (label, what switching it off removes). The order is the page's.
 MODULES: Dict[str, Dict[str, str]] = {
-    'monitoring': {'label': 'Monitoring (Graphite, Grafana)',
+    'monitoring': {'label': 'Monitoring (trends, Grafana)',
                    'description': 'The Stats page, metrics recorded with a run, Grafana alerts'},
     'elog': {'label': 'Logbook server (ELOG)',
              'description': 'Posting run entries to a PSI ELOG logbook'},

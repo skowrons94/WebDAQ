@@ -106,6 +106,29 @@ def main() -> int:
     def run_record(run, token):
         return call(base, f'/experiment/get_run_metadata/{run}', token=token)[1]
 
+    def rate_series(token):
+        """The name of one channel's counting rate, found the way the page's
+        metric browser does: one level of the tree at a time."""
+        prefix = ''
+        for _ in range(6):
+            status, body = call(base, '/stats/browse?prefix=' + prefix, token=token)
+            nodes = body.get('nodes', []) if status == 200 and isinstance(body, dict) else []
+            leaves = [n['path'] for n in nodes if n.get('is_leaf') and n['path'].endswith('.totalRate')]
+            if leaves:
+                return leaves[0]
+            branches = [n['path'] for n in nodes if not n.get('is_leaf')]
+            if not branches:
+                return None
+            # Channels before the board's own write rate.
+            prefix = next((b for b in branches if '.ch_' in b), branches[0])
+        return None
+
+    def rates_of(metric, token, window='-2min'):
+        status, body = call(base, f'/stats/metric/{metric}?from={window}', token=token)
+        if status != 200 or not isinstance(body, list):
+            return []
+        return [point[1] for point in body if point[1] is not None]
+
     server, up = start()
     try:
         check('the server starts and answers', up, f'exit code {server.poll()}')
@@ -145,6 +168,23 @@ def main() -> int:
                      'name': 'V1730', 'chan': 16}
             status, body = call(base, '/experiment/add_board', 'POST', board, token=token)
             check('a simulated board is added', status == 200, str(body)[:200])
+
+            # Rates and trends with no Graphite server anywhere: a new
+            # experiment keeps them itself. The acquisition sends its rates as
+            # Graphite lines to a port of this server; a free one is chosen
+            # here, as an administrator would where 2003 is taken.
+            status, body = call(base, '/stats/connection', token=token)
+            check('a new experiment keeps its trends in the built-in store, and it answers',
+                  status == 200 and body.get('backend') == 'builtin' and body.get('reachable') is True, str(body))
+            status, body = call(base, '/stats/terminal_voltage', token=token)
+            check('a metric nobody sends is "no data", not a server error', status == 200 and body == [],
+                  f'{status} {str(body)[:200]}')
+            metric_port = free_port()
+            status, body = call(base, '/stats/graphite_config', 'POST', {'listener_port': metric_port}, token=token)
+            listener = body.get('listener', {}) if isinstance(body, dict) else {}
+            check('the port for Graphite lines is set from the page and opens at once',
+                  status == 200 and listener.get('listening') is True and listener.get('port') == metric_port,
+                  str(body)[:300])
             call(base, '/experiment/set_save_data', 'POST', {'value': True}, token=token)
             status, body = call(base, '/experiment/start_run', 'POST', token=token)
             check('a run starts', status == 200, str(body)[:300])
@@ -157,8 +197,39 @@ def main() -> int:
             check('its spectrum fills and is sent as a plot',
                   status == 200 and isinstance(body, dict) and body.get('_typename') == 'TH1F'
                   and body.get('fEntries', 0) > 0, str(body)[:200])
+            rate_metric = rate_series(token)
+            check('the acquisition names its rates in the built-in store', bool(rate_metric), str(rate_metric))
+            values = rates_of(rate_metric, token) if rate_metric else []
+            check('and the run has a rate history there, with counts in it',
+                  len(values) >= 2 and max(values, default=0) > 0, f'{rate_metric}: {values[:10]}')
+            status, body = call(base, '/metrics/status', token=token)
+            store = (body.get('store') or {}) if isinstance(body, dict) else {}
+            check('kept in metrics.db in the working directory',
+                  status == 200 and (store.get('metrics') or 0) > 0
+                  and os.path.isfile(os.path.join(work, 'metrics.db')), str(body)[:300])
+            status, body = call(base, '/metrics/push', 'POST', token=token, body={
+                'metrics': [{'name': 'smoke.lab.pressure', 'value': 2.5e-6}]})
+            check('a script sends a value of its own', status == 200 and body.get('accepted') == 1, str(body)[:200])
+            time.sleep(1.5)
+            status, body = call(base, '/stats/metric/smoke.lab.pressure/last', token=token)
+            check('and it is read back', status == 200 and body.get('value') == 2.5e-6, str(body)[:200])
+            # The run's own record of the monitored values (stats.csv) is
+            # written from the same store.
+            call(base, '/stats/paths', 'POST', token=token, body={
+                'path': rate_metric or 'smoke.lab.pressure', 'alias': 'Rate', 'unit': 'counts/s'})
+            call(base, '/stats/paths', 'POST', token=token, body={
+                'path': 'smoke.lab.pressure', 'alias': 'Pressure', 'unit': 'mbar'})
+            status, body = call(base, f'/stats/run/{run}/start', 'POST', token=token)
+            check('the statistics of the run start', status == 200, str(body)[:200])
+            time.sleep(4)
             status, body = call(base, '/experiment/stop_run', 'POST', token=token)
             check('the run stops', status == 200, str(body)[:300])
+            status, body = call(base, f'/data/runs/{run}/stats', token=token)
+            samples = body.get('samples', []) if isinstance(body, dict) else []
+            check("the run's stats.csv holds the rate and the script's value, read from the built-in store",
+                  status == 200 and body.get('available') is True and len(samples) >= 2
+                  and any(len(row) == 3 and row[1] > 0 and row[2] == 2.5e-6 for row in samples),
+                  str(body)[:400])
             run_dir = os.path.join(work, 'data', f'run{run}')
             check('its data are in the working directory',
                   os.path.isdir(run_dir) and any(n.endswith('.caendat') for n in os.listdir(run_dir)),
@@ -187,6 +258,15 @@ def main() -> int:
             if not up:
                 return 1
             token = call(base, '/login', 'POST', {'username': 'ana', 'password': 'a long password 1'})[1].get('token')
+            # The built-in store was being written when the server was
+            # killed: it is a database all the same, and holds the first run.
+            status, body = call(base, '/metrics/status', token=token)
+            listener = (body.get('listener') or {}) if isinstance(body, dict) else {}
+            check('after the kill the built-in store opens again, on the port that was set',
+                  status == 200 and listener.get('listening') is True and listener.get('port') == metric_port
+                  and not (body.get('store') or {}).get('error'), str(body)[:400])
+            values = rates_of(rate_metric, token, '-10min') if rate_metric else []
+            check('and still has the rates of the runs before it', len(values) >= 2, f'{len(values)} values')
             record = run_record(killed_run, token)
             check('the run it was killed in is closed, with an end time',
                   isinstance(record, dict) and bool(record.get('end_time')), str(record)[:300])

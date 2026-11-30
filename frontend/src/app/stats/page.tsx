@@ -38,9 +38,11 @@ import { useToast } from '@/components/ui/use-toast'
 import { MetricBrowser } from '@/components/stats/metric-browser'
 import { MetricDetailsDialog } from '@/components/stats/metric-details-dialog'
 import { Sparkline } from '@/components/stats/sparkline'
+import { connectionLight, metricFailure, sourceName, type MetricConnection } from '@/lib/metric-store'
 
-// How much history the trend line on each card covers. Graphite's minute unit
-// is "min" — "-30m" is rejected outright ("Invalid offset unit 'm'").
+// How much history the trend line on each card covers. The minute unit is
+// "min", for the built-in store as for Graphite — "-30m" is rejected outright
+// ("Invalid offset unit 'm'").
 const HISTORY_WINDOW = '-30min'
 const VALUE_REFRESH_MS = 5000
 const HISTORY_REFRESH_MS = 60000
@@ -56,7 +58,10 @@ function StatsPageContent() {
   const [history, setHistory] = useState<Record<string, (number | null)[]>>({})
   // null while the first check is in flight, so the light can say "checking"
   // instead of claiming the server is down.
-  const [connection, setConnection] = useState<{ reachable: boolean; error: string } | null>(null)
+  const [connection, setConnection] = useState<MetricConnection | null>(null)
+  // A reading that failed because the place the metrics are kept is not
+  // answering: said once, calmly, above the cards — not once per card.
+  const [readProblem, setReadProblem] = useState<string | null>(null)
   // The metrics this experiment keeps at the top of the page. They are chosen
   // among the ones below, so their names and units are typed once.
   const [pinned, setPinned] = useState<PinnedMetric[]>([])
@@ -66,7 +71,8 @@ function StatsPageContent() {
     { mode: 'add' | 'edit'; path: string; name: string; unit: string } | null
   >(null)
 
-  // The Graphite server, shown and checked here; set in Settings.
+  // Where the metrics are kept — WebDAQ's built-in store or a Graphite server —
+  // is shown and checked here; it is chosen in Settings.
   const [graphiteHost, setGraphiteHost] = useState('localhost')
   const [graphitePort, setGraphitePort] = useState('80')
 
@@ -83,15 +89,16 @@ function StatsPageContent() {
     loadGraphiteConfig()
   }, [])
 
-  // Is Graphite answering? Without this, a server that is down looks exactly
-  // like metrics that happen to have no data.
+  // Is it answering? Without this, a server that is down looks exactly like
+  // metrics that happen to have no data.
   useEffect(() => {
     const check = async () => {
       try {
         const status = await getStatsConnection()
-        setConnection({ reachable: status.reachable, error: status.error })
+        setConnection(status)
+        if (status.reachable) setReadProblem(null)
       } catch {
-        setConnection({ reachable: false, error: 'The DAQ server did not answer.' })
+        setConnection((previous) => ({ ...(previous ?? {}), reachable: false, error: 'The DAQ server did not answer.' }))
       }
     }
     check()
@@ -159,8 +166,10 @@ function StatsPageContent() {
             ...prev,
             [path.path]: Array.isArray(series) ? series.map(point => point?.[1] ?? null) : [],
           }))
-        } catch {
+        } catch (err) {
           setHistory(prev => ({ ...prev, [path.path]: [] }))
+          const problem = metricFailure(err)
+          if (problem) setReadProblem(problem)
         }
       }
     }
@@ -264,6 +273,9 @@ function StatsPageContent() {
   }
 
   const enabledCount = paths.filter(p => p.enabled).length
+  const light = connectionLight(connection, graphiteHost, graphitePort)
+  const builtin = connection?.backend === 'builtin'
+  const source = sourceName(connection, graphiteHost, graphitePort)
 
   return (
     <Layout>
@@ -273,31 +285,20 @@ function StatsPageContent() {
           title="Stats"
           description={
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              {/* The light: green while Graphite answers, red when it does not,
-                  grey until the first check comes back. */}
+              {/* The light: green while the place the metrics are kept answers
+                  (WebDAQ's own store, or the Graphite server), red when it
+                  does not, grey until the first check comes back. */}
               <span
                 className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${
-                  connection === null
+                  light.state === 'checking'
                     ? 'bg-muted-foreground/40'
-                    : connection.reachable
+                    : light.state === 'ok'
                       ? 'bg-success'
                       : 'bg-destructive animate-pulse'
                 }`}
-                title={
-                  connection === null
-                    ? 'Checking the Graphite server…'
-                    : connection.reachable
-                      ? `Graphite at ${graphiteHost}:${graphitePort} is answering`
-                      : connection.error || 'No answer from the Graphite server'
-                }
+                title={light.title}
               />
-              <span>
-                {connection === null
-                  ? `Checking ${graphiteHost}…`
-                  : connection.reachable
-                    ? `${graphiteHost} connected`
-                    : `${graphiteHost} unreachable`}
-              </span>
+              <span>{light.text}</span>
               {paths.length > 0 && (
                 <span>
                   · {enabledCount} of {paths.length} metric{paths.length === 1 ? '' : 's'} shown
@@ -330,28 +331,46 @@ function StatsPageContent() {
           </ErrorState>
         )}
 
+        {/* The metrics are chosen but the place they are kept is not
+            answering: one calm line. The cards below keep their last readings. */}
+        {paths.length > 0 && connection && !connection.reachable && (
+          <p role="status" className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+            {builtin
+              ? (connection.error || 'The built-in store cannot be read.')
+              : `The metric server (${source}) is not answering${readProblem && !/not answering/i.test(readProblem) ? `: ${readProblem}` : '.'}`}
+            {' '}The values below are the last ones read.{' '}
+            <Link href="/settings?view=monitoring" className="underline underline-offset-2">Settings → Monitoring</Link>
+          </p>
+        )}
+
         {/* Metrics — the reason for the page, so they come first */}
-        {/* With Graphite unreachable there is nothing to browse: say so and
-            point to where its address is set. The header has the one
-            "Add metric" button; the empty state does not repeat it. */}
+        {/* With nothing answering there is nothing to browse: say so and
+            point to where it is set. The header has the one "Add metric"
+            button; the empty state does not repeat it. */}
         {paths.length === 0 && connection && !connection.reachable ? (
           <EmptyState
             icon={Gauge}
-            title="Graphite is unreachable"
+            title={builtin ? 'The built-in store cannot be read' : 'The metric server is not answering'}
             action={
               <Button asChild size="sm" variant="outline">
                 <Link href="/settings?view=monitoring">Settings → Monitoring</Link>
               </Button>
             }
           >
-            No answer from {graphiteHost}:{graphitePort}
-            {connection.error && !/^no answer/i.test(connection.error) ? ` (${connection.error})` : ''}. Check the address,
-            or whether the Graphite server is up.
+            {builtin
+              ? (connection.error || 'WebDAQ keeps the metrics in a file of this experiment, and cannot read it.')
+              : <>No answer from the Graphite server at {source}
+                  {connection.error && !/^no answer/i.test(connection.error) ? ` (${connection.error})` : ''}. Check the
+                  address, or whether the server is up. If the laboratory has no Graphite server, choose
+                  &quot;Built-in&quot; there: WebDAQ then keeps the metrics itself.</>}
           </EmptyState>
         ) : paths.length === 0 ? (
           <EmptyState icon={Gauge} title="No metrics yet">
-            Use Add metric above to browse what Graphite is collecting and pick
-            the ones to watch.
+            {builtin
+              ? <>Use Add metric above to pick the values to watch among the ones WebDAQ is receiving: the
+                  counting rates of a run, the beam current, and anything your own scripts send.</>
+              : <>Use Add metric above to browse what Graphite is collecting and pick
+                  the ones to watch.</>}
           </EmptyState>
         ) : (<>
           {/* Pinned — what this experiment wants to see first. Which metrics
@@ -523,7 +542,9 @@ function StatsPageContent() {
 
         {/* The server itself is set up in Settings → Monitoring. */}
         <p className="text-xs text-muted-foreground">
-          Graphite server <span className="font-mono">{graphiteHost}:{graphitePort}</span> —{' '}
+          {builtin
+            ? <>The metrics are kept by WebDAQ (built-in store) —{' '}</>
+            : <>Graphite server <span className="font-mono">{graphiteHost}:{graphitePort}</span> —{' '}</>}
           <Link href="/settings?view=monitoring" className="underline underline-offset-2 hover:text-foreground">change it in Settings</Link>.
         </p>
 
@@ -562,7 +583,7 @@ function StatsPageContent() {
           title="Remove this metric?"
           description={
             <p>
-              It disappears from this page. The data itself stays in Graphite, so you can add it
+              It disappears from this page. The data itself is kept, so you can add it
               back at any time.
             </p>
           }

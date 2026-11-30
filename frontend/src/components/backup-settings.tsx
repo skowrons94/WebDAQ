@@ -34,6 +34,7 @@ function holds(backup: BackupInfo): string {
   const i = backup.included
   const parts = [i.database ? 'run database' : 'no run database',
     `${i.conf} settings files`, `records of ${i.runs} ${i.runs === 1 ? 'run' : 'runs'}`]
+  if (backup.includes_trends) parts.push('with trends')
   if (backup.includes_credentials === false) parts.push('without passwords')
   return parts.join(', ')
 }
@@ -49,6 +50,9 @@ export function BackupSettings() {
   const [failed, setFailed] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [withoutCredentials, setWithoutCredentials] = useState(false)
+  // The trends (the built-in store of rates) are large and not needed to
+  // read the runs again: in an archive only when asked for.
+  const [withTrends, setWithTrends] = useState(false)
 
   const load = useCallback(() =>
     getBackups()
@@ -60,7 +64,7 @@ export function BackupSettings() {
   async function backUpNow() {
     try {
       setBusy(true)
-      const { backup } = await createBackup(!withoutCredentials)
+      const { backup } = await createBackup(!withoutCredentials, withTrends)
       toast({ title: 'Backup written', description: `${backup.name} (${formatBackupSize(backup.size)})` })
       await load()
     } catch (error) {
@@ -126,6 +130,8 @@ export function BackupSettings() {
               and the small record files of each run (metadata, ROIs, current, rates). The server
               writes one when it starts and one a day while it runs, unless nothing changed, and
               keeps the newest {list.keep_automatic}; the ones made here stay until removed.
+              The trends on the Stats page (months of rates and monitored values) are not in
+              it unless you tick the box below: what a run needs of them is in its own record files.
             </p>
           </div>
           <p role="note" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
@@ -149,6 +155,19 @@ export function BackupSettings() {
                 </span>
               </Label>
             </div>
+            {list.trends_bytes != null && (
+              <div className="flex items-start gap-2">
+                <Checkbox id="backup-with-trends" className="mt-0.5" disabled={busy}
+                  checked={withTrends} onCheckedChange={(checked) => setWithTrends(checked === true)} />
+                <Label htmlFor="backup-with-trends" className="grid gap-0.5 font-normal">
+                  <span>Include trends</span>
+                  <span className="text-xs text-muted-foreground">
+                    Everything the built-in store of rates and monitored values holds, now {formatBackupSize(list.trends_bytes)}.
+                    Takes longer and makes a larger archive.
+                  </span>
+                </Label>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>

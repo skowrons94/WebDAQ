@@ -37,7 +37,7 @@ const ALL_SECTIONS: { id: string; group: string; label: string; description: str
       description: 'Who may open this experiment, and as what', Component: AccessSettings },
     { id: 'current', group: 'Hardware', label: 'Current module',
       description: 'The picoammeter that measures the beam current and charge', Component: CurrentModuleSettings },
-    { id: 'monitoring', group: 'Services', label: 'Monitoring (Graphite, Grafana)',
+    { id: 'monitoring', group: 'Services', label: 'Monitoring (trends, Grafana)',
       description: 'Where rates and beam current are written, metrics read, and alerts evaluated', Component: MonitoringSettings, module: 'monitoring' },
     { id: 'elog', group: 'Services', label: 'Logbook (ELOG)',
       description: 'Where run entries are posted', Component: ElogSettings, module: 'elog' },
