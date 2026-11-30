@@ -683,6 +683,10 @@ def get_psd_histogram(board_id, channel):
     try:
         boards = daq_mgr.get_boards()
         histo = spy_mgr.get_histogram(board_id, channel, boards, histogram_type='psd')
+        if histo is None:
+            # No such board or channel, or nothing acquired yet: as the other
+            # histogram routes answer it.
+            return ""
         # caendaq PSD is 2048 x-bins; rebin to a compact 128 x 256 for the browser.
         histo.RebinX(16)
         json_data = spy_mgr.convert_histogram_to_json(histo)

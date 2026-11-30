@@ -168,6 +168,8 @@ def get_a4818_pids():
 @jwt_required_custom
 def get_polarity(id, channel):
     """Get input polarity setting for a specific channel."""
+    if not str(channel).isdigit():
+        return jsonify(-1)
     key = register_map["Invert Input"]
     key += int(channel) * 100
     key = f"reg_{key}"
@@ -190,7 +192,7 @@ def get_polarity(id, channel):
 def set_polarity(id, channel, value):
     """Set input polarity for a specific channel."""
     # Validate input
-    if int(value) not in [0, 1]:
+    if not str(channel).isdigit() or str(value) not in ('0', '1'):
         return jsonify(-1)
 
     key = register_map["Invert Input"]
@@ -239,7 +241,7 @@ def get_channel_enable(id, channel):
 def set_channel_enable(id, channel, value):
     """Set channel enable status."""
     # Validate input
-    if int(value) not in [0, 1]:
+    if not str(channel).isdigit() or str(value) not in ('0', '1'):
         return jsonify(-1)
 
     key = register_map["Channel Enable Mask"]
@@ -405,11 +407,15 @@ def get_full_config(id):
 @board_file_locked
 def set_full_config(id):
     """Set complete configuration for a board."""
-    new_config = request.get_json()
-    
-    if not new_config:
-        return jsonify({'message': 'Invalid configuration'}), 400
-    
+    new_config = request.get_json(silent=True)
+
+    # What every reader of the file expects; anything else would replace a
+    # working configuration with one no run could apply.
+    if not isinstance(new_config, dict) or not isinstance(new_config.get('registers'), dict):
+        return jsonify({'message': 'Invalid configuration: an object with its registers is expected.'}), 400
+    if not daq_mgr.get_board_info(id):
+        return jsonify({'message': 'Board not found'}), 404
+
     if save_board_config(id, new_config):
         return jsonify({'message': 'Configuration updated successfully'})
     else:

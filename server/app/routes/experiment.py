@@ -21,6 +21,20 @@ from ..services import caen_acquisition
 from ..services import sync_chain
 from ..services import run_data
 
+# SQLite's INTEGER is 64 bits; nothing near it is a run number.
+MAX_RUN_NUMBER = 2**31 - 1
+
+
+def _run_number(value):
+    """The run number a request names, or None when it names none."""
+    if isinstance(value, bool) or isinstance(value, float) and not value.is_integer():
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if 0 <= number <= MAX_RUN_NUMBER else None
+
 logger = logging.getLogger(__name__)
 
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
@@ -439,9 +453,11 @@ def _stop_run():
 @bp.route("/experiment/add_note", methods=['POST'])
 @jwt_required_custom
 def add_note():
-    data = request.get_json()
-    run_number = data['run_number']
-    note = data['note']
+    data = request.get_json(silent=True) or {}
+    run_number = _run_number(data.get('run_number'))
+    note = data.get('note')
+    if run_number is None or not isinstance(note, str):
+        return jsonify({'message': 'A run_number and a note are required.'}), 400
     
     with _note_lock:
         run_metadata = RunMetadata.query.filter_by(run_number=run_number).first()
@@ -476,9 +492,8 @@ def append_run_note():
     text = str(data.get('text') or '').strip()[:5000]
     if not text:
         return jsonify({'message': 'The note is empty'}), 400
-    try:
-        run_number = int(data['run_number'])
-    except (KeyError, TypeError, ValueError):
+    run_number = _run_number(data.get('run_number'))
+    if run_number is None:
         return jsonify({'message': 'run_number must be a number'}), 400
     author = str(data.get('author') or '').strip()[:40] or current_account().username or ''
     # The date too: a night run's notes straddle midnight.
@@ -547,11 +562,8 @@ def add_run_metadata():
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or 'run_number' not in data:
         return jsonify({'message': 'run_number is required'}), 400
-    try:
-        if isinstance(data['run_number'], bool):
-            raise ValueError
-        run_number = int(data['run_number'])
-    except (TypeError, ValueError):
+    run_number = _run_number(data['run_number'])
+    if run_number is None:
         return jsonify({'message': 'run_number must be a number'}), 400
 
     labels = {}
@@ -705,7 +717,10 @@ def add_caen():
 @bp.route("/experiment/remove_board", methods=['POST'])
 @jwt_required_custom
 def remove_caen():
-    board_id = str(request.get_json()["id"])
+    body = request.get_json(silent=True) or {}
+    if body.get("id") is None or isinstance(body["id"], (dict, list)):
+        return jsonify({'message': 'The id of the board to remove is required.'}), 400
+    board_id = str(body["id"])
     
     if daq_mgr.remove_board(board_id):
         return jsonify(daq_mgr.get_boards()), 200
@@ -721,7 +736,9 @@ def update_save_data():
     # on). The UI disables the switches then; a stale page must not slip past.
     if daq_mgr.is_running():
         return jsonify({'message': 'Data saving cannot change while a run is running: stop the run first.'}), 409
-    save = request.get_json()["value"]
+    save = (request.get_json(silent=True) or {}).get("value")
+    if not isinstance(save, bool):
+        return jsonify({'message': 'value must be true or false.'}), 400
     daq_mgr.set_save_data(save)
     return jsonify(daq_mgr.get_save_data())
 
@@ -930,11 +947,11 @@ def reset():
 @bp.route("/experiment/update_run_flag", methods=['POST'])
 @jwt_required_custom
 def update_run_flag():
-    data = request.get_json()
-    run_number = data.get('run_number')
+    data = request.get_json(silent=True) or {}
+    run_number = _run_number(data.get('run_number'))
     flag = data.get('flag')
-    
-    if not run_number or not flag:
+
+    if run_number is None or not flag:
         return jsonify({'message': 'Missing run_number or flag'}), 400
     
     if flag not in ['good', 'unknown', 'bad']:
@@ -964,11 +981,11 @@ def update_run_notes():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({'message': 'Expected a JSON object'}), 400
-    run_number = data.get('run_number')
+    run_number = _run_number(data.get('run_number'))
     notes = str(data.get('notes') or '')
     base = data.get('base_notes')
 
-    if not run_number:
+    if run_number is None:
         return jsonify({'message': 'Missing run_number'}), 400
 
     with _note_lock:
@@ -1066,7 +1083,7 @@ def set_auto_restart():
     Set auto-restart on board failure setting.
     Request body: { "enabled": bool, "delay": int (optional, default 30 seconds) }
     """
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     enabled = data.get('enabled', False)
     delay = data.get('delay', 30)
 
@@ -1115,7 +1132,7 @@ def set_telegram_settings():
     Request body: { "enabled": bool, "bot_token": string, "chat_id": string }
     All fields are optional - only provided fields will be updated.
     """
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     enabled = data.get('enabled')
     bot_token = data.get('bot_token')
     chat_id = data.get('chat_id')

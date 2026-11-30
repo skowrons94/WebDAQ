@@ -467,7 +467,7 @@ def is_recording_run() -> bool:
     return running
 
 
-@bp.route('/current/start/<run_number>', methods=['GET'])
+@bp.route('/current/start/<int:run_number>', methods=['GET'])
 @jwt_required_custom
 def start_acquisition(run_number):
     message, status = start_run_recording(run_number)

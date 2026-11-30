@@ -132,7 +132,7 @@ def solve():
 
 # ── The routes of the old calibration page, kept for it ────────────────────
 
-@bp.route('/calib/get/<board_name>/<board_id>/<channel>', methods=['GET'])
+@bp.route('/calib/get/<board_name>/<board_id>/<int:channel>', methods=['GET'])
 @jwt_required_custom
 def get_calib(board_name, board_id, channel):
     ch = int(channel)

@@ -141,6 +141,26 @@ def create_app(config_class=Config):
     from app.utils.jwt_utils import require_session
     app.before_request(require_session)
 
+    # A body is a JSON object on every route that takes one. Checked once here:
+    # a list or a bare string would otherwise reach code written for a
+    # dictionary and come back as a server error instead of a refusal.
+    from flask import request, jsonify
+    from werkzeug.exceptions import BadRequest, UnsupportedMediaType
+
+    @app.before_request
+    def json_bodies_are_objects():
+        if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.is_json:
+            body = request.get_json(silent=True)
+            if body is not None and not isinstance(body, dict):
+                return jsonify({'message': 'The request body must be a JSON object.',
+                                'error': 'The request body must be a JSON object.'}), 400
+
+    @app.errorhandler(BadRequest)
+    @app.errorhandler(UnsupportedMediaType)
+    def refused_request(e):
+        # In the form every page reads, not werkzeug's HTML.
+        return jsonify({'message': e.description, 'error': e.description}), e.code
+
     # The pages, where this server serves them itself (routes/ui.py). Last:
     # it takes every address nothing above claimed.
     from app.routes import ui

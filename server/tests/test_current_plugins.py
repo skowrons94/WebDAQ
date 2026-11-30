@@ -748,7 +748,7 @@ class ThroughTheRoutes(InAScratchInstallation):
                                 ({'address': 7}, 'must be text'),
                                 ({'range': 'auto'}, 'no setting called range'),
                                 ({'beam_current': 20, 'ripple': 'huge'}, 'must be one of'),
-                                ([1, 2], 'names and values'),
+                                ([1, 2], 'must be a JSON object'),
                                 (None, 'names and values')):
             response = self.post(url, payload)
             self.assertEqual(response.status_code, 400, payload)

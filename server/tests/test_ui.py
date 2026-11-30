@@ -189,3 +189,63 @@ class WithoutABuild(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MalformedRequestTests(unittest.TestCase):
+    """A request no page would send is refused; it is never a server error."""
+
+    @classmethod
+    def setUpClass(cls):
+        from app import create_app, db
+        from app.services import accounts
+        from app.utils.jwt_utils import generate_token
+        cls.app = create_app()
+        with cls.app.app_context():
+            db.create_all()
+            user = accounts.find('malformed') or accounts.create('malformed', 'a long password 1', role='admin')
+            cls.auth = {'Authorization': 'Bearer ' + generate_token(user)}
+        cls.client = cls.app.test_client()
+
+    def post(self, url, body):
+        return self.client.post(url, json=body, headers=self.auth)
+
+    def test_a_body_that_is_not_an_object_is_refused_everywhere(self):
+        for url in ('/experiment/add_note', '/experiment/remove_board', '/experiment/set_save_data',
+                    '/experiment/update_run_flag', '/histograms/rebin', '/notifications/settings',
+                    '/elog/settings', '/stats/sampling'):
+            for body in ([], 'x', 5):
+                response = self.post(url, body)
+                self.assertEqual(response.status_code, 400, (url, body))
+                self.assertIn('JSON object', response.get_json()['message'])
+
+    def test_missing_fields_are_refused(self):
+        for url in ('/experiment/add_note', '/experiment/remove_board', '/experiment/set_save_data',
+                    '/experiment/update_run_flag'):
+            self.assertEqual(self.post(url, {}).status_code, 400, url)
+
+    def test_a_run_number_no_database_holds_is_refused(self):
+        for url, body in (('/experiment/add_note', {'note': 'x'}),
+                          ('/experiment/append_run_note', {'text': 'x'}),
+                          ('/experiment/update_run_notes', {'notes': 'x'}),
+                          ('/experiment/add_run_metadata', {})):
+            for number in (10**30, -1, 'x', True, 1.5):
+                response = self.post(url, dict(body, run_number=number))
+                self.assertEqual(response.status_code, 400, (url, number))
+
+    def test_a_path_piece_that_is_not_a_number_is_not_found(self):
+        for url in ('/calib/get/x/x/x', '/current/start/x'):
+            self.assertEqual(self.client.get(url, headers=self.auth).status_code, 404, url)
+        # The digitizer's routes answer -1 to what they cannot use.
+        for url in ('/digitizer/polarity/0/x', '/digitizer/polarity/0/x/1', '/digitizer/polarity/0/0/x',
+                    '/digitizer/channel/0/x/1', '/digitizer/channel/0/0/7'):
+            response = self.client.get(url, headers=self.auth)
+            self.assertEqual((response.status_code, response.get_json()), (200, -1), url)
+
+    def test_a_board_configuration_must_be_one(self):
+        self.assertEqual(self.post('/digitizer/0/config', {'run_number': 'x'}).status_code, 400)
+        self.assertEqual(self.post('/digitizer/nope/config', {'registers': {}}).status_code, 404)
+
+    def test_a_request_without_a_body_is_answered_in_json(self):
+        response = self.client.post('/stats/paths', headers=self.auth)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('error', response.get_json())

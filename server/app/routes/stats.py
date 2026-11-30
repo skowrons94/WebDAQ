@@ -49,7 +49,7 @@ def set_graphite_config():
     allowed, so switching campaign does not mean re-entering the server.
     """
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         graphite_host = data.get('graphite_host')
         graphite_port = data.get('graphite_port')
         graphite_prefix = data.get('graphite_prefix')
@@ -205,7 +205,7 @@ def get_paths():
 def add_path():
     """Add a new metric path to the configuration."""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         path = data.get('path')
         alias = data.get('alias')
         unit = data.get('unit')
@@ -239,7 +239,7 @@ def remove_path(path):
 def update_path(path):
     """Update a metric path configuration."""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         alias = data.get('alias')
         enabled = data.get('enabled')
         unit = data.get('unit')
