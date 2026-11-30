@@ -325,6 +325,7 @@ class PortProbeSemanticsTests(unittest.TestCase):
     identified". That happened on the DAQ.
     """
 
+    @unittest.skipIf(os.name == 'nt', 'on Windows the option lets a port in use be bound: the probe asks exclusively')
     def test_the_probe_sets_SO_REUSEADDR_like_waitress(self):
         seen = {}
         real = socket.socket

@@ -102,7 +102,8 @@ class BoardFileLockTests(unittest.TestCase):
             if os.name == 'posix':     # Windows has no such permission bits to keep
                 self.assertEqual(os.stat(path).st_mode & 0o777, 0o640)
             client.post('/waveforms/activate/0', headers=self.auth)
-            self.assertEqual(os.stat(path).st_mode & 0o777, 0o640)
+            if os.name == 'posix':
+                self.assertEqual(os.stat(path).st_mode & 0o777, 0o640)
             leftovers = [f for f in os.listdir(os.path.dirname(path) or '.') if f.endswith('.tmp')]
             self.assertEqual(leftovers, [])
         finally:
