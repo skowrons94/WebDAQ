@@ -25,6 +25,7 @@ except ImportError:
 # PyROOT where it is installed, and otherwise a stand-in that builds the same
 # JSON: the plots no longer depend on ROOT being there (utils/hist.py).
 from .hist import ROOT, USING_ROOT
+from . import platform_hints
 ROOT_AVAILABLE = True
 
 # Default bin counts (match the caendaq HistogramStore array sizes).
@@ -152,7 +153,7 @@ class ReadoutUnitSpy:
             if htype == "interval":
                 if not hasattr(daq, "interval"):
                     return self._empty("This caendaq build has no time-between-hits "
-                                       "histogram — reinstall it (install.sh)")
+                                       "histogram — reinstall it (" + platform_hints.reinstall_hint() + ")")
                 arr = daq.interval(board_index, channel)
                 if arr is None or len(arr) == 0:
                     return self._empty(f"No timed hits yet on channel {channel}")
@@ -165,12 +166,12 @@ class ReadoutUnitSpy:
                 if wave_kind and wave_kind != "any":
                     if not hasattr(daq, "waveform_of"):
                         return self._empty("This caendaq build cannot pick waveforms by kind "
-                                           "— reinstall it (install.sh)")
+                                           "— reinstall it (" + platform_hints.reinstall_hint() + ")")
                     try:
                         arr = daq.waveform_of(board_index, channel, wave_kind)
                     except NotImplementedError:
                         return self._empty("This caendaq build cannot pick waveforms by kind "
-                                           "— reinstall it (install.sh)")
+                                           "— reinstall it (" + platform_hints.reinstall_hint() + ")")
                     kind_text = {"good": "clean", "pileup": "pile-up",
                                  "saturated": "saturated"}.get(wave_kind, wave_kind)
                     reason = f"No {kind_text} event with a waveform yet"

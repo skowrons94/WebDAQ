@@ -56,6 +56,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from ..utils.files import replace as replace_file
+from ..utils import platform_hints
 
 logger = logging.getLogger(__name__)
 
@@ -843,7 +844,7 @@ class CoincidenceBuilder:
             if silent:
                 self._source_problems[g["id"]] = [
                     f"Board {b} does not export hits: its online decoding is off, or the "
-                    f"installed driver is too old (reinstall with install.sh)." for b in silent]
+                    f"installed driver is too old (reinstall with {platform_hints.reinstall_hint()})." for b in silent]
 
         self._domains = {}
         for bid in used:

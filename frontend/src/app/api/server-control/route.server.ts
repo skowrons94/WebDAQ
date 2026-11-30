@@ -4,6 +4,7 @@ import path from 'path'
 import fs from 'fs/promises'
 import fsSync from 'fs'
 import { checkLauncherAuth, isRefused, launcherAllows, runsMainPy } from '@/lib/launcher-auth'
+import { bothNames, siteEnv } from '@/lib/env-alias'
 
 // Module-level state. Tracks the child we spawned and the directory it's running
 // in so the UI can show the active working dir even after a Next.js HMR reload.
@@ -11,7 +12,7 @@ let serverProcess: ChildProcess | null = null
 let serverPid: number | null = null
 
 // Take the backend down when this launcher exits gracefully. (SIGKILL of npm is
-// covered by the backend's own launcher-watchdog, which polls LUNA_LAUNCHER_PID.)
+// covered by the backend's own launcher-watchdog, which polls WEBDAQ_LAUNCHER_PID.)
 if (!(globalThis as any).__lunaExitHandlerInstalled) {
     ;(globalThis as any).__lunaExitHandlerInstalled = true
     const killChild = () => {
@@ -24,7 +25,10 @@ if (!(globalThis as any).__lunaExitHandlerInstalled) {
     process.once('SIGTERM', () => { killChild(); process.exit(0) })
 }
 
-const CONDA_ENV = process.env.LUNA_CONDA_ENV || 'luna'
+// The conda environment the backend runs in. WEBDAQ_CONDA_ENV is the one
+// variable for it (install.sh and scripts/lunadaq read it too); 'luna' is the
+// default because that is what existing installations were built into.
+const CONDA_ENV = siteEnv('CONDA_ENV') || 'luna'
 const CONDA_BIN = process.env.CONDA_BIN || 'conda'
 
 // server/ is a sibling of frontend/. process.cwd() is frontend/ when Next runs.
@@ -49,7 +53,7 @@ function condaEnvPrefix(): string | null {
     if (cachedEnvPrefix !== undefined) return cachedEnvPrefix
 
     // An explicit override wins, for setups that are not conda at all.
-    const override = process.env.LUNA_ENV_PREFIX
+    const override = siteEnv('ENV_PREFIX')
     if (override && fsSync.existsSync(path.join(override, 'bin', 'python'))) {
         cachedEnvPrefix = override
         return cachedEnvPrefix
@@ -684,7 +688,9 @@ export async function POST(request: Request) {
                 PYTHONUNBUFFERED: '1',
                 // The backend watches this PID and exits if we (the launcher) die,
                 // so killing npm/Next always takes the backend down with it.
-                LUNA_LAUNCHER_PID: String(process.pid),
+                // Under both names: the new one, and the one a backend from
+                // before it reads.
+                ...bothNames('LAUNCHER_PID', String(process.pid)),
             }
             // Use mock boards (no hardware) when running for debugging.
             if (testMode) env.TEST_FLAG = 'True'

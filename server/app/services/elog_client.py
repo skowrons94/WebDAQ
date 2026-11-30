@@ -27,6 +27,8 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
+from ..utils import platform_hints
+
 logger = logging.getLogger(__name__)
 
 _SETTINGS_FILE = 'conf/elog_settings.json'
@@ -205,8 +207,8 @@ class ElogClient:
             # py_elog is not published on PyPI — it comes from PSI's conda
             # channel (or from its git repository).
             raise ElogError(
-                "The py_elog package is not installed on the server. Install it with "
-                "'conda install -c paulscherrerinstitute elog' and restart the server.")
+                "The py_elog package is not installed on the server. "
+                + platform_hints.elog_client_hint())
 
         key = (self.url, self.user, self.password)
         with self._lock:

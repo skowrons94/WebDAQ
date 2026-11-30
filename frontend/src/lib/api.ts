@@ -705,15 +705,6 @@ export const getStartTime = () =>
     api.get('/experiment/get_start_time').then(res => res.data);
 
     // Graphite-related functions
-export const getTerminalVoltage = (from: string = '-10s', until: string = 'now') =>
-    api.get('/stats/terminal_voltage', { params: { from, until } }).then(res => res.data);
-  
-export const getExtractionVoltage = (from: string = '-10s', until: string = 'now') =>
-    api.get('/stats/extraction_voltage', { params: { from, until } }).then(res => res.data);
-  
-export const getColumnCurrent = (from: string = '-10s', until: string = 'now') =>
-    api.get('/stats/column_current', { params: { from, until } }).then(res => res.data);
-
 export const getBoardRates = (boardId: string, boardName: string, channel: string, from: string = '-10s', until: string = 'now') =>
     api.get('/stats/board_rates', { params: { board_id: boardId, board_name: boardName, channel, from, until } }).then(res => res.data);
 export const getBoardRatesP = (boardId: string, boardName: string, channel: string, from: string = '-10s', until: string = 'now') =>
@@ -1031,6 +1022,14 @@ export const removeStatsPath = (path: string) =>
 
 export const updateStatsPath = (path: string, alias?: string, enabled?: boolean, unit?: string) =>
     api.put(`/stats/paths/${path}`, { alias, enabled, unit }).then(res => res.data);
+
+// The metrics the experiment pinned to the top of the Stats page, in order.
+// Each refers to a monitored metric and comes back with its name and unit.
+export const getPinnedMetrics = () =>
+    api.get('/stats/pinned').then(res => res.data.pinned as import('@/lib/pinned-metrics').PinnedMetric[]);
+
+export const setPinnedMetrics = (pinned: import('@/lib/pinned-metrics').PinRequest[]) =>
+    api.put('/stats/pinned', { pinned }).then(res => res.data.pinned as import('@/lib/pinned-metrics').PinnedMetric[]);
 
 export const getStatsMetricLastValue = (metric: string, from: string = '-10s') =>
     api.get(`/stats/metric/${metric}/last`, { params: { from } }).then(res => res.data);

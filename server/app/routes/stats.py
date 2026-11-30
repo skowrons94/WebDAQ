@@ -3,6 +3,7 @@ from typing import Dict, Any
 from flask import Blueprint, jsonify, request
 
 from ..services.stats_manager import StatsManager
+from ..services.pinned_metrics import PinnedMetricError
 from ..services.daq_manager import get_daq_manager
 from ..utils.jwt_utils import jwt_required_custom
 
@@ -251,6 +252,38 @@ def update_path(path):
         return jsonify({'error': str(e)}), 500
 
 
+# Pinned metrics: the readings an experiment puts at the top of the Stats page.
+
+@bp.route('/stats/pinned', methods=['GET'])
+@jwt_required_custom
+def get_pinned():
+    """The pinned cards, in order: [{path, label, unit, decimals, enabled}]."""
+    try:
+        return jsonify({'pinned': stats_manager.get_pinned()}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@bp.route('/stats/pinned', methods=['PUT', 'POST'])
+@jwt_required_custom
+def set_pinned():
+    """Replace the pinned list.
+
+    Body: {"pinned": [{"path": "...", "decimals": 2}, "another.path"]}. Every
+    path is one of the monitored metrics (/stats/paths), which is where a
+    card's label and unit come from.
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or 'pinned' not in data:
+        return jsonify({'error': 'Send the pinned metrics as {"pinned": [...]}.'}), 400
+    try:
+        return jsonify({'pinned': stats_manager.set_pinned(data['pinned'])}), 200
+    except PinnedMetricError as e:
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
 # Run Management Endpoints
 
 @bp.route('/stats/run/<int:run_number>/start', methods=['POST'])
@@ -435,6 +468,10 @@ def get_metric_last_value(metric):
 
 
 # Legacy convenience endpoints for backward compatibility
+#
+# The three below read one accelerator's metrics by name. The pages no longer
+# call them (the Stats page shows the experiment's pinned metrics instead, see
+# /stats/pinned); they stay because something outside may.
 
 @bp.route('/stats/terminal_voltage', methods=['GET'])
 def get_terminal_voltage():
