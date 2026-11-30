@@ -454,6 +454,27 @@ python scripts/standalone.py users add <name>
 python scripts/standalone.py check                       # what is and is not in place
 ```
 
+### Trying it without hardware: demo mode
+
+```
+python scripts/standalone.py serve <a new, empty directory> --demo
+```
+
+(`webdaq serve C:\\experiments\\demo --demo` on Windows, `python server/main.py --dir <directory> --demo`
+anywhere.) The experiment in that directory is then in **demo mode**: a simulated board can be added
+from the Boards page like a real one, runs start and stop, the spectra fill with peaks on a background
+at a rate that follows a simulated beam current, and the statistics have values. The same switch is
+under Settings → Demo mode and in the setup guide a new installation opens with ("Just try it").
+
+Demo mode is a property of the experiment directory (`conf/demo.json`), so a demo experiment and a
+real one can exist side by side. Every page says "Demo mode — simulated data" while it is on; real and
+simulated boards cannot take data together; each run taken this way has `"Simulated": true` in its
+`metadata.json`, says so in its RO-Crate and is marked in the run list. Switching demo mode off deletes
+nothing and un-marks nothing. The event file of a simulated run holds the acquisition backend's own
+test events, not the spectrum shown on the pages. (`--test` is the developers' switch: it simulates
+every board of any directory and is what the tests use.)
+
+
 `setup` installs nothing outside the checkout. It builds the pages if Node.js
 is installed; otherwise take them from the project's releases
 (`webdaq-pages-<version>.zip`), checked before they are unpacked into
