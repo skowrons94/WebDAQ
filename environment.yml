@@ -33,6 +33,7 @@ dependencies:
   - h5py            # SIS3316 run files (sis3316daq writes HDF5)
   - pip:
     - waitress
+    - psutil          # asking about other processes on any system (app/utils/processes.py)
     - pyjwt>=2.10
     - pycurl
     - pyserial

@@ -1,8 +1,9 @@
 "use client"
 
 import { AuthGate } from '@/components/auth-gate'
+import { Suspense } from "react"
 import Link from "next/link"
-import { useParams } from "next/navigation"
+import { useSearchParams } from "next/navigation"
 import { ArrowLeft } from "lucide-react"
 
 import { Layout } from "@/components/dashboard-layout"
@@ -17,10 +18,12 @@ const RunDetailView = dynamic(
   { ssr: false, loading: TabLoading },
 )
 
+// One run: /logbook/run?n=<number>. The number is in the query, not the path,
+// so this is one fixed page whichever run it shows (see lib/run-rows runHref).
 function LogbookRunPageContent() {
-  const params = useParams<{ run_number: string }>()
-  const runNumber = Number(params.run_number)
-  const validRunNumber = Number.isInteger(runNumber) && runNumber >= 0
+  const text = useSearchParams().get("n")
+  const runNumber = Number(text)
+  const validRunNumber = text !== null && text !== "" && Number.isInteger(runNumber) && runNumber >= 0
 
   return (
     <Layout>
@@ -54,7 +57,9 @@ function LogbookRunPageContent() {
 export default function LogbookRunPage() {
     return (
         <AuthGate>
-            <LogbookRunPageContent />
+            <Suspense fallback={null}>
+                <LogbookRunPageContent />
+            </Suspense>
         </AuthGate>
     )
 }

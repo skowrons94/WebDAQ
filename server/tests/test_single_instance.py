@@ -50,28 +50,26 @@ class RunningServerPidTests(unittest.TestCase):
 
     def test_a_dead_pid_is_no_obstacle(self):
         self.write('999999')
-        with mock.patch.object(single_instance.os, 'kill',
-                               side_effect=ProcessLookupError()):
+        with mock.patch.object(single_instance.processes, 'process_alive', return_value=False):
             self.assertIsNone(single_instance.running_server_pid(self.pid_file))
 
     def test_a_recycled_pid_belonging_to_something_else_is_no_obstacle(self):
         # A stale pid file naming an unrelated live process must not lock the
         # operator out of starting the server at all.
         self.write('4242')
-        with mock.patch.object(single_instance.os, 'kill', return_value=None), \
+        with mock.patch.object(single_instance.processes, 'process_alive', return_value=True), \
              mock.patch.object(single_instance, '_is_webdaq_process', return_value=False):
             self.assertIsNone(single_instance.running_server_pid(self.pid_file))
 
     def test_a_live_backend_is_reported(self):
         self.write('4242')
-        with mock.patch.object(single_instance.os, 'kill', return_value=None), \
+        with mock.patch.object(single_instance.processes, 'process_alive', return_value=True), \
              mock.patch.object(single_instance, '_is_webdaq_process', return_value=True):
             self.assertEqual(single_instance.running_server_pid(self.pid_file), 4242)
 
     def test_a_backend_owned_by_another_user_still_counts(self):
         self.write('4242')
-        with mock.patch.object(single_instance.os, 'kill',
-                               side_effect=PermissionError()), \
+        with mock.patch.object(single_instance.processes, 'process_alive', return_value=True), \
              mock.patch.object(single_instance, '_is_webdaq_process', return_value=True):
             self.assertEqual(single_instance.running_server_pid(self.pid_file), 4242)
 
@@ -112,7 +110,7 @@ class RefusalTests(unittest.TestCase):
     def test_a_live_backend_refuses_and_names_the_pid(self):
         with open(self.pid_file, 'w') as f:
             f.write('4242')
-        with mock.patch.object(single_instance.os, 'kill', return_value=None), \
+        with mock.patch.object(single_instance.processes, 'process_alive', return_value=True), \
              mock.patch.object(single_instance, '_is_webdaq_process', return_value=True):
             message = single_instance.refuse_if_already_running(5001, self.pid_file)
         self.assertIsNotNone(message)
@@ -226,7 +224,7 @@ class ReclaimTests(unittest.TestCase):
             f.write('4242')
         with mock.patch.object(single_instance, 'pids_listening_on', return_value=[]), \
              mock.patch.object(single_instance, '_is_webdaq_process', return_value=True), \
-             mock.patch.object(single_instance.os, 'kill', return_value=None), \
+             mock.patch.object(single_instance.processes, 'process_alive', return_value=True), \
              mock.patch.object(single_instance, 'stop_process',
                                side_effect=lambda pid, timeout=None: self.stopped.append(pid) or True), \
              mock.patch.object(single_instance, 'port_in_use', return_value=False):

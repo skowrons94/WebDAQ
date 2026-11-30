@@ -18,6 +18,11 @@
 #                     again in the folder it was using
 #   lunadaq status    show what is holding each port
 #   lunadaq logs      follow the frontend's log (Ctrl-C to leave)
+#   lunadaq serve <dir> [--test] [--port N] [--foreground]
+#                     one process instead of two: the DAQ server alone, in
+#                     <dir>, serving the pages itself on its port (5001). For a
+#                     computer that runs it as a service, or without Node.js at
+#                     run time. Builds the pages first if they are not built.
 #   lunadaq users …   manage the accounts: list, add <name>, passwd <name>,
 #                     role <name> <role>, deactivate/activate/remove <name>
 #
@@ -359,6 +364,58 @@ cmd_backend() {
     cd "$SERVER_DIR" && exec python main.py
 }
 
+# The DAQ server on its own, serving the pages itself (server/app/routes/ui.py).
+cmd_serve() {
+    local dir="" foreground=0 args=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --foreground) foreground=1 ;;
+            --test|--force) args+=("$1") ;;
+            --port|--host|--log) args+=("$1" "${2:?$1 needs a value}"); [ "$1" = "--port" ] && BACKEND_PORT="$2"; shift ;;
+            -*) err "Unknown option '$1'"; exit 2 ;;
+            *) dir="$1" ;;
+        esac
+        shift
+    done
+    [ -n "$dir" ] || { err "Usage: lunadaq serve <working directory> [--test] [--port N] [--foreground]"; exit 2; }
+    require_dir "$SERVER_DIR"
+    activate_env
+
+    if [ ! -f "$FRONTEND_DIR/out/index.html" ]; then
+        info "Building the pages (once; needs Node.js)…"
+        ( cd "$FRONTEND_DIR" && { [ -d node_modules ] || npm install; } && npm run build:static ) || {
+            err "The pages could not be built. The server would run, but without a web interface."
+            exit 1
+        }
+    fi
+
+    if [ "$foreground" = 1 ]; then
+        exec python "$SERVER_DIR/main.py" --dir "$dir" "${args[@]}"
+    fi
+
+    mkdir -p "$LOG_DIR"
+    local out="$LOG_DIR/server.out"
+    info "Starting the DAQ server in ${dir} on port ${BACKEND_PORT}…"
+    { echo; echo "── $(date '+%Y-%m-%d %H:%M:%S') lunadaq serve ${dir} ──"; } >> "$out"
+    if command -v setsid >/dev/null 2>&1; then
+        setsid nohup python "$SERVER_DIR/main.py" --dir "$dir" "${args[@]}" >> "$out" 2>&1 < /dev/null &
+    else
+        nohup python "$SERVER_DIR/main.py" --dir "$dir" "${args[@]}" >> "$out" 2>&1 < /dev/null &
+    fi
+    local waited=0
+    until curl -s -m 2 -o /dev/null "http://127.0.0.1:${BACKEND_PORT}/experiment/run_active"; do
+        if [ "$waited" -ge "$START_TIMEOUT" ]; then
+            err "The DAQ server did not come up within ${START_TIMEOUT}s. Its output: $out"
+            tail -n 15 "$out" >&2
+            return 1
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    ok "DAQ server running: open http://localhost:${BACKEND_PORT}  (log: ${dir%/}/server.log)"
+    echo "  It keeps running after this terminal is closed; 'lunadaq stop' stops it."
+}
+
 # The accounts, from a terminal: the first administrator on a machine without
 # a browser, or a password nobody remembers. Safe while a run is going.
 cmd_users() {
@@ -379,13 +436,14 @@ case "${1:-start}" in
     status)  cmd_status ;;
     logs)    cmd_logs ;;
     users)   shift; cmd_users "$@" ;;
+    serve)   shift; cmd_serve "$@" ;;
     -h|--help|help)
         # The header comment is the help text; print it up to the first line of code.
         awk 'NR>1 && /^#/ { sub(/^# ?/, ""); print; next } NR>1 { exit }' "${BASH_SOURCE[0]}"
         ;;
     *)
         err "Unknown command '${1}'"
-        echo "Usage: lunadaq [start|run|backend|stop|restart|status|logs|users]" >&2
+        echo "Usage: lunadaq [start|run|backend|serve|stop|restart|status|logs|users]" >&2
         exit 2
         ;;
 esac

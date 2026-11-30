@@ -86,6 +86,7 @@ import { Slider } from "@/components/ui/slider"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
+import { runHref } from '@/lib/run-rows'
 import {
   Dialog,
   DialogContent,
@@ -1086,7 +1087,7 @@ export function CardHolder({
                   isRunning ? (
                     // The run being taken, one click from its Logbook page.
                     <Link
-                      href={`/logbook/${runNumber}`}
+                      href={runHref(runNumber)}
                       className="rounded-sm underline-offset-4 hover:underline"
                       title={`Open run ${runNumber} in the Logbook`}
                     >
@@ -1137,13 +1138,13 @@ export function CardHolder({
                       </>
                   : leftoverUnfinished
                     ? <>
-                        <Link href={`/logbook/${runNumber}`} className="font-semibold text-warning underline underline-offset-2">
+                        <Link href={runHref(runNumber)} className="font-semibold text-warning underline underline-offset-2">
                           run {runNumber} never stopped
                         </Link>
                       </>
                   : lastRun !== null
                     ? <>
-                        <Link href={`/logbook/${lastRun.number}`} className="underline underline-offset-2 hover:text-foreground">
+                        <Link href={runHref(lastRun.number)} className="underline underline-offset-2 hover:text-foreground">
                           last run ({lastRun.number})
                         </Link>
                         {`: ${lastRun.duration}s`}

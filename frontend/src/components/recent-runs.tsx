@@ -11,6 +11,7 @@ import { useRunStatus } from '@/hooks/use-run-status'
 import { useRunBadge } from '@/hooks/use-run-badge'
 import { getRunMetadataAll } from '@/lib/api'
 import { formatRunDate, runRowNote, runRowState } from '@/lib/run-rows'
+import { runHref } from '@/lib/run-rows'
 
 interface RunRow {
   run_number: number
@@ -103,7 +104,7 @@ export function RecentRuns() {
               return (
                 <li key={run.run_number}>
                   <Link
-                    href={`/logbook/${run.run_number}`}
+                    href={runHref(run.run_number)}
                     className="flex min-h-11 items-center gap-3 rounded-md px-2 py-2 hover:bg-muted"
                   >
                     <span className="w-16 shrink-0 font-semibold tabular-nums">Run {run.run_number}</span>

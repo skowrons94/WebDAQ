@@ -62,3 +62,7 @@ export function signed(value: number, decimals: number, plus = true): string {
   if (Number(text) === 0) return text
   return value < 0 ? `−${text}` : plus ? `+${text}` : text
 }
+
+/** The address of one run's page. */
+export const runHref = (runNumber: number | string): string =>
+  `/logbook/run?n=${encodeURIComponent(String(runNumber))}`

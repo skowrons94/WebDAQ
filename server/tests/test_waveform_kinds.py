@@ -6,6 +6,7 @@ GET /waveforms/1/<board>/<ch>?kind=... — the latest trace of one kind of event
 import json
 import os
 import time
+import importlib.util
 import unittest
 
 os.environ.setdefault('TEST_FLAG', 'True')
@@ -17,6 +18,9 @@ from tests import test_account  # noqa: E402
 SIS_ID = 78
 
 
+# The traces are drawn through PyROOT, which pip does not provide: these run
+# in the full (conda) environment only.
+@unittest.skipUnless(importlib.util.find_spec('ROOT'), 'needs PyROOT (the conda environment)')
 class WaveformKindTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

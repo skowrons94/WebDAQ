@@ -1,8 +1,58 @@
-# run.py
+# main.py — the DAQ server.
+#
+# Started by the web interface's launcher in the directory chosen on the page,
+# or on its own, on any system:
+#
+#     python server/main.py --dir <working directory> [--test] [--port 5001]
+#
+# On its own it also serves the pages, once they are built (npm run
+# build:static in frontend/): one process, one port. See app/routes/ui.py.
 import os
 import signal
 import sys
 import logging
+
+
+def _standalone_options(argv):
+    """
+    Options for a server started on its own. They only set what the launcher
+    otherwise sets — the working directory and the environment — and must do so
+    before the application is imported: importing it reads conf/ and opens the
+    hardware.
+    """
+    import argparse
+    parser = argparse.ArgumentParser(
+        prog='main.py', description='The WebDAQ server. Without options it runs in the current '
+                                    'directory, as the web interface launches it.')
+    parser.add_argument('--dir', metavar='DIRECTORY',
+                        help='the working directory of the experiment (created if missing); '
+                             'its run database is <DIRECTORY>/app.db and its log <DIRECTORY>/server.log')
+    parser.add_argument('--test', action='store_true',
+                        help='simulated boards and current module: no hardware is opened')
+    parser.add_argument('--port', type=int, help='port to listen on (default 5001)')
+    parser.add_argument('--host', help='address to listen on (default: every address)')
+    parser.add_argument('--log', metavar='FILE', help='also write the log to this file')
+    parser.add_argument('--force', action='store_true',
+                        help='replace a server that is already running, even during a run')
+    options = parser.parse_args(argv)
+
+    if options.dir:
+        directory = os.path.abspath(os.path.expanduser(options.dir))
+        for sub in ('conf', 'calib', 'data'):
+            os.makedirs(os.path.join(directory, sub), exist_ok=True)
+        os.chdir(directory)
+        os.environ.setdefault('DATABASE_URL', 'sqlite:///' + os.path.join(directory, 'app.db'))
+        os.environ.setdefault('WEBDAQ_LOG_FILE', os.path.join(directory, 'server.log'))
+    if options.test:
+        os.environ['TEST_FLAG'] = 'True'
+    if options.port:
+        os.environ['WEBDAQ_PORT'] = str(options.port)
+    if options.host:
+        os.environ['WEBDAQ_HOST'] = options.host
+    if options.log:
+        os.environ['WEBDAQ_LOG_FILE'] = os.path.abspath(options.log)
+    return options
+
 
 # Before anything else: creating the app opens the digitizers and the
 # picoammeter, so a second launch has already reached into a running
@@ -10,6 +60,8 @@ import logging
 # to happen above these imports, not in __main__ below, because `app =
 # create_app()` runs at import time.
 if __name__ == '__main__':
+    _options = _standalone_options(sys.argv[1:])
+
     from app.utils.single_instance import ensure_sole_instance
 
     # A backend left behind by a crash or a restart is cleaned up here rather
@@ -18,8 +70,8 @@ if __name__ == '__main__':
     # it. Only a run in progress, or a port held by something that is not ours,
     # still stops the launch.
     _force = (os.environ.get('WEBDAQ_FORCE_RESTART', '').lower() in ('1', 'true', 'yes')
-              or '--force' in sys.argv)
-    _conflict = ensure_sole_instance(force=_force)
+              or _options.force)
+    _conflict = ensure_sole_instance(port=int(os.environ.get('WEBDAQ_PORT') or 5001), force=_force)
     if _conflict:
         print(f"Cannot start the WebDAQ backend.\n\n{_conflict}", file=sys.stderr)
         sys.exit(1)
@@ -32,6 +84,19 @@ from app.models.run_metadata import RunMetadata
 # Set up logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+if __name__ == '__main__' and os.environ.get('WEBDAQ_LOG_FILE'):
+    # A server started on its own keeps its own log (the launcher redirects the
+    # output of the one it starts instead). Rolled over, so a long campaign
+    # cannot fill the disk.
+    from logging.handlers import RotatingFileHandler
+    try:
+        _log_file = RotatingFileHandler(os.environ['WEBDAQ_LOG_FILE'], maxBytes=32 * 1024 * 1024,
+                                        backupCount=3, encoding='utf-8')
+        _log_file.setFormatter(logging.Formatter('%(asctime)s %(levelname)s:%(name)s:%(message)s'))
+        logging.getLogger().addHandler(_log_file)
+    except OSError as e:
+        logger.warning(f"Could not write the log to {os.environ['WEBDAQ_LOG_FILE']}: {e}")
 
 app = create_app()
 
@@ -230,28 +295,34 @@ from app.utils.single_instance import (
 )
 
 
-def _launcher_watchdog():
+def _launcher_watchdog(launcher: int):
     """Exit the backend if the process that launched it (npm/Next.js, passed as
     LUNA_LAUNCHER_PID) dies — so killing npm always takes the server with it,
-    even on SIGKILL. Falls back to detecting reparenting to init (ppid == 1)."""
-    launcher = os.environ.get('LUNA_LAUNCHER_PID')
-    try:
-        launcher = int(launcher) if launcher else None
-    except (TypeError, ValueError):
-        launcher = None
+    even on SIGKILL. Also on reparenting to init (ppid == 1), where there is one.
+
+    Only for a server the web interface launched. One started on its own — from
+    a terminal, a service manager, `lunadaq serve` — has no launcher to follow,
+    and must not stop because the shell that started it was closed."""
+    from app.utils import processes
     orig_ppid = os.getppid()
     while True:
         _time.sleep(2)
-        try:
-            if launcher is not None:
-                os.kill(launcher, 0)          # probe; raises OSError if gone
-            # Reparented to init means our direct parent (the launcher) died.
-            if orig_ppid != 1 and os.getppid() == 1:
-                raise OSError("reparented to init")
-        except OSError:
+        # Never os.kill(pid, 0): on Windows that ends the launcher (utils/processes.py).
+        gone = not processes.process_alive(launcher)
+        # Reparented to init means our direct parent (the launcher) died.
+        if not gone and os.name == 'posix' and orig_ppid != 1 and os.getppid() == 1:
+            gone = True
+        if gone:
             logger.warning("Launcher process is gone — shutting down backend.")
             cleanup_on_shutdown()             # calls os._exit(0)
             return
+
+
+def _launcher_pid():
+    try:
+        return int(os.environ.get('LUNA_LAUNCHER_PID') or 0) or None
+    except (TypeError, ValueError):
+        return None
 
 
 if __name__ == '__main__':
@@ -268,7 +339,8 @@ if __name__ == '__main__':
     signal.signal(signal.SIGTERM, cleanup_on_shutdown)  # Termination signal
 
     _write_pid_file()
-    threading.Thread(target=_launcher_watchdog, daemon=True).start()
+    if _launcher_pid():
+        threading.Thread(target=_launcher_watchdog, args=(_launcher_pid(),), daemon=True).start()
 
     # Watch what the alert rules ask to be watched (beam current, Graphite values,
     # boards that stop producing data). Started here rather than in create_app so
@@ -279,11 +351,13 @@ if __name__ == '__main__':
     except Exception as e:
         logger.error(f"Could not start the alert watcher: {e}")
 
-    logger.info(f"Starting WebDAQ server (pid {os.getpid()}) with clean shutdown + launcher watchdog...")
+    logger.info(f"Starting WebDAQ server (pid {os.getpid()}) on port {os.environ.get('WEBDAQ_PORT') or 5001}...")
     logger.info("Press CTRL+C for clean shutdown")
 
     try:
-        serve(app, host='0.0.0.0', port=5001, threads=10)
+        # WEBDAQ_HOST / WEBDAQ_PORT: where to listen (every address, port 5001).
+        serve(app, host=os.environ.get('WEBDAQ_HOST') or '0.0.0.0',
+              port=int(os.environ.get('WEBDAQ_PORT') or 5001), threads=10)
     except KeyboardInterrupt:
         cleanup_on_shutdown(signal.SIGINT)
     except Exception as e:

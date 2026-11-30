@@ -28,6 +28,14 @@ PUBLIC_ENDPOINTS = frozenset({
     # The installation's name and which modules it uses: the login page shows
     # the first, and nothing in either is a secret.
     'site.get_site',
+    # The pages and their files (routes/ui.py): an empty shell until someone
+    # logs in. The addresses under /api/ that are public only in part check
+    # the session themselves.
+    'ui.page',
+    'ui.server_status',
+    'ui.server_control',
+    'ui.read_cache',
+    'ui.write_cache',
     'static',
 })
 

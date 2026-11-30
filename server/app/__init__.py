@@ -127,6 +127,13 @@ def create_app(config_class=Config):
     from app.utils.jwt_utils import require_session
     app.before_request(require_session)
 
+    # The pages, where this server serves them itself (routes/ui.py). Last:
+    # it takes every address nothing above claimed.
+    from app.routes import ui
+    app.register_blueprint(ui.bp)
+    if ui.ui_dir():
+        app.logger.info(f'Serving the web interface from {ui.ui_dir()}')
+
     app.after_request(_compress_response)
 
     # Pass Flask app reference to experiment module for background threads (auto-restart)

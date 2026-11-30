@@ -35,10 +35,11 @@ import errno
 import json
 import logging
 import os
-import signal
 import socket
 import time
 from typing import List, Optional, Tuple
+
+from . import processes
 
 logger = logging.getLogger(__name__)
 
@@ -67,17 +68,15 @@ def _is_webdaq_process(pid: int) -> bool:
 
     PIDs are recycled, and a stale pid file that happens to name some unrelated
     process would otherwise lock the operator out of starting the server at all.
-    Checked against the command line; on a system without /proc we cannot tell,
+    Checked against the command line; where it cannot be read we cannot tell,
     and answer True so that the safe outcome (refuse, and say why) wins over
     silently starting a second server on the same digitizers.
     """
-    try:
-        with open(f'/proc/{pid}/cmdline', 'rb') as f:
-            cmdline = f.read().replace(b'\0', b' ').decode('utf-8', 'replace')
-    except FileNotFoundError:
-        return False          # /proc exists, this pid does not: gone
-    except OSError:
+    cmdline = processes.command_line(pid)
+    if cmdline is None:
         return True           # cannot inspect: assume the worst
+    if cmdline == '':
+        return False          # this pid does not exist: gone
     return 'main.py' in cmdline
 
 
@@ -97,14 +96,9 @@ def running_server_pid(pid_file: str = PID_FILE) -> Optional[int]:
     if pid <= 0 or pid == os.getpid():
         return None
 
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
+    # Never os.kill(pid, 0) here: on Windows that ends the process (utils/processes.py).
+    if not processes.process_alive(pid):
         return None                     # stale file, process is gone
-    except PermissionError:
-        pass                            # alive, owned by someone else
-    except OSError:
-        return None
 
     return pid if _is_webdaq_process(pid) else None
 
@@ -137,11 +131,7 @@ def port_in_use(port: int = DEFAULT_PORT) -> bool:
 
 def _command_line(pid: int) -> str:
     """A process's command line, for naming it in a message. '' if unreadable."""
-    try:
-        with open(f'/proc/{pid}/cmdline', 'rb') as f:
-            return f.read().replace(b'\0', b' ').decode('utf-8', 'replace').strip()
-    except OSError:
-        return ''
+    return processes.command_line(pid) or ''
 
 
 def _describe(pid: int) -> str:
@@ -178,7 +168,10 @@ def pids_listening_on(port: int = DEFAULT_PORT) -> List[int]:
     guaranteed to be installed on a control-room machine. Returns [] when
     nothing holds the port or when /proc cannot be read — the caller treats
     "could not identify" and "nothing there" differently, so this never guesses.
+    Where there is no /proc (Windows, macOS) psutil is asked instead.
     """
+    if not os.path.isdir('/proc/net'):
+        return processes.listening_pids(port) or []
     inodes = _listening_inodes(port)
     if not inodes:
         return []
@@ -232,37 +225,24 @@ def stop_process(pid: int, timeout: float = STOP_TIMEOUT) -> bool:
     releases the digitizers; SIGKILL only if it will not go, which leaves the
     USB handles to be cleaned up by the kernel.
     """
-    try:
-        os.kill(pid, signal.SIGTERM)
-    except ProcessLookupError:
+    if not processes.process_alive(pid):
         return True
-    except OSError as e:
-        logger.warning(f"Could not signal pid {pid}: {e}")
+    if not processes.terminate(pid):
+        logger.warning(f"Could not signal pid {pid}")
         return False
 
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         time.sleep(0.2)
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
+        if not processes.process_alive(pid):
             return True
-        except OSError:
-            return True                 # not ours to probe; assume it went
 
     logger.warning(f"pid {pid} ignored SIGTERM after {timeout:.0f}s — sending SIGKILL")
-    try:
-        os.kill(pid, signal.SIGKILL)
-    except OSError:
-        pass
+    processes.kill(pid)
 
     for _ in range(10):
         time.sleep(0.2)
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return True
-        except OSError:
+        if not processes.process_alive(pid):
             return True
     return False
 

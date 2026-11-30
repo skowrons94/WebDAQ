@@ -46,6 +46,11 @@ export function ServerStatus({ align = 'right', showLabel = false }: { align?: '
     const [connected, setConnected] = useState<boolean | null>(null)
     const [currentDirectory, setCurrentDirectory] = useState<string | null>(null)
     const [serverTestMode, setServerTestMode] = useState(false)
+    // The DAQ server serves these pages itself (server/app/routes/ui.py): it
+    // was started by whoever runs the computer, and is not this page's to start
+    // or stop. Remembered once seen — when it stops answering there is nobody
+    // left to say so.
+    const [standalone, setStandalone] = useState(false)
     const [open, setOpen] = useState(false)
     const [directories, setDirectories] = useState<WorkingDirectory[]>([])
     const [showAdd, setShowAdd] = useState(false)
@@ -94,6 +99,7 @@ export function ServerStatus({ align = 'right', showLabel = false }: { align?: '
                     setConnected(true)
                     setCurrentDirectory(data.currentDirectory ?? null)
                     setServerTestMode(Boolean(data.testMode))
+                    if (data.standalone) setStandalone(true)
                     return
                 }
                 misses += 1
@@ -440,12 +446,15 @@ export function ServerStatus({ align = 'right', showLabel = false }: { align?: '
                                     )}
                                 </div>
                                 <p className="mt-1 text-xs text-muted-foreground">
-                                    To work in another directory, stop the server, then start it there.
+                                    {standalone
+                                        ? 'This server was started on the DAQ computer, not from this page: it is stopped, or started in another directory, there.'
+                                        : 'To work in another directory, stop the server, then start it there.'}
                                 </p>
                             </div>
                             <div className="flex gap-2">
                                 {/* Outline with destructive text: still behind its
                                     confirmation, but no longer the loudest thing here. */}
+                                {!standalone && (
                                 <Button
                                     variant="outline"
                                     size="sm"
@@ -456,6 +465,7 @@ export function ServerStatus({ align = 'right', showLabel = false }: { align?: '
                                     <Square className="h-3.5 w-3.5 mr-1.5" />
                                     {loading ? 'Stopping…' : 'Stop server'}
                                 </Button>
+                                )}
                                 <Button
                                     variant="outline"
                                     size="sm"
@@ -479,6 +489,15 @@ export function ServerStatus({ align = 'right', showLabel = false }: { align?: '
                                     </pre>
                                 </div>
                             )}
+                        </div>
+                    ) : standalone ? (
+                        <div className="space-y-2">
+                            <p className="text-sm font-medium">The DAQ server does not answer</p>
+                            <p className="text-sm text-muted-foreground">
+                                It is started on the DAQ computer, not from this page: there, run{' '}
+                                <code>lunadaq serve &lt;working directory&gt;</code>, or start its service.
+                                This page carries on by itself once the server is back.
+                            </p>
                         </div>
                     ) : (
                         <div className="space-y-3">

@@ -49,7 +49,7 @@ import { formatCharge } from "@/lib/format-charge"
 import { useRunStatus } from "@/hooks/use-run-status"
 import { formatElapsed, useElapsed } from "@/components/run-status-indicator"
 import { useForm } from "react-hook-form"
-import { formatRunDate, runRowNote, runRowState } from "@/lib/run-rows"
+import { formatRunDate, runRowNote, runRowState, runHref } from "@/lib/run-rows"
 
 export type RunMetadata = {
     id: string
@@ -307,7 +307,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
                     className="h-8 w-full justify-center gap-1.5 px-2 font-mono"
                 >
                     <Link
-                        href={`/logbook/${row.original.run_number}`}
+                        href={runHref(row.original.run_number)}
                         aria-label={label}
                         title={alerts ? `${alertCount(alerts)} during this run` : undefined}
                     >
@@ -603,7 +603,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
                         <DropdownMenuContent align="end">
                             <DropdownMenuLabel>Actions</DropdownMenuLabel>
                             <DropdownMenuItem asChild>
-                                <Link href={`/logbook/${data.run_number}`}>
+                                <Link href={runHref(data.run_number)}>
                                     Open run page
                                 </Link>
                             </DropdownMenuItem>

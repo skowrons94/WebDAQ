@@ -1,0 +1,25 @@
+# What the DAQ server needs from PyPI, for an installation without conda and
+# for the automated tests. environment.yml remains the full environment of a
+# DAQ computer: it adds ROOT (for the RUReader converter), the PSI ELOG client
+# and the build tools of the native modules, none of which pip provides.
+#
+#   python -m venv .venv && . .venv/bin/activate      (Windows: .venv\Scripts\activate)
+#   pip install -r server/requirements.txt
+#   pip install server/native/caendaq                  # CAEN backend; mock-only without libCAENDigitizer
+#   pip install -e server/native/sis3316daq            # Struck SIS3316 backend (pure Python)
+flask>=3.0
+flask-sqlalchemy>=3.1
+flask-migrate>=4.0
+flask-jwt-extended>=4.6
+flask-cors>=4.0
+pyjwt>=2.10
+waitress>=3.0
+numpy
+scipy
+requests
+pyserial
+psutil
+# Offline analysis of converted runs (the Analysis page).
+uproot>=5,<6
+# SIS3316 run files.
+h5py

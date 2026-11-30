@@ -42,7 +42,7 @@ The layering is conventional — routes validate and translate, services hold st
 
 `ensure_schema_current` is deliberately *not* called at import time: `flask --app main.py db ...` imports this module, and upgrading there would fire in the middle of the very commands meant to manage the database.
 
-`server.py` is a separate Flask CLI app object for management commands. It does not serve anything. Accounts are managed from the page (*Settings → Users*) or with `scripts/users.py`, which builds a bare app with only the accounts database and so can be run while data is being taken.
+`main.py` also takes `--dir`, `--test`, `--port`, `--host` and `--log` for a server started on its own rather than by the launcher; `app/routes/ui.py` then serves the statically built pages (`frontend/out/`) and answers `/api/server-control`, `/api/cache` and `/api/jsroot` itself, so the same pages work against either. Files named `*.server.ts(x)` in the frontend exist only in the Next.js-server build. `app/utils/processes.py` is the one place that asks about other processes (never `os.kill(pid, 0)`, which ends the process on Windows). `server.py` is a separate Flask CLI app object for management commands. It does not serve anything. Accounts are managed from the page (*Settings → Users*) or with `scripts/users.py`, which builds a bare app with only the accounts database and so can be run while data is being taken.
 
 ---
 

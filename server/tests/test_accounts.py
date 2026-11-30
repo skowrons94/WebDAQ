@@ -171,7 +171,7 @@ class SetupTests(FreshInstallation):
     def test_anyone_registering_themselves_is_gone(self):
         response = self.client.post('/register', json={'username': 'mallory', 'email': 'm@x.org',
                                                        'password': PASSWORD})
-        self.assertEqual(response.status_code, 404)
+        self.assertIn(response.status_code, (404, 405))      # no such address any more
 
 
 class LoginTests(FreshInstallation):
@@ -256,7 +256,9 @@ class ClosedByDefaultTests(FreshInstallation):
 
     def test_the_public_list_is_only_what_it_says(self):
         self.assertEqual(PUBLIC_ENDPOINTS, {'auth.login', 'auth.status', 'auth.setup',
-                                            'experiment.run_active', 'site.get_site', 'static'})
+                                            'experiment.run_active', 'site.get_site', 'static',
+                                            'ui.page', 'ui.server_status', 'ui.server_control',
+                                            'ui.read_cache', 'ui.write_cache'})
 
     def test_a_session_signed_with_the_key_that_used_to_be_in_the_source_is_refused(self):
         import jwt as pyjwt

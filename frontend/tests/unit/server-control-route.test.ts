@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GET, POST } from '@/app/api/server-control/route'
+import { GET, POST } from '@/app/api/server-control/route.server'
 
 // The route handler itself (S2): with the DAQ server up, no token, no stop.
 // fetch is stubbed: /protected?role=operator answers 200 to "Bearer good", 403

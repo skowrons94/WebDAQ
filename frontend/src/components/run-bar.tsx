@@ -21,6 +21,7 @@ import { formatHz } from '@/lib/format-rate'
 import { useDashboardTabStore } from '@/store/dashboard-tab-store'
 import { useVisualizationStore } from '@/store/visualization-settings-store'
 import { signed } from '@/lib/run-rows'
+import { runHref } from '@/lib/run-rows'
 
 // One rate format on every page (lib/format-rate.ts).
 export const formatRate = (hz: number) => formatHz(hz)
@@ -149,7 +150,7 @@ export function RunBar() {
               <span className="truncate text-sm text-muted-foreground">Tuner session</span>
             ) : runNumber !== null && (
               isRunning ? (
-                <Link href={`/logbook/${runNumber}`} className="shrink-0 text-sm font-semibold underline-offset-2 hover:underline">
+                <Link href={runHref(runNumber)} className="shrink-0 text-sm font-semibold underline-offset-2 hover:underline">
                   Run {runNumber}
                 </Link>
               ) : (

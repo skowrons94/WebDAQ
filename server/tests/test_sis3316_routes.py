@@ -6,6 +6,7 @@ mock board): add, settings, a run with live spectra and an HDF5 file, remove.
 import json
 import os
 import time
+import importlib.util
 import unittest
 
 os.environ.setdefault('TEST_FLAG', 'True')
@@ -17,6 +18,8 @@ from tests import test_account  # noqa: E402
 BOARD_ID = 77
 
 
+@unittest.skipUnless(importlib.util.find_spec('sis3316daq'),
+                     'needs the SIS3316 backend: pip install -e server/native/sis3316daq')
 class Sis3316RouteTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -96,7 +99,8 @@ class Sis3316RouteTests(unittest.TestCase):
             self.assertIn(str(BOARD_ID), json.dumps(diag))
             histo = self.get(f'/histograms/{BOARD_ID}/2')
             self.assertEqual(histo.status_code, 200)
-            self.assertIn('TH1', histo.get_data(as_text=True))
+            if importlib.util.find_spec('ROOT'):     # spectra are served through PyROOT
+                self.assertIn('TH1', histo.get_data(as_text=True))
             # Raw length fixes the run file's waveform width: refused mid-run
             s = self.get(f'/sis3316/{BOARD_ID}/settings').get_json()['settings']
             s['board']['raw_samples'] = 64

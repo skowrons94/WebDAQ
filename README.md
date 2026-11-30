@@ -85,6 +85,12 @@ There is no built-in account: the first time, the page asks you to create the
 (read-only), operator or administrator. From a terminal: `lunadaq users add
 <name>`. See [installation](doc/installation.md#accounts).
 
+It can also run as **one process**, with the DAQ server serving the pages
+itself — for a service, a container, or a computer without Node.js at run
+time: `lunadaq serve <working directory>`, or on any system `python
+server/main.py --dir <working directory>`. See
+[As one process](doc/installation.md#43-as-one-process-a-service-a-container-windows).
+
 Nothing about one laboratory is built in. The name, the modules in use, the
 current module (or none), the run types and the parameters recorded with each
 run are all set from *Settings*, and one experiment's settings can be saved as

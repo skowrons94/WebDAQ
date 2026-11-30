@@ -224,6 +224,64 @@ machine. After a reboot, attach to a new session and start it again.
 
 ---
 
+### 4.3 As one process (a service, a container, Windows)
+
+The launcher above is two programs: the Next.js web server, which serves the
+pages and starts the DAQ server in the directory you pick on the page. The DAQ
+server can also do everything by itself — one process, one port, no Node.js at
+run time:
+
+```bash
+lunadaq serve /data/experiments/2026-12C --test     # --test: simulated hardware
+# open http://<the computer>:5001
+lunadaq stop
+```
+
+`lunadaq serve` builds the pages once if they are not built (`npm run
+build:static` in `frontend/`, written to `frontend/out/`) and starts the server
+in the background. What it runs is plain Python, and that is all a service or
+another operating system needs:
+
+```bash
+python server/main.py --dir <working directory> [--test] [--port 5001] [--host 127.0.0.1]
+```
+
+- The working directory is created if it does not exist; its log is
+  `<working directory>/server.log`, readable from the page (the DAQ Server
+  badge → *Show logs*).
+- A server started this way is not the page's to start or stop: the DAQ Server
+  badge shows where it runs and says so. To work in another directory, stop it
+  and start it there.
+- `WEBDAQ_UI_DIR` points at the built pages if they are not in `frontend/out/`
+  (for a packaged installation); `WEBDAQ_HOME` at the accounts and the session
+  key; `WEBDAQ_PORT` and `WEBDAQ_HOST` do what the options do.
+- To reach it from outside the laboratory network, put a web server that
+  speaks HTTPS in front of it (nginx, Caddy) and let the DAQ server listen on
+  `127.0.0.1` only. Passwords and sessions otherwise cross the network in
+  clear.
+
+**Without conda.** The server itself needs only what is in
+`server/requirements.txt`:
+
+```bash
+python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r server/requirements.txt
+pip install -e server/native/sis3316daq             # Struck SIS3316 backend, pure Python
+pip install server/native/caendaq                   # CAEN backend; needs a C++ compiler
+```
+
+conda remains the way to a complete DAQ computer: it brings ROOT (for the
+RUReader converter and the plots drawn through PyROOT), the ELOG client and
+the compilers.
+
+**Windows.** The server, the pages and the simulated hardware are written to
+run on Windows this way (`python server\main.py --dir C:\experiments\test
+--test`), and the tests are run on a Windows machine at every change; treat it
+as new until you have seen it work on yours. Not available there yet: the
+`lunadaq` command and `install.sh` (they are shell scripts — use the commands
+above), the launcher of section 4.1, and RUReader/ROOT. Real CAEN boards need
+`caendaq` built against CAEN's Windows libraries, which has not been tried.
+
 ## 5. Without hardware
 
 ```bash

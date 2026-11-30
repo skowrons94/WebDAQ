@@ -1,0 +1,169 @@
+"""
+The DAQ server serving its own pages (routes/ui.py).
+
+* With a build of the pages, every address the DAQ's routes do not claim is a
+  page, a file of the build, or a 404 — never a file from outside it.
+* The DAQ's own routes are not shadowed, and stay closed without a session.
+* The addresses the pages ask their web server for answer the same way here,
+  except that this server cannot be started or stopped from a page.
+* Without a build, the server behaves as it always did.
+"""
+
+import gzip
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+import tests  # noqa: F401  (scratch installation directory and run database)
+from tests import test_account
+
+from app import create_app                              # noqa: E402
+from app.routes import ui                               # noqa: E402
+from app.utils.jwt_utils import generate_token          # noqa: E402
+
+BIG = 'x' * 5000
+
+
+class WithABuild(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.out = os.path.join(cls.tmp.name, 'out')
+        files = {
+            'index.html': '<html>home</html>',
+            'dashboard.html': '<html>dashboard ' + BIG + '</html>',
+            'dashboard.txt': 'rsc',
+            '404.html': '<html>not found page</html>',
+            'auth/login.html': '<html>login</html>',
+            'logbook/run.html': '<html>run</html>',
+            '_next/static/chunks/app-abc123.js': 'console.log("chunk");' + BIG,
+            'api/jsroot': '// jsroot ' + BIG,
+            'favicon.ico': 'icon',
+        }
+        for name, content in files.items():
+            path = os.path.join(cls.out, *name.split('/'))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w') as f:
+                f.write(content)
+        with open(os.path.join(cls.tmp.name, 'secret.txt'), 'w') as f:
+            f.write('outside the build')
+        cls.env = mock.patch.dict(os.environ, {'WEBDAQ_UI_DIR': cls.out})
+        cls.env.start()
+        cls.app = create_app()
+        with cls.app.app_context():
+            cls.auth = {'Authorization': f'Bearer {generate_token(test_account())}'}
+            cls.viewer = {'Authorization': f"Bearer {generate_token(test_account('viewer'))}"}
+        cls.client = cls.app.test_client()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.env.stop()
+        cls.tmp.cleanup()
+
+    def html(self, url, **kwargs):
+        return self.client.get(url, headers={'Accept': 'text/html'}, **kwargs)
+
+    def test_pages_are_served_by_their_address_without_a_session(self):
+        for url, text in (('/', 'home'), ('/dashboard', 'dashboard'), ('/dashboard/', 'dashboard'),
+                          ('/auth/login', 'login'), ('/logbook/run?n=41', 'run')):
+            response = self.html(url)
+            self.assertEqual(response.status_code, 200, url)
+            self.assertIn(text, response.get_data(as_text=True), url)
+            self.assertEqual(response.headers['Cache-Control'], 'no-cache', url)
+
+    def test_files_of_the_build_are_cached_for_good_and_compressed(self):
+        response = self.client.get('/_next/static/chunks/app-abc123.js', headers={'Accept-Encoding': 'gzip'})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('immutable', response.headers['Cache-Control'])
+        self.assertEqual(response.headers['Content-Encoding'], 'gzip')
+        self.assertIn('javascript', response.headers['Content-Type'])
+        self.assertTrue(gzip.decompress(response.get_data()).startswith(b'console.log'))
+        # A client that does not take gzip gets the file as it is.
+        plain = self.client.get('/_next/static/chunks/app-abc123.js')
+        self.assertNotIn('Content-Encoding', plain.headers)
+        self.assertTrue(plain.get_data().startswith(b'console.log'))
+
+    def test_jsroot_is_served_as_a_script(self):
+        response = self.client.get('/api/jsroot')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('javascript', response.headers['Content-Type'])
+
+    def test_an_old_run_address_is_sent_to_the_new_one(self):
+        response = self.html('/logbook/41')
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers['Location'].endswith('/logbook/run?n=41'))
+
+    def test_what_is_not_there_is_a_404_page_for_a_browser_and_json_for_a_program(self):
+        page = self.html('/no/such/page')
+        self.assertEqual(page.status_code, 404)
+        self.assertIn('not found page', page.get_data(as_text=True))
+        program = self.client.get('/experiment/no_such_route')
+        self.assertEqual(program.status_code, 404)
+        self.assertEqual(program.get_json(), {'message': 'Not found'})
+
+    def test_nothing_outside_the_build_is_served(self):
+        for url in ('/../secret.txt', '/..%2fsecret.txt', '/%2e%2e/secret.txt', '/_next/../../secret.txt',
+                    '/auth/../../secret.txt'):
+            response = self.client.get(url)
+            self.assertNotIn('outside the build', response.get_data(as_text=True), url)
+            self.assertIn(response.status_code, (404, 308, 301), url)
+
+    def test_the_daq_routes_are_not_shadowed_and_stay_closed(self):
+        self.assertEqual(self.client.get('/experiment/get_run_metadata').status_code, 401)
+        self.assertEqual(self.client.get('/stats/paths').status_code, 401)
+        self.assertEqual(self.client.get('/experiment/get_run_metadata', headers=self.auth).status_code, 200)
+        self.assertEqual(self.client.get('/experiment/run_active').status_code, 200)
+        self.assertIn('setup_required', self.client.get('/auth/status').get_json())
+
+    def test_the_page_is_told_this_server_is_not_its_to_start_or_stop(self):
+        status = self.client.get('/api/server-control').get_json()
+        self.assertTrue(status['running'])
+        self.assertTrue(status['standalone'])
+        self.assertEqual(status['currentDirectory'], os.getcwd())
+        self.assertNotIn('log', status)
+        self.assertEqual(self.client.post('/api/server-control', json={'action': 'start'}).get_json(),
+                         {'success': True})
+        stop = self.client.post('/api/server-control', json={'action': 'stop'}, headers=self.auth)
+        self.assertEqual(stop.status_code, 409)
+        self.assertIn('started on its own', stop.get_json()['error'])
+
+    def test_the_log_is_for_an_operator(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = os.path.join(tmp, 'server.log')
+            with open(log, 'w') as f:
+                f.write('first line\nlast line\n')
+            with mock.patch.dict(os.environ, {'WEBDAQ_LOG_FILE': log}):
+                self.assertEqual(self.client.get('/api/server-control?logs=1').status_code, 401)
+                self.assertEqual(self.client.get('/api/server-control?logs=1', headers=self.viewer).status_code, 401)
+                body = self.client.get('/api/server-control?logs=1', headers=self.auth).get_json()
+        self.assertIn('last line', body['log'])
+        self.assertFalse(body['truncated'])
+
+    def test_view_preferences_are_read_by_anyone_and_saved_with_a_session(self):
+        got = self.client.get('/api/cache?type=wave-config').get_json()
+        self.assertEqual(got, {'success': True, 'data': {'selectedWaveform': {}}})
+        body = {'type': 'wave-config', 'data': {'selectedWaveform': {'0': 2}}}
+        self.assertEqual(self.client.post('/api/cache', json=body).status_code, 401)
+        self.assertEqual(self.client.post('/api/cache', json=body, headers=self.viewer).status_code, 200)
+        self.assertEqual(self.client.get('/api/cache?type=wave-config').get_json()['data'],
+                         {'selectedWaveform': {'0': 2}})
+        for bad in ({'type': '../../etc/passwd', 'data': {}}, {'type': 'wave-config', 'data': 'x'}, {}):
+            self.assertEqual(self.client.post('/api/cache', json=bad, headers=self.auth).status_code, 400, bad)
+        self.assertEqual(self.client.get('/api/cache?type=../../secret').status_code, 400)
+
+
+class WithoutABuild(unittest.TestCase):
+    def test_the_server_does_not_pretend_to_have_pages(self):
+        with tempfile.TemporaryDirectory() as empty, mock.patch.dict(os.environ, {'WEBDAQ_UI_DIR': empty}):
+            self.assertIsNone(ui.ui_dir())
+            client = create_app().test_client()
+            self.assertEqual(client.get('/', headers={'Accept': 'text/html'}).status_code, 404)
+            self.assertEqual(client.get('/dashboard').status_code, 404)
+            # The DAQ's routes are as they were.
+            self.assertEqual(client.get('/experiment/run_active').status_code, 200)
+            self.assertEqual(client.get('/experiment/get_run_metadata').status_code, 401)
+
+
+if __name__ == '__main__':
+    unittest.main()

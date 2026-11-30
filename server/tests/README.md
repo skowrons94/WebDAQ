@@ -11,6 +11,7 @@ Run them from the `server/` directory, with the `luna` environment active:
 cd server
 ./tests/run_tests.sh              # everything
 ./tests/run_tests.sh safe         # only files matching *safe*
+python tests/run_tests.py         # the same, where there is no bash (Windows)
 python -m unittest tests.test_routes -v    # one module
 python -m unittest tests.test_routes.OnlineTuningRouteTests.test_a_safe_register_is_saved_and_written
 ```
