@@ -25,6 +25,9 @@
 #                     run time. Builds the pages first if they are not built.
 #   lunadaq users …   manage the accounts: list, add <name>, passwd <name>,
 #                     role <name> <role>, deactivate/activate/remove <name>
+#   lunadaq backup …  back up or restore an experiment's records (not the raw
+#                     data): create [--dir <dir>] [--without-credentials],
+#                     list, verify <archive>, restore <archive> <new directory>
 #
 # Only processes that look like ours are ever killed: an unrelated program on
 # port 3000 is reported and left alone.
@@ -423,6 +426,15 @@ cmd_users() {
     exec python "$SERVER_DIR/scripts/users.py" "$@"
 }
 
+# Backups of an experiment's records, and restoring one into a new directory.
+# Run in the experiment's working directory (or with --dir). Safe while a run
+# is going: it does not open the hardware.
+cmd_backup() {
+    require_dir "$SERVER_DIR"
+    activate_env
+    exec python "$SERVER_DIR/scripts/backup.py" "$@"
+}
+
 FORCE=0
 for arg in "$@"; do [ "$arg" = "--force" ] && FORCE=1; done
 
@@ -435,6 +447,7 @@ case "${1:-start}" in
     status)  cmd_status ;;
     logs)    cmd_logs ;;
     users)   shift; cmd_users "$@" ;;
+    backup)  shift; cmd_backup "$@" ;;
     serve)   shift; cmd_serve "$@" ;;
     -h|--help|help)
         # The header comment is the help text; print it up to the first line of code.
@@ -442,7 +455,7 @@ case "${1:-start}" in
         ;;
     *)
         err "Unknown command '${1}'"
-        echo "Usage: lunadaq [start|run|backend|serve|stop|restart|status|logs|users]" >&2
+        echo "Usage: lunadaq [start|run|backend|serve|stop|restart|status|logs|users|backup]" >&2
         exit 2
         ;;
 esac

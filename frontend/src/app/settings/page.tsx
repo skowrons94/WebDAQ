@@ -14,6 +14,7 @@ import { MonitoringSettings } from '@/components/monitoring-settings';
 import { MyAccountSettings, UsersSettings } from '@/components/account-settings';
 import { RunFieldsSettings } from '@/components/run-fields-settings';
 import { InstallationSettings } from '@/components/installation-settings';
+import { BackupSettings } from '@/components/backup-settings';
 import { useSite, type SiteModule } from '@/store/site-store';
 import { useAccount } from '@/hooks/use-account';
 
@@ -43,6 +44,9 @@ const ALL_SECTIONS: { id: string; group: string; label: string; description: str
     { id: 'installation', group: 'Installation', label: 'Name, modules and template',
       description: 'The name, the modules this laboratory uses, and what a new experiment starts with',
       Component: InstallationSettings, adminOnly: true },
+    { id: 'backups', group: 'Installation', label: 'Backups',
+      description: 'Copies of the run database, the settings and the run records, and how to restore one',
+      Component: BackupSettings, adminOnly: true },
 ]
 // Sections that were merged into another; old links and bookmarks land there.
 const RENAMED: Record<string, string> = { graphite: 'monitoring', grafana: 'monitoring' }

@@ -216,6 +216,45 @@ export const saveExperimentTemplate = () =>
 export const clearExperimentTemplate = () =>
     api.delete('/site/template').then(res => res.data as { template: string[] });
 
+// ── Backups ──────────────────────────────────────────────────────────────────
+// Archives of the experiment's records — the run database, conf/, calib/ and
+// the small files of each run, never raw data (server/app/services/backup.py;
+// Settings → Backups, administrators).
+
+export interface BackupInfo {
+    name: string;
+    kind: 'auto' | 'manual';
+    /** ISO time, UTC. */
+    created: string;
+    size: number;
+    /** false: the file is there but cannot be read as a backup. */
+    readable: boolean;
+    includes_credentials: boolean | null;
+    webdaq_version: string | null;
+    included: { database: boolean; conf: number; calib: number; runs: number; run_files: number } | null;
+}
+
+export interface BackupList {
+    backups: BackupInfo[];
+    /** Where the archives are, on the DAQ computer. */
+    directory: string;
+    experiment: string;
+    keep_automatic: number;
+    record_max_bytes: number;
+}
+
+export const getBackups = () =>
+    api.get('/backups').then(res => res.data as BackupList);
+
+export const createBackup = (withCredentials = true) =>
+    api.post('/backups', { with_credentials: withCredentials }).then(res => res.data as { backup: BackupInfo });
+
+export const downloadBackup = (name: string) =>
+    api.get(`/backups/${encodeURIComponent(name)}`, { responseType: 'blob' }).then(res => res.data as Blob);
+
+export const deleteBackup = (name: string) =>
+    api.delete(`/backups/${encodeURIComponent(name)}`).then(res => res.data as { backups: BackupInfo[] });
+
 /** Label a run. `parameters`: {key: value as typed}; '' clears one. */
 export const addRunMetadata = (runNumber: number, targetName: string, runType: string,
                                parameters: Record<string, string | number | null> = {}) =>

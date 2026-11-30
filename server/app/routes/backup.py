@@ -1,0 +1,76 @@
+# app/routes/backup.py
+"""
+Backups of the running experiment (services/backup.py): the list, one made
+now, downloading one, removing one made by hand.
+
+Administrators only, reading included: an archive holds the logbook and bot
+passwords of conf/. There is no restore here on purpose — it is done from a
+terminal, into a new directory (scripts/backup.py), never over the experiment
+the server is running.
+"""
+import os
+
+from flask import Blueprint, current_app, jsonify, request, send_file
+
+from ..services import backup
+from ..utils.jwt_utils import admin_required, jwt_required_custom
+
+bp = Blueprint('backup', __name__)
+
+
+@bp.errorhandler(backup.BackupNotFound)
+def _not_found(error):
+    return jsonify({'message': str(error)}), 404
+
+
+@bp.errorhandler(backup.BackupError)
+def _backup_error(error):
+    return jsonify({'message': str(error)}), 400
+
+
+def _database():
+    return backup.database_path(current_app.config.get('SQLALCHEMY_DATABASE_URI'))
+
+
+@bp.route('/backups', methods=['GET'])
+@jwt_required_custom
+@admin_required
+def list_backups():
+    return jsonify({
+        'backups': backup.list_backups(),
+        'directory': backup.backups_dir(),
+        'experiment': os.path.basename(os.getcwd()),
+        'keep_automatic': backup.KEEP_AUTOMATIC,
+        'record_max_bytes': backup.RECORD_MAX_BYTES,
+    }), 200
+
+
+@bp.route('/backups', methods=['POST'])
+@jwt_required_custom
+@admin_required
+def create_backup():
+    """Body (optional): {"with_credentials": false} for an archive without the passwords."""
+    body = request.get_json(silent=True)
+    if body is None:
+        body = {}
+    if not isinstance(body, dict):
+        raise backup.BackupError('The request is an object, or empty.')
+    made = backup.create(database=_database(), kind='manual',
+                         with_credentials=body.get('with_credentials', True))
+    return jsonify({'backup': made}), 201
+
+
+@bp.route('/backups/<name>', methods=['GET'])
+@jwt_required_custom
+@admin_required
+def download_backup(name):
+    return send_file(backup.path_of(name), mimetype='application/zip', as_attachment=True,
+                     download_name=f'{os.path.basename(os.getcwd()) or "experiment"}-{name}')
+
+
+@bp.route('/backups/<name>', methods=['DELETE'])
+@jwt_required_custom
+@admin_required
+def delete_backup(name):
+    backup.delete(name)
+    return jsonify({'backups': backup.list_backups()}), 200

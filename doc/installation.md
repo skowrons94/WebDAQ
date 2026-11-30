@@ -110,9 +110,83 @@ account. The first time the page is opened it asks you to create the
   an active administrator.
 - The accounts (`accounts.db`) and the key that signs the sessions
   (`secret.key`) are in `server/instance/`; set `WEBDAQ_HOME` to keep them
-  somewhere else. Include that directory in backups, and keep it private.
+  somewhere else. Keep that directory private; the accounts are copied to its
+  `backups/` every day (see *Backups* below).
 - Sessions do not expire by default (a control-room browser stays logged in
   for a campaign). Set `WEBDAQ_SESSION_HOURS` to make them expire.
+
+### Backups
+
+The server keeps copies of an experiment's records, so that a failed disk or a
+mistake does not cost the logbook of a campaign.
+
+**What is saved.** One zip archive holding
+
+- the run database (`app.db`: every run, its labels, notes and parameters),
+  copied with SQLite's own backup so that it is consistent even in the middle
+  of a run;
+- `conf/` and `calib/` in full;
+- from each `data/run<N>/` the small record files — `metadata.json`,
+  `roi.json`, `current.txt`, `stats.csv` and any other `.json`, `.csv` or
+  `.txt` file up to 5 MB;
+- `manifest.json`: when it was made, by which WebDAQ version, for which
+  experiment, what is in it, and a SHA-256 of every file.
+
+**What is NOT saved: the raw data.** The data files of the runs (`.caendat`,
+`.h5`, `.root`) are never in an archive — they are thousands of times larger
+than everything else together. Copy them with whatever the laboratory uses
+for its data (rsync to a file server, tape). An archive is what makes those
+files an experiment again: which run was what, taken with which settings.
+
+**Where and when.** Archives are written to `backups/` in the working
+directory, named `backup-<UTC time>-auto.zip` or `-manual.zip`. The server
+makes one when it starts and one a day while it runs; one that would be
+identical to the last archive is not written. The newest 7 automatic ones are
+kept. An administrator can make one at any time under **Settings → Backups**
+("Back up now"), download it there, and remove it; those are kept until
+removed. From a terminal, in the working directory (safe during a run):
+
+```bash
+lunadaq backup create                        # or: python scripts/standalone.py backup create
+lunadaq backup create --without-credentials  # without the logbook/Grafana/Telegram/Zulip settings
+lunadaq backup list
+```
+
+An archive normally contains the passwords and tokens stored in `conf/`; it is
+written readable by its owner only, and only administrators can list or
+download archives. Use `--without-credentials` (or "Leave out the passwords"
+on the page) for one that is handed to someone else.
+
+On the same schedule the accounts database is copied to `backups/` in the
+installation directory (`server/instance/`, or `WEBDAQ_HOME`), newest 7 kept.
+To get the accounts back, stop the server and copy the newest
+`accounts-<time>.db` over `accounts.db`. The session key (`secret.key`) is
+not copied: without it everybody simply logs in again.
+
+**Keep them off the DAQ computer.** `backups/` is on the same disk as the
+experiment, so on its own it protects against a mistake, not against a dead
+disk. Copy it elsewhere regularly, for instance from cron on the file server:
+
+```bash
+rsync -a daq-pc:/path/to/experiment/backups/ /srv/daq-backups/experiment/
+```
+
+or download archives from the page. They are a few megabytes each.
+
+**Restoring.** From a terminal, into a directory that does not exist yet (or
+is empty) — never over an experiment, so a restore cannot overwrite anything.
+This is also how an experiment is moved to another computer:
+
+```bash
+lunadaq backup verify  backup-20260301T080000Z-auto.zip    # checks every checksum
+lunadaq backup restore backup-20260301T080000Z-auto.zip /data/experiment-restored
+```
+
+The archive is checked against its manifest first; one that is damaged or was
+altered is refused and nothing is written. The restored experiment is marked
+as not running. Then copy the raw data into its `data/run<N>/` directories
+and start the server in the new directory. If the archive was made without
+credentials, enter the logbook and notification settings again under Settings.
 
 ### Making it yours
 
