@@ -355,10 +355,45 @@ def _need_administrator() -> bool:
     return False
 
 
+def supervise(python: str, arguments: list, first_wait: float = 5.0, longest_wait: float = 60.0,
+              sleep=time.sleep) -> int:
+    """
+    Keep the server running: start it, and start it again when it ends badly.
+
+    What a service manager does, for the one that does not: the Windows Task
+    Scheduler's "restart on failure" was seen (in this project's CI) not to
+    restart a server whose process had been killed. So the task runs this
+    instead of the server itself.
+
+    A server that exits with 0 was stopped on purpose — the stop command, the
+    page, Ctrl+C — and stays stopped. Anything else is a crash or a kill: it
+    is started again after a pause that grows while it keeps failing straight
+    away, so a server that cannot start does not spin.
+    """
+    wait = first_wait
+    while True:
+        started = time.monotonic()
+        try:
+            code = subprocess.call([python] + list(arguments))
+        except KeyboardInterrupt:
+            return 0
+        if code == 0:
+            return 0
+        if time.monotonic() - started > 120:
+            wait = first_wait                # it ran for a while: not a start that keeps failing
+        print(f'{time.strftime("%Y-%m-%d %H:%M:%S")} the DAQ server ended with code {code}; '
+              f'starting it again in {wait:.0f} s', flush=True)
+        sleep(wait)
+        wait = min(wait * 2, longest_wait)
+
+
 def _windows_install(python, directory, test, port, user, name) -> int:
     if not _need_administrator():
         return 1
-    arguments = server_arguments(directory, test, port)
+    # Not the server itself but its supervisor (see supervise), which restarts
+    # it after a crash. The server's own arguments follow, so the port can
+    # still be read back from the task's definition.
+    arguments = [os.path.abspath(__file__), 'supervise'] + server_arguments(directory, test, port)
     fd, xml_file = tempfile.mkstemp(prefix='webdaq-task.', suffix='.xml')
     try:
         # UTF-16 with its byte-order mark: what the declaration says and what
@@ -832,3 +867,10 @@ def unpack_pages(archive: str, destination: str, sha256=None, sums_file=None) ->
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     return checksum
+
+
+if __name__ == '__main__':
+    # What the Windows task runs:  python webdaq_deploy.py supervise <the server's arguments>
+    if sys.argv[1:2] == ['supervise']:
+        sys.exit(supervise(sys.executable, sys.argv[2:]))
+    sys.exit('This file is used through scripts/standalone.py (stop, service, pages).')

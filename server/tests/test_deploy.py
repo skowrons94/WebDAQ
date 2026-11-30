@@ -20,6 +20,7 @@ import io
 import os
 import socket
 import stat
+import sys
 import tempfile
 import threading
 import unittest
@@ -439,3 +440,34 @@ class PagesOfAReleaseTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SupervisorTests(unittest.TestCase):
+    """What the Windows task runs: the server, started again when it ends badly."""
+
+    def run_children(self, codes):
+        """Supervise a "server" that ends with these exit codes, one per start."""
+        with tempfile.TemporaryDirectory() as tmp:
+            counter = os.path.join(tmp, 'starts')
+            child = ("import sys\n"
+                     f"p = {counter!r}\n"
+                     "try:\n    n = int(open(p).read())\nexcept OSError:\n    n = 0\n"
+                     "open(p, 'w').write(str(n + 1))\n"
+                     f"sys.exit({list(codes)!r}[n])\n")
+            waits = []
+            result = deploy.supervise(sys.executable, ['-c', child], sleep=waits.append)
+            with open(counter) as f:
+                return result, int(f.read()), waits
+
+    def test_a_server_that_was_stopped_on_purpose_stays_stopped(self):
+        self.assertEqual(self.run_children([0]), (0, 1, []))
+
+    def test_a_server_that_was_killed_or_crashed_is_started_again(self):
+        result, starts, waits = self.run_children([1, 137, 0])
+        self.assertEqual((result, starts), (0, 3))
+        self.assertEqual(len(waits), 2)
+
+    def test_one_that_keeps_failing_at_once_is_given_longer_each_time_up_to_a_limit(self):
+        _, starts, waits = self.run_children([1] * 7 + [0])
+        self.assertEqual(starts, 8)
+        self.assertEqual(waits, [5.0, 10.0, 20.0, 40.0, 60.0, 60.0, 60.0])

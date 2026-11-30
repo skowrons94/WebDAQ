@@ -1216,6 +1216,9 @@ function LogbookOverviewTab({ detail }: { detail: RunDetail }) {
         <CardContent>
           <Field label="Started" value={formatTime(detail.start_time)} />
           <Field label="Stopped" value={formatTime(detail.end_time)} />
+          <Field label="Started by" value={detail.username ?? undefined} />
+          {/* What identifies this run to the outside: its permanent identifier, and a DOI once it has one. */}
+          <RunIdentity key={detail.run_number} detail={detail} />
         </CardContent>
       </Card>
 
