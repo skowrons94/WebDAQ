@@ -67,7 +67,10 @@ const KINDS = [
   { value: 'info', label: 'Actions' },
 ] as const
 
-export default function ActivityLog() {
+export default function ActivityLog({ headerActions }: {
+  /** Shown beside the page's name: the switch to "Who did what". */
+  headerActions?: React.ReactNode
+} = {}) {
   const { toast } = useToast()
   const { isRunning, boardError, runNumber } = useRunStatus()
   const setDashboardTab = useDashboardTabStore((s) => s.setTab)
@@ -138,7 +141,7 @@ export default function ActivityLog() {
     <div className="space-y-4">
       {/* ── Recovery: what to press ───────────────────────────────────────── */}
       {/* The page is called what the nav calls it. */}
-      <PageHeader title="Troubleshoot" />
+      <PageHeader title="Troubleshoot" actions={headerActions} />
       <Card className={boardFailed ? 'border-destructive' : problemCount ? 'border-warning' : ''}>
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2">

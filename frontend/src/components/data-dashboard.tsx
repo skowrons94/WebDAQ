@@ -27,6 +27,7 @@ import {
 } from "@/lib/api"
 import { parameterText, runTypeLabel, useRunTypes } from "@/components/run-parameters"
 import { RunIdentity } from "@/components/run-identity"
+import { RunHistory } from "@/components/audit-trail"
 import { alertCount, getAlertsByRun } from "@/lib/run-alerts"
 import { formatCharge } from "@/lib/format-charge"
 import { useRunStatus } from "@/hooks/use-run-status"
@@ -1294,13 +1295,14 @@ function RunDetailTabs({
         <LogbookRunHeader detail={detail} action={headerAction} />
 
         <Tabs defaultValue="overview">
-          <TabsList className="grid h-auto w-full grid-cols-3 gap-1 rounded-xl p-1 sm:grid-cols-6">
+          <TabsList className="grid h-auto w-full grid-cols-3 gap-1 rounded-xl p-1 sm:grid-cols-7">
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="notes">Notes</TabsTrigger>
             <TabsTrigger value="current">Beam current</TabsTrigger>
             <TabsTrigger value="stats">Stats</TabsTrigger>
             <TabsTrigger value="boards">Boards</TabsTrigger>
             <TabsTrigger value="convert">Convert</TabsTrigger>
+            <TabsTrigger value="history">History</TabsTrigger>
           </TabsList>
 
           <TabsContent value="overview" className="mt-4">
@@ -1329,6 +1331,10 @@ function RunDetailTabs({
           <TabsContent value="convert" className="mt-4">
             <ConvertTab detail={detail} onConverted={onConverted} />
           </TabsContent>
+          {/* Who started and stopped it, who edited it (the audit trail). */}
+          <TabsContent value="history" className="mt-4">
+            <RunHistory runNumber={detail.run_number} />
+          </TabsContent>
         </Tabs>
       </div>
     )
@@ -1343,12 +1349,13 @@ function RunDetailTabs({
       </div>
 
       <Tabs defaultValue="overview">
-        <TabsList className="grid w-full max-w-2xl grid-cols-5">
+        <TabsList className="grid w-full max-w-3xl grid-cols-6">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="current">Beam current</TabsTrigger>
           <TabsTrigger value="stats">Stats</TabsTrigger>
           <TabsTrigger value="boards">Boards</TabsTrigger>
           <TabsTrigger value="convert">Convert</TabsTrigger>
+          <TabsTrigger value="history">History</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="mt-4">
@@ -1365,6 +1372,9 @@ function RunDetailTabs({
         </TabsContent>
         <TabsContent value="convert" className="mt-4">
           <ConvertTab detail={detail} onConverted={onConverted} />
+        </TabsContent>
+        <TabsContent value="history" className="mt-4">
+          <RunHistory runNumber={detail.run_number} />
         </TabsContent>
       </Tabs>
     </>

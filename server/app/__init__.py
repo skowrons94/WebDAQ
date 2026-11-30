@@ -133,6 +133,9 @@ def create_app(config_class=Config):
     # Who may open this experiment, and as what (Settings → Access).
     from app.routes import access as access_routes
     app.register_blueprint(access_routes.bp)
+    # The audit trail, read (who did what: operators and administrators).
+    from app.routes import audit as audit_routes
+    app.register_blueprint(audit_routes.bp)
 
     # Every route needs a session unless utils/jwt_utils.py lists it as public.
     from app.utils.jwt_utils import require_session
@@ -146,6 +149,12 @@ def create_app(config_class=Config):
         app.logger.info(f'Serving the web interface from {ui.ui_dir()}')
 
     app.after_request(_compress_response)
+
+    # Every request that changes something is written to the audit trail
+    # (services/audit.py). Registered after the compression so that it runs
+    # before it, and sees the answer as the route gave it.
+    from app.services import audit as audit_trail
+    audit_trail.init_app(app)
 
     # Pass Flask app reference to experiment module for background threads (auto-restart)
     experiment.set_flask_app(app)

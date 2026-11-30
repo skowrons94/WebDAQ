@@ -218,6 +218,26 @@ def main() -> int:
                 return 1
             token = call(base, '/login', 'POST', {'username': 'ana', 'password': 'a long password 1'})[1].get('token')
 
+            # The audit trail of all that: who started and stopped which run,
+            # and the server's own stops and starts in between.
+            status, body = call(base, f'/audit?run={stopped_run}', token=token)
+            said = [(e.get('user'), e.get('summary')) for e in body.get('entries', [])] \
+                if isinstance(body, dict) else []
+            check('the audit trail says who started that run',
+                  status == 200 and ('ana', f'Started run {stopped_run}') in said, str(body)[:300])
+            status, body = call(base, '/audit?kind=server', token=token)
+            said = [e.get('summary') for e in body.get('entries', [])] if isinstance(body, dict) else []
+            check('and that the server was stopped from the page, stopped, and started again',
+                  status == 200 and said[:1] != [] and said[0].startswith('Server started in ')
+                  and 'Server stopped' in said and 'Stopped the DAQ server from the page' in said,
+                  str(said)[:400])
+            try:
+                with open(os.path.join(work, 'conf', 'audit.jsonl'), encoding='utf-8') as f:
+                    trail = f.read()
+            except OSError as e:
+                trail = f'a long password 1 ({e})'
+            check('with no password in it', 'a long password 1' not in trail and bool(trail.strip()))
+
         # Stopped by this computer without a session: what a service manager,
         # a script or the Task Scheduler does (scripts/standalone.py stop). On
         # Windows it is their only way to stop it that closes the run.
