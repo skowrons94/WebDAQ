@@ -355,7 +355,7 @@ export function CurrentModuleSettings() {
       console.error('Error searching metrics:', error)
       toast({
         title: 'Error',
-        description: 'Could not reach Graphite to list metrics. Check the server in Settings → Monitoring.',
+        description: 'The metrics could not be listed. Check Settings → Monitoring.',
         variant: 'destructive'
       })
     } finally {
@@ -402,7 +402,7 @@ export function CurrentModuleSettings() {
             <div className="min-w-0 flex-1 basis-64 space-y-1.5">
               <Label htmlFor="module-select">Active module</Label>
               <p className="text-xs text-muted-foreground">
-                Where the beam current is read from: a picoammeter, or a value already monitored in Graphite.
+                Where the beam current is read from: a picoammeter, or a value that is already monitored.
               </p>
               <Select
                 value={moduleType}
@@ -783,7 +783,7 @@ export function CurrentModuleSettings() {
             <CardHeader>
               <CardTitle>Monitored value configuration</CardTitle>
               <CardDescription>
-                Read the beam current from a value already monitored in Graphite — the
+                Read the beam current from a value that is already monitored — the
                 accelerator&apos;s own current readout, for instance — instead of from a
                 picoammeter. The value is plotted, logged to the run&apos;s current.txt and
                 integrated into the accumulated charge exactly as a picoammeter&apos;s would be.
@@ -799,8 +799,8 @@ export function CurrentModuleSettings() {
                   placeholder="accelerator.beam_current"
                 />
                 <p className="text-xs text-muted-foreground">
-                  The Graphite path of the value to use, read from the server set in
-                  Settings → Monitoring.
+                  The name of the value to use, read from where the rates and trends are kept
+                  (Settings → Monitoring).
                 </p>
               </div>
 
@@ -955,14 +955,16 @@ export function CurrentModuleSettings() {
         </Card>
       )}
 
-      {/* The destination is the one Graphite server; saying where it is here
-          saves a trip to find out why the current is not in Graphite. */}
+      {/* The destination is where the rates go; saying where that is here
+          saves a trip to find out why the current is not on the Stats page. */}
       <p className="text-sm text-muted-foreground">
-        The measured beam current is sent to Graphite at{' '}
-        <span className="font-mono">
-          {carbonTarget?.graphite_host ? `${carbonTarget.graphite_host}:${carbonTarget.graphite_port}` : 'the server not yet set'}
-        </span>
-        , the same server as the DAQ rates; change it in{' '}
+        {carbonTarget?.backend === 'builtin'
+          ? <>The measured beam current is kept by WebDAQ itself (the built-in store)</>
+          : <>The measured beam current is sent to Graphite at{' '}
+              <span className="font-mono">
+                {carbonTarget?.graphite_host ? `${carbonTarget.graphite_host}:${carbonTarget.graphite_port}` : 'the server not yet set'}
+              </span></>}
+        , the same place as the DAQ rates; change it in{' '}
         <Link href="/settings?view=monitoring" className="underline underline-offset-2">Settings → Monitoring</Link>.
         {carbonTarget?.legacy && (
           <> It used to go to <span className="font-mono">{carbonTarget.legacy.host}:{carbonTarget.legacy.port}</span>.</>

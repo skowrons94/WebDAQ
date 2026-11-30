@@ -226,8 +226,17 @@ class CarbonTargetTests(InTempConf):
         self.write('stats.json', {'graphite_host': 'new', 'carbon_port': 2004})
         self.assertEqual(monitoring.carbon_target(), ('new', 2004))
 
-    def test_no_file_means_no_push(self):
+    def test_a_graphite_server_without_a_host_means_no_push(self):
+        self.write('stats.json', {'metric_backend': 'graphite'})
         self.assertEqual(monitoring.carbon_target(), ('', 2003))
+
+    def test_no_file_means_the_built_in_store(self):
+        # Not an address: utils/carbon.py puts the points in the store's queue.
+        from app.services import metrics
+        self.assertEqual(monitoring.carbon_target(), (metrics.BUILTIN_HOST, 2003))
+        self.write('stats.json', {'metric_backend': 'builtin', 'graphite_host': 'lunaserver',
+                                  'listener_port': 2103})
+        self.assertEqual(monitoring.carbon_target(), (metrics.BUILTIN_HOST, 2103))
 
 
 class CurrentModuleUsesTheOneServerTests(InTempConf):
@@ -327,7 +336,12 @@ class MonitoringRouteTests(unittest.TestCase):
                                     json={'graphite_host': 'x', 'graphite_port': 2003})
         self.assertEqual(response.status_code, 410)
         body = self.client.get('/current/graphite_config', headers=self.auth).get_json()
-        self.assertEqual((body['graphite_host'], body['graphite_port']), monitoring.carbon_target())
+        host, port = monitoring.carbon_target()
+        if body['backend'] == 'builtin':
+            # WebDAQ's own store: there is no server to name.
+            self.assertEqual((body['graphite_host'], body['graphite_port']), ('', port))
+        else:
+            self.assertEqual((body['graphite_host'], body['graphite_port']), (host, port))
         self.assertIn('legacy', body)
 
 

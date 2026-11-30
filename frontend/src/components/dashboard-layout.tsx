@@ -300,7 +300,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                 {site.has('monitoring') && (
                                 <CommandItem onSelect={() => go('/settings?view=monitoring')}>
                                     <LineChart className="mr-2 h-4 w-4" />
-                                    <span>Monitoring servers (Graphite, Grafana)</span>
+                                    <span>Monitoring (trends, Grafana)</span>
                                 </CommandItem>
                                 )}
                                 <CommandItem onSelect={() => go('/settings?view=current')}>

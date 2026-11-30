@@ -29,6 +29,7 @@ repository.
    histograms-and-rois.md
    coincidences.md
    current-and-charge.md
+   metrics.md
    monitoring-and-alerts.md
    run-data.md
    analysis.md

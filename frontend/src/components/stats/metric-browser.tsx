@@ -10,6 +10,7 @@ import {
 import { ChevronRight, Folder, Gauge, Loader2, RefreshCw, Search, X } from 'lucide-react'
 import Link from 'next/link'
 import { browseMetrics, getRecentMetrics, getStatsConnection, type MetricNode, type RecentMetric } from '@/lib/api'
+import { metricFailure } from '@/lib/metric-store'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Sparkline } from "@/components/stats/sparkline"
 import { formatReading } from "@/components/card-holder"
@@ -21,7 +22,7 @@ function age(iso: string): string {
   return `${(s / 3600).toFixed(1)} h ago`
 }
 
-/** What Graphite has had a value for in the last hour: the metrics worth adding. */
+/** What has had a value in the last hour: the metrics worth adding. */
 function ActiveMetrics({ existing, onSelect, onBrowseAll }: {
   existing: string[]
   onSelect: (path: string, leaf: string) => void
@@ -37,7 +38,7 @@ function ActiveMetrics({ existing, onSelect, onBrowseAll }: {
     setLoading(true)
     try {
       const r = await getRecentMetrics(refresh)
-      // An unreachable Graphite also comes back as an empty list (nothing
+      // An unreachable metric server also comes back as an empty list (nothing
       // scanned), which would read as "nothing updated lately". Ask whether
       // it answers at all, so the two are told apart.
       if (r.metrics.length === 0 && r.scanned === 0) {
@@ -45,7 +46,9 @@ function ActiveMetrics({ existing, onSelect, onBrowseAll }: {
         if (c && !c.reachable) {
           setItems(null)
           setInfo(null)
-          setError(`Graphite at ${c.host}:${c.port}: ${c.error || 'no answer.'}`)
+          setError(c.backend === 'builtin'
+            ? (c.error || 'The built-in store cannot be read.')
+            : `Graphite at ${c.host}:${c.port}: ${c.error || 'no answer.'}`)
           return
         }
       }
@@ -54,7 +57,7 @@ function ActiveMetrics({ existing, onSelect, onBrowseAll }: {
       setError(null)
     } catch (e) {
       const serverMessage = (e as { response?: { data?: { error?: string } } })?.response?.data?.error
-      setError(serverMessage ?? 'Could not reach the Graphite server.')
+      setError(metricFailure(e) ?? serverMessage ?? 'The metrics could not be listed.')
     } finally {
       setLoading(false)
     }
@@ -136,9 +139,10 @@ type Props = {
 }
 
 /**
- * Pick a metric out of Graphite instead of typing its path.
+ * Pick a metric out of what is kept (WebDAQ's built-in store, or Graphite)
+ * instead of typing its path.
  *
- * Graphite matches one level at a time, so the browser walks the tree branch by
+ * Both match one level at a time, so the browser walks the tree branch by
  * branch. Searching asks each of the first few levels at once, which is how a
  * name can be found without knowing which branch it lives under.
  */
@@ -159,7 +163,7 @@ export function MetricBrowser({ open, onOpenChange, onSelect, existing = [] }: P
       setError(null)
     } catch (e) {
       const serverMessage = (e as { response?: { data?: { error?: string } } })?.response?.data?.error
-      setError(serverMessage ?? 'Could not reach the Graphite server. Check its address in Settings → Monitoring.')
+      setError(metricFailure(e) ?? serverMessage ?? 'The metrics could not be listed. Check Settings → Monitoring.')
       setNodes([])
     } finally {
       setLoading(false)
@@ -198,7 +202,7 @@ export function MetricBrowser({ open, onOpenChange, onSelect, existing = [] }: P
         <DialogHeader>
           <DialogTitle>Add a metric</DialogTitle>
           <DialogDescription>
-            Pick one of the metrics Graphite has had values for in the last hour, or browse them all.
+            Pick one of the metrics that had values in the last hour, or browse them all.
           </DialogDescription>
         </DialogHeader>
 

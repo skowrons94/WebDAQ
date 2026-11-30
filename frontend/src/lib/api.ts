@@ -6,6 +6,9 @@ import type {
 } from '@/lib/logbook';
 import type { ApiToken, TokenLimits } from '@/lib/api-tokens';
 import type { CurrentExperiment, Experiment, ExperimentList } from '@/lib/experiments';
+import {
+    seriesRoute, type MetricBackend, type MetricConnection, type Retention, type RetentionLimits,
+} from '@/lib/metric-store';
 
 // The address of the DAQ server, as built in (NEXT_PUBLIC_API_URL). Built as
 // localhost, it only means "the machine this page comes from": a phone or a
@@ -402,6 +405,8 @@ export interface BackupInfo {
     /** false: the file is there but cannot be read as a backup. */
     readable: boolean;
     includes_credentials: boolean | null;
+    /** The built-in store of rates and trends (metrics.db) is in it. */
+    includes_trends?: boolean | null;
     webdaq_version: string | null;
     included: { database: boolean; conf: number; calib: number; runs: number; run_files: number } | null;
 }
@@ -415,6 +420,8 @@ export interface BackupList {
     record_max_bytes: number;
     /** Whether an archive is made every day (conf/backup.json). */
     automatic: boolean;
+    /** How large the trends (metrics.db) are now; null when there are none. */
+    trends_bytes?: number | null;
 }
 
 /** Switch the daily archive of this experiment on or off. */
@@ -485,8 +492,9 @@ export const getSetupStorage = () =>
 export const getBackups = () =>
     api.get('/backups').then(res => res.data as BackupList);
 
-export const createBackup = (withCredentials = true) =>
-    api.post('/backups', { with_credentials: withCredentials }).then(res => res.data as { backup: BackupInfo });
+export const createBackup = (withCredentials = true, withTrends = false) =>
+    api.post('/backups', { with_credentials: withCredentials, with_trends: withTrends })
+        .then(res => res.data as { backup: BackupInfo });
 
 export const downloadBackup = (name: string) =>
     api.get(`/backups/${encodeURIComponent(name)}`, { responseType: 'blob' }).then(res => res.data as Blob);
@@ -1299,9 +1307,11 @@ export const cancelBoardScan = () =>
 export const getA4818Pids = () =>
     api.get('/digitizer/scan/a4818').then(res => res.data as { pids: string[] });
 
-// Generic metric data fetching function
+// The series of one metric, for a dashboard card. `entityName` is a metric
+// path ("lab.vacuum.pressure"), read through the generic route; the fixed
+// names of older set-ups ("terminal_voltage") keep their own (seriesRoute).
 export const getMetricData = (entityName: string, from: string = '-10s', until: string = 'now') =>
-    api.get(`/stats/${entityName}`, { params: { from, until } }).then(res => res.data);
+    api.get(seriesRoute(entityName), { params: { from, until } }).then(res => res.data);
 
 // Board status monitoring
 export const getBoardStatus = () =>
@@ -1338,10 +1348,11 @@ export const getStatsPaths = () =>
 export const addStatsPath = (path: string, alias?: string, unit?: string) =>
     api.post('/stats/paths', { path, alias, unit }).then(res => res.data);
 
-// Whether the Graphite server is answering, for the status light on the page.
+// Whether the place the metrics are kept is answering — WebDAQ's built-in
+// store or the Graphite server — for the status light on the page.
 export const getStatsConnection = () =>
-    api.get('/stats/connection').then(res => res.data as {
-        reachable: boolean; host: string; port: number; error: string;
+    api.get('/stats/connection').then(res => res.data as MetricConnection & {
+        host: string; port: number | null;
     });
 
 export const removeStatsPath = (path: string) =>
@@ -1390,6 +1401,8 @@ export const getStatsRunStatus = () =>
 // (Settings → Monitoring). `legacy` is the address conf/current.json used to
 // have for it, when that names another server, so the page can say so once.
 export type CurrentGraphiteTarget = {
+    /** 'builtin': WebDAQ's own store, and graphite_host is empty. */
+    backend?: MetricBackend;
     graphite_host: string;
     graphite_port: number;
     legacy: { host: string; port: number } | null;
@@ -1413,7 +1426,43 @@ export type MonitoringDetection = {
 export const detectMonitoringServers = () =>
     api.get('/monitoring/detect', { timeout: 15000 }).then(res => res.data as MonitoringDetection);
 
+/** The port on which the built-in store takes Graphite (Carbon) lines. */
+export type MetricListenerStatus = {
+    /** The settings ask for it (built-in store, not switched off). */
+    enabled: boolean;
+    /** This server opened it. */
+    listening: boolean;
+    /** The DAQ server was started normally (not by a test or a command), so
+     *  the port is its to open. */
+    running?: boolean;
+    host: string;
+    port: number;
+    /** Why it is not open, in words (the port is taken, ...). */
+    error: string | null;
+    connections: number;
+    lines: number;
+    accepted: number;
+    rejected: number;
+    /** Epoch seconds of the last value taken, null if none yet. */
+    last_point: number | null;
+};
+
+export type MetricStoreInfo = {
+    path: string;
+    exists: boolean;
+    size_bytes: number;
+    metrics: number | null;
+    pending: number;
+    retention: Retention;
+    last_write: number | null;
+    error: string | null;
+    counters: Record<string, number>;
+};
+
 export type MonitoringStatus = {
+    /** Where the series are kept. Missing from a server older than the choice. */
+    backend?: MetricBackend;
+    builtin?: { store: MetricStoreInfo | null; listener: MetricListenerStatus };
     graphite: { reachable: boolean; host: string; port: number | null };
     carbon: { reachable: boolean; host: string; port: number };
     // rules_status: HTTP status of the alert-rule list (401/403: token missing or refused).
@@ -1423,8 +1472,29 @@ export type MonitoringStatus = {
 export const getMonitoringStatus = () =>
     api.get('/monitoring/status').then(res => res.data as MonitoringStatus);
 
+export type MetricSettings = {
+    metric_backend: MetricBackend;
+    graphite_host: string;
+    graphite_port: number;
+    carbon_port: number;
+    graphite_prefix: string;
+    listener_enabled: boolean;
+    /** '127.0.0.1': this computer only; '0.0.0.0': other computers too. */
+    listener_host: string;
+    listener_port: number;
+    retention: Retention;
+    retention_limits: RetentionLimits;
+};
+
 export const getStatsGraphiteConfig = () =>
-    api.get('/stats/graphite_config').then(res => res.data);
+    api.get('/stats/graphite_config').then(res => res.data as MetricSettings);
+
+/** Save any part of where rates and trends are kept (Settings → Monitoring).
+ *  The answer says whether the built-in store's port could be opened. */
+export const saveMetricSettings = (settings: Partial<Omit<MetricSettings, 'retention_limits'>>) =>
+    api.post('/stats/graphite_config', settings).then(res => res.data as {
+        graphite_prefix: string; metric_backend: MetricBackend; listener: MetricListenerStatus;
+    });
 
 // graphite_prefix is the root of the metric tree caendaq publishes rates under
 // and names the EXPERIMENT, not a board ('ancillary.rates.12c12c'). It is sent

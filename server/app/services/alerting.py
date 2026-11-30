@@ -71,7 +71,7 @@ RULE_DEFAULTS: Dict[str, Dict[str, Any]] = {
                    'during_run_only': True},
     },
     GRAPHITE_METRIC: {
-        'name': 'Graphite metric',
+        'name': 'Monitored value',
         'description': 'A monitored value (terminal voltage, pressure, …) leaves its range.',
         'params': {'metric': '', 'comparison': 'below', 'threshold': 0.0,
                    'seconds': 60, 'poll_seconds': 30, 'during_run_only': False},
@@ -201,7 +201,8 @@ def _live_beam_current() -> Optional[float]:
 
 
 def _live_metric_value(metric: str) -> Optional[float]:
-    """The latest value of one Graphite metric, or None if it cannot be read."""
+    """The latest value of one metric, from wherever the experiment keeps its
+    series (the built-in store or Graphite), or None if it cannot be read."""
     if not metric:
         return None
     try:
@@ -361,7 +362,7 @@ class AlertManager:
         if kind == GRAPHITE_METRIC:
             params['metric'] = str(params.get('metric') or '').strip()
             if not params['metric']:
-                raise AlertConfigError("A Graphite rule needs a metric path.")
+                raise AlertConfigError("A monitored-value alert needs a metric path.")
 
         out['params'] = params
         return out

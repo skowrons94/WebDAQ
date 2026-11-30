@@ -204,7 +204,24 @@ Which modules there are is answered by a registry, `app/hardware/current/registr
 
 ---
 
-## 12. Graphite: two endpoints, two directions
+## 12. Rates and trends: the built-in store, or Graphite
+
+Where an experiment keeps its time series is one setting, `metric_backend` in `conf/stats.json`: `builtin` (WebDAQ's own store, what a new experiment gets) or `graphite`. A settings file from before the choice that names a Graphite host means Graphite. `services/metrics.py` decides and is the one way in:
+
+| | Built-in store | Graphite server |
+|---|---|---|
+| Reading (`metrics.get_backend()`) | `BuiltinBackend` over `services/metric_store.py` | `utils/graphite.py` (`GraphiteClient`) |
+| The native acquisition writes to (`metrics.push_target()`) | the listener on this computer, `services/carbon_listener.py` | the server's Carbon port |
+| The current modules write to (`monitoring.carbon_target()`) | the store's queue, directly (`utils/carbon.py`) | the server's Carbon port |
+| A laboratory's scripts | Graphite lines to the listener, or `POST /metrics/push` | the same route, forwarded to Carbon |
+
+Both back-ends answer the same calls (`get_data`, `get_multiple_targets`, `find_metrics`, `check_connection`), and the built-in one by Graphite's own rules, so a reader does not know which it has; `metrics.explain()` turns a failed query into 400 / 503 / 502 with a reason, never 500.
+
+`metric_store.py` is one SQLite file (`metrics.db`, WAL) laid out like a whisper database `1s:3d,1m:90d,10m:5y`: three tables keyed by (metric, time), one writer thread that takes a bounded queue to disk every five seconds, averages once a minute, removes what is too old once an hour, and a read path that also looks through what is still queued. The listener and the writer are started by `main.py`, not by importing the application. User documentation: [Rates and trends](metrics.md).
+
+The rest of this section is the Graphite case.
+
+### Graphite: two endpoints, two directions
 
 The one thing to get right here: **the ingest and the read API are different servers on different ports, configured in different files.**
 

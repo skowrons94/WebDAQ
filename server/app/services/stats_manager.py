@@ -26,7 +26,7 @@ from typing import Dict, List, Optional, Any, Tuple
 from datetime import datetime
 
 from ..utils.graphite import GraphiteClient, GraphiteUnavailable
-from . import pinned_metrics
+from . import metrics, pinned_metrics
 
 logger = logging.getLogger(__name__)
 
@@ -120,8 +120,18 @@ class StatsManager:
                 # Settings from before metrics could be pinned: decide once
                 # what the Stats page opens with and write it down, so that
                 # adding a metric later does not pin it behind the user's back.
+                changed = False
                 if isinstance(config, dict) and 'pinned' not in config:
                     config['pinned'] = pinned_metrics.seed(config.get('paths'))
+                    changed = True
+                # And from before the series could be kept by WebDAQ itself: an
+                # experiment that names a Graphite server goes on using it.
+                # Written down once, so that the choice is in the file (and in
+                # the template made from it) and not a rule about old files.
+                if isinstance(config, dict) and config.get('metric_backend') not in metrics.BACKENDS:
+                    config['metric_backend'] = metrics.backend_kind(config)
+                    changed = True
+                if changed:
                     self._save_config(config)
                 return config
             except Exception as e:
@@ -129,6 +139,10 @@ class StatsManager:
 
         # Create default config
         default_config = {
+            # A new experiment keeps its rates and trends itself: there is
+            # nothing to install. The Graphite address below is only where
+            # Settings → Monitoring starts from if a server is chosen instead.
+            "metric_backend": metrics.BUILTIN,
             "graphite_host": self.graphite_client.host,
             "graphite_port": self.graphite_client.port,
             "graphite_prefix": DEFAULT_GRAPHITE_PREFIX,
@@ -154,8 +168,10 @@ class StatsManager:
         """
         try:
             os.makedirs("conf", exist_ok=True)
-            with open(self.config_path, 'w') as f:
-                json.dump(config, f, indent=2)
+            # Whole or not at all: the acquisition, the current module and
+            # the alert watcher read this file while it is being saved.
+            from ..utils.board_files import write_json_atomic
+            write_json_atomic(self.config_path, config, indent=2)
             self.logger.info("Stats config saved successfully")
             return True
         except Exception as e:
@@ -277,6 +293,17 @@ class StatsManager:
             self.logger.error(f"Error updating path: {e}")
             return False
 
+    @property
+    def metric_client(self):
+        """
+        What the series are read from: the built-in store, or this manager's
+        Graphite client (services/metrics.py decides, from the settings).
+        """
+        return metrics.get_backend(self.graphite_client, self.stats_config)
+
+    def get_backend_kind(self) -> str:
+        return metrics.backend_kind(self.stats_config)
+
     def get_paths(self) -> List[Dict[str, Any]]:
         """
         Get all configured metric paths.
@@ -396,7 +423,8 @@ class StatsManager:
 
     def get_last_value(self, path: str, from_time: str = '-10s') -> Tuple[Optional[float], Optional[datetime]]:
         """
-        Fetch the last non-null value from Graphite for a given path.
+        Fetch the last non-null value of a metric from the experiment's
+        back-end (the built-in store or Graphite).
 
         Args:
             path: Graphite metric path
@@ -416,7 +444,7 @@ class StatsManager:
         for window in windows:
             for attempt in range(2):
                 try:
-                    data = self.graphite_client.get_data(path, window, 'now')
+                    data = self.metric_client.get_data(path, window, 'now')
                     for timestamp, value in reversed(data):
                         if value is not None:
                             return (value, timestamp)
@@ -653,6 +681,7 @@ class StatsManager:
             Dictionary with config details
         """
         return {
+            "metric_backend": self.get_backend_kind(),
             "graphite_host": self.graphite_client.host,
             "graphite_port": self.graphite_client.port,
             "graphite_prefix": self.get_graphite_prefix(),

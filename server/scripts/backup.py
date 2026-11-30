@@ -1,13 +1,15 @@
 """Back up an experiment's records, and restore them, from a terminal.
 
-    python scripts/backup.py create [--dir <experiment>] [--without-credentials]
+    python scripts/backup.py create [--dir <experiment>] [--without-credentials] [--with-trends]
     python scripts/backup.py list [--dir <experiment>]
     python scripts/backup.py verify <archive>
     python scripts/backup.py restore <archive> <new directory>
 
 An archive holds the run database, conf/, calib/ and the small record files
 of every run (metadata.json, roi.json, current.txt ...). It does NOT hold the
-raw data. See app/services/backup.py and doc/installation.md.
+raw data, and holds the trends (metrics.db, the built-in store of rates and
+trends) only with --with-trends: they can be hundreds of megabytes. See
+app/services/backup.py and doc/installation.md.
 
 `create` works on the current directory unless --dir names another, and
 writes to its backups/. `restore` unpacks only into a directory that does not
@@ -56,6 +58,8 @@ def _summary(manifest) -> str:
              f"{included.get('logbook', 0)} logbook attachments",
              f"{included.get('run_files', 0)} record files of {included.get('runs', 0)} runs"]
     text = ', '.join(parts) + '; no raw data'
+    if manifest.get('includes_trends'):
+        text += '; with the trends (metrics.db)'
     if manifest.get('includes_credentials') is False:
         text += '; without the settings that hold passwords'
     return text
@@ -68,6 +72,8 @@ def main(argv=None) -> int:
     create.add_argument('--without-credentials', action='store_true',
                         help='leave out the settings files that hold a password or a token ('
                              + ', '.join(backup.CREDENTIAL_FILES) + ')')
+    create.add_argument('--with-trends', action='store_true',
+                        help='add the built-in store of rates and trends (metrics.db); it can be large')
     listing = sub.add_parser('list', help='show the archives of the experiment')
     for command in (create, listing):
         command.add_argument('--dir', metavar='DIRECTORY', default=None,
@@ -86,7 +92,8 @@ def main(argv=None) -> int:
                     f'{os.path.abspath(directory)} does not look like an experiment (it has no '
                     f'conf/). Run this in the working directory, or name it with --dir.')
             made = backup.create(directory, database=_database(args),
-                                 with_credentials=not args.without_credentials)
+                                 with_credentials=not args.without_credentials,
+                                 with_trends=args.with_trends)
             path = os.path.join(backup.backups_dir(directory), made['name'])
             print(f"Written {path} ({_size(made['size'])})")
             print('  ' + _summary(made))
@@ -100,6 +107,8 @@ def main(argv=None) -> int:
                 note = '' if b['readable'] else '  (NOT READABLE)'
                 if b['includes_credentials'] is False:
                     note += '  (without credentials)'
+                if b.get('includes_trends'):
+                    note += '  (with trends)'
                 print(f"{b['name']:<40} {b['kind']:<7} {_size(b['size']):>10}{note}")
         elif args.command == 'verify':
             manifest = backup.verify(args.archive)

@@ -48,6 +48,12 @@ class RecoveryTestCase(unittest.TestCase):
         self.stats.graphite_client.host = 'lunaserver'
         self.stats.graphite_client.port = 80
 
+        # An experiment that reads its trends from a Graphite server; the
+        # built-in store is in BuiltInStoreTests below.
+        patcher = mock.patch('app.services.metrics.backend_kind', return_value='graphite')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
         for target, value in (('_daq', self.daq), ('_current_module', self.current_module),
                               ('_stats_manager', self.stats)):
             patcher = mock.patch.object(recovery, target, return_value=value)
@@ -279,6 +285,32 @@ class RunningThemTests(RecoveryTestCase):
         self.assertIn('done', events[1]['title'])
         self.assertEqual(events[0]['kind'], 'alert')         # the one that did not
         self.assertIn('failed', events[0]['title'])
+
+
+class BuiltInStoreTests(RecoveryTestCase):
+    """With WebDAQ's own store there is no Graphite server to be down."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch('app.services.metrics.backend_kind', return_value='builtin')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_built_in_store_is_what_is_checked(self):
+        self.stats.graphite_client.check_connection.return_value = False
+        with mock.patch('app.services.metrics.BuiltinBackend.check_connection', return_value=True):
+            state = self.action('graphite')
+            self.assertTrue(state['ok'])
+            self.assertIn('built-in store', state['detail'])
+            self.assertTrue(recovery.run_action('graphite')['success'])
+        self.stats.graphite_client.check_connection.assert_not_called()
+
+    def test_a_store_that_cannot_be_read_is_said(self):
+        with mock.patch('app.services.metrics.BuiltinBackend.check_connection', return_value=False):
+            state = self.action('graphite')
+            self.assertFalse(state['ok'])
+            self.assertIn('metrics.db', state['detail'])
+            self.assertFalse(recovery.run_action('graphite')['success'])
 
 
 if __name__ == '__main__':

@@ -525,7 +525,7 @@ function RuleCard({ rule, alerting, notReady, unmeasured, unmeasuredFor, busy,
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {hasMetric && (
           <div className="space-y-1.5 sm:col-span-2 lg:col-span-3">
-            <Label className="text-xs">Graphite metric</Label>
+            <Label className="text-xs">Metric</Label>
             <Input value={draft.metric ?? String(params.metric ?? '')}
                    placeholder="lab.some_reading"
                    onChange={(e) => setDraft((d) => ({ ...d, metric: e.target.value }))}

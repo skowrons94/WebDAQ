@@ -131,6 +131,9 @@ def create_app(config_class=Config):
     app.register_blueprint(grafana.bp)
     # Finding the Graphite and Grafana servers (Settings → Monitoring).
     app.register_blueprint(monitoring.bp)
+    # Values sent to WebDAQ's own store of rates and trends, and its status.
+    from app.routes import metrics as metrics_routes
+    app.register_blueprint(metrics_routes.bp)
     # Notification transports (Telegram, Zulip) and the alert rules.
     app.register_blueprint(notifications.bp)
     # Struck SIS3316 boards: settings and on-board utilities.

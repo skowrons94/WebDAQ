@@ -84,6 +84,8 @@ NOT_RECORDED = {
                                      'gesture; a view preference, not a setting',
     'notifications.mark_events_seen': 'marks alerts as read when the bell or the '
                                       'history is opened; says who looked, not who acted',
+    'metrics.push': 'readings sent by a script, every few seconds for as long as it runs: '
+                    'measurements, not actions (they are kept in the metric store itself)',
 }
 
 
@@ -609,7 +611,7 @@ SENTENCES: Dict[str, Any] = {
     'elog.post_entry': 'Posted an entry to the ELOG',
     'grafana.set_settings': 'Changed the Grafana settings',
     'grafana.update_alert_rule': 'Changed the Grafana alert rule {uid}',
-    'stats.set_graphite_config': 'Changed the Graphite settings',
+    'stats.set_graphite_config': 'Changed where rates and trends are kept (Settings → Monitoring)',
     'stats.set_sampling': 'Changed how often statistics are sampled',
     'stats.add_path': 'Added the metric {path} to the statistics',
     'stats.update_path': 'Changed the metric {path} of the statistics',

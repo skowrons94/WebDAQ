@@ -138,12 +138,29 @@ class AcquisitionPrefixTests(unittest.TestCase):
         _host, _port, prefix = _graphite_from_stats()
         self.assertEqual(prefix, DEFAULT_GRAPHITE_PREFIX)
 
-    def test_a_missing_configuration_disables_the_push_but_keeps_a_prefix(self):
+    def test_a_missing_configuration_sends_to_webdaq_itself_and_keeps_a_prefix(self):
+        # An experiment that names no Graphite server keeps its rates in the
+        # built-in store: caendaq is pointed at its listener on this computer.
         from app.services.caen_acquisition import _graphite_from_stats
         host, port, prefix = _graphite_from_stats()
-        self.assertEqual(host, '')          # no host = no Graphite push
+        self.assertEqual(host, '127.0.0.1')
         self.assertEqual(port, 2003)
         self.assertEqual(prefix, DEFAULT_GRAPHITE_PREFIX)
+
+    def test_a_graphite_server_without_a_host_disables_the_push(self):
+        from app.services.caen_acquisition import _graphite_from_stats
+        self._write({'metric_backend': 'graphite', 'graphite_host': ''})
+        host, port, _prefix = _graphite_from_stats()
+        self.assertEqual(host, '')          # no host = no Graphite push
+        self.assertEqual(port, 2003)
+
+    def test_the_built_in_store_is_sent_to_on_its_own_port(self):
+        from app.services.caen_acquisition import _graphite_from_stats
+        self._write({'metric_backend': 'builtin', 'graphite_host': 'lunaserver', 'carbon_port': 2003,
+                     'listener_port': 2103, 'listener_host': '0.0.0.0', 'graphite_prefix': 'lab.rates'})
+        self.assertEqual(_graphite_from_stats(), ('127.0.0.1', 2103, 'lab.rates'))
+        self._write({'metric_backend': 'builtin', 'listener_enabled': False})
+        self.assertEqual(_graphite_from_stats()[0], '')
 
 
 if __name__ == '__main__':

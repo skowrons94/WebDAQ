@@ -1,5 +1,13 @@
 # Monitoring: Graphite, Grafana, alerts and notifications
 
+> **No Graphite server is needed.** A new experiment keeps its rates and
+> trends in WebDAQ's own store, and the Stats page, the alert rules and each
+> run's `stats.csv` work from it: see [Rates and trends without a Graphite
+> server](metrics.md). This page describes the set-up with a Graphite server
+> and Grafana, for the laboratories that have them. Where it says "Graphite",
+> the Stats page, the WebDAQ alerts and `stats.csv` work the same with the
+> built-in store; Grafana does not (it reads from Graphite).
+
 Four different things watch the experiment, and they are easy to confuse. In
 short:
 
@@ -55,9 +63,11 @@ its own any more: it follows that setting, under its usual names
 
 ### Settings → Monitoring
 
-One section holds both servers: Graphite (host, web port, Carbon port, metric
-prefix) and Grafana (URL, service-account token), each with a light saying
-whether it answers. One **Save** stores both.
+One section holds it all: where the rates and trends are kept — **Built-in**
+(WebDAQ's own store: its port for Graphite lines and how long values are kept)
+or **Graphite server** (host, web port, Carbon port) — the metric prefix, and
+Grafana (URL, service-account token), each with a light saying whether it
+answers. One **Save** stores all of it.
 
 **Detect** looks for the servers so nobody has to guess a port. Within a few
 seconds it tries the configured Graphite host, the Grafana host, the beam

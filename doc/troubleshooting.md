@@ -185,6 +185,13 @@ as the refresh rate, so at 60 s the numbers are 60 s averages.
 
 ### Every metric reads *N/A* and the light is red
 
+With the built-in store (the light says "Built-in store") this means its file,
+`metrics.db` in the experiment directory, cannot be read: check the disk.
+The rest of this section is about a Graphite server.
+
+No Graphite server in the laboratory? Then none should be configured: choose
+**Built-in** in Settings → Monitoring and WebDAQ keeps the metrics itself.
+
 Graphite is not answering. The light distinguishes this from "the metric has no
 data", which is the distinction that matters: check the host and port on the
 Stats page, then *Re-check Graphite* on Troubleshoot, which also clears the
@@ -203,6 +210,14 @@ keeps the old path in your configuration.
 
 Those metrics were unreachable *during that run*. The header still records which
 they were, and the alias and unit you gave them.
+
+### The Stats page works but a run's counting rates are not in it
+
+With the built-in store the acquisition sends its rates to a port of the DAQ
+computer (2003 unless changed). If another program has that port — a Graphite
+server on the same computer — Settings → Monitoring says "Port 2003: not
+open": choose another port there. The Data rates page is not affected; it
+reads the acquisition directly.
 
 ### Grafana plots it but WebDAQ does not
 

@@ -32,6 +32,14 @@ def _database():
     return backup.database_path(current_app.config.get('SQLALCHEMY_DATABASE_URI'))
 
 
+def _trends_bytes():
+    from ..services import metric_store
+    try:
+        return os.path.getsize(metric_store.FILE_NAME)
+    except OSError:
+        return None
+
+
 @bp.route('/backups', methods=['GET'])
 @jwt_required_custom
 @installation_admin_required
@@ -44,6 +52,9 @@ def list_backups():
         # Whether the daily archive is made (conf/backup.json).
         'automatic': backup.automatic_enabled(),
         'record_max_bytes': backup.RECORD_MAX_BYTES,
+        # How large the trends are now, for the "include trends" box (null:
+        # this experiment has no built-in store).
+        'trends_bytes': _trends_bytes(),
     }), 200
 
 
@@ -61,14 +72,17 @@ def set_backup_settings():
 @jwt_required_custom
 @installation_admin_required
 def create_backup():
-    """Body (optional): {"with_credentials": false} for an archive without the passwords."""
+    """Body (optional): {"with_credentials": false} for an archive without the
+    passwords, {"with_trends": true} to add the built-in store of rates and
+    trends (large; left out otherwise)."""
     body = request.get_json(silent=True)
     if body is None:
         body = {}
     if not isinstance(body, dict):
         raise backup.BackupError('The request is an object, or empty.')
     made = backup.create(database=_database(), kind='manual',
-                         with_credentials=body.get('with_credentials', True))
+                         with_credentials=body.get('with_credentials', True),
+                         with_trends=body.get('with_trends', False))
     return jsonify({'backup': made}), 201
 
 
