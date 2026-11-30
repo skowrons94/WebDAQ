@@ -201,13 +201,42 @@ export interface SiteSettings {
     available_modules: { key: string; label: string; description: string }[];
     /** The settings files a new experiment starts with; empty when none were saved. */
     template: string[];
+    /** Whether the server asks GitHub once a day for the latest release. */
+    update_check: boolean;
+    /** The repository whose releases are looked at (owner/name). */
+    update_repository: string;
 }
 
 export const getSiteSettings = () =>
     api.get('/site/settings').then(res => res.data as SiteSettings);
 
-export const setSiteSettings = (change: { name?: string; modules?: Record<string, boolean> }) =>
+export const setSiteSettings = (change: { name?: string; modules?: Record<string, boolean>;
+                                         update_check?: boolean; update_repository?: string }) =>
     api.put('/site/settings', change).then(res => res.data as SiteSettings);
+
+/** What the server knows about releases (server/app/services/updates.py; administrators). */
+export interface UpdateStatus {
+    enabled: boolean;
+    repository: string;
+    /** The version that is running: a git describe, a tag, or 'unknown'. */
+    running: string;
+    /** When GitHub was last asked (UTC, ISO), or null: not since the server started. */
+    checked_at: string | null;
+    /** Whether that answer could be used; null before any check. */
+    ok: boolean | null;
+    message: string | null;
+    latest: string | null;
+    /** The release notes of `latest`. */
+    url: string | null;
+    comparison: 'newer' | 'current' | 'unknown' | null;
+}
+
+export const getUpdateStatus = () =>
+    api.get('/site/updates').then(res => res.data as UpdateStatus);
+
+/** Ask GitHub now. */
+export const checkForUpdates = () =>
+    api.post('/site/updates/check').then(res => res.data as UpdateStatus);
 
 /** Make the running experiment's settings what a new experiment starts with. */
 export const saveExperimentTemplate = () =>

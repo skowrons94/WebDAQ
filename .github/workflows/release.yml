@@ -3,6 +3,15 @@ name: release
 # For a version tag (v6.0, v6.1-rc1 …): build the pages and attach them to the
 # release, so that an installation does not need Node.js — unpack
 # webdaq-pages-<tag>.zip into frontend/out/ and the DAQ server serves them.
+#
+# With them, so that a laboratory can check what it downloaded
+# (doc/installation.md, "Verifying a release"):
+#   SHA256SUMS      the checksum of every file attached here;
+#   an attestation  GitHub's signed statement that these files were built by
+#                   this workflow from this repository at this tag
+#                   (gh attestation verify <file> --repo <owner>/<repository>).
+# There is no installer and nothing here is code-signed: that needs a
+# certificate the project does not have.
 
 on:
   push:
@@ -10,6 +19,10 @@ on:
 
 permissions:
   contents: write
+  # For the attestation: a short-lived identity of this run, and the right to
+  # store what is signed with it.
+  id-token: write
+  attestations: write
 
 jobs:
   pages:
@@ -28,10 +41,28 @@ jobs:
         run: |
           echo "${GITHUB_REF_NAME}" > frontend/out/VERSION
           (cd frontend/out && zip -q -r "../../webdaq-pages-${GITHUB_REF_NAME}.zip" .)
+      - name: Checksums of everything that is attached
+        run: |
+          sha256sum "webdaq-pages-${GITHUB_REF_NAME}.zip" > SHA256SUMS
+          cat SHA256SUMS
+      - name: Unpack them the way an installation will, as a check
+        run: |
+          mv frontend/out frontend/out.built
+          python3 scripts/standalone.py pages --from "webdaq-pages-${GITHUB_REF_NAME}.zip" --sums SHA256SUMS
+          diff -r frontend/out.built frontend/out
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 \
             || gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --generate-notes
-          gh release upload "${GITHUB_REF_NAME}" "webdaq-pages-${GITHUB_REF_NAME}.zip" --clobber
+          gh release upload "${GITHUB_REF_NAME}" "webdaq-pages-${GITHUB_REF_NAME}.zip" SHA256SUMS --clobber
+      # After the upload: a repository where attestations are not available
+      # (a private fork) still gets its files and their checksums, and this
+      # step says what is missing.
+      - name: Attest where and from what they were built
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            webdaq-pages-${{ github.ref_name }}.zip
+            SHA256SUMS

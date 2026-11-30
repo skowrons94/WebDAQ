@@ -1,5 +1,9 @@
 # WebDAQ as a systemd service: starts with the computer, restarts if it stops.
 #
+# Installed for you, with this installation's paths, by
+#     python scripts/standalone.py service install <working directory>
+# or by hand:
+#
 #   1. Set User, the two paths below and, if needed, the port.
 #   2. sudo cp scripts/webdaq.service /etc/systemd/system/
 #      sudo systemctl daemon-reload && sudo systemctl enable --now webdaq

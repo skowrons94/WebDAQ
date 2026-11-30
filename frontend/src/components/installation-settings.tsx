@@ -11,6 +11,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { ConfirmAction } from '@/components/ui/confirm-action'
 import { useToast } from '@/components/ui/use-toast'
 import useSiteStore from '@/store/site-store'
+import { UpdateCheckSettings } from '@/components/update-check-settings'
 import {
   clearExperimentTemplate, getSiteSettings, saveExperimentTemplate, setSiteSettings, type SiteSettings,
 } from '@/lib/api'
@@ -53,7 +54,7 @@ export function InstallationSettings() {
   }, [])
 
   /** One change, saved at once; every page then follows it. */
-  async function change(what: { name?: string; modules?: Record<string, boolean> }, done: string) {
+  async function change(what: { name?: string; modules?: Record<string, boolean>; update_check?: boolean }, done: string) {
     try {
       setBusy(true)
       const saved = await setSiteSettings(what)
@@ -188,6 +189,9 @@ export function InstallationSettings() {
           </div>
         </CardContent>
       </Card>
+
+      <UpdateCheckSettings enabled={settings.update_check} repository={settings.update_repository} busy={busy}
+        onEnabled={(on) => change({ update_check: on }, on ? 'Update check switched on' : 'Update check switched off')} />
     </>
   )
 }

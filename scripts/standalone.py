@@ -225,7 +225,7 @@ def pages(args) -> int:
     if getattr(args, 'archive', None):
         return pages_from_release(args)
     if getattr(args, 'sha256', None) or getattr(args, 'sums', None):
-        say('x', '--sha256 and --sums go with --from <webdaq-pages-….zip>.')
+        say('x', '--sha256 and --sums go with --from <webdaq-pages-VERSION.zip>.')
         return 2
     if pages_current():
         return 0
@@ -330,6 +330,13 @@ def users(args) -> int:
 
 
 def main(argv=None) -> int:
+    # A console or a pipe in a legacy code page must not turn a message into
+    # a traceback: what it cannot show becomes "?".
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors='replace')
+        except (AttributeError, ValueError):
+            pass
     parser = argparse.ArgumentParser(prog='standalone.py', description=__doc__.split('\n\n')[0])
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('setup', help='create the environment, install, build the pages').set_defaults(run=setup)
