@@ -258,10 +258,10 @@ def _build_text(run, facts: Dict[str, Any]) -> str:
             summary.append(["Run type", str(run.run_type)])
         if run.target_name:
             summary.append(["Target", str(run.target_name)])
-        if run.terminal_voltage is not None:
-            summary.append(["Terminal voltage", f"{_number(run.terminal_voltage)} kV"])
-        if run.probe_voltage is not None:
-            summary.append(["Probe voltage", f"{_number(run.probe_voltage)} V"])
+        # The experiment's run parameters, each with the unit it was recorded in.
+        from . import run_fields
+        for entry in run_fields.entries(run).values():
+            summary.append([entry.get("label", ""), run_fields.describe(entry)])
         if run.flag:
             summary.append(["Flag", str(run.flag)])
     lines += _table(summary)

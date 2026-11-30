@@ -24,6 +24,12 @@ class RunMetadata(db.Model):
     user_id = db.Column(db.Integer)
     username = db.Column(db.String(64))
 
+    # The experiment's own run parameters, as JSON: {key: {value, label, type,
+    # unit, description, term}} — each value with the definition it was entered
+    # under (services/run_fields.py). terminal_voltage and probe_voltage above
+    # are the two every run had before; their values are kept in both places.
+    parameters = db.Column(db.Text)
+
     # ── Acquisition provenance (FAIR) ────────────────────────────────────────
     # JSON snapshots captured at run start, so a dataset stays interpretable and
     # reproducible from its own record: what hardware took it, how it was

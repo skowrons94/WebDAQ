@@ -12,6 +12,7 @@ import { NotificationSettings } from '@/components/notification-settings';
 import { ElogSettings } from '@/components/elog/elog-settings';
 import { MonitoringSettings } from '@/components/monitoring-settings';
 import { MyAccountSettings, UsersSettings } from '@/components/account-settings';
+import { RunFieldsSettings } from '@/components/run-fields-settings';
 import { useAccount } from '@/hooks/use-account';
 
 
@@ -20,6 +21,8 @@ import { useAccount } from '@/hooks/use-account';
 // adminOnly: listed, and reachable by its link, only for an administrator
 // (the server refuses everyone else whatever the page shows).
 const ALL_SECTIONS: { id: string; group: string; label: string; description: string; Component: React.ComponentType; adminOnly?: boolean }[] = [
+    { id: 'run-parameters', group: 'Experiment', label: 'Run parameters',
+      description: 'What is recorded with each run, besides its name and type', Component: RunFieldsSettings },
     { id: 'current', group: 'Hardware', label: 'Current module',
       description: 'The picoammeter that measures the beam current and charge', Component: CurrentModuleSettings },
     { id: 'monitoring', group: 'Services', label: 'Monitoring (Graphite, Grafana)',

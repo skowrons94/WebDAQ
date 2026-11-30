@@ -16,7 +16,9 @@ from . import run_data
 
 logger = logging.getLogger(__name__)
 
-METADATA_SCHEMA_VERSION = 1
+# 2: "Parameters" — the experiment's run parameters, each with its label, unit,
+#    description and vocabulary term; "User"; units for the fixed quantities.
+METADATA_SCHEMA_VERSION = 2
 METADATA_FILENAME = "metadata.json"
 
 
@@ -64,6 +66,24 @@ def _artifact_manifest(directory: str) -> List[Dict[str, Any]]:
     return artifacts
 
 
+def _parameters(run_metadata) -> List[Dict[str, Any]]:
+    from . import run_fields
+    try:
+        recorded = run_fields.entries(run_metadata)
+    except Exception:
+        logger.exception("Could not read the parameters of run %s", run_metadata.run_number)
+        return []
+    out = []
+    for key, entry in recorded.items():
+        item = {"Key": key, "Label": entry.get("label", key), "Value": entry.get("value"),
+                "Type": entry.get("type")}
+        for source, name in (("unit", "Unit"), ("description", "Description"), ("term", "Term")):
+            if entry.get(source):
+                item[name] = entry[source]
+        out.append(item)
+    return out
+
+
 def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -> Dict[str, Any]:
     """Build the complete, versioned metadata document for one run."""
     directory = directory or run_data.run_dir(run_metadata.run_number)
@@ -90,6 +110,14 @@ def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -
         "Run Type": run_metadata.run_type,
         "Target Name": run_metadata.target_name,
         "Accumulated Charge": run_metadata.accumulated_charge,
+        # What the experiment chose to record with each run. Self-describing:
+        # every value comes with the definition it was entered under, so this
+        # file alone says what the numbers are (services/run_fields.py).
+        # "Terminal Voltage" and "Probe Voltage" above are kept for readers of
+        # the earlier format; their units are here.
+        "Parameters": _parameters(run_metadata),
+        "Units": {"Duration (s)": "s", "Accumulated Charge": "uC",
+                  "Start Time": "ISO 8601, local time", "Stop Time": "ISO 8601, local time"},
         "User ID": run_metadata.user_id,
         "User": getattr(run_metadata, "username", None),
         "Notes": run_metadata.notes,

@@ -39,7 +39,10 @@ import {
 } from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { addRunMetadata, updateRunFlag, updateRunNotes, type AlertEvent } from "@/lib/api"
+import { addRunMetadata, updateRunFlag, updateRunNotes, type AlertEvent, type RunField, type RunParameters } from "@/lib/api"
+import {
+    RunParameterInputs, fieldLabel, parameterInputs, parameterPayload, parameterProblem,
+} from "@/components/run-parameters"
 import { alertCount } from "@/lib/run-alerts"
 import { formatCharge } from "@/lib/format-charge"
 import { useRunStatus } from "@/hooks/use-run-status"
@@ -58,38 +61,48 @@ export type RunMetadata = {
     target_name: string
     terminal_voltage: number
     probe_voltage: number
+    /** The experiment's run parameters as this run recorded them. */
+    parameters?: RunParameters
     run_type: string
     accumulated_charge: number
     user_id: number
     flag: string
 }
 
+interface EditRunFormData {
+    run_number: number
+    target_name: string
+    run_type: string
+    parameters: Record<string, string>
+}
+
 interface EditRunFormProps {
     runData: RunMetadata
-    onSubmit: (data: {
-        run_number: number
-        target_name: string
-        terminal_voltage: string
-        probe_voltage: string
-        run_type: string
-    }) => void
+    /** The run parameters of the experiment: what can be entered. */
+    runFields: RunField[]
+    onSubmit: (data: EditRunFormData) => void
     onCancel: () => void
 }
 
-const EditRunForm = ({ runData, onSubmit, onCancel }: EditRunFormProps) => {
+const EditRunForm = ({ runData, runFields, onSubmit, onCancel }: EditRunFormProps) => {
     const form = useForm({
         defaultValues: {
             run_number: runData.run_number,
-            target_name: runData.target_name,
-            terminal_voltage: runData.terminal_voltage.toString(),
-            probe_voltage: runData.probe_voltage.toString(),
-            run_type: runData.run_type,
+            target_name: runData.target_name ?? "",
+            run_type: runData.run_type ?? "",
         },
     })
+    // Outside the form library: the list of parameters is the experiment's.
+    const [parameters, setParameters] = useState(() => parameterInputs(runFields, runData.parameters))
+    const problem = parameterProblem(runFields, parameters)
+    const submit = (data: { run_number: number; target_name: string; run_type: string }) => {
+        if (problem) return
+        onSubmit({ ...data, parameters: parameterPayload(runFields, parameters) })
+    }
 
     return (
         <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+            <form onSubmit={form.handleSubmit(submit)} className="space-y-4">
                 <FormField
                     control={form.control}
                     name="run_number"
@@ -116,32 +129,13 @@ const EditRunForm = ({ runData, onSubmit, onCancel }: EditRunFormProps) => {
                         </FormItem>
                     )}
                 />
-                <FormField
-                    control={form.control}
-                    name="terminal_voltage"
-                    render={({ field }) => (
-                        <FormItem>
-                            <FormLabel>Terminal voltage (kV)</FormLabel>
-                            <FormControl>
-                                <Input {...field} />
-                            </FormControl>
-                            <FormMessage />
-                        </FormItem>
-                    )}
+                <RunParameterInputs
+                    fields={runFields}
+                    values={parameters}
+                    onChange={(key, value) => setParameters((p) => ({ ...p, [key]: value }))}
+                    idPrefix={`edit-run-${runData.run_number}`}
                 />
-                <FormField
-                    control={form.control}
-                    name="probe_voltage"
-                    render={({ field }) => (
-                        <FormItem>
-                            <FormLabel>Probe voltage (kV)</FormLabel>
-                            <FormControl>
-                                <Input {...field} />
-                            </FormControl>
-                            <FormMessage />
-                        </FormItem>
-                    )}
-                />
+                {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
                 <FormField
                     control={form.control}
                     name="run_type"
@@ -167,7 +161,7 @@ const EditRunForm = ({ runData, onSubmit, onCancel }: EditRunFormProps) => {
                 />
                 <DialogFooter>
                     <Button variant="outline" type="button" onClick={onCancel}>Cancel</Button>
-                    <Button type="submit">Save changes</Button>
+                    <Button type="submit" disabled={!!problem}>Save changes</Button>
                 </DialogFooter>
             </form>
         </Form>
@@ -178,6 +172,8 @@ interface ColumnsProps {
     onDataUpdate?: () => void;
     /** Alert events by run number: a run that had any is flagged. */
     alertsByRun?: Map<number, AlertEvent[]>;
+    /** The run parameters of the experiment: one column each, and the edit form's inputs. */
+    runFields?: RunField[];
 }
 
 // Reusable sortable header with friendly label.
@@ -269,15 +265,34 @@ export const COLUMN_LABELS: Record<string, string> = {
     duration: "Duration",
     accumulated_charge: "Accumulated charge",
     target_name: "Run name",
-    terminal_voltage: "Terminal voltage (kV)",
-    probe_voltage: "Probe voltage (kV)",
     run_type: "Run type",
     flag: "Flag",
     notes: "Notes",
     actions: "Actions",
 }
 
-export const createColumns = ({ onDataUpdate, alertsByRun }: ColumnsProps = {}): ColumnDef<RunMetadata>[] => [
+/** The column id of a run parameter: a prefix keeps it clear of the fixed columns. */
+export const parameterColumnId = (key: string) => `param_${key}`
+
+// One column per run parameter of the experiment. A run that recorded the
+// parameter under another unit than today's shows that unit next to its value.
+const parameterColumns = (runFields: RunField[]): ColumnDef<RunMetadata>[] => runFields.map((field) => ({
+    id: parameterColumnId(field.key),
+    accessorFn: (row: RunMetadata) => row.parameters?.[field.key]?.value ?? null,
+    meta: { label: fieldLabel(field) },
+    header: sortableHeader(fieldLabel(field), field.type === "number" ? "right" : "left"),
+    cell: ({ row }: { row: { original: RunMetadata } }) => {
+        const entry = row.original.parameters?.[field.key]
+        const otherUnit = entry?.unit && entry.unit !== field.unit ? ` ${entry.unit}` : ""
+        return (
+            <div className={field.type === "number" ? "text-right tabular-nums text-sm" : "text-sm"}>
+                {entry?.value ?? "—"}{otherUnit}
+            </div>
+        )
+    },
+}))
+
+export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [] }: ColumnsProps = {}): ColumnDef<RunMetadata>[] => [
     {
         accessorKey: "run_number",
         meta: { label: COLUMN_LABELS.run_number },
@@ -541,27 +556,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun }: ColumnsProps = {}):
             )
         },
     },
-    {
-        accessorKey: "terminal_voltage",
-        meta: { label: COLUMN_LABELS.terminal_voltage },
-        // Short header: the column picker gives the full name.
-        header: sortableHeader("Terminal (kV)", "right"),
-        cell: ({ row }) => (
-            <div className="text-right tabular-nums text-sm">
-                {row.original.terminal_voltage ?? "—"}
-            </div>
-        ),
-    },
-    {
-        accessorKey: "probe_voltage",
-        meta: { label: COLUMN_LABELS.probe_voltage },
-        header: sortableHeader("Probe (kV)", "right"),
-        cell: ({ row }) => (
-            <div className="text-right tabular-nums text-sm">
-                {row.original.probe_voltage ?? "—"}
-            </div>
-        ),
-    },
+    ...parameterColumns(runFields),
     {
         accessorKey: "run_type",
         meta: { label: COLUMN_LABELS.run_type },
@@ -584,19 +579,12 @@ export const createColumns = ({ onDataUpdate, alertsByRun }: ColumnsProps = {}):
             const data = row.original
             const [open, setOpen] = useState(false)
 
-            const handleEditSubmit = (formData: {
-                run_number: number
-                target_name: string
-                terminal_voltage: string
-                probe_voltage: string
-                run_type: string
-            }) => {
+            const handleEditSubmit = (formData: EditRunFormData) => {
                 addRunMetadata(
                     formData.run_number,
                     formData.target_name,
-                    formData.terminal_voltage,
-                    formData.probe_voltage,
                     formData.run_type,
+                    formData.parameters,
                 )
                     .then(() => {
                         setOpen(false)
@@ -649,6 +637,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun }: ColumnsProps = {}):
                             </DialogHeader>
                             <EditRunForm
                                 runData={data}
+                                runFields={runFields}
                                 onSubmit={handleEditSubmit}
                                 onCancel={() => setOpen(false)}
                             />

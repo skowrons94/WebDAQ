@@ -17,7 +17,7 @@ import unittest
 
 SERVER_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MIGRATIONS = os.path.join(SERVER_DIR, "migrations")
-HEAD = "c3a9d2f6e815"
+HEAD = "d7e1b4a02c96"
 
 OLD_SCHEMA = """
 CREATE TABLE user (id INTEGER NOT NULL PRIMARY KEY, username VARCHAR(64),

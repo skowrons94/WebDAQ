@@ -10,6 +10,7 @@ from app import db
 from ..models.run_metadata import RunMetadata
 from ..utils.jwt_utils import jwt_required_custom, get_current_user, current_account
 from ..services import accounts
+from ..services import run_fields
 from ..services.daq_manager import get_daq_manager, BoardConfigError
 from ..services.spy_manager import get_spy_manager
 from ..services.caen_acquisition import get_caen_acquisition
@@ -58,7 +59,8 @@ def set_flask_app(app):
 
 # Operator-entered run parameters that stay true across an automatic restart:
 # the beam, target and settings did not change because a board failed.
-CARRIED_OVER_FIELDS = ('target_name', 'terminal_voltage', 'probe_voltage', 'run_type')
+# What every run has; the experiment's own parameters are in services/run_fields.py.
+CARRIED_OVER_FIELDS = ('target_name', 'run_type')
 
 
 def record_run_start(run_number, boards, user_id=None, notes=None, carry_over=None, username=None):
@@ -67,7 +69,8 @@ def record_run_start(run_number, boards, user_id=None, notes=None, carry_over=No
     and software provenance captured from the open boards. Needs an application
     context. Never raises: a thin record must not stop a run.
 
-    carry_over: {field: value} for CARRIED_OVER_FIELDS, from the run it continues.
+    carry_over: {field: value} from the run it continues: CARRIED_OVER_FIELDS,
+    and under 'parameters' the experiment's carry-over run parameters.
     """
     # Hardware + software provenance, captured now that the boards are open
     # and configured, so the record describes the run as it actually ran.
@@ -105,10 +108,19 @@ def record_run_start(run_number, boards, user_id=None, notes=None, carry_over=No
             # file the new data under the old target.
             for field in CARRIED_OVER_FIELDS:
                 setattr(run_metadata, field, None)
+            run_fields.clear(run_metadata)
             run_metadata.user_id = user_id
             run_metadata.username = username
-        for field, value in (carry_over or {}).items():
+        carry_over = dict(carry_over or {})
+        parameters = carry_over.pop('parameters', None)
+        for field, value in carry_over.items():
             setattr(run_metadata, field, value)
+        if parameters:
+            try:
+                run_fields.apply(run_metadata, parameters)
+            except run_fields.RunFieldError as e:
+                # The list changed between the two runs: start without them.
+                logger.warning(f"Run {run_number} starts without its carried-over parameters: {e}")
         if notes:
             run_metadata.notes = notes
         run_metadata.set_board_info(boards_snapshot)
@@ -172,6 +184,7 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
                 if old:
                     carry_over = {f: getattr(old, f) for f in CARRIED_OVER_FIELDS
                                   if getattr(old, f) is not None}
+                    carry_over['parameters'] = run_fields.carried_over(old)
                     user_id, username = old.user_id, accounts.run_username(old)
             except Exception as e:
                 logger.error(f"Could not read run {current_run_number} metadata: {e}")
@@ -472,26 +485,69 @@ def append_run_note():
         return jsonify({'notes': run_metadata.notes}), 200
 
 
+@bp.route("/experiment/run_fields", methods=['GET'])
+@jwt_required_custom
+def get_run_fields():
+    """The run parameters this experiment records (services/run_fields.py)."""
+    return jsonify({'fields': run_fields.load(), 'types': list(run_fields.TYPES)}), 200
+
+
+@bp.route("/experiment/run_fields", methods=['PUT'])
+@jwt_required_custom
+def set_run_fields():
+    """Replace the list. Runs already taken keep what they recorded."""
+    data = request.get_json(silent=True)
+    try:
+        fields = run_fields.save((data or {}).get('fields') if isinstance(data, dict) else None)
+    except run_fields.RunFieldError as e:
+        return jsonify({'message': str(e)}), 400
+    return jsonify({'fields': fields, 'types': list(run_fields.TYPES)}), 200
+
+
 @bp.route("/experiment/add_run_metadata", methods=['POST'])
 @jwt_required_custom
 def add_run_metadata():
-    data = request.get_json()
-    run_number = data['run_number']
-    target_name = data['target_name']
-    terminal_voltage = data['terminal_voltage']
-    probe_voltage = data['probe_voltage']
-    run_type = data['run_type']
-    
-    run_metadata = RunMetadata.query.filter_by(run_number=run_number).first()
-    if run_metadata:
-        run_metadata.target_name = target_name
-        run_metadata.terminal_voltage = terminal_voltage
-        run_metadata.probe_voltage = probe_voltage
-        run_metadata.run_type = run_type
-        db.session.commit()
-        sync_run_metadata_file(run_metadata)
-        return jsonify({'message': 'Run metadata added successfully'}), 200
-    return jsonify({'message': 'Run not found'}), 404
+    """
+    Label a run: its name, its type, and the experiment's run parameters.
+
+    Body: run_number, and any of target_name, run_type and
+    parameters = {key: value}. What is not named is left as it is.
+    terminal_voltage and probe_voltage are also accepted at the top level, as
+    they were before the parameters were the experiment's to choose.
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or 'run_number' not in data:
+        return jsonify({'message': 'run_number is required'}), 400
+
+    run_metadata = RunMetadata.query.filter_by(run_number=data['run_number']).first()
+    if not run_metadata:
+        return jsonify({'message': 'Run not found'}), 404
+
+    fields = run_fields.load()
+    known = {f['key'] for f in fields}
+    parameters = data.get('parameters') or {}
+    if not isinstance(parameters, dict):
+        return jsonify({'message': 'parameters is an object of key and value'}), 400
+    parameters = dict(parameters)
+    for key in run_fields.LEGACY_COLUMNS:
+        if key in data and key in known and key not in parameters:
+            parameters[key] = data[key]
+    try:
+        run_fields.apply(run_metadata, parameters, fields)
+    except run_fields.RunFieldError as e:
+        db.session.rollback()
+        return jsonify({'message': str(e)}), 400
+
+    for key in ('target_name', 'run_type'):
+        if key in data:
+            value = data[key]
+            if value is not None and not isinstance(value, str):
+                db.session.rollback()
+                return jsonify({'message': f'{key} is text'}), 400
+            setattr(run_metadata, key, (value or '').strip()[:64] or None)
+    db.session.commit()
+    sync_run_metadata_file(run_metadata)
+    return jsonify({'message': 'Run metadata added successfully'}), 200
 
 @bp.route("/experiment/get_run_metadata/<run_number>", methods=['GET'])
 @jwt_required_custom
@@ -512,6 +568,9 @@ def get_run_metadata(run_number):
             'terminal_voltage': run_metadata.terminal_voltage,
             'probe_voltage': run_metadata.probe_voltage,
             'run_type': run_metadata.run_type,
+            # The experiment's run parameters, each with the definition it
+            # was entered under: {key: {value, label, type, unit, …}}.
+            'parameters': run_fields.entries(run_metadata),
             'accumulated_charge': run_metadata.accumulated_charge,
             'user_id': run_metadata.user_id,
             'username': _username(run_metadata),
@@ -553,6 +612,7 @@ def get_all_run_metadata():
             'terminal_voltage': run.terminal_voltage,
             'probe_voltage': run.probe_voltage,
             'run_type': run.run_type,
+            'parameters': run_fields.entries(run),
             'accumulated_charge': run.accumulated_charge,
             'user_id': run.user_id,
             'username': _username(run),

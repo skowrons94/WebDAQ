@@ -1,0 +1,287 @@
+"""
+The run parameters are the experiment's to choose, and a run keeps what it
+recorded together with what it meant.
+
+* The list (conf/run_fields.json) defaults to the two voltages every run had,
+  and refuses definitions that could not be relied on later.
+* A value is checked against its definition, and stored with it: label, unit,
+  description, vocabulary term.
+* Changing the list never rewrites a run already taken, and a run from before
+  the list existed still reports its voltages, with their unit.
+* The run directory's metadata.json says all of it on its own.
+"""
+
+import json
+import os
+import tempfile
+import unittest
+
+import tests  # noqa: F401  (scratch installation directory and run database)
+from tests import test_account
+
+from app import create_app, db                               # noqa: E402
+from app.models.run_metadata import RunMetadata              # noqa: E402
+from app.routes import experiment                            # noqa: E402
+from app.services import run_fields                          # noqa: E402
+from app.services.run_fields import RunFieldError            # noqa: E402
+from app.services.run_metadata_snapshot import build_run_metadata_snapshot  # noqa: E402
+from app.utils.jwt_utils import generate_token               # noqa: E402
+
+PRESSURE = {'key': 'gas_pressure', 'label': 'Gas pressure', 'type': 'number', 'unit': 'mbar',
+            'description': 'Target chamber pressure', 'term': 'https://example.org/vocab/pressure'}
+BEAM = {'key': 'beam', 'label': 'Beam', 'type': 'choice', 'choices': ['p', 'alpha'], 'carry_over': False}
+COMMENT = {'key': 'shift_crew', 'label': 'Shift crew', 'type': 'text'}
+RUN = 990001
+
+
+class InAScratchDirectory(unittest.TestCase):
+    """conf/ is relative to the working directory: give each test its own."""
+
+    def setUp(self):
+        self._cwd = os.getcwd()
+        self._tmp = tempfile.TemporaryDirectory()
+        os.chdir(self._tmp.name)
+
+    def tearDown(self):
+        os.chdir(self._cwd)
+        self._tmp.cleanup()
+
+
+class ListTests(InAScratchDirectory):
+    def test_an_experiment_that_chose_nothing_records_the_two_voltages(self):
+        fields = run_fields.load()
+        self.assertEqual([(f['key'], f['unit']) for f in fields],
+                         [('terminal_voltage', 'kV'), ('probe_voltage', 'kV')])
+
+    def test_a_saved_list_is_what_is_loaded(self):
+        run_fields.save([PRESSURE, BEAM, COMMENT])
+        fields = run_fields.load()
+        self.assertEqual([f['key'] for f in fields], ['gas_pressure', 'beam', 'shift_crew'])
+        self.assertEqual(fields[0]['term'], PRESSURE['term'])
+        self.assertTrue(fields[0]['carry_over'])           # the default
+        self.assertFalse(fields[1]['carry_over'])
+        # An experiment may record none at all.
+        run_fields.save([])
+        self.assertEqual(run_fields.load(), [])
+
+    def test_a_unit_belongs_to_a_number(self):
+        saved = run_fields.save([dict(COMMENT, unit='mm')])
+        self.assertNotIn('unit', saved[0])
+
+    def test_definitions_that_could_not_be_relied_on_are_refused(self):
+        for bad in ([{'key': 'Gas Pressure', 'label': 'x'}],                 # not a key
+                    [{'key': '1st', 'label': 'x'}],
+                    [{'key': 'run_number', 'label': 'x'}],                   # what a run already has
+                    [{'key': 'notes', 'label': 'x'}],
+                    [PRESSURE, dict(PRESSURE, label='again')],               # twice
+                    [dict(BEAM, choices=[])], [dict(BEAM, choices='p')],     # a choice of nothing
+                    [dict(PRESSURE, type='date')],
+                    [dict(PRESSURE, term='pressure')],                       # not an address
+                    [dict(PRESSURE, label='x' * 61)],
+                    'not a list', [42]):
+            with self.assertRaises(RunFieldError, msg=bad):
+                run_fields.save(bad)
+        self.assertFalse(os.path.exists('conf/run_fields.json'))
+
+    def test_a_file_edited_into_nonsense_does_not_stop_runs(self):
+        os.makedirs('conf')
+        for content in ('{not json', '[]', '{"fields": [{"key": "Bad Key"}]}'):
+            with open('conf/run_fields.json', 'w') as f:
+                f.write(content)
+            with self.assertLogs('app.services.run_fields', level='ERROR'):
+                self.assertEqual([f['key'] for f in run_fields.load()],
+                                 ['terminal_voltage', 'probe_voltage'])
+
+
+class ValueTests(InAScratchDirectory):
+    def setUp(self):
+        super().setUp()
+        self.fields = run_fields.clean_fields([PRESSURE, BEAM, COMMENT] + run_fields.DEFAULT_FIELDS)
+        self.run = RunMetadata(run_number=RUN)
+
+    def test_a_value_is_stored_with_what_it_means(self):
+        run_fields.apply(self.run, {'gas_pressure': '0.35', 'beam': 'alpha'}, self.fields)
+        self.assertEqual(run_fields.entries(self.run)['gas_pressure'],
+                         {'value': 0.35, 'label': 'Gas pressure', 'type': 'number', 'unit': 'mbar',
+                          'description': 'Target chamber pressure',
+                          'term': 'https://example.org/vocab/pressure'})
+        self.assertEqual(run_fields.values(self.run), {'gas_pressure': 0.35, 'beam': 'alpha'})
+
+    def test_values_that_do_not_fit_are_refused_and_nothing_is_changed(self):
+        run_fields.apply(self.run, {'gas_pressure': 1}, self.fields)
+        for given in ({'gas_pressure': 'high'}, {'gas_pressure': float('nan')}, {'gas_pressure': True},
+                      {'beam': 'neutron'}, {'no_such_thing': 1}, {'shift_crew': 'x' * 501}, 'text'):
+            with self.assertRaises(RunFieldError, msg=given):
+                run_fields.apply(self.run, given, self.fields)
+        self.assertEqual(run_fields.values(self.run), {'gas_pressure': 1.0})
+
+    def test_an_empty_value_clears_and_only_what_is_named_changes(self):
+        run_fields.apply(self.run, {'gas_pressure': 2, 'shift_crew': 'A, B'}, self.fields)
+        run_fields.apply(self.run, {'gas_pressure': ''}, self.fields)
+        self.assertEqual(run_fields.values(self.run), {'shift_crew': 'A, B'})
+        run_fields.apply(self.run, {'shift_crew': None}, self.fields)
+        self.assertIsNone(self.run.parameters)
+
+    def test_the_two_voltages_are_also_kept_in_their_columns(self):
+        run_fields.apply(self.run, {'terminal_voltage': '250', 'probe_voltage': 12.5}, self.fields)
+        self.assertEqual((self.run.terminal_voltage, self.run.probe_voltage), (250.0, 12.5))
+        run_fields.apply(self.run, {'probe_voltage': None}, self.fields)
+        self.assertIsNone(self.run.probe_voltage)
+        run_fields.clear(self.run)
+        self.assertEqual((self.run.terminal_voltage, self.run.parameters), (None, None))
+
+    def test_a_run_from_before_the_list_reports_its_voltages_with_their_unit(self):
+        old = RunMetadata(run_number=RUN, terminal_voltage=380.0)
+        self.assertEqual(run_fields.entries(old)['terminal_voltage']['unit'], 'kV')
+        self.assertEqual(run_fields.describe(run_fields.entries(old)['terminal_voltage']), '380 kV')
+        self.assertNotIn('probe_voltage', run_fields.entries(old))
+
+    def test_changing_the_list_does_not_rewrite_a_run(self):
+        run_fields.apply(self.run, {'gas_pressure': 0.35, 'beam': 'p'}, self.fields)
+        # The experiment now measures in Pa, renames it, and drops the beam.
+        later = run_fields.clean_fields([dict(PRESSURE, unit='Pa', label='Chamber pressure')])
+        run_fields.apply(self.run, {}, later)
+        recorded = run_fields.entries(self.run)
+        self.assertEqual((recorded['gas_pressure']['unit'], recorded['gas_pressure']['label']),
+                         ('mbar', 'Gas pressure'))
+        self.assertEqual(recorded['beam']['value'], 'p')
+        # Entered again, it is recorded as the list reads now.
+        run_fields.apply(self.run, {'gas_pressure': 35}, later)
+        self.assertEqual(run_fields.entries(self.run)['gas_pressure']['unit'], 'Pa')
+
+    def test_only_carry_over_parameters_go_on_to_the_next_run(self):
+        run_fields.apply(self.run, {'gas_pressure': 0.35, 'beam': 'p'}, self.fields)
+        self.assertEqual(run_fields.carried_over(self.run, self.fields), {'gas_pressure': 0.35})
+
+    def test_the_run_directory_describes_its_own_numbers(self):
+        run_fields.apply(self.run, {'gas_pressure': 0.35, 'terminal_voltage': 380}, self.fields)
+        snapshot = build_run_metadata_snapshot(self.run, directory=self._tmp.name)
+        self.assertEqual(snapshot['Schema Version'], 2)
+        by_key = {p['Key']: p for p in snapshot['Parameters']}
+        self.assertEqual(by_key['gas_pressure'], {
+            'Key': 'gas_pressure', 'Label': 'Gas pressure', 'Value': 0.35, 'Type': 'number',
+            'Unit': 'mbar', 'Description': 'Target chamber pressure',
+            'Term': 'https://example.org/vocab/pressure'})
+        self.assertEqual(by_key['terminal_voltage']['Unit'], 'kV')
+        # Readers of the earlier format still find the voltage where it was.
+        self.assertEqual(snapshot['Terminal Voltage'], 380.0)
+        json.dumps(snapshot)
+
+
+class RouteTests(InAScratchDirectory):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = create_app()
+        with cls.app.app_context():
+            cls.auth = {'Authorization': f'Bearer {generate_token(test_account())}'}
+            cls.viewer = {'Authorization': f"Bearer {generate_token(test_account('viewer'))}"}
+        cls.client = cls.app.test_client()
+
+    def setUp(self):
+        super().setUp()
+        with self.app.app_context():
+            RunMetadata.query.filter_by(run_number=RUN).delete()
+            db.session.add(RunMetadata(run_number=RUN))
+            db.session.commit()
+
+    def tearDown(self):
+        with self.app.app_context():
+            RunMetadata.query.filter_by(run_number=RUN).delete()
+            db.session.commit()
+        super().tearDown()
+
+    def label(self, **body):
+        return self.client.post('/experiment/add_run_metadata', headers=self.auth,
+                                json={'run_number': RUN, **body})
+
+    def record(self):
+        return self.client.get(f'/experiment/get_run_metadata/{RUN}', headers=self.auth).get_json()
+
+    def test_the_list_is_read_and_replaced(self):
+        got = self.client.get('/experiment/run_fields', headers=self.auth).get_json()
+        self.assertEqual([f['key'] for f in got['fields']], ['terminal_voltage', 'probe_voltage'])
+        self.assertEqual(got['types'], ['number', 'text', 'choice'])
+
+        put = self.client.put('/experiment/run_fields', headers=self.auth, json={'fields': [PRESSURE]})
+        self.assertEqual(put.status_code, 200, put.get_json())
+        self.assertEqual([f['key'] for f in self.client.get('/experiment/run_fields', headers=self.auth)
+                         .get_json()['fields']], ['gas_pressure'])
+
+    def test_a_bad_list_is_a_400_that_says_why(self):
+        for body in ({'fields': [{'key': 'notes', 'label': 'x'}]}, {'fields': 'x'}, {}, None, []):
+            response = self.client.put('/experiment/run_fields', headers=self.auth, json=body)
+            self.assertEqual(response.status_code, 400, body)
+            self.assertTrue(response.get_json()['message'])
+
+    def test_a_viewer_reads_the_list_and_cannot_change_it(self):
+        self.assertEqual(self.client.get('/experiment/run_fields', headers=self.viewer).status_code, 200)
+        self.assertEqual(self.client.put('/experiment/run_fields', headers=self.viewer,
+                                         json={'fields': []}).status_code, 403)
+
+    def test_a_run_is_labelled_with_the_experiments_parameters(self):
+        self.client.put('/experiment/run_fields', headers=self.auth, json={'fields': [PRESSURE, BEAM]})
+        response = self.label(target_name='Ta2O5 #3', run_type='measurement',
+                              parameters={'gas_pressure': '0.35', 'beam': 'alpha'})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        record = self.record()
+        self.assertEqual((record['target_name'], record['run_type']), ('Ta2O5 #3', 'measurement'))
+        self.assertEqual(record['parameters']['gas_pressure']['value'], 0.35)
+        self.assertEqual(record['parameters']['gas_pressure']['unit'], 'mbar')
+        self.assertEqual(record['parameters']['beam']['value'], 'alpha')
+        # In the list of runs too.
+        rows = self.client.get('/experiment/get_run_metadata', headers=self.auth).get_json()
+        row = next(r for r in rows if r['run_number'] == RUN)
+        self.assertEqual(row['parameters']['beam']['value'], 'alpha')
+
+    def test_what_is_not_named_is_left_as_it_is(self):
+        self.label(target_name='first', run_type='calibration', parameters={'terminal_voltage': 380})
+        self.label(parameters={'probe_voltage': 10})
+        record = self.record()
+        self.assertEqual((record['target_name'], record['run_type']), ('first', 'calibration'))
+        self.assertEqual({k: v['value'] for k, v in record['parameters'].items()},
+                         {'terminal_voltage': 380.0, 'probe_voltage': 10.0})
+
+    def test_the_request_as_it_was_before_still_works(self):
+        response = self.label(target_name='old page', terminal_voltage=380, probe_voltage=12, run_type='measurement')
+        self.assertEqual(response.status_code, 200, response.get_json())
+        record = self.record()
+        self.assertEqual((record['terminal_voltage'], record['probe_voltage']), (380.0, 12.0))
+        self.assertEqual(record['parameters']['terminal_voltage']['unit'], 'kV')
+
+    def test_refusals(self):
+        self.assertEqual(self.label(parameters={'no_such_thing': 1}).status_code, 400)
+        self.assertEqual(self.label(parameters={'terminal_voltage': 'high'}).status_code, 400)
+        self.assertEqual(self.label(parameters=[1]).status_code, 400)
+        self.assertEqual(self.label(target_name=5).status_code, 400)
+        self.assertEqual(self.client.post('/experiment/add_run_metadata', headers=self.auth,
+                                          json={'run_number': 987654321}).status_code, 404)
+        self.assertEqual(self.client.post('/experiment/add_run_metadata', headers=self.auth,
+                                          json={}).status_code, 400)
+        # A refused request changes nothing, not even the part that was fine.
+        self.assertEqual(self.label(target_name='kept out', parameters={'terminal_voltage': 'x'}).status_code, 400)
+        self.assertIsNone(self.record()['target_name'])
+
+    def test_a_reused_run_number_starts_without_the_old_parameters(self):
+        self.label(parameters={'terminal_voltage': 380})
+        with self.app.app_context():
+            experiment.record_run_start(RUN, [])
+        self.assertEqual(self.record()['parameters'], {})
+
+    def test_a_restarted_run_continues_with_the_carry_over_parameters(self):
+        self.client.put('/experiment/run_fields', headers=self.auth, json={'fields': [PRESSURE, BEAM]})
+        self.label(parameters={'gas_pressure': 0.35, 'beam': 'p'})
+        with self.app.app_context():
+            old = RunMetadata.query.filter_by(run_number=RUN).first()
+            carry = {'target_name': 'same target', 'parameters': run_fields.carried_over(old)}
+            experiment.record_run_start(RUN + 1, [], carry_over=carry)
+            try:
+                new = RunMetadata.query.filter_by(run_number=RUN + 1).first()
+                self.assertEqual(run_fields.values(new), {'gas_pressure': 0.35})   # beam is not carried
+                self.assertEqual(new.target_name, 'same target')
+            finally:
+                RunMetadata.query.filter_by(run_number=RUN + 1).delete()
+                db.session.commit()
+
+
+if __name__ == '__main__':
+    unittest.main()

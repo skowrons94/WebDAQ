@@ -140,13 +140,53 @@ export const stopRun = () =>
 export const addNote = (runNumber: number, note: string) =>
     api.post('/experiment/add_note', { run_number: runNumber, note });
 
-export const addRunMetadata = (runNumber: number, targetName: string, terminalVoltage: string, probeVoltage: string, runType: string) =>
+// ── Run parameters ───────────────────────────────────────────────────────────
+// What a run records besides its name and type is the experiment's own list
+// (server/app/services/run_fields.py; Settings → Run parameters).
+
+export type RunFieldType = 'number' | 'text' | 'choice';
+
+/** One parameter the experiment records with each run. */
+export interface RunField {
+    /** What programs call it; never changed once runs carry it. */
+    key: string;
+    label: string;
+    type: RunFieldType;
+    unit?: string;
+    choices?: string[];
+    description?: string;
+    /** A URI from a vocabulary, where there is one. */
+    term?: string;
+    /** Offered again, with the last value, for the next run. */
+    carry_over: boolean;
+}
+
+/** A recorded value, with the definition it was entered under. */
+export interface RunParameter {
+    value: number | string;
+    label: string;
+    type: RunFieldType;
+    unit?: string;
+    description?: string;
+    term?: string;
+}
+
+export type RunParameters = Record<string, RunParameter>;
+
+export const getRunFields = () =>
+    api.get('/experiment/run_fields').then(res => res.data as { fields: RunField[]; types: RunFieldType[] });
+
+export const setRunFields = (fields: RunField[]) =>
+    api.put('/experiment/run_fields', { fields }).then(res => res.data as { fields: RunField[] });
+
+/** Label a run. `parameters`: {key: value as typed}; '' clears one. */
+export const addRunMetadata = (runNumber: number, targetName: string, runType: string,
+                               parameters: Record<string, string | number | null> = {}) =>
     api.post('/experiment/add_run_metadata', {
         run_number: runNumber,
         target_name: targetName,
-        terminal_voltage: Number(terminalVoltage),
-        probe_voltage: Number(probeVoltage),
-        run_type: runType
+        run_type: runType,
+        parameters,
     });
 
 export const getRunMetadata = (runNumber: number) =>
@@ -433,6 +473,8 @@ export interface RunSummary {
     run_type: string | null
     target_name: string | null
     terminal_voltage: number | null
+    /** The experiment's run parameters as this run recorded them. */
+    parameters?: RunParameters
     accumulated_charge: number | null
     flag: string
     notes: string | null

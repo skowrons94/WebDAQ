@@ -1,0 +1,294 @@
+"""
+The parameters an experiment records with each run.
+
+What a run needs written next to it depends on the experiment: a terminal and a
+probe voltage at an accelerator, a source position or a gas pressure somewhere
+else. So the list is the experiment's own — `conf/run_fields.json` in the
+measurement directory — and is edited from the page (Settings → Run
+parameters). The run name and the run type are not in it: every run has those.
+
+Each parameter is defined, not just named:
+
+    key          what programs call it; never changes once runs carry it
+    label        what people call it
+    type         number | text | choice
+    unit         for a number (kV, mbar, mm …)
+    choices      for a choice
+    description  what exactly is meant
+    term         a URI from a vocabulary, where there is one
+    carry_over   offered again, with the last value, for the next run
+
+A value is stored with the definition it was entered under — its label, unit,
+description and term — in the run record and in the run directory's
+metadata.json. A run therefore still says what its numbers are after the
+experiment's list has changed, been renamed or dropped a parameter, and a copy
+of the run directory alone is enough to read them (FAIR: the data carry their
+own description). Changing the list never rewrites runs already taken.
+
+`terminal_voltage` and `probe_voltage` are the two parameters every run had
+before the list existed. They are its default content, and their values are
+also kept in the two database columns of that name, which the analysis and
+older tools read.
+"""
+
+import json
+import logging
+import math
+import os
+import re
+import tempfile
+import threading
+from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
+
+SCHEMA_VERSION = 1
+_FILE = os.path.join('conf', 'run_fields.json')
+_lock = threading.Lock()
+
+TYPES = ('number', 'text', 'choice')
+_KEY = re.compile(r'^[a-z][a-z0-9_]{0,39}$')
+MAX_FIELDS = 40
+
+# Names a parameter cannot take: they are what a run record already has.
+RESERVED_KEYS = frozenset({
+    'id', 'run_number', 'start_time', 'end_time', 'notes', 'accumulated_charge', 'target_name',
+    'run_type', 'flag', 'user_id', 'username', 'board_info', 'software_versions', 'sync_mode',
+    'parameters', 'duration', 'has_data', 'run_name', 'name', 'type',
+})
+
+# Kept in a database column of the same name as well (see the module comment).
+LEGACY_COLUMNS = ('terminal_voltage', 'probe_voltage')
+
+DEFAULT_FIELDS: List[Dict[str, Any]] = [
+    {'key': 'terminal_voltage', 'label': 'Terminal voltage', 'type': 'number', 'unit': 'kV',
+     'description': 'Accelerator terminal voltage during the run', 'carry_over': True},
+    {'key': 'probe_voltage', 'label': 'Probe voltage', 'type': 'number', 'unit': 'kV',
+     'description': 'Ion source probe (extraction) voltage during the run', 'carry_over': True},
+]
+
+
+class RunFieldError(ValueError):
+    """A refusal with a message meant for the person at the screen."""
+
+
+# ── The experiment's list ────────────────────────────────────────────────────
+
+def _text(value, limit, what) -> str:
+    if value is None:
+        return ''
+    if not isinstance(value, str):
+        raise RunFieldError(f'{what} is text.')
+    value = value.strip()
+    if len(value) > limit:
+        raise RunFieldError(f'{what} is at most {limit} characters.')
+    return value
+
+
+def clean_field(raw) -> Dict[str, Any]:
+    """One definition, checked and reduced to what is kept."""
+    if not isinstance(raw, dict):
+        raise RunFieldError('A parameter is an object with a key, a label and a type.')
+    key = raw.get('key')
+    if not isinstance(key, str) or not _KEY.match(key):
+        raise RunFieldError(f'{key!r} is not a usable key: lower-case letters, digits and '
+                            f'underscores, starting with a letter, at most 40 characters.')
+    if key in RESERVED_KEYS:
+        raise RunFieldError(f'"{key}" is already something every run records; use another key.')
+    label = _text(raw.get('label'), 60, f'The label of {key}') or key
+    kind = raw.get('type') or 'number'
+    if kind not in TYPES:
+        raise RunFieldError(f"The type of {key} is one of: {', '.join(TYPES)}.")
+
+    field: Dict[str, Any] = {'key': key, 'label': label, 'type': kind}
+    unit = _text(raw.get('unit'), 20, f'The unit of {key}')
+    if unit and kind == 'number':
+        field['unit'] = unit
+    if kind == 'choice':
+        choices = raw.get('choices')
+        if not isinstance(choices, list):
+            raise RunFieldError(f'{label} is a choice: give the values it can take.')
+        cleaned = []
+        for choice in choices:
+            choice = _text(choice, 60, f'A choice of {key}')
+            if choice and choice not in cleaned:
+                cleaned.append(choice)
+        if not cleaned:
+            raise RunFieldError(f'{label} is a choice: give the values it can take.')
+        field['choices'] = cleaned
+    description = _text(raw.get('description'), 300, f'The description of {key}')
+    if description:
+        field['description'] = description
+    term = _text(raw.get('term'), 300, f'The vocabulary term of {key}')
+    if term:
+        if not re.match(r'^https?://\S+$', term):
+            raise RunFieldError(f'The vocabulary term of {key} is a web address (https://…).')
+        field['term'] = term
+    field['carry_over'] = bool(raw.get('carry_over', True))
+    return field
+
+
+def clean_fields(raw) -> List[Dict[str, Any]]:
+    if not isinstance(raw, list):
+        raise RunFieldError('The run parameters are a list.')
+    if len(raw) > MAX_FIELDS:
+        raise RunFieldError(f'At most {MAX_FIELDS} run parameters.')
+    fields, seen = [], set()
+    for item in raw:
+        field = clean_field(item)
+        if field['key'] in seen:
+            raise RunFieldError(f'Two parameters share the key "{field["key"]}".')
+        seen.add(field['key'])
+        fields.append(field)
+    return fields
+
+
+def load() -> List[Dict[str, Any]]:
+    """This experiment's parameters; the default two where none were chosen."""
+    try:
+        with open(_FILE, 'r', encoding='utf-8') as f:
+            return clean_fields(json.load(f).get('fields'))
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, AttributeError) as e:
+        # Unreadable or edited into something invalid: say so, and carry on
+        # with the default rather than refuse to start runs.
+        logger.error(f'{_FILE} could not be used ({e}); using the default run parameters')
+    return [dict(field) for field in DEFAULT_FIELDS]
+
+
+def save(raw) -> List[Dict[str, Any]]:
+    """Replace the list. Runs already taken keep what they recorded."""
+    fields = clean_fields(raw)
+    with _lock:
+        os.makedirs(os.path.dirname(_FILE), exist_ok=True)
+        fd, temp = tempfile.mkstemp(prefix='.run_fields.', suffix='.tmp', dir=os.path.dirname(_FILE))
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump({'version': SCHEMA_VERSION, 'fields': fields}, f, indent=4, ensure_ascii=False)
+                f.write('\n')
+            from ..utils.board_files import _umask
+            os.chmod(temp, 0o666 & ~_umask())
+            os.replace(temp, _FILE)
+        finally:
+            if os.path.exists(temp):
+                os.unlink(temp)
+    return fields
+
+
+# ── Values ───────────────────────────────────────────────────────────────────
+
+def clean_value(field: Dict[str, Any], value):
+    """A value as this parameter keeps it; None for "not given"."""
+    label = field['label']
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if field['type'] == 'number':
+        if isinstance(value, bool):
+            raise RunFieldError(f'{label} is a number.')
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            raise RunFieldError(f'{label} is a number.')
+        if not math.isfinite(number):
+            raise RunFieldError(f'{label} is a number.')
+        return number
+    if not isinstance(value, str):
+        value = str(value)
+    value = value.strip()
+    if len(value) > 500:
+        raise RunFieldError(f'{label} is at most 500 characters.')
+    if field['type'] == 'choice' and value not in field['choices']:
+        raise RunFieldError(f"{label} is one of: {', '.join(field['choices'])}.")
+    return value
+
+
+def _entry(field: Dict[str, Any], value) -> Dict[str, Any]:
+    """A value together with the definition it was entered under."""
+    entry = {'value': value, 'label': field['label'], 'type': field['type']}
+    for extra in ('unit', 'description', 'term'):
+        if field.get(extra):
+            entry[extra] = field[extra]
+    return entry
+
+
+def _stored(run) -> Dict[str, Dict[str, Any]]:
+    raw = getattr(run, 'parameters', None)
+    if not raw:
+        return {}
+    try:
+        stored = json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+    return {k: v for k, v in stored.items() if isinstance(v, dict) and 'value' in v} \
+        if isinstance(stored, dict) else {}
+
+
+def entries(run) -> Dict[str, Dict[str, Any]]:
+    """
+    Everything this run recorded: {key: {value, label, type, unit?, …}}.
+
+    As recorded, not as the experiment's list reads today. A run from before
+    the list existed has only its two voltage columns; they are reported under
+    the definition those columns always had.
+    """
+    result = _stored(run)
+    defaults = {f['key']: f for f in DEFAULT_FIELDS}
+    for key in LEGACY_COLUMNS:
+        value = getattr(run, key, None)
+        if key not in result and value is not None:
+            result[key] = _entry(defaults[key], value)
+    return result
+
+
+def values(run) -> Dict[str, Any]:
+    return {key: entry['value'] for key, entry in entries(run).items()}
+
+
+def apply(run, given: Dict[str, Any], fields: Optional[List[Dict[str, Any]]] = None) -> None:
+    """
+    Set the parameters named in `given` on a run (not committed).
+
+    Only parameters of the experiment's list can be set; one this run recorded
+    under an earlier list stays as it is. A value of None, or '', clears it.
+    """
+    if not isinstance(given, dict):
+        raise RunFieldError('The run parameters are an object of key and value.')
+    fields = load() if fields is None else fields
+    by_key = {f['key']: f for f in fields}
+    unknown = sorted(set(given) - set(by_key))
+    if unknown:
+        raise RunFieldError(f"Not a run parameter of this experiment: {', '.join(unknown)}. "
+                            f"Add it under Settings → Run parameters first.")
+    stored = _stored(run)
+    for key, raw in given.items():
+        value = clean_value(by_key[key], raw)
+        if value is None:
+            stored.pop(key, None)
+        else:
+            stored[key] = _entry(by_key[key], value)
+        if key in LEGACY_COLUMNS:
+            setattr(run, key, value)
+    run.parameters = json.dumps(stored, ensure_ascii=False) if stored else None
+
+
+def clear(run) -> None:
+    """Forget every parameter of a run (its number is being reused)."""
+    run.parameters = None
+    for key in LEGACY_COLUMNS:
+        setattr(run, key, None)
+
+
+def carried_over(run, fields: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """What the run continuing this one starts with: the carry-over parameters."""
+    fields = load() if fields is None else fields
+    have = values(run)
+    return {f['key']: have[f['key']] for f in fields if f.get('carry_over') and f['key'] in have}
+
+
+def describe(entry: Dict[str, Any]) -> str:
+    """A value as a person reads it: with its unit."""
+    value = entry.get('value')
+    if isinstance(value, float):
+        value = f'{value:g}'
+    return f"{value} {entry['unit']}" if entry.get('unit') else str(value)

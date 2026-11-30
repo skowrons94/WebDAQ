@@ -1,0 +1,65 @@
+'use client'
+
+import { useQuery } from '@tanstack/react-query'
+
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select'
+import { getRunFields, type RunField } from '@/lib/api'
+import { fieldLabel } from '@/lib/run-parameters'
+
+export { fieldLabel, parameterInputs, parameterPayload, parameterProblem, parameterText } from '@/lib/run-parameters'
+
+/** The run parameters this experiment records (Settings → Run parameters). */
+export function useRunFields(): RunField[] {
+  const { data } = useQuery({ queryKey: ['run-fields'], queryFn: getRunFields, staleTime: 30_000 })
+  return data?.fields ?? EMPTY
+}
+const EMPTY: RunField[] = []
+
+/** One input per run parameter of the experiment, by its type. */
+export function RunParameterInputs({ fields, values, onChange, disabled = false, idPrefix }: {
+  fields: RunField[]
+  values: Record<string, string>
+  onChange: (key: string, value: string) => void
+  disabled?: boolean
+  idPrefix: string
+}) {
+  return (
+    <>
+      {fields.map((field) => {
+        const id = `${idPrefix}-${field.key}`
+        const value = values[field.key] ?? ''
+        return (
+          <div key={field.key} className="flex flex-col gap-2">
+            <Label htmlFor={id} title={field.description}>{fieldLabel(field)}</Label>
+            {field.type === 'choice' ? (
+              <Select value={value || undefined} onValueChange={(v) => onChange(field.key, v === NONE ? '' : v)} disabled={disabled}>
+                <SelectTrigger id={id}><SelectValue placeholder="Select" /></SelectTrigger>
+                <SelectContent position="popper">
+                  <SelectItem value={NONE}>—</SelectItem>
+                  {(field.choices ?? []).map((choice) => (
+                    <SelectItem key={choice} value={choice}>{choice}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Input
+                id={id}
+                type="text"
+                inputMode={field.type === 'number' ? 'decimal' : undefined}
+                value={value}
+                onChange={(e) => onChange(field.key, e.target.value)}
+                disabled={disabled}
+              />
+            )}
+          </div>
+        )
+      })}
+    </>
+  )
+}
+// Radix Select has no empty value: this stands for "not given".
+const NONE = '__none__'

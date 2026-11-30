@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/select"
 import { mkConfig, generateCsv, download } from "export-to-csv"
 import { COLUMN_LABELS } from "./columns"
+import type { RunParameters } from "@/lib/api"
 
 interface DataTableProps<TData extends { [k: string]: any;[k: number]: any }, TValue> {
     columns: ColumnDef<TData, TValue>[]
@@ -61,8 +62,7 @@ const globalFilter: FilterFn<any> = (row, _columnId, value) => {
         row.original.run_type,
         row.original.flag,
         row.original.notes,
-        row.original.terminal_voltage,
-        row.original.probe_voltage,
+        ...Object.values((row.original.parameters ?? {}) as RunParameters).map((p) => p.value),
     ]
         .map((v) => (v == null ? "" : String(v).toLowerCase()))
         .join(" ")
@@ -93,8 +93,8 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
             }
         }
         // Sensible defaults: hide the less commonly used columns.
-        // The voltages are in each run's entry and in the Columns picker.
-        return { end_time: false, probe_voltage: false, terminal_voltage: false }
+        // The run parameters are in each run's entry and in the Columns picker.
+        return { end_time: false }
     })
 
     React.useEffect(() => {
@@ -105,6 +105,17 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
             console.error("Failed to save column visibility:", e)
         }
     }, [columnVisibility])
+
+    // A run parameter's column is hidden until someone asks for it in the
+    // Columns picker: the experiment may record many, and they arrive after
+    // the saved choices were read.
+    const effectiveVisibility = React.useMemo(() => {
+        const visibility: VisibilityState = { ...columnVisibility }
+        for (const column of columns) {
+            if (column.id?.startsWith("param_") && !(column.id in visibility)) visibility[column.id] = false
+        }
+        return visibility
+    }, [columnVisibility, columns])
 
     const table = useReactTable({
         data,
@@ -125,7 +136,7 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
         state: {
             sorting,
             columnFilters,
-            columnVisibility,
+            columnVisibility: effectiveVisibility,
             globalFilter: globalFilterValue,
         },
     })
@@ -138,6 +149,14 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
     })
 
     const exportExcel = (rows: Row<TData>[]) => {
+        const exportParameters: [string, string][] = []
+        for (const row of rows) {
+            for (const [key, p] of Object.entries((row.original.parameters ?? {}) as RunParameters)) {
+                if (!exportParameters.some(([k]) => k === key)) {
+                    exportParameters.push([key, p.unit ? `${p.label} (${p.unit})` : p.label])
+                }
+            }
+        }
         const rowData = rows.map((row) => {
             const startTime = row.original.start_time ? new Date(row.original.start_time) : null
             const endTime = row.original.end_time ? new Date(row.original.end_time) : null
@@ -152,8 +171,10 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                 "Duration (s)": durationSeconds,
                 "Run Name": row.original.target_name,
                 "Run Type": row.original.run_type,
-                "Terminal Voltage": row.original.terminal_voltage,
-                "Probe Voltage": row.original.probe_voltage,
+                // One column per parameter any exported run recorded, named
+                // with its unit so the file says what the numbers are.
+                ...Object.fromEntries(exportParameters.map(([key, name]) =>
+                    [name, (row.original.parameters as RunParameters | undefined)?.[key]?.value ?? ""])),
                 "Accumulated Charge": row.original.accumulated_charge,
                 Flag: row.original.flag,
                 Notes: row.original.notes,

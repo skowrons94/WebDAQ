@@ -25,6 +25,7 @@ import {
   type RunSummary, type RunDetail, type CurrentData, type RunStatsData,
   type ConversionStatus, type ConversionOptions, type AlertEvent,
 } from "@/lib/api"
+import { parameterText } from "@/components/run-parameters"
 import { alertCount, getAlertsByRun } from "@/lib/run-alerts"
 import { formatCharge } from "@/lib/format-charge"
 import { useRunStatus } from "@/hooks/use-run-status"
@@ -917,8 +918,10 @@ function OverviewTab({ detail }: { detail: RunDetail }) {
           <Field label="Started" value={formatTime(detail.start_time)} />
           <Field label="Stopped" value={formatTime(detail.end_time)} />
           <Field label="Duration" value={formatDuration(detail.duration_s)} />
-          <Field label="Terminal voltage" value={detail.terminal_voltage != null ? `${detail.terminal_voltage} kV` : undefined} />
-          <Field label="Probe voltage" value={detail.probe_voltage != null ? `${detail.probe_voltage} kV` : undefined} />
+          {/* What this run recorded, with the units it was recorded in. */}
+          {Object.entries(detail.parameters ?? {}).map(([key, entry]) => (
+            <Field key={key} label={entry.label} value={parameterText(entry)} hint={entry.description} />
+          ))}
           {/* The run record holds only a user number, which says nothing to a
               shifter; the user name would need the server to send it. */}
           <Field
@@ -1228,8 +1231,12 @@ function LogbookOverviewTab({ detail }: { detail: RunDetail }) {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <Field label="Terminal voltage" value={detail.terminal_voltage != null ? `${detail.terminal_voltage} kV` : undefined} />
-          <Field label="Probe voltage" value={detail.probe_voltage != null ? `${detail.probe_voltage} kV` : undefined} />
+          {Object.entries(detail.parameters ?? {}).map(([key, entry]) => (
+            <Field key={key} label={entry.label} value={parameterText(entry)} hint={entry.description} />
+          ))}
+          {Object.keys(detail.parameters ?? {}).length === 0 && (
+            <p className="text-sm text-muted-foreground">No run parameters were recorded.</p>
+          )}
         </CardContent>
       </Card>
 

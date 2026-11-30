@@ -65,6 +65,8 @@ import useRunControlStore from '@/store/run-control-store'
 import { useVisualizationStore } from '@/store/visualization-settings-store'
 import { useGrafanaAlertsStore } from '@/store/grafana-alerts-store'
 import { unpauseAlertNonBlocking } from '@/lib/grafana-api'
+import type { RunParameters } from '@/lib/api'
+import { RunParameterInputs, parameterPayload, parameterProblem, useRunFields } from '@/components/run-parameters'
 import { forceResetSequence, stopRunSequence } from '@/lib/run-actions'
 import { noteRunAction } from '@/hooks/use-run-status'
 import { StopRunBody } from '@/components/stop-run-body'
@@ -159,8 +161,10 @@ export function RunControlButtons({
   // Run metadata states
   const [targetName, setTargetName] = useState<string>('')
   const [runType, setRunType] = useState<string>('')
-  const [tv, setTv] = useState<string>("0")
-  const [pv, setPv] = useState<string>("0")
+  // The experiment's run parameters (Settings → Run parameters), as typed.
+  const runFields = useRunFields()
+  const [parameters, setParameters] = useState<Record<string, string>>({})
+  const parametersProblem = parameterProblem(runFields, parameters)
 
   // Starting a run changes the height of what is above and in this card (the
   // status cards fill in, and on a phone this card folds to one line): the
@@ -194,6 +198,19 @@ export function RunControlButtons({
     requestAnimationFrame(fix)
   }
 
+  // What the last run recorded: the parameters that carry over start from it.
+  const [lastParameters, setLastParameters] = useState<RunParameters>({})
+  useEffect(() => {
+    setParameters((typed) => {
+      const next: Record<string, string> = {}
+      for (const field of runFields) {
+        const last = lastParameters[field.key]?.value
+        next[field.key] = typed[field.key] ?? (field.carry_over && last != null ? String(last) : '')
+      }
+      return next
+    })
+  }, [runFields, lastParameters])
+
   // Fetch last run metadata on component mount
   useEffect(() => {
     fetchLastRunMetadata()
@@ -213,8 +230,7 @@ export function RunControlButtons({
         const lastRun = metadata.data[0];
         setTargetName(lastRun.target_name || '');
         setRunType(lastRun.run_type || '');
-        setTv(lastRun.terminal_voltage || '0');
-        setPv(lastRun.probe_voltage || '0');
+        setLastParameters(lastRun.parameters ?? {});
       }
     } catch (error) {
       // No previous runs (empty database) is a normal state, not an error:
@@ -431,7 +447,7 @@ export function RunControlButtons({
         },
         saveData && {
           warning: 'the run name and type were not saved to the Logbook',
-          run: () => addRunMetadata(n, targetName, tv, pv, runType),
+          run: () => addRunMetadata(n, targetName, runType, parameterPayload(runFields, parameters)),
         },
         {
           // Activate (unpause) Grafana alerts selected for auto-management
@@ -693,27 +709,19 @@ export function RunControlButtons({
               </SelectContent>
             </Select>
           </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="tv">Terminal voltage (kV)</Label>
-            <Input
-              id="tv"
-              type="text"
-              value={tv}
-              onChange={(e) => setTv(e.target.value)}
-              disabled={isRunning}
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="pv">Probe voltage (kV)</Label>
-            <Input
-              id="pv"
-              type="text"
-              value={pv}
-              onChange={(e) => setPv(e.target.value)}
-              disabled={isRunning}
-            />
-          </div>
+          <RunParameterInputs
+            fields={runFields}
+            values={parameters}
+            onChange={(key, value) => setParameters((p) => ({ ...p, [key]: value }))}
+            disabled={isRunning}
+            idPrefix="run-parameter"
+          />
         </div>
+        {!isRunning && parametersProblem && (
+          <p role="alert" className="text-sm text-destructive">
+            {parametersProblem} It would not be saved to the Logbook.
+          </p>
+        )}
 
         {/* Primary Control Buttons. Start is green and Stop red, never the
             brand rose, so the two cannot be mistaken for each other. Stop asks

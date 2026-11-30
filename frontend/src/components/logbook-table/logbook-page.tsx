@@ -1,6 +1,7 @@
 'use client'
 
 import { RunMetadata, createColumns } from "./columns"
+import { useRunFields } from "@/components/run-parameters"
 import { DataTable } from "./data-table"
 
 import { getRunMetadataAll, type AlertEvent } from '@/lib/api'
@@ -30,14 +31,16 @@ export function Logbook() {
         }
     }, [])
 
+    const runFields = useRunFields()
+
     // Initial data load
     React.useEffect(() => {
         fetchData()
     }, [fetchData])
 
     const columns = React.useMemo(() =>
-        createColumns({ onDataUpdate: fetchData, alertsByRun }),
-        [fetchData, alertsByRun])
+        createColumns({ onDataUpdate: fetchData, alertsByRun, runFields }),
+        [fetchData, alertsByRun, runFields])
 
     if (loading) {
         return <div>Loading...</div>

@@ -29,7 +29,7 @@ fills spectra and publishes rates, it just writes nothing.
 | `current.txt` | during | The beam current, one row per sample, with the time relative to the start of the log. The first two lines name the start time and the columns. |
 | `stats.csv` | during | The accelerator readings you selected on the Stats page, one row per sampling tick. |
 | `stats.csv.part1`, … | during | Earlier rows of the same run, kept aside when the statistics were restarted mid-run (see [Troubleshooting](troubleshooting.md)). |
-| `metadata.json` | at every change | The run's record — times, target, voltages, charge, flag, notes, the boards and the software versions — written again whenever anything changes. |
+| `metadata.json` | at every change | The run's record — times, name, type, the experiment's run parameters with their units, charge, flag, notes, who started it, the boards and the software versions — written again whenever anything changes. |
 | `roi.json` | at stop | Every region of interest defined at the time, with its counts. |
 | `run<N>.root` | on request | The converted file, produced by RUReader from every `.caendat` in the directory. Besides the data it holds the run record (`RunMetadata`, and each field under `Run/`), every configuration file above verbatim (`RunFiles/`), the beam current and the charge (`Current/`) and the monitored metrics (`Stats/`): the file alone says how its data was taken. |
 
@@ -39,6 +39,54 @@ same information is written into the run directory, so a directory copied to
 another machine still knows its target, its charge and the firmware that took it.
 
 ---
+
+### Run parameters
+
+Every run has a name and a type. What else is recorded with it is the
+experiment's own choice — a terminal voltage at an accelerator, a gas pressure
+or a source position somewhere else — and is set under *Settings → Run
+parameters*. The list belongs to the working directory (`conf/run_fields.json`),
+so each experiment has its own; a new one starts with the terminal and probe
+voltage.
+
+A parameter is defined, not just named:
+
+| | |
+|---|---|
+| Key | what files and programs call it; fixed once saved, because runs carry it |
+| Label | what people call it |
+| Type | number, text, or a choice from a list |
+| Unit | for a number |
+| Description | what exactly is meant, and where it is measured |
+| Vocabulary term | optional: the address (URI) of the quantity in a shared vocabulary |
+| Carry over | start the next run with the last value |
+
+The parameters are asked for when a run starts, can be corrected afterwards
+from the Logbook (*Edit entry…*), and are columns of the Logbook table (off by
+default; switch them on under *Columns*).
+
+**A value is stored with the definition it was entered under**, in the database
+and in `metadata.json`:
+
+```json
+"Parameters": [
+    {"Key": "gas_pressure", "Label": "Gas pressure", "Value": 0.35, "Type": "number",
+     "Unit": "mbar", "Description": "Target chamber pressure",
+     "Term": "https://…"}
+]
+```
+
+So a copy of the run directory alone says what its numbers are, and a run keeps
+what it recorded when the list later changes: renaming a parameter, changing
+its unit or removing it never rewrites runs already taken. This is what makes
+the run metadata reusable by someone who was not there (the *I* and *R* of
+FAIR); filling in descriptions and, where one exists, a vocabulary term is what
+makes it so in practice.
+
+`metadata.json` carries `"Schema Version": 2` since the parameters were added.
+`"Terminal Voltage"` and `"Probe Voltage"` are still written at the top level
+for readers of version 1; both are in kV. `"User"` is the name of the account
+that started the run.
 
 ## 2. The data file
 

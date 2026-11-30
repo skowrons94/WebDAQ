@@ -17,7 +17,7 @@ from flask import Blueprint, jsonify, request
 from ..models.run_metadata import RunMetadata
 from .experiment import _username
 from ..utils.jwt_utils import jwt_required_custom
-from ..services import run_data
+from ..services import run_data, run_fields
 from ..services.run_data import get_conversion_manager
 
 bp = Blueprint('data', __name__)
@@ -42,6 +42,7 @@ def _summary(run: RunMetadata) -> dict:
         'run_type': run.run_type,
         'target_name': run.target_name,
         'terminal_voltage': run.terminal_voltage,
+        'parameters': run_fields.entries(run),
         'accumulated_charge': run.accumulated_charge,
         'flag': run.flag,
         'notes': run.notes,
