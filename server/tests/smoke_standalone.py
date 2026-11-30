@@ -55,6 +55,104 @@ def call(base, path, method='GET', body=None, token=None, accept=None):
         return status, text
 
 
+def demo_mode(check, env, scratch) -> None:
+    """
+    The product's own switch, without TEST_FLAG: `main.py --demo` in a new
+    experiment directory of the same installation. A simulated board is added
+    like a real one, a run shows the simulated spectrum, and the run says it
+    was simulated wherever it is recorded.
+    """
+    work = os.path.join(scratch, 'demo-experiment')
+    port = free_port()
+    base = f'http://127.0.0.1:{port}'
+    env = {key: value for key, value in env.items() if key != 'TEST_FLAG'}
+    log_path = os.path.join(scratch, 'demo-output.log')
+    with open(log_path, 'ab') as output:
+        server = subprocess.Popen(
+            [sys.executable, '-X', 'utf8', os.path.join(SERVER, 'main.py'),
+             '--dir', work, '--demo', '--port', str(port), '--host', '127.0.0.1'],
+            env=env, stdout=output, stderr=subprocess.STDOUT)
+    try:
+        up = False
+        deadline = time.time() + 120
+        while time.time() < deadline and server.poll() is None and not up:
+            try:
+                up = call(base, '/experiment/run_active')[0] == 200
+            except OSError:
+                time.sleep(1)
+        check('demo: a server started with --demo answers', up, f'exit code {server.poll()}')
+        if not up:
+            return
+        token = call(base, '/login', 'POST', {'username': 'ana', 'password': 'a long password 1'})[1].get('token')
+        status, body = call(base, '/experiment/demo', token=token)
+        check('demo: the experiment is in demo mode, without TEST_FLAG',
+              status == 200 and body.get('enabled') is True and body.get('test_mode') is False, str(body))
+        status, body = call(base, '/current/module_type', token=token)
+        check('demo: its current module is the simulated beam',
+              status == 200 and body.get('module_type') == 'simulated', str(body))
+        status, body = call(base, '/experiment/add_board', 'POST', token=token, body={
+            'id': 1, 'dpp': 'DPP-PHA', 'link_type': 'USB', 'link_num': '0', 'vme': '0'})
+        check('demo: a real board is refused', status == 409, f'{status} {str(body)[:200]}')
+        status, body = call(base, '/experiment/add_board', 'POST', {'id': 0, 'simulated': True}, token=token)
+        check('demo: a simulated board is added and marked',
+              status == 200 and body and body[0].get('simulated') is True
+              and body[0].get('link_type') == 'Simulated', str(body)[:300])
+        call(base, '/experiment/set_save_data', 'POST', {'value': True}, token=token)
+        run = call(base, '/experiment/get_run_number', token=token)[1]
+        status, body = call(base, '/experiment/start_run', 'POST', token=token)
+        check('demo: a run starts', status == 200, str(body)[:300])
+        time.sleep(4)
+        status, histogram = call(base, '/histograms/0/0/energy?raw=1', token=token)
+        counts = histogram.get('fArray', []) if isinstance(histogram, dict) else []
+        # 27Al(p,p'γ) at 1014 keV of the model, 8 MeV over 32768 channels.
+        line = int(1014.4 / 8000.0 * 32768) + 1
+        check('demo: the spectrum fills, with the lines of the model',
+              status == 200 and sum(counts) > 500 and sum(counts[line - 12:line + 12]) > 20,
+              f'{sum(counts)} counts, {sum(counts[line - 12:line + 12])} in the line')
+        status, body = call(base, '/experiment/stats', token=token)
+        rate = body[0]['channels'][0].get('event_rate') if status == 200 and body else None
+        check('demo: the statistics have values', bool(rate) and rate > 100, str(body)[:200])
+        status, body = call(base, '/current/data', token=token)
+        check('demo: the simulated beam current is read', status == 200 and isinstance(body, (int, float))
+              and body > 1, str(body)[:100])
+        status, body = call(base, '/experiment/stop_run', 'POST', token=token)
+        check('demo: the run stops', status == 200, str(body)[:300])
+        status, runs = call(base, '/experiment/get_run_metadata', token=token)
+        listed = [r for r in runs if r.get('run_number') == run] if status == 200 else []
+        check('demo: the run list says the run was simulated',
+              bool(listed) and listed[0].get('simulated') is True, str(listed)[:200])
+        try:
+            with open(os.path.join(work, 'data', f'run{run}', 'metadata.json'), encoding='utf-8') as f:
+                said = json.load(f).get('Simulated')
+        except (OSError, ValueError) as e:
+            said = str(e)
+        check('demo: and so does its metadata.json', said is True, str(said))
+        status, body = call(base, '/experiment/demo', 'PUT', {'enabled': False}, token=token)
+        check('demo: switched off, the board stays and its runs do not start',
+              status == 200 and body.get('simulated_boards') == 1
+              and call(base, '/experiment/start_run', 'POST', token=token)[0] == 409, str(body))
+        status, runs = call(base, '/experiment/get_run_metadata', token=token)
+        check('demo: and the run is still marked simulated',
+              status == 200 and any(r.get('run_number') == run and r.get('simulated') is True for r in runs))
+    finally:
+        if server.poll() is None:
+            server.terminate()
+        try:
+            server.wait(timeout=45)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait(timeout=10)
+        check('demo: the server stops when told to', server.poll() is not None)
+        try:
+            with open(log_path, 'r', encoding='utf-8', errors='replace') as f:
+                demo_mode.output = f.read()
+        except OSError:
+            demo_mode.output = ''
+
+
+demo_mode.output = ''
+
+
 def main() -> int:
     # A console that is not UTF-8 (Windows) must not stop the report of a failure.
     for stream in (sys.stdout, sys.stderr):
@@ -65,7 +163,8 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument('--pages', help='the built pages (frontend/out); without them only the DAQ routes are checked')
     parser.add_argument('--simulated-run', action='store_true',
-                        help='also take a run with a simulated board (needs the CAEN backend installed)')
+                        help='also take a run with a simulated board, and one in demo mode '
+                             '(needs the CAEN backend installed)')
     args = parser.parse_args()
 
     scratch = tempfile.mkdtemp(prefix='webdaq-smoke.')
@@ -297,6 +396,9 @@ def main() -> int:
             check('the plotting library is served', status == 200 and len(str(body)) > 100000)
         else:
             check('without built pages, a page address is a 404', call(base, '/dashboard', accept='text/html')[0] == 404)
+
+        if args.simulated_run:
+            demo_mode(check, env, scratch)
     finally:
         if server.poll() is None:
             server.terminate()
@@ -312,6 +414,9 @@ def main() -> int:
                 output_text = f.read()
             print('\n-- the server\'s output --')
             print(output_text[-6000:])
+            if demo_mode.output:
+                print('\n-- the output of the server in demo mode --')
+                print(demo_mode.output[-4000:])
             if os.environ.get('GITHUB_ACTIONS'):
                 # Where the run's summary shows it, without opening the log.
                 message = 'Failed: ' + '; '.join(failed) + '\n' + '\n'.join(output_text.strip().splitlines()[-25:])
