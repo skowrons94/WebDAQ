@@ -46,7 +46,7 @@ const ALL_SECTIONS: { id: string; group: string; label: string; description: str
     { id: 'appearance', group: 'Interface', label: 'Appearance',
       description: 'Theme, and which views the dashboard offers', Component: VisualizationSettings },
     { id: 'account', group: 'Accounts', label: 'My account',
-      description: 'Who is logged in here, and their password', Component: MyAccountSettings },
+      description: 'Who is logged in here, their password, and their API tokens for scripts', Component: MyAccountSettings },
     { id: 'users', group: 'Accounts', label: 'Users',
       description: 'Who can log in, and what each of them may do', Component: UsersSettings, adminOnly: true },
     { id: 'installation', group: 'Installation', label: 'Name, modules and template',

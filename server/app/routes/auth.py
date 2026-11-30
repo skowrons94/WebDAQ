@@ -5,11 +5,12 @@ everyone else's. The rules themselves are in app/services/accounts.py.
 """
 from flask import Blueprint, request, jsonify
 from app import db
-from app.models.user import ROLES, User
+from app.models.user import ROLE_RANK, ROLES, User
 from ..services import accounts
 from ..services.accounts import AccountError, login_throttle
-from ..utils.jwt_utils import (installation_admin_required, current_account, generate_token,
-                               has_experiment_role, jwt_required_custom)
+from ..services import api_tokens
+from ..utils.jwt_utils import (installation_admin_required, current_account, current_token,
+                               generate_token, has_experiment_role, jwt_required_custom)
 
 bp = Blueprint('auth', __name__)
 
@@ -143,6 +144,12 @@ def me():
         access = experiment_access.load()
         body['ask'] = experiment_access.experiment_admins(access)
         body['message'] = experiment_access.not_member_message(access)
+    token = current_token()
+    if token is not None:
+        # A script asking what its token is: `role` above is what it may do here.
+        body['token'] = {'name': token.name, 'role': token.role, 'read_only': bool(token.read_only),
+                         'expires_at': token.expires_at.isoformat(timespec='seconds')
+                         if token.expires_at else None}
     return jsonify(body), 200
 
 
@@ -160,7 +167,85 @@ def change_password():
     return _session(user), 200
 
 
+# ── One's own API tokens ─────────────────────────────────────────────────────
+# For scripts and other systems (services/api_tokens.py). All of these need a
+# person, logged in: a token cannot list, make or revoke tokens
+# (utils/jwt_utils.py closes the accounts' routes to them).
+
+def _token_limits() -> dict:
+    return {'roles': [r for r in api_tokens.TOKEN_ROLES
+                      if ROLE_RANK[r] <= ROLE_RANK.get(current_account().role, -1)],
+            'default_days': api_tokens.DEFAULT_DAYS, 'max_days': api_tokens.MAX_DAYS}
+
+
+@bp.route('/me/tokens', methods=['GET'])
+@jwt_required_custom
+def list_tokens():
+    user = current_account()
+    return jsonify({'tokens': [api_tokens.describe(t, user) for t in api_tokens.tokens_of(user)],
+                    **_token_limits()}), 200
+
+
+@bp.route('/me/tokens', methods=['POST'])
+@jwt_required_custom
+def create_token():
+    """
+    Make a token. The answer carries it (`token`) — once: only its hash is
+    kept, so it cannot be shown again.
+
+    name              what will use it
+    role              viewer or operator, no higher than one's own (default viewer)
+    read_only         true: it never changes anything, whatever its role
+    expires_in_days   default 365; or "never_expires": true, in so many words
+    """
+    data = _body()
+    token, text = api_tokens.create(
+        current_account(), data.get('name'), role=data.get('role', 'viewer'),
+        expires_in_days=data.get('expires_in_days'), never_expires=data.get('never_expires'),
+        read_only=data.get('read_only', False))
+    return jsonify({'token': text, 'details': api_tokens.describe(token, current_account())}), 201
+
+
+def _token_or_404(token_row_id):
+    token = api_tokens.get(token_row_id)
+    if token is None or token.revoked_at is not None:
+        raise AccountError('No such token.', 404)
+    return token
+
+
+@bp.route('/me/tokens/<int:token_row_id>', methods=['DELETE'])
+@jwt_required_custom
+def revoke_token(token_row_id):
+    """Revoke one of one's own tokens: it stops working at once."""
+    token = _token_or_404(token_row_id)
+    user = current_account()
+    if token.user_id != user.id or token.user_key != user.key:
+        # Somebody else's is "no such token" too: whether it exists is theirs to know.
+        raise AccountError('No such token.', 404)
+    api_tokens.revoke(token, by=user.username)
+    return jsonify({'message': f'Token {token.name} revoked'}), 200
+
+
 # ── Everyone's (administrators) ──────────────────────────────────────────────
+
+@bp.route('/tokens', methods=['GET'])
+@jwt_required_custom
+@installation_admin_required
+def list_all_tokens():
+    """Every token of the installation, with its owner: to see what can get in
+    without a password, and to take away what should not."""
+    return jsonify({'tokens': [api_tokens.describe(token, owner, with_owner=True)
+                               for token, owner in api_tokens.all_tokens()]}), 200
+
+
+@bp.route('/tokens/<int:token_row_id>', methods=['DELETE'])
+@jwt_required_custom
+@installation_admin_required
+def revoke_any_token(token_row_id):
+    token = _token_or_404(token_row_id)
+    api_tokens.revoke(token, by=current_account().username)
+    return jsonify({'message': f'Token {token.name} revoked'}), 200
+
 
 @bp.route('/users', methods=['GET'])
 @jwt_required_custom

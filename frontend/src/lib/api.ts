@@ -1,6 +1,7 @@
 import axios from 'axios';
 import useAuthStore, { currentToken } from '@/store/auth-store';
 import { toast } from '@/components/ui/use-toast';
+import type { ApiToken, TokenLimits } from '@/lib/api-tokens';
 
 // The address of the DAQ server, as built in (NEXT_PUBLIC_API_URL). Built as
 // localhost, it only means "the machine this page comes from": a phone or a
@@ -139,6 +140,25 @@ export const updateAccount = (id: number, change: { role?: Role; active?: boolea
 
 export const deleteAccount = (id: number) =>
     api.delete(`/users/${id}`);
+
+// ── API tokens ───────────────────────────────────────────────────────────────
+// What a script sends instead of a password (doc/api.md; lib/api-tokens.ts).
+export const listMyTokens = () =>
+    api.get('/me/tokens').then(res => res.data as { tokens: ApiToken[] } & TokenLimits);
+
+/** The answer carries the token itself, once: the server keeps only its hash. */
+export const createMyToken = (body: Record<string, unknown>) =>
+    api.post('/me/tokens', body).then(res => res.data as { token: string; details: ApiToken });
+
+export const revokeMyToken = (id: number) =>
+    api.delete(`/me/tokens/${id}`);
+
+/** Everyone's tokens (administrators of the installation). */
+export const listAllTokens = () =>
+    api.get('/tokens').then(res => res.data as { tokens: ApiToken[] });
+
+export const revokeAnyToken = (id: number) =>
+    api.delete(`/tokens/${id}`);
 
 // ── Access to this experiment ────────────────────────────────────────────────
 // Accounts are the installation's; an experiment can be kept to its members,

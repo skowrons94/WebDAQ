@@ -17,6 +17,7 @@ repository.
    installation.md
    example-session.md
    usage.md
+   api.md
    troubleshooting.md
 
 .. toctree::

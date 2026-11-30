@@ -6,6 +6,8 @@ WebDAQ without conda and without a shell: set up and start it on any system.
     python scripts/standalone.py serve <directory>     start it there, on port 5001
     python scripts/standalone.py serve <directory> --test --port 8080
     python scripts/standalone.py users add <name>      accounts, from a terminal
+    python scripts/standalone.py users token create <name> <token name>
+                                                       API tokens for scripts (doc/api.md)
     python scripts/standalone.py backup create         backups: create, list, verify, restore
     python scripts/standalone.py check                 say what is and is not in place
     python scripts/standalone.py stop [--port N]       stop the running server cleanly
