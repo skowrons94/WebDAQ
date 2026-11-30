@@ -488,8 +488,12 @@ installation's paths. Run with `sudo`, it is a system unit
 (`/etc/systemd/system/webdaq.service`) that runs the server as the account
 that called sudo, or as `--user NAME`, and starts with the computer. Run
 without, it is a unit of your own systemd (`~/.config/systemd/user/`), which
-starts when you log in — or with the computer once an administrator has run
-`sudo loginctl enable-linger <account>`. `service install --print` only shows
+starts when you log in **and stops when your last session ends** — logging out
+of the SSH session that installed it would end a run. To keep it running, and
+to start it with the computer, an administrator runs `sudo loginctl
+enable-linger <account>` once; or install it as a system unit. Under `sudo`
+the environment is reset: to keep `WEBDAQ_HOME` and the like in the unit, pass
+them through (`sudo --preserve-env=WEBDAQ_HOME,WEBDAQ_PORT …`). `service install --print` only shows
 the unit and the commands; where systemd is not there, or refuses, the command
 says exactly what to write and run by hand. Stopping goes through `systemctl
 stop`, whose SIGTERM the server takes as Ctrl+C; a server that fails is started

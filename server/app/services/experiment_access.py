@@ -82,7 +82,9 @@ def _read() -> Dict[str, Any]:
     the list is then restricted and empty (see the module comment).
     """
     try:
-        with open(_FILE, 'r', encoding='utf-8') as f:
+        # utf-8-sig: a file saved by Notepad starts with a byte-order mark,
+        # which must not make the list unreadable (and so lock the group out).
+        with open(_FILE, 'r', encoding='utf-8-sig') as f:
             stored = json.load(f)
     except FileNotFoundError:
         return _open_to_all()

@@ -468,6 +468,9 @@ class CurrentModule:
 
     @property
     def max_gap_s(self) -> float:
+        # The run's current log is integrated again when it is read back
+        # (services/run_data.py), by the same rule — there from the spacing of
+        # the readings in the file — so that the two figures agree.
         return max(MAX_GAP_S, 5.0 * self.acquisition_interval)
 
     def _integrate(self, now: float, value: float) -> None:

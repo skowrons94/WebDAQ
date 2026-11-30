@@ -33,7 +33,10 @@ TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'ye
 daq_mgr = get_daq_manager(test_flag=TEST_FLAG)
 
 # Default settings
-current_accumulating_run_number = 0
+# The run the charge being integrated belongs to; None when it belongs to none.
+# Not 0: 0 is a run number (the first run of an experiment), and every later
+# run's charge used to be written over that run's.
+current_accumulating_run_number = None
 running = False
 
 # The lifetime charge is persisted when it moves by at least this much (µC),
@@ -268,7 +271,7 @@ def _on_run_state_changed(running: bool) -> None:
             # A run that saves nothing has no metadata row to write to, so it
             # claims no run number and stores nothing.
             current_accumulating_run_number = (
-                daq_mgr.get_run_number() if daq_mgr.get_save_data() else 0)
+                daq_mgr.get_run_number() if daq_mgr.get_save_data() else None)
             # The current at the start, for the dashboard's "± since start".
             # A run that saves also has it as the first line of its current
             # log, which survives a server restart; this covers the others.
@@ -287,7 +290,7 @@ def _on_run_state_changed(running: bool) -> None:
             _persist_run_charge(current_accumulating_run_number,
                                 controller.get_accumulated_charge())
             # Nothing owns the charge until the next run starts.
-            current_accumulating_run_number = 0
+            current_accumulating_run_number = None
             # The readings stop belonging to the run with it. Leaving this to
             # /current/stop let a stop issued while the monitor was unreachable
             # keep the log open, and later readings were appended to the
@@ -304,7 +307,7 @@ def _persist_run_charge(run_number: int, charge: float) -> None:
     (see MAX_GAP_S in the controllers); the run's notes say how much, so the
     number is not mistaken for the full run."""
     app = daq_mgr.flask_app
-    if not run_number or app is None:
+    if run_number is None or app is None:
         return
     uncovered = float(getattr(controller, "uncovered_s", 0.0) or 0.0)
     try:
@@ -447,6 +450,10 @@ def stop_run_recording():
     if not controller.is_connected():
         return "TetrAMM not connected", 200
     run_number = current_accumulating_run_number
+    if run_number is None:
+        # The run has already ended, and its charge was stored when it did
+        # (_on_run_state_changed): there is no run left to write it to.
+        return "Acquisition stopped", 200
     run_metadata = RunMetadata.query.filter_by(run_number=run_number).first()
     if run_metadata:
         run_metadata.accumulated_charge = controller.get_accumulated_charge()

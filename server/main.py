@@ -309,8 +309,8 @@ def cleanup_on_shutdown(signum=None, frame=None):
         control_token.stop()
     except Exception as e:
         logger.debug(f"control token: {e}")
-    # Exit
-    os._exit(0)
+    # Exit: 0 for a stop that was asked for, otherwise what went wrong.
+    os._exit(_exit_code)
 
 
 # ---------------------------------------------------------------------------
@@ -352,6 +352,21 @@ def _launcher_watchdog(launcher: int):
 
 
 _console_handler = None      # kept: Windows calls it for as long as the process lives
+_exit_code = 0               # what cleanup_on_shutdown exits with: 0 for a stop that was asked for
+
+
+def _in_session_zero() -> bool:
+    """Windows: whether this process runs in session 0, where services and
+    tasks started with the computer run and nobody is logged in."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        session = wintypes.DWORD()
+        if ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session)):
+            return session.value == 0
+    except Exception:
+        pass
+    return False
 
 
 def _windows_console() -> None:
@@ -379,6 +394,11 @@ def _windows_console() -> None:
         def handler(event):
             # 2 the window is closed, 5 logoff, 6 shutdown. (0 and 1, Ctrl+C
             # and Ctrl+Break, are Python's signals above.)
+            if event == 5 and _in_session_zero():
+                # Started with the computer (the scheduled task), not by the
+                # person logging off: Windows tells such processes about every
+                # logoff of anyone, and the server must carry on taking data.
+                return True
             if event in (2, 5, 6):
                 cleanup_on_shutdown(event)
                 return True
@@ -487,5 +507,10 @@ if __name__ == '__main__':
     except KeyboardInterrupt:
         cleanup_on_shutdown(signal.SIGINT)
     except Exception as e:
+        # Could not serve at all (the address is not there yet, the port is
+        # refused). Not a stop someone asked for: say so with the exit code, so
+        # that a service manager or the supervisor tries again.
         logger.error(f"Server error: {e}")
+        global _exit_code
+        _exit_code = 1
         cleanup_on_shutdown()

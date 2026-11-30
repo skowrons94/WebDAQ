@@ -40,6 +40,9 @@ from ...utils import instance
 
 logger = logging.getLogger(__name__)
 
+# How long a plug-in file may take to load before it is given up on.
+PLUGIN_LOAD_TIMEOUT_S = 10.0
+
 ENTRY_POINT_GROUP = 'webdaq.current_modules'
 _KEY = re.compile(r'^[a-z][a-z0-9_]{0,31}$')
 
@@ -256,11 +259,29 @@ def _load_file(path: str) -> None:
             raise ImportError('not a Python file that can be loaded')
         module = importlib.util.module_from_spec(spec)
         sys.modules[module_name] = module       # dataclasses and pickling look it up
-        try:
-            spec.loader.exec_module(module)
-        except BaseException:
+        # In a thread, and not waited for beyond a limit: a plug-in that hangs
+        # while being loaded (waiting for its instrument, say) would otherwise
+        # keep the whole server from starting, whatever module is in use.
+        logger.info(f'Loading the current-module plug-in {path}')
+        failure = []
+
+        def load():
+            try:
+                spec.loader.exec_module(module)
+            except BaseException as e:               # noqa: BLE001 — reported below
+                failure.append(e)
+
+        loader = threading.Thread(target=load, name=f'load-plugin-{stem}', daemon=True)
+        loader.start()
+        loader.join(PLUGIN_LOAD_TIMEOUT_S)
+        if loader.is_alive():
             sys.modules.pop(module_name, None)
-            raise
+            raise ImportError(f'it did not finish loading within {PLUGIN_LOAD_TIMEOUT_S:.0f} s '
+                              f'(a plug-in must not wait for its instrument while it is being '
+                              f'loaded: do that in connect())')
+        if failure:
+            sys.modules.pop(module_name, None)
+            raise failure[0]
     except (Exception, SystemExit) as e:
         # Anything at all: a syntax error, a missing package, a sys.exit().
         _refuse(stem, path, f'{type(e).__name__}: {e}')

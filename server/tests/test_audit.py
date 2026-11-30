@@ -62,6 +62,7 @@ class AuditedInstallation(_FreshInstallation):
             patch.start()
             self.addCleanup(patch.stop)
         audit.anonymous_limit.clear()
+        audit.refused_limit.clear()
         self.make('ana', 'admin')
         self.make('oleg', 'operator')
         self.make('vera', 'viewer')
@@ -761,3 +762,26 @@ class ReadingTests(AuditedInstallation):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ReviewFindings(unittest.TestCase):
+    """What an independent review found in the trail itself."""
+
+    def test_head_on_a_get_that_acts_is_recorded_like_the_get(self):
+        from app.utils.jwt_utils import ACTING_GETS
+        endpoint = sorted(ACTING_GETS)[0]
+        self.assertTrue(audit.should_record(endpoint, 'HEAD'))
+        self.assertTrue(audit.should_record(endpoint, 'GET'))
+        self.assertFalse(audit.should_record('experiment.get_all_run_metadata', 'HEAD'))
+
+    def test_an_account_refused_over_and_over_cannot_push_the_history_out(self):
+        now = [0.0]
+        limit = audit._AnonymousLimit(clock=lambda: now[0])
+        answers = [limit.allow('account:7') for _ in range(audit._AnonymousLimit.PER_MINUTE + 50)]
+        self.assertEqual(sum(a is not None for a in answers), audit._AnonymousLimit.PER_MINUTE)
+        now[0] = 61.0
+        self.assertEqual(limit.allow('account:7'), 50)       # and the next entry says how many were dropped
+        self.assertIsNot(audit.refused_limit, audit.anonymous_limit)
+
+    def test_a_very_long_address_is_not_written_whole(self):
+        self.assertLessEqual(audit.MAX_PATH, 500)

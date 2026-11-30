@@ -156,7 +156,9 @@ class SetupTests(FreshInstallation):
             self.assertEqual(self.client.post('/auth/setup', json={'username': 'mallory',
                                                                   'password': PASSWORD}).status_code, 403)
             # Wrong passwords are counted per visitor, not all against the proxy.
-            self.assertEqual(accounts.client_address('127.0.0.1', '203.0.113.9, 10.0.0.1'), '203.0.113.9')
+            # ...by the address the proxy itself added: the last one. What comes
+            # before it is whatever the client sent.
+            self.assertEqual(accounts.client_address('127.0.0.1', '6.6.6.6, 203.0.113.9'), '203.0.113.9')
         self.assertEqual(accounts.client_address('127.0.0.1', '203.0.113.9'), '127.0.0.1')
         with mock.patch.dict(os.environ, {'WEBDAQ_HOME': self.tmp.name}):
             refused = self.client.post('/auth/setup', json={'username': 'mallory', 'password': PASSWORD},

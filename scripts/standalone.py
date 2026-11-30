@@ -310,7 +310,12 @@ def stop(args) -> int:
 def service(args) -> int:
     """Start the server with the computer (scripts/webdaq_deploy.py says how, per system)."""
     if args.action == 'install' and sys.platform != 'darwin' and not args.print_only:
-        if not _need_environment():
+        # Either the environment made by setup, or — an installation made with
+        # install.sh — the conda environment this was started in.
+        here = subprocess.run([sys.executable, '-c', 'import flask, waitress'],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        if not os.path.isfile(venv_python()) and not here:
+            _need_environment()
             return 1
         if not pages_built():
             print('The pages are not built: the server would run without a web interface.\n'

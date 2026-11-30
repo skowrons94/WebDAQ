@@ -626,8 +626,9 @@ def _linux_install(python, directory, test, port, user, name, print_only=False) 
     say('·', f'Its log is {os.path.join(directory, "server.log")}  (and: journalctl '
              + ('' if system else '--user ') + f'-u {unit_name(name)})')
     if not system:
-        say('·', 'A user\'s service starts when that user logs in. To start it with the computer, '
-                 'with nobody logged in, an administrator runs once:\n'
+        say('!', 'A user\'s service starts when that user logs in AND STOPS WHEN THEY LOG OUT: closing '
+                 'the SSH session that installed it would end a run. To keep it running, and to start '
+                 'it with the computer with nobody logged in, an administrator runs once:\n'
                  f'      sudo loginctl enable-linger {me or "<account>"}\n'
                  '      (or install it as a system service: run this command with sudo)')
     say('·', 'Start it now with:  python scripts/standalone.py service start')

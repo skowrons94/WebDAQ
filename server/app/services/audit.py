@@ -651,8 +651,12 @@ def should_record(endpoint: Optional[str], method: str) -> bool:
         return False
     from ..utils.jwt_utils import ACTING_GETS
     if method in _READ_METHODS:
-        return method == 'GET' and endpoint in ACTING_GETS
+        # HEAD as well: Flask answers it with the same function, so it acts.
+        return method in ('GET', 'HEAD') and endpoint in ACTING_GETS
     return True
+
+
+MAX_PATH = 300
 
 
 class _AnonymousLimit:
@@ -694,6 +698,8 @@ class _AnonymousLimit:
 
 
 anonymous_limit = _AnonymousLimit()
+# The same, per account, for requests that were refused.
+refused_limit = _AnonymousLimit()
 
 
 def _account():
@@ -780,6 +786,10 @@ def _record_request(response):
     from .accounts import client_address
     address = client_address(request.remote_addr, request.headers.get('X-Forwarded-For'))
 
+    # An address is a few dozen characters; what a client put in a header
+    # behind a proxy can be anything.
+    address = (address or '')[:64]
+
     details: Dict[str, Any] = {}
     suppressed = 0
     if account is None:
@@ -789,13 +799,25 @@ def _record_request(response):
         if suppressed:
             details['unrecorded_before'] = (f'{suppressed} more request(s) without a session from '
                                             f'this address in the minute before were not recorded')
+    elif status >= 400:
+        # Refusals are recorded — who tried matters — but an account that is
+        # refused over and over (a viewer's script, someone locked out of a
+        # restricted experiment) must not be able to push the history of what
+        # was actually done out of the files.
+        suppressed = refused_limit.allow(f'account:{account.id}')
+        if suppressed is None:
+            return
+        if suppressed:
+            details['unrecorded_before'] = (f'{suppressed} more refused request(s) from this account '
+                                            f'in the minute before were not recorded')
 
     # The parts of the address are named by the routes, not by whoever sent
     # the request, so their names are not judged — except that a register or a
     # setting called like a secret has a value that is one.
     removed: List[str] = []
     raw_args = dict(request.view_args or {})
-    path = request.path
+    # Whole, the address of a request can be as long as the web server allows.
+    path = request.path if len(request.path) <= MAX_PATH else request.path[:MAX_PATH] + '…'
     args = {str(name): sanitise(value) for name, value in raw_args.items()}
     if is_secret_name(str(raw_args.get('setting') or raw_args.get('settings') or '')):
         if 'value' in args:

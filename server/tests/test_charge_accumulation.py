@@ -9,6 +9,7 @@ RBD 9103 and TetrAMM controllers.
 
 import time
 import unittest
+from unittest import mock
 
 from app.utils.mock_current import MockCurrentController
 
@@ -186,12 +187,12 @@ class RunOwnershipTests(unittest.TestCase):
         self.run_cycle(900, save=True, charge=2_744_087.0)
         self.run_cycle(900, save=False, charge=100.17)   # run number does not advance
         # The unsaved run has no row of its own, and must not touch run 900's.
-        self.assertEqual(self.stored, [(900, 2_744_087.0), (0, 100.17)])
-        self.assertEqual(self.mod.current_accumulating_run_number, 0)
+        self.assertEqual(self.stored, [(900, 2_744_087.0), (None, 100.17)])
+        self.assertIsNone(self.mod.current_accumulating_run_number)
 
     def test_the_run_number_does_not_survive_into_the_next_run(self):
         self.run_cycle(900, save=True, charge=1.0)
-        self.assertEqual(self.mod.current_accumulating_run_number, 0)
+        self.assertIsNone(self.mod.current_accumulating_run_number)
 
     def test_an_unsaved_run_still_integrates_its_own_charge(self):
         # The live figure on the dashboard must still be right; only storing it
@@ -322,3 +323,36 @@ class LiveAndFileChargeAgreeTests(unittest.TestCase):
         # A line from 0 uA at t=0 to 10 uA at t=10, run from 5 to 10: 5*(5+10)/2.
         r = integrate_current([0.0, 10.0], [[0.0], [10.0]], ["I"], window=(5.0, 10.0))
         self.assertAlmostEqual(r["channels"][0]["charge_uC"], 37.5)
+
+
+class RunZeroTests(unittest.TestCase):
+    """Run 0 is a run like any other: the first one of an experiment."""
+
+    def test_the_charge_of_a_later_run_is_not_written_over_run_zero(self):
+        # "No run" used to be spelled 0. After any run stopped, the charge of
+        # that run was written to run 0's record as well.
+        from app import create_app, db
+        from app.models.run_metadata import RunMetadata
+        from app.routes import current as current_routes
+        app = create_app()
+        with app.app_context():
+            RunMetadata.query.filter(RunMetadata.run_number.in_([0, 990200])).delete(synchronize_session=False)
+            db.session.add(RunMetadata(run_number=0, accumulated_charge=11.0))
+            db.session.add(RunMetadata(run_number=990200))
+            db.session.commit()
+            saved = current_routes.current_accumulating_run_number
+            try:
+                # A run has ended: nothing owns the charge any more.
+                current_routes.current_accumulating_run_number = None
+                current_routes.stop_run_recording()
+                self.assertEqual(RunMetadata.query.filter_by(run_number=0).first().accumulated_charge, 11.0)
+                # And run 0 itself gets its own charge stored.
+                current_routes.current_accumulating_run_number = 0
+                with mock.patch.object(current_routes.daq_mgr, 'flask_app', app):
+                    current_routes._persist_run_charge(0, 3.5)
+                db.session.expire_all()
+                self.assertEqual(RunMetadata.query.filter_by(run_number=0).first().accumulated_charge, 3.5)
+            finally:
+                current_routes.current_accumulating_run_number = saved
+                RunMetadata.query.filter(RunMetadata.run_number.in_([0, 990200])).delete(synchronize_session=False)
+                db.session.commit()

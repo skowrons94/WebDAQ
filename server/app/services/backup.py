@@ -144,7 +144,8 @@ def _files_under(root: str) -> List[str]:
         folders.sort()
         for name in sorted(names):
             path = os.path.join(folder, name)
-            if os.path.isfile(path):
+            # Not links: what one points at is not part of the experiment.
+            if os.path.isfile(path) and not os.path.islink(path):
                 found.append(os.path.relpath(path, root).replace(os.sep, '/'))
     return found
 
@@ -258,7 +259,7 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
                             left_out.append(relative)
                             continue
                         # Temporary files of a settings file being written.
-                        if os.path.basename(relative).startswith('.') and relative.endswith('.tmp'):
+                        if relative.endswith('.tmp'):
                             continue
                         entry = _add(archive, os.path.join(root, relative), f'{part}/{relative}')
                         if entry:

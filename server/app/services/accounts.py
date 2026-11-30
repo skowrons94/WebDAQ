@@ -318,7 +318,9 @@ def client_address(remote_addr, forwarded_for=None) -> str:
     """Who to count wrong passwords against: behind a declared proxy, the
     address the proxy reports (otherwise everyone would share one count)."""
     if behind_proxy() and forwarded_for:
-        return forwarded_for.split(',')[0].strip() or (remote_addr or '')
+        # The LAST address in the list is the one our own proxy saw and added;
+        # the ones before it are whatever the client chose to send.
+        return (forwarded_for.split(',')[-1].strip() or (remote_addr or ''))[:64]
     return remote_addr or ''
 
 

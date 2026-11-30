@@ -309,6 +309,13 @@ def integrate_current(
 
     n_channels = min(len(v) for v in values)
     charges = [0.0] * n_channels
+    # How long a silence is a gap. Ten seconds for the instruments that read
+    # several times a second; for one that is read once a minute (a plug-in may
+    # be), five of its own intervals — the rule the live integration uses
+    # (hardware/current/base.py), so that both give the same charge.
+    steps = sorted(times[i] - times[i - 1] for i in range(1, len(times)) if times[i] > times[i - 1])
+    typical = steps[len(steps) // 2] if steps else 0.0
+    max_gap = max(MAX_GAP_S, 5.0 * typical)
     # Time inside the window with no reading within MAX_GAP_S: the monitor was
     # silent, and that time is left out of the charge rather than filled.
     uncovered = 0.0
@@ -322,7 +329,7 @@ def integrate_current(
         s0, s1 = max(t0, lo), min(t1, hi)
         if s1 <= s0:
             continue
-        if dt > MAX_GAP_S:
+        if dt > max_gap:
             uncovered += s1 - s0
             continue
         for c in range(n_channels):
@@ -337,7 +344,7 @@ def integrate_current(
     for edge, gap in (("head", head), ("tail", tail)):
         if gap <= 0:
             continue
-        if gap > MAX_GAP_S:
+        if gap > max_gap:
             uncovered += gap
             continue
         for c in range(n_channels):
