@@ -3,6 +3,7 @@
 import { useEffect, useMemo } from 'react';
 import { AuthGate } from '@/components/auth-gate';
 import { RunControl } from '@/components/run-control';
+import { GettingStarted } from '@/components/getting-started';
 import dynamic from 'next/dynamic';
 import { TabLoading } from '@/components/ui/tab-loading';
 
@@ -66,6 +67,7 @@ function DashboardContent() {
               <BoardHealth />
             </TabsContent>
           <TabsContent value="overview">
+            <GettingStarted />
             <RunControl />
           </TabsContent>
           {settings.showHistograms && (

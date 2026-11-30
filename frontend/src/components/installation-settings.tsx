@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Loader2, Save, Trash2 } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { ListChecks, Loader2, Save, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,7 +14,7 @@ import { useToast } from '@/components/ui/use-toast'
 import useSiteStore from '@/store/site-store'
 import { UpdateCheckSettings } from '@/components/update-check-settings'
 import {
-  clearExperimentTemplate, getSiteSettings, saveExperimentTemplate, setSiteSettings, type SiteSettings,
+  clearExperimentTemplate, getSiteSettings, saveExperimentTemplate, setSetupGuide, setSiteSettings, type SiteSettings,
 } from '@/lib/api'
 
 const said = (error: unknown, fallback: string): string =>
@@ -41,6 +42,7 @@ const TEMPLATE_FILE_MEANS: Record<string, string> = {
 export function InstallationSettings() {
   const { toast } = useToast()
   const reloadSite = useSiteStore((s) => s.load)
+  const router = useRouter()
 
   const [settings, setSettings] = useState<SiteSettings | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
@@ -78,6 +80,18 @@ export function InstallationSettings() {
     } catch (error) {
       toast({ title: 'The template was not changed', description: said(error, 'The server did not accept it.'), variant: 'destructive' })
     } finally {
+      setBusy(false)
+    }
+  }
+
+  /** From its first step; the choices made so far are shown and can be kept. */
+  async function runGuideAgain() {
+    try {
+      setBusy(true)
+      await setSetupGuide({ status: 'pending', restart: true })
+      router.push('/setup')
+    } catch (error) {
+      toast({ title: 'The guide could not be opened', description: said(error, 'The server did not accept it.'), variant: 'destructive' })
       setBusy(false)
     }
   }
@@ -187,6 +201,23 @@ export function InstallationSettings() {
               />
             )}
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="space-y-3 pt-6">
+          <div>
+            <h3 className="text-sm font-semibold">Setup guide</h3>
+            <p className="text-sm text-muted-foreground">
+              The steps a new installation is walked through: names, modules, hardware, what is
+              recorded with a run, where the data goes, accounts and a test run. Going through it
+              again changes nothing by itself; each step shows what is set now.
+            </p>
+          </div>
+          <Button variant="outline" disabled={busy} onClick={runGuideAgain}>
+            <ListChecks className="mr-1.5 h-4 w-4" />
+            Run the setup guide again
+          </Button>
         </CardContent>
       </Card>
 

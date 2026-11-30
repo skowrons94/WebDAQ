@@ -47,6 +47,7 @@ import { Button } from "@/components/ui/button"
 import useAuthStore from '@/store/auth-store'
 import { useAccount } from '@/hooks/use-account'
 import { useSite } from '@/store/site-store'
+import { useDemo } from '@/store/demo-store'
 import { useRouter } from 'next/navigation'
 import { ModeToggle } from '@/components/ui/mode-toggle'
 import { NotificationBell } from '@/components/notification-bell'
@@ -71,6 +72,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
     const defaultPassword = useAuthStore((state) => state.defaultPassword)
     const account = useAccount()
     const site = useSite()
+    const demo = useDemo()
     const router = useRouter()
     const setDashboardTab = useDashboardTabStore((state) => state.setTab)
     const [open, setOpen] = useState(false)
@@ -346,6 +348,17 @@ export function Layout({ children, fullHeight = false }: { children: React.React
             <div className={`flex flex-1 ${fullHeight ? 'xl:min-h-0' : ''}`}>
                 <SideNav />
                 <div className={`flex min-w-0 flex-1 flex-col ${fullHeight ? 'xl:min-h-0' : ''}`}>
+                    {/* On every page, for as long as it is true: nothing taken
+                        here is a measurement. Quiet, but never hidden. */}
+                    {demo.simulated && (
+                        <p role="status" className="border-b border-warning/40 bg-warning/10 px-4 py-1.5 text-xs md:px-8">
+                            <span className="font-semibold">{demo.enabled ? 'Demo mode' : 'Test mode'}</span>
+                            {' \u2014 simulated data. Nothing here is measured.'}
+                            {demo.enabled && account.isExperimentAdmin && (
+                                <>{' '}<Link href="/settings?view=demo" className="underline underline-offset-2">Demo mode settings</Link></>
+                            )}
+                        </p>
+                    )}
                     {defaultPassword && (
                         <p role="alert" className="border-b border-warning/40 bg-warning/10 px-4 py-2 text-sm md:px-8">
                             This account still has the password it was installed with, which is published with the source code.{' '}

@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import * as React from "react"
 import { FileDown, Search, X, Filter } from "lucide-react"
 import {
@@ -47,6 +48,14 @@ import { COLUMN_LABELS } from "./columns"
 import type { RunParameters, RunType } from "@/lib/api"
 import { useRunTypes } from "@/components/run-parameters"
 import { runTypeLabel } from "@/lib/run-parameters"
+
+// A new experiment: say what fills the table, not that a filter hides it.
+const NO_RUNS_YET = (
+    <>
+        No runs yet. Start one on the <Link href="/dashboard" className="font-medium underline underline-offset-2">Dashboard</Link> with
+        Save switched on, and it is listed here with its notes.
+    </>
+)
 
 interface DataTableProps<TData extends { [k: string]: any;[k: number]: any }, TValue> {
     columns: ColumnDef<TData, TValue>[]
@@ -392,7 +401,7 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                     })
                 ) : (
                     <li className="rounded-lg border bg-background p-6 text-center text-sm text-muted-foreground">
-                        No runs match the current filters.
+                        {data.length === 0 ? NO_RUNS_YET : 'No runs match the current filters.'}
                     </li>
                 )}
             </ul>
@@ -455,7 +464,7 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                                     colSpan={columns.length}
                                     className="h-24 text-center text-muted-foreground"
                                 >
-                                    No runs match the current filters.
+                                    {data.length === 0 ? NO_RUNS_YET : 'No runs match the current filters.'}
                                 </TableCell>
                             </TableRow>
                         )}

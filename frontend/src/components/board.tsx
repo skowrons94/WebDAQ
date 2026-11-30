@@ -19,6 +19,9 @@ import { BoardScan } from '@/components/board-scan'
 import { Sis3316AddBoard } from '@/components/sis3316/sis3316-add-board'
 import { useSite } from '@/store/site-store'
 import { boardLabel } from '@/lib/board-label'
+import { useDemo } from '@/store/demo-store'
+import { nextFreeBoardId, serverSaid } from '@/lib/setup-guide'
+import Link from 'next/link'
 
 const formSchema = z.object({
   id: z.string().min(1, "Board ID is required"),
@@ -35,6 +38,8 @@ type ConfiguredBoard = Omit<BoardData, 'link_type' | 'dpp'> & {
   link_type: string
   dpp: string
   vendor?: string
+  /** A board of demo mode: no hardware behind it. */
+  simulated?: boolean
   /** Model, e.g. "V1725S", once the board has been opened. */
   name?: string
 }
@@ -49,6 +54,7 @@ export function Board() {
   const [connectivity, setConnectivity] = useState<Record<string, Connectivity>>({})
   const { toast } = useToast()
   const site = useSite()
+  const demo = useDemo()
   const addFormRef = useRef<HTMLDivElement>(null)
 
   const form = useForm<BoardData>({
@@ -130,6 +136,23 @@ export function Board() {
     }
   }
 
+  // Demo mode: a board with no hardware behind it, on the next free number.
+  async function addSimulatedBoard() {
+    try {
+      await addBoard({ id: String(nextFreeBoardId(boards)), simulated: true })
+      await fetchBoardConfiguration()
+      fetchConnectivity()
+      demo.reload()
+      toast({ title: "Simulated board added", description: "Start a run on the Dashboard to see its spectra fill." })
+    } catch (error) {
+      toast({
+        title: "Cannot add a simulated board",
+        description: serverSaid(error, "The server did not accept it."),
+        variant: "destructive",
+      })
+    }
+  }
+
   // A scan result fills the form rather than adding the board outright: the ID
   // and the DPP firmware are the operator's call (the DPP is only inferred from
   // the firmware code), and this way the settings are visible before committing.
@@ -195,9 +218,22 @@ export function Board() {
             {boards.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-10 text-center">
                 <Cpu className="h-8 w-8 text-muted-foreground" />
-                <p className="text-sm text-muted-foreground">
-                  No boards configured yet. Add one below to get started.
+                <p className="font-semibold">No boards yet</p>
+                <p className="max-w-md px-4 text-sm text-muted-foreground">
+                  {demo.enabled
+                    ? 'This experiment is in demo mode: add a simulated board to try a run.'
+                    : 'Scan for the digitizers that are connected, or enter one by hand below. Without hardware, switch on demo mode to try the program with a simulated board.'}
                 </p>
+                {demo.enabled ? (
+                  <Button onClick={addSimulatedBoard} disabled={runActive}>
+                    <Plus className="mr-1.5 h-4 w-4" />
+                    Add a simulated board
+                  </Button>
+                ) : (
+                  <Button asChild variant="outline">
+                    <Link href="/settings?view=demo">Try it without hardware</Link>
+                  </Button>
+                )}
               </div>
             ) : (
               <div className="grid gap-4 sm:grid-cols-[repeat(auto-fill,minmax(17rem,1fr))]">
@@ -222,13 +258,22 @@ export function Board() {
                           </div>
                           <div className="min-w-0">
                             <p className="break-words font-semibold leading-tight">{boardLabel(board)}</p>
-                            <p className="text-xs text-muted-foreground">{board.dpp}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {board.dpp}{board.simulated ? ' · Simulated' : ''}
+                            </p>
                           </div>
                         </div>
                         <StatusBadge state={status.state} label={status.label} />
                       </div>
 
-                      {board.vendor === "sis3316" ? (
+                      {board.simulated ? (
+                        <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs border-t pt-3">
+                          <dt className="text-muted-foreground">Link type</dt>
+                          <dd className="text-right font-medium">Simulated</dd>
+                          <dt className="text-muted-foreground">Detectors</dt>
+                          <dd className="text-right">channels 0 and 1</dd>
+                        </dl>
+                      ) : board.vendor === "sis3316" ? (
                         <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs border-t pt-3">
                           <dt className="text-muted-foreground">Model</dt>
                           <dd className="text-right">Struck SIS3316</dd>
@@ -282,6 +327,29 @@ export function Board() {
           </CardContent>
         </Card>
 
+        {/* Demo mode: only simulated boards are added (the server refuses
+            real ones), so the scan and the forms below would lead nowhere. */}
+        {demo.enabled && (
+          <Card className="w-full mx-auto">
+            <CardHeader>
+              <CardTitle>Add a simulated board</CardTitle>
+              <CardDescription>
+                This experiment is in demo mode. A simulated board behaves like a CAEN digitizer with
+                two detectors, on channels 0 and 1; its data are marked as simulated. To add real
+                boards, switch demo mode off under{' '}
+                <Link href="/settings?view=demo" className="underline underline-offset-2">Settings</Link>.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button onClick={addSimulatedBoard} disabled={runActive}>
+                <Plus className="mr-1.5 h-4 w-4" />
+                Add a simulated board
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
+        {!demo.enabled && (<>
         {/* Discover what is actually connected */}
         <BoardScan boards={boards as BoardData[]} onUse={handleUseDiscovered} onAdd={handleAddDiscovered} />
 
@@ -421,6 +489,7 @@ export function Board() {
             onAdded={() => { fetchBoardConfiguration(); fetchConnectivity() }}
           />
         )}
+        </>)}
     </div>
   )
 }

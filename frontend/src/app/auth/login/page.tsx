@@ -59,8 +59,9 @@ export default function LoginPage() {
         setToken(session.token);
         setDefaultPassword(!!session.default_password);
         // An administrator who has just created the installation's only
-        // account goes on to add the others.
-        router.push(setup.required ? '/settings?view=users' : next);
+        // account is walked through setting it up (the setup guide; adding
+        // the other accounts is one of its steps).
+        router.push(session.setup_guide ? '/setup' : setup.required ? '/settings?view=users' : next);
     };
 
     const handleLogin = async (data: AuthFormValues) => {
@@ -110,7 +111,7 @@ export default function LoginPage() {
                     <p className="mb-4 rounded-md border bg-muted/30 p-3 text-sm">
                         This installation has no account yet. The one you create here is its
                         administrator: it can do everything, and adds the accounts of everyone
-                        else under Settings → Users.
+                        else. A short guide then helps you set the installation up.
                     </p>
                 )}
                 {expired && !setup.required && (

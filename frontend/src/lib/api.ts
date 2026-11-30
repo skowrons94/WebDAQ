@@ -113,6 +113,8 @@ export interface Session {
     role: Role;
     /** Logged in with the account and password every installation used to be created with. */
     default_password?: boolean;
+    /** Only from /auth/setup: the installation is new and its setup guide waits for this administrator. */
+    setup_guide?: boolean;
 }
 
 /** Whether the first administrator still has to be created (a new installation). */
@@ -360,7 +362,74 @@ export interface BackupList {
     experiment: string;
     keep_automatic: number;
     record_max_bytes: number;
+    /** Whether an archive is made every day (conf/backup.json). */
+    automatic: boolean;
 }
+
+/** Switch the daily archive of this experiment on or off. */
+export const setAutomaticBackups = (automatic: boolean) =>
+    api.put('/backups/settings', { automatic }).then(res => res.data as { automatic: boolean });
+
+// ── Demo mode ────────────────────────────────────────────────────────────────
+// Trying the program without hardware: a simulated board and beam current,
+// per experiment (server/app/services/demo.py; Settings → Demo mode).
+
+export interface DemoState {
+    enabled: boolean;
+    /** The developers' TEST_FLAG: every board is simulated and nothing here switches it. */
+    test_mode: boolean;
+    simulated_boards: number;
+    real_boards: number;
+    /** Why a run cannot start with these boards in this mode, when it cannot. */
+    problem: string | null;
+}
+
+export const getDemo = () =>
+    api.get('/experiment/demo', { timeout: 6000 }).then(res => res.data as DemoState);
+
+export const setDemo = (enabled: boolean) =>
+    api.put('/experiment/demo', { enabled }).then(res => res.data as DemoState);
+
+// ── The setup guide ──────────────────────────────────────────────────────────
+// How far the guide of a new installation got (server/app/services/
+// setup_guide.py; administrators). Its steps save through the routes above.
+
+export type GuideStatus = 'never' | 'pending' | 'done' | 'dismissed';
+export type GuideOutcome = 'done' | 'skipped';
+
+export interface RunFieldSet { key: string; label: string; description: string; fields: RunField[] }
+
+export interface SetupGuide {
+    status: GuideStatus;
+    /** Index into `order`. */
+    step: number;
+    steps: Record<string, GuideOutcome>;
+    order: string[];
+    run_field_sets: RunFieldSet[];
+    started_by?: string;
+    updated_by?: string;
+    updated_at?: string;
+}
+
+export const getSetupGuide = () =>
+    api.get('/setup/guide').then(res => res.data as SetupGuide);
+
+export const setSetupGuide = (change: { status?: Exclude<GuideStatus, 'never'>; restart?: boolean; step?: number;
+                                        steps?: Record<string, GuideOutcome | null> }) =>
+    api.put('/setup/guide', change).then(res => res.data as SetupGuide);
+
+export interface StorageInfo {
+    directory: string;
+    data_directory: string;
+    free_bytes: number | null;
+    total_bytes: number | null;
+    backups_directory: string;
+    automatic_backups: boolean;
+    keep_automatic: number;
+}
+
+export const getSetupStorage = () =>
+    api.get('/setup/storage').then(res => res.data as StorageInfo);
 
 export const getBackups = () =>
     api.get('/backups').then(res => res.data as BackupList);

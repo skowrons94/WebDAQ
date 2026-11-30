@@ -306,7 +306,9 @@ class DemoDaqTests(unittest.TestCase):
         time.sleep(0.3)
         spectrum = self.daq.energy(0, 0)
         self.assertEqual(len(spectrum), 32768)
-        self.assertEqual(int(spectrum.sum()), self.daq.channel_events(0, 0))
+        # Counts keep arriving between two questions.
+        self.assertGreater(int(spectrum.sum()), 50)
+        self.assertLessEqual(int(spectrum.sum()), self.daq.channel_events(0, 0))
         # A board that is not modelled, and what the model does not replace.
         self.assertEqual(list(self.daq.energy(1, 0)), [7, 7, 7, 7])
         self.assertEqual(list(self.daq.qlong(0, 0)), [9, 9, 9, 9])
@@ -314,6 +316,7 @@ class DemoDaqTests(unittest.TestCase):
         self.assertEqual(self.daq.waveform(0, 0), 'the backend waveform')
         self.daq.stop()
         self.assertTrue(self.backend.stopped)
+        self.assertEqual(int(self.daq.energy(0, 0).sum()), self.daq.channel_events(0, 0))
 
     def test_the_rates_of_the_modelled_board_follow_the_beam(self):
         self.daq.start()
