@@ -68,7 +68,11 @@ def setup():
                                        'installation directory. Or open this page on the DAQ '
                                        'computer itself.', 'code': 'setup_code'}), 403
     user = accounts.create_first_admin(data.get('username'), data.get('password'))
-    return _session(user), 201
+    # A new installation: its administrator is walked through setting it up
+    # (services/setup_guide.py). The page goes there when it is told so.
+    from ..services import setup_guide
+    guide = setup_guide.begin(user.username)
+    return _session(user, setup_guide=guide.get('status') == 'pending'), 201
 
 
 @bp.route('/login', methods=['POST'])

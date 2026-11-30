@@ -17,6 +17,7 @@ from ..services.run_metadata_snapshot import sync_run_metadata_file
 from ..services import graphite_reader
 from ..services import monitoring
 from ..services import run_data
+from ..services import demo
 
 from app import db
 from ..models.run_metadata import RunMetadata
@@ -66,7 +67,10 @@ else:
         # no current until it is told with what: no instrument's address is
         # built in. A laboratory sets its own once and saves it as the
         # experiment template (services/site.py).
-        "module_type": "tetramm" if TEST_FLAG else "none",   # test mode: the simulated one
+        # Test mode: the simulated picoammeter. Demo mode (services/demo.py):
+        # the simulated beam its boards count with.
+        "module_type": ("tetramm" if TEST_FLAG
+                        else demo.CURRENT_MODULE if demo.enabled() else "none"),
         "tetramm_ip": DEFAULT_TETRAMM_IP,
         "tetramm_port": 10001,
         "tetramm_charge_channel": 0,
@@ -147,7 +151,10 @@ def _build_plugin_controller(key: str):
     take the server (at startup) or the request (on a switch) with it, so the
     caller is given the reason instead.
     """
-    ctrl = _push_to_monitoring(current_modules.create(key, _plugin_settings(key)))
+    ctrl = current_modules.create(key, _plugin_settings(key))
+    if key != demo.CURRENT_MODULE:
+        # A simulated beam is not sent to the laboratory's Graphite.
+        _push_to_monitoring(ctrl)
     ctrl.set_total_accumulated_charge(settings.get("total_accumulated", 0))
     return ctrl
 
@@ -923,24 +930,40 @@ def get_module_type():
 @bp.route('/current/module_type', methods=['POST'])
 @jwt_required_custom
 def set_module_type():
-    global settings, controller, tetramm_ctrl, rbd9103_ctrl, graphite_ctrl, running, module_error
-
     data = request.get_json(silent=True)
-    new_module_type = data.get('module_type') if isinstance(data, dict) else None
+    body, status = switch_module(data.get('module_type') if isinstance(data, dict) else None)
+    return jsonify(body), status
+
+
+def demo_mode_changed(enabled: bool) -> None:
+    """Follow demo mode with the current module (services/demo.py): switched
+    on in an experiment that measures no current, the simulated beam is
+    chosen; switched off, the simulated beam stops being measured. Any other
+    choice is the laboratory's and is left alone."""
+    chosen = settings.get("module_type")
+    if enabled and chosen == "none":
+        switch_module(demo.CURRENT_MODULE)
+    elif not enabled and chosen == demo.CURRENT_MODULE:
+        switch_module("none")
+
+
+def switch_module(new_module_type):
+    """Change the current module. Returns (body, status) as the route answers."""
+    global settings, controller, tetramm_ctrl, rbd9103_ctrl, graphite_ctrl, running, module_error
 
     # The registry knows what there is to choose from: the built-in modules
     # and the laboratory's own.
     if current_modules.get(new_module_type) is None:
         reason = current_modules.why_unavailable(new_module_type)
         if reason:
-            return jsonify({"error": f"The current module \"{new_module_type}\" cannot be used: {reason}"}), 400
+            return {"error": f"The current module \"{new_module_type}\" cannot be used: {reason}"}, 400
         valid = ", ".join(f"'{key}'" for key in current_modules.keys())
-        return jsonify({"error": f"Invalid module type. Must be one of {valid}"}), 400
+        return {"error": f"Invalid module type. Must be one of {valid}"}, 400
 
     # A chosen module that failed to load is not "already set": choosing it
     # again is how it is tried again.
     if new_module_type == settings.get("module_type") and not module_error:
-        return jsonify({"message": "Module type already set"}), 200
+        return {"message": "Module type already set"}, 200
 
     # Stop current controller if running
     if controller:
@@ -969,7 +992,7 @@ def set_module_type():
         if new_module_type == "none":
             controller = current_modules.create("none", settings)
             controller.set_total_accumulated_charge(settings.get("total_accumulated", 0))
-            return jsonify({"message": "This experiment now measures no beam current"}), 200
+            return {"message": "This experiment now measures no beam current"}, 200
 
         if current_modules.is_plugin(new_module_type):
             # A laboratory's own module: always a new controller (the one of
@@ -983,10 +1006,10 @@ def set_module_type():
                 # The old module is already disconnected. Leave something
                 # that answers in its place rather than a dead controller.
                 controller = _nothing_measures(f"it could not be started ({type(e).__name__}: {e}).")
-                return jsonify({"error": f"{label} could not be started: {e}. No beam current "
-                                         f"is measured until this is fixed."}), 500
+                return {"error": f"{label} could not be started: {e}. No beam current "
+                                         f"is measured until this is fixed."}, 500
             controller.set_accumulating(daq_mgr.is_running())
-            return jsonify({"message": f"Switched to {label}"}), 200
+            return {"message": f"Switched to {label}"}, 200
 
         if new_module_type == "graphite":
             # Needs no hardware, so it is the real module in test mode too.
@@ -1001,7 +1024,7 @@ def set_module_type():
             graphite_ctrl.initialize()
             controller = graphite_ctrl
             controller.set_accumulating(daq_mgr.is_running())
-            return jsonify({"message": "Switched to the monitored Graphite metric"}), 200
+            return {"message": "Switched to the monitored Graphite metric"}, 200
 
         if TEST_FLAG:
             # Rebuild the simulated module in the shape of the chosen device:
@@ -1015,7 +1038,7 @@ def set_module_type():
             controller.initialize()
             tetramm_ctrl = rbd9103_ctrl = controller
             controller.set_accumulating(daq_mgr.is_running())
-            return jsonify({"message": f"Switched to simulated {new_module_type}"}), 200
+            return {"message": f"Switched to simulated {new_module_type}"}, 200
 
         if new_module_type == "tetramm":
             if not tetramm_ctrl:
@@ -1034,10 +1057,10 @@ def set_module_type():
         # The new module takes over mid-run as the old one left off.
         controller.set_accumulating(daq_mgr.is_running())
 
-        return jsonify({"message": f"Switched to {new_module_type}"}), 200
+        return {"message": f"Switched to {new_module_type}"}, 200
 
     except Exception as e:
-        return jsonify({"error": f"Failed to initialize {new_module_type}: {str(e)}"}), 500
+        return {"error": f"Failed to initialize {new_module_type}: {str(e)}"}, 500
 
 # Get module-specific settings
 @bp.route('/current/module_settings', methods=['GET'])

@@ -20,6 +20,7 @@ from ..services.run_metadata_snapshot import sync_run_metadata_file
 from ..services import caen_acquisition
 from ..services import sync_chain
 from ..services import run_data
+from ..services import demo
 
 # SQLite's INTEGER is 64 bits; nothing near it is a run number.
 MAX_RUN_NUMBER = 2**31 - 1
@@ -344,6 +345,12 @@ def _start_run():
     if len(boards) == 0:
         return jsonify({'message': 'No CAEN boards found!'}), 404
 
+    # Real and simulated boards never take data together, and simulated ones
+    # only in demo mode (services/demo.py).
+    refusal = demo.run_refusal(boards)
+    if refusal:
+        return jsonify({'message': refusal}), 409
+
     # Prepare for run start (creates the run directory when saving)
     if not daq_mgr.prepare_run_start():
         return jsonify({'message': 'Failed to prepare run start'}), 500
@@ -651,6 +658,8 @@ def get_run_metadata(run_number):
             # Acquisition provenance captured at run start (empty for older runs).
             'board_info': run_metadata.get_board_info(),
             'software_versions': run_metadata.get_software_versions(),
+            # Demo or test mode: not measured data (services/demo.py).
+            'simulated': demo.record_is_simulated(run_metadata.get_software_versions()),
             'sync_mode': run_metadata.sync_mode
         }), 200
     # ?missing_ok=1: "no record" is an expected answer (the poller asks about
@@ -692,7 +701,9 @@ def get_all_run_metadata():
             'accumulated_charge': run.accumulated_charge,
             'user_id': run.user_id,
             'username': _username(run),
-            'flag': run.flag
+            'flag': run.flag,
+            # Demo or test mode: not measured data (services/demo.py).
+            'simulated': demo.record_is_simulated(run.get_software_versions()),
         })
     return jsonify(metadata), 200
 

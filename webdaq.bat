@@ -3,6 +3,7 @@ rem WebDAQ on Windows: the same commands as scripts\standalone.py.
 rem
 rem   webdaq setup                        once: environment, modules, pages
 rem   webdaq serve C:\experiments\test --test
+rem   webdaq serve C:\experiments\demo --demo     try it without hardware (demo mode)
 rem   webdaq users add <name>
 rem   webdaq check
 rem   webdaq stop                         stop the server cleanly (closes the run)

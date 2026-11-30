@@ -41,8 +41,20 @@ def list_backups():
         'directory': backup.backups_dir(),
         'experiment': os.path.basename(os.getcwd()),
         'keep_automatic': backup.KEEP_AUTOMATIC,
+        # Whether the daily archive is made (conf/backup.json).
+        'automatic': backup.automatic_enabled(),
         'record_max_bytes': backup.RECORD_MAX_BYTES,
     }), 200
+
+
+@bp.route('/backups/settings', methods=['PUT'])
+@jwt_required_custom
+@installation_admin_required
+def set_backup_settings():
+    """Body: {"automatic": true|false}: whether an archive is made every day."""
+    body = request.get_json(silent=True)
+    value = backup.set_automatic(body.get('automatic') if isinstance(body, dict) else None)
+    return jsonify({'automatic': value}), 200
 
 
 @bp.route('/backups', methods=['POST'])

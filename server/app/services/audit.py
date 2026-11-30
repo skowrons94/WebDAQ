@@ -598,6 +598,14 @@ SENTENCES: Dict[str, Any] = {
     'access.set_access': 'Changed who may open this experiment',
     'site.save_template': 'Saved this experiment as the template for new ones',
     'site.clear_template': 'Removed the template for new experiments',
+    'setup.set_guide': lambda a: {'done': 'Finished the setup guide',
+                                  'dismissed': 'Closed the setup guide',
+                                  'pending': 'Started the setup guide'}.get(
+                                      a.get('status'), 'Went on with the setup guide'),
+    'setup.set_demo': lambda a: f"Switched demo mode {_on_off(a, 'enabled')} "
+                                f"(simulated boards and beam current)",
+    'backup.set_backup_settings': lambda a: 'Turned the automatic backups '
+                                            f"{_on_off(a, 'automatic')}",
     # The server
     'ui.server_control': _server_control,
 }

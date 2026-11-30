@@ -30,6 +30,7 @@ from typing import Callable, Dict, List, Optional, Any
 
 from .digitizer_container import DigitizerContainer
 from .telegram_notifier import TelegramNotifier
+from . import demo
 from ..utils.board_files import BOARD_FILE_LOCK, write_json_atomic
 from ..utils.safe_registers import is_online_safe
 from ..utils.board_defaults import default_board_config
@@ -135,6 +136,8 @@ class DAQManager:
             board_id = str(board['id'])
             if str(board.get('vendor', '')).lower() == 'sis3316':
                 continue
+            if demo.is_simulated(board):
+                continue      # demo mode: there is no digitizer to open
             if not self.digitizer_container.add_board(board):
                 self.logger.warning(f"Failed to create persistent connection for board {board_id}")
 
@@ -386,7 +389,7 @@ class DAQManager:
             self.logger.warning(f"Board {board_id} has no register configuration at {config_file}")
             try:
                 os.makedirs('conf', exist_ok=True)
-                if self.test_flag:
+                if self.test_flag or demo.is_simulated(board):
                     config = default_board_config(
                         name=board.get('name', 'V1730'),
                         board_id=int(board['id']),
@@ -482,6 +485,12 @@ class DAQManager:
                 "Give this board a different ID, or remove the existing one first."
             )
 
+        # Real and simulated boards never take data together (services/demo.py).
+        try:
+            demo.check_new_board(board_config, self.daq_state['boards'])
+        except demo.DemoError as e:
+            raise BoardConfigError(str(e))
+
         # Store the id as a number so sorting and comparisons stay consistent
         # regardless of whether it arrived as "1" or 1.
         board_config['id'] = board_id
@@ -522,7 +531,19 @@ class DAQManager:
             # Test mode: no hardware. Register a mock board with sensible defaults
             # so the whole flow (add board -> start run -> mock data) works. The
             # MockDigitizer answers for any board added here.
-            if self.test_flag:
+            simulated = demo.wants_simulated(board_config)
+            if simulated:
+                # A board of demo mode: marked for good, so that its runs are
+                # (services/demo.py), and with nothing a form needs to ask.
+                board_config["simulated"] = True
+                board_config["link_type"] = demo.SIMULATED_LINK
+                board_config["link_num"] = str(board_config.get("link_num") or "0")
+                board_config["vme"] = str(board_config.get("vme") or "0")
+                if board_config.get("dpp") not in ("DPP-PHA", "DPP-PSD"):
+                    board_config["dpp"] = "DPP-PHA"
+                if not str(board_config.get("name") or "").strip():
+                    board_config.pop("name", None)
+            if self.test_flag or simulated:
                 board_config.setdefault("name", "V1730")   # decodable default (PHA & PSD)
                 board_config["chan"] = int(board_config.get("chan", 16))
                 os.makedirs("conf", exist_ok=True)
@@ -991,7 +1012,8 @@ class DAQManager:
                 "The running acquisition did not accept the write. The configuration has "
                 "been saved and applies at the next run.")}
 
-        if self.digitizer_container.write_register(str(board_id), int(address), int(value)):
+        if demo.is_simulated(board) or \
+                self.digitizer_container.write_register(str(board_id), int(address), int(value)):
             return {'written': True, 'reason': '', 'via': 'probe'}
         return {'written': False, 'via': 'probe', 'reason': (
             "The board did not accept the write — it may be disconnected. The configuration "
@@ -1625,7 +1647,7 @@ class DAQManager:
                 'failed': self.board_status.get(board_id, {}).get('failed', False)
             }
             
-            if self.test_flag:
+            if self.test_flag or demo.is_simulated(board):
                 # In test mode, simulate connectivity
                 connectivity_status['connected'] = True
                 connectivity_status['ready'] = not self.is_running()
@@ -1684,6 +1706,8 @@ class DAQManager:
 
         if str(board_config.get('vendor', '')).lower() == 'sis3316':
             return self._sis3316_connected(board_config)
+        if demo.is_simulated(board_config):
+            return True
         return self.digitizer_container.refresh_board_connection(board_id, board_config)
     
     def cleanup(self) -> None:

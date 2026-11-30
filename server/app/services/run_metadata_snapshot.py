@@ -12,7 +12,7 @@ import tempfile
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from . import run_data
+from . import demo, run_data
 from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
@@ -141,6 +141,10 @@ def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -
         "Schema Version": METADATA_SCHEMA_VERSION,
         "Updated At": datetime.now().isoformat(),
         "Run Number": run_metadata.run_number,
+        # True for a run of demo or test mode: no hardware was read, and these
+        # are not measured data (services/demo.py). Always present, so a
+        # reader never has to guess from its absence.
+        "Simulated": demo.record_is_simulated(run_metadata.get_software_versions()),
         # "Identifier": urn:uuid:… of this run; "DOI" where it has one;
         # "Experiment": identifier, title, creators, licence, DOI, funding
         # (services/experiment_info.py).
