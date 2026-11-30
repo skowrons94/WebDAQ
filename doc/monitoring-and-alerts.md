@@ -335,6 +335,11 @@ A message is gone once it is read, so every alert and every recovery is also
 written on the server, in `conf/alert_log.json` (the most recent 500, kept across
 restarts).
 
+This is the record of what the DAQ did by itself. What *people* did — who
+started a run, who changed a register or a setting — is the audit trail, the
+other view of the Troubleshoot page: see
+[Who did what](usage.md#71-who-did-what-the-audit-trail).
+
 * The **bell** in the header carries the unread count. It turns amber when
   something reached nobody — a wrong token, a network outage, both destinations
   off.

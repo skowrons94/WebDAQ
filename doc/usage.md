@@ -205,6 +205,9 @@ Six tabs, reading the database and the run directory together:
   directory at start. This is what makes the run reproducible.
 * **Convert** — RUReader, offering only the options the installed converter
   advertises. See [Run data and conversion](run-data.md).
+* **History** — who started and stopped the run, and who has edited its notes,
+  flag and parameters since (operators and administrators). See
+  [the audit trail](#71-who-did-what-the-audit-trail).
 
 A run still in progress is marked *in progress* and its duration reads *still in
 progress*; nothing on the page pretends the run is finished.
@@ -335,6 +338,72 @@ restarts. Filter it by *Everything*, *Problems*, *Recoveries* or *Actions*. Each
 row carries the board or value it was about, the run it belonged to, and which
 destinations received it — including the badge **reached nobody**, which is the
 one you want to notice. *Mark all read* clears the bell.
+
+### 7.1 Who did what: the audit trail
+
+The History above is what the DAQ did by itself. The second view of the page,
+**Who did what** (the switch is beside the page's name), is what people asked of
+it, by account: "who changed the threshold on Tuesday night?", "who stopped run
+412?". Operators and administrators see it; a viewer does not, since it names
+people and the addresses they connected from.
+
+**What is recorded.** Every request that changes something: starting, stopping
+and resetting a run; a run's notes, flag and parameters; the run number and data
+saving; adding and removing boards and every register write; the current module;
+calibrations; the histogram dashboard and its ROIs; the settings of ELOG,
+monitoring, notifications and alert rules; run fields and the experiment's
+description; backups; accounts and the installation's settings; stopping the
+server from the page. Also every login and failed login (with the name that was
+tried), the first-run setup, password changes, and the server itself starting
+(with the directory) and stopping. Each entry has the time, the account and its
+role, the address it came from, a sentence (*Started run 412*), the outcome, and
+— under *Show details* — what was asked for.
+
+Refusals are recorded too, marked in the list with what the server answered: a
+viewer who pressed Start, a register write refused during a run, a wrong
+password. "Who tried" is part of the answer. Requests from nobody logged in are
+recorded up to twenty a minute per address, so that someone without an account
+cannot push the real history out of the file.
+
+**What is deliberately not.** Looking: no page view, plot or download is
+recorded, nor the few requests that only read although they are not plain reads
+(fitting or solving a calibration before it is saved, searching runs for an
+analysis, probing for a board, testing the connection to ELOG or Grafana, a
+plot's zoom and the pages' own view preferences, marking alerts as read). And
+secrets: the value of anything called a password, token, secret, key or
+authorization is replaced by `[removed]` before the entry is written, wherever
+it sits in the request; long values are cut (a note's full text is in the run,
+not here). What the DAQ does without being asked — an automatic restart, a
+size-limit stop — is in the History, not here.
+
+**Filters.** Person, kind of action, a period, any text (a register name, a run
+number), and *only what was refused*. **Export** saves what the filters match as
+a CSV file named after the experiment and the period. A run's own entries are
+also on its page in the logbook, under **History**: who started it, who stopped
+it, who has edited its notes, flag and parameters since.
+
+**Where it is kept.** Two files, one JSON object per line:
+
+| File | What | Who reads it |
+|---|---|---|
+| `conf/audit.jsonl` in the working directory | everything about the experiment | operators, administrators |
+| `audit.jsonl` in the installation directory (`server/instance/`, or `WEBDAQ_HOME`) | logins, accounts, backups, installation settings | administrators (the *Installation* switch) |
+
+The experiment's file travels with the experiment and is in its backups; the
+installation's stays with the accounts it speaks of, readable only by the
+account the server runs as. Both record the server starting and stopping.
+
+**How long.** Nothing is deleted by date. A file that reaches 4 MB (some ten
+thousand entries) is set aside as `audit.jsonl.1`, and five such generations
+are kept, so each trail holds the most recent fifty thousand actions or so — for
+a laboratory running shifts, years — in at most about 24 MB. The page reads
+across all of them. There is no button that clears the audit trail.
+
+**A shared account cannot say who.** The trail records the account, not the
+person. If the shift logs in as one account, every entry says that account, and
+the question "who" stops at "someone on shift". Give each person their own
+under **Settings → Users** (an administrator can; it takes a minute), and keep
+shared accounts for viewers.
 
 ---
 

@@ -291,6 +291,14 @@ def cleanup_on_shutdown(signum=None, frame=None):
         
         logger.info("Clean shutdown completed")
 
+        # In the audit trail too, next to who did what before it stopped.
+        try:
+            from app.services import audit as _audit
+            _audit.record_server_event('server.stop', 'Server stopped',
+                                       signal=None if signum is None else str(signum))
+        except Exception as e:
+            logger.debug(f"audit, server stop: {e}")
+
     except Exception as e:
         logger.error(f"Error during cleanup: {e}")
 
@@ -443,6 +451,13 @@ if __name__ == '__main__':
         logger.error(f"Could not start the automatic backups: {e}")
 
     logger.info(f"Starting WebDAQ server (pid {os.getpid()}) on port {os.environ.get('WEBDAQ_PORT') or 5001}...")
+    # The audit trail starts each session of the server with where it ran.
+    try:
+        from app.services import audit as _audit
+        _audit.record_server_event('server.start', f'Server started in {os.getcwd()}',
+                                   directory=os.getcwd(), pid=os.getpid())
+    except Exception as e:
+        logger.debug(f"audit, server start: {e}")
     logger.info("Press CTRL+C for clean shutdown")
 
     try:
