@@ -13,6 +13,8 @@ WebDAQ without conda and without a shell: set up and start it on any system.
                                                        API tokens for scripts (doc/api.md)
     python scripts/standalone.py backup create         backups: create, list, verify, restore
     python scripts/standalone.py check                 say what is and is not in place
+    python scripts/standalone.py support-bundle [--dir <directory>]
+                                                       one file to send when asking for help
     python scripts/standalone.py stop [--port N]       stop the running server cleanly
     python scripts/standalone.py service install <directory> [--test] [--port N]
     python scripts/standalone.py service start|stop|status|remove
@@ -369,6 +371,15 @@ def backup(args) -> int:
     return subprocess.call([venv_python(), '-X', 'utf8', os.path.join(SERVER, 'scripts', 'backup.py')] + args.options)
 
 
+def support_bundle(args) -> int:
+    """The diagnostics and the cleaned settings in one zip, for when the server
+    will not start. It needs only Python, so it runs in the environment set up
+    here or, where that is missing or broken, in the one this was started with."""
+    python = venv_python() if os.path.isfile(venv_python()) else sys.executable
+    return subprocess.call([python, '-X', 'utf8', os.path.join(SERVER, 'scripts', 'support_bundle.py')]
+                           + args.options)
+
+
 def main(argv=None) -> int:
     # A console or a pipe in a legacy code page must not turn a message into
     # a traceback: what it cannot show becomes "?".
@@ -417,11 +428,15 @@ def main(argv=None) -> int:
                        help='back up or restore an experiment (create, list, verify <archive>, '
                             'restore <archive> <new directory>)')
     b.set_defaults(run=backup)
+    g = sub.add_parser('support-bundle', add_help=False,
+                       help='one zip to send when asking for help: diagnostics, the log, the settings '
+                            'without passwords (--dir <experiment>, --out <file>, --print)')
+    g.set_defaults(run=support_bundle)
     # What follows the working directory, or "users", is passed on untouched
     # (--test, --port 8080; add ana --role admin).
     args, rest = parser.parse_known_args(argv)
     args.options = rest
-    if args.command not in ('serve', 'users', 'backup') and rest:
+    if args.command not in ('serve', 'users', 'backup', 'support-bundle') and rest:
         parser.error(f"unrecognized arguments: {' '.join(rest)}")
     return args.run(args)
 
