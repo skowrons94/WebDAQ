@@ -48,6 +48,7 @@ app.db
 /conf/
 /calib/
 /data/
+/backups/
 /cache/
 *.log
 

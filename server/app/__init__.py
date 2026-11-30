@@ -98,6 +98,10 @@ def create_app(config_class=Config):
     from app.routes import site as site_routes
     app.register_blueprint(site_routes.bp)
 
+    # Backups of the experiment: list, make, download (administrators).
+    from app.routes import backup as backup_routes
+    app.register_blueprint(backup_routes.bp)
+
     from app.routes import auth, experiment, stats, calib, current, digitizer, histograms, data, elog, grafana, notifications, sis3316, coincidences, monitoring, analysis
     app.register_blueprint(auth.bp)
     app.register_blueprint(experiment.bp)

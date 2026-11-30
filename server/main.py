@@ -434,6 +434,14 @@ if __name__ == '__main__':
     except Exception as e:
         logger.error(f"Could not start the alert watcher: {e}")
 
+    # A backup of the experiment's records now and once a day (services/backup.py).
+    # In its own thread, and never a reason not to start.
+    try:
+        from app.services import backup as _backup
+        _backup.start_automatic(database=_backup.database_path(app.config.get('SQLALCHEMY_DATABASE_URI')))
+    except Exception as e:
+        logger.error(f"Could not start the automatic backups: {e}")
+
     logger.info(f"Starting WebDAQ server (pid {os.getpid()}) on port {os.environ.get('WEBDAQ_PORT') or 5001}...")
     logger.info("Press CTRL+C for clean shutdown")
 

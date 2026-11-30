@@ -6,6 +6,7 @@ WebDAQ without conda and without a shell: set up and start it on any system.
     python scripts/standalone.py serve <directory>     start it there, on port 5001
     python scripts/standalone.py serve <directory> --test --port 8080
     python scripts/standalone.py users add <name>      accounts, from a terminal
+    python scripts/standalone.py backup create         backups: create, list, verify, restore
     python scripts/standalone.py check                 say what is and is not in place
 
 It is what `install.sh` and `lunadaq` are on Linux, reduced to what Python
@@ -272,6 +273,12 @@ def users(args) -> int:
     return subprocess.call([venv_python(), '-X', 'utf8', os.path.join(SERVER, 'scripts', 'users.py')] + args.options)
 
 
+def backup(args) -> int:
+    if not _need_environment():
+        return 1
+    return subprocess.call([venv_python(), '-X', 'utf8', os.path.join(SERVER, 'scripts', 'backup.py')] + args.options)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog='standalone.py', description=__doc__.split('\n\n')[0])
     sub = parser.add_subparsers(dest='command', required=True)
@@ -284,11 +291,15 @@ def main(argv=None) -> int:
     s.set_defaults(run=serve)
     u = sub.add_parser('users', help='manage the accounts (list, add <name>, passwd <name> …)')
     u.set_defaults(run=users)
+    b = sub.add_parser('backup', add_help=False,
+                       help='back up or restore an experiment (create, list, verify <archive>, '
+                            'restore <archive> <new directory>)')
+    b.set_defaults(run=backup)
     # What follows the working directory, or "users", is passed on untouched
     # (--test, --port 8080; add ana --role admin).
     args, rest = parser.parse_known_args(argv)
     args.options = rest
-    if args.command not in ('serve', 'users') and rest:
+    if args.command not in ('serve', 'users', 'backup') and rest:
         parser.error(f"unrecognized arguments: {' '.join(rest)}")
     return args.run(args)
 
