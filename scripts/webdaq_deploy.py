@@ -496,7 +496,7 @@ def unit_name(name: str = SERVICE_NAME) -> str:
 
 def unit_path(system: bool, name: str = SERVICE_NAME) -> str:
     if system:
-        return os.path.join('/etc/systemd/system', unit_name(name))
+        return '/etc/systemd/system/' + unit_name(name)
     config = os.environ.get('XDG_CONFIG_HOME') or os.path.join(os.path.expanduser('~'), '.config')
     return os.path.join(config, 'systemd', 'user', unit_name(name))
 

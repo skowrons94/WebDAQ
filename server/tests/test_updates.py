@@ -84,7 +84,9 @@ def release(**fields):
 
 class InItsOwnInstallation(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
+        # ignore_cleanup_errors: on Windows an app created by a test still has
+        # its accounts database open when the directory is removed.
+        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self._env = mock.patch.dict(os.environ, {'WEBDAQ_HOME': os.path.join(self._tmp.name, 'home')})
         self._env.start()
         self._version = mock.patch.object(updates, '_running_version', 'v6.0-12-gabc1234')

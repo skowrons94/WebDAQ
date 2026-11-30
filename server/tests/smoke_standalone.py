@@ -56,6 +56,12 @@ def call(base, path, method='GET', body=None, token=None, accept=None):
 
 
 def main() -> int:
+    # A console that is not UTF-8 (Windows) must not stop the report of a failure.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors='backslashreplace')
+        except (AttributeError, ValueError):
+            pass
     parser = argparse.ArgumentParser()
     parser.add_argument('--pages', help='the built pages (frontend/out); without them only the DAQ routes are checked')
     parser.add_argument('--simulated-run', action='store_true',

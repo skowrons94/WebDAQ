@@ -98,6 +98,12 @@ def listening_pids(port):
 
 
 def main() -> int:
+    # A console that is not UTF-8 (Windows) must not stop the report of a failure.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors='backslashreplace')
+        except (AttributeError, ValueError):
+            pass
     parser = argparse.ArgumentParser()
     parser.add_argument('--direct', action='store_true', help='no service: start the server as a plain process')
     parser.add_argument('--simulated-run', action='store_true', help='take a run and stop the server in it')

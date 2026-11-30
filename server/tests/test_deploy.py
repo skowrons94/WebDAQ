@@ -140,6 +140,7 @@ class WindowsTaskTests(unittest.TestCase):
         self.assertIn('without a clean stop', said)
 
 
+@unittest.skipIf(os.name == 'nt', 'systemd units are written on Linux: the paths in them are this system\'s')
 class SystemdUnitTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

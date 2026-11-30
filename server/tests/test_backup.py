@@ -81,7 +81,8 @@ class InItsOwnExperiment(unittest.TestCase):
             with open(path, 'wb') as f:
                 f.write(content)
         else:
-            with open(path, 'w', encoding='utf-8') as f:
+            # newline='\n': the same bytes on Windows, where text mode would write \r\n.
+            with open(path, 'w', encoding='utf-8', newline='\n') as f:
                 f.write(content)
 
     def archive(self, made):
