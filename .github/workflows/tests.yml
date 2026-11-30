@@ -36,7 +36,23 @@ jobs:
       - name: Build the CAEN backend without the CAEN libraries (simulated boards only)
         # Standard C++17 and pybind11: gcc on Linux, MSVC on Windows. Without it
         # the tests that start a run are skipped, not failed.
-        run: pip install server/native/caendaq
+        # On Windows the build is being brought up: when it fails the tests
+        # still run without it, and the compiler's errors are shown with the run.
+        continue-on-error: ${{ runner.os == 'Windows' }}
+        shell: bash
+        run: |
+          if ! pip install -v server/native/caendaq > caendaq-build.log 2>&1; then
+            python - <<'PY'
+          import re
+          lines = open('caendaq-build.log', encoding='utf-8', errors='replace').read().splitlines()
+          errors = [l.strip() for l in lines if re.search(r'(error C\d+|fatal error|: error|CMake Error|error LNK\d+)', l)]
+          shown = (errors or lines[-25:])[:18]
+          text = '\n'.join(l[-400:] for l in shown)[:3800]
+          print('::error title=caendaq build::' + text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))
+          PY
+            tail -n 60 caendaq-build.log
+            exit 1
+          fi
       - name: Run the server tests
         working-directory: server
         run: python tests/run_tests.py
