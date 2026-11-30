@@ -460,7 +460,7 @@ python scripts/standalone.py check                       # what is and is not in
 python scripts/standalone.py serve <a new, empty directory> --demo
 ```
 
-(`webdaq serve C:\\experiments\\demo --demo` on Windows, `python server/main.py --dir <directory> --demo`
+(`webdaq serve C:\experiments\demo --demo` on Windows, `python server/main.py --dir <directory> --demo`
 anywhere.) The experiment in that directory is then in **demo mode**: a simulated board can be added
 from the Boards page like a real one, runs start and stop, the spectra fill with peaks on a background
 at a rate that follows a simulated beam current, and the statistics have values. The same switch is
