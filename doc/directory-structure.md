@@ -94,6 +94,7 @@ Two more things may be present without being tracked: `manuals/`, which holds th
 | `tetramm.py`, `rbd9103.py` | The two picoammeter controllers. |
 | `graphite_current.py` | A beam-current module whose readings come from a monitored Graphite metric. |
 | `mock_current.py` | The simulated picoammeter used when `TEST_FLAG` is set. |
+| `../hardware/current/` | Current modules as plug-ins: `base.py` (what a module is, as a base class), `registry.py` (the built-in ones and the laboratory's own). See [Adding your own hardware](hardware-plugins.md). |
 | `graphite.py` | The Graphite render-API client. |
 | `carbon.py` | The guarded push to Carbon's plaintext ingest, so a dead collector cannot stall an acquisition loop. |
 | `single_instance.py` | The guard that stops a second backend reaching into running hardware. |

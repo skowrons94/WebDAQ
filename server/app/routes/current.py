@@ -9,6 +9,9 @@ from flask import Blueprint, jsonify, request
 from ..utils.tetramm import tetram_controller, TetrAMMController
 from ..utils.rbd9103 import rbd9103_controller, RBD9103Controller, list_serial_ports
 from ..utils.graphite_current import GraphiteCurrentController
+from ..utils.no_current import NoCurrentController
+from ..hardware.current import registry as current_modules
+from ..hardware.current.base import SettingError, changed_settings
 from ..services.daq_manager import get_daq_manager
 from ..services.run_metadata_snapshot import sync_run_metadata_file
 from ..services import graphite_reader
@@ -39,9 +42,6 @@ running = False
 _TOTAL_SAVE_THRESHOLD_UC = 50.0
 _last_saved_total = 0.0
 
-# The modules that report a single current rather than a set of channels.
-SINGLE_CHANNEL_MODULES = ("rbd9103", "graphite", "none")
-
 # What the current plot may ask for in one request. `bins` is what the chart
 # actually draws (a plot cannot show more points than it has pixels); the raw
 # limit only bounds how much of the controller's buffer is reduced into them.
@@ -50,7 +50,7 @@ MAX_RAW_HISTORY_POINTS = 200000
 
 # A usual out-of-the-box TetrAMM address, offered as a starting point; the
 # laboratory's own is set under Settings → Current module.
-DEFAULT_TETRAMM_IP = "192.168.0.10"
+DEFAULT_TETRAMM_IP = current_modules.DEFAULT_TETRAMM_IP
 
 # Open conf/current.json if exists, create default if not
 if os.path.exists("conf/current.json"):
@@ -58,7 +58,8 @@ if os.path.exists("conf/current.json"):
         settings = json.load(f)
 else:
     settings = {
-        # "none", "tetramm", "rbd9103" or "graphite". A new experiment measures
+        # "none", "tetramm", "rbd9103", "graphite", or the key of a plug-in
+        # (hardware/current/registry.py). A new experiment measures
         # no current until it is told with what: no instrument's address is
         # built in. A laboratory sets its own once and saves it as the
         # experiment template (services/site.py).
@@ -103,18 +104,65 @@ graphite_ctrl = None
 controller = None  # Active controller
 
 
+# Why the chosen module is not the one measuring (a plug-in that was removed
+# or no longer loads), for the status and the Settings page. None when it is.
+module_error = None
+
+
 def _build_graphite_controller() -> GraphiteCurrentController:
     """The Graphite-backed current module, configured from conf/current.json."""
-    return GraphiteCurrentController(
-        metric=settings.get("graphite_metric", ""),
-        scale=settings.get("graphite_metric_scale", 1.0),
-        poll_interval_s=settings.get("graphite_poll_interval_s", 1.0),
-    )
+    return current_modules.create("graphite", settings)
 
 
 def _is_single_channel() -> bool:
-    """Whether the active module reports one current rather than four channels."""
-    return settings.get("module_type", "tetramm") in SINGLE_CHANNEL_MODULES
+    """Whether the active module reports one current rather than a set of channels.
+
+    The module says so itself, in the registry. A chosen module that could not
+    be loaded has NoCurrentController standing in, which answers as one current.
+    """
+    if module_error:
+        return True
+    return current_modules.is_single_channel(settings.get("module_type", "tetramm"))
+
+
+def _plugin_settings(key: str) -> dict:
+    """A plug-in's settings: conf/current.json, under "plugins", by its key.
+
+    Kept in this file rather than one of their own so that they travel with
+    the rest of the current module's configuration — into the experiment
+    template, and into a copy of conf/.
+    """
+    stored = settings.get("plugins")
+    return current_modules.plugin_settings(
+        key, stored.get(key) if isinstance(stored, dict) else None)
+
+
+def _build_plugin_controller(key: str):
+    """A plug-in's controller, configured and pointed at the monitoring server.
+
+    A plug-in is somebody else's code: one whose constructor fails must not
+    take the server (at startup) or the request (on a switch) with it, so the
+    caller is given the reason instead.
+    """
+    ctrl = _push_to_monitoring(current_modules.create(key, _plugin_settings(key)))
+    ctrl.set_total_accumulated_charge(settings.get("total_accumulated", 0))
+    return ctrl
+
+
+def _nothing_measures(reason: str):
+    """Stand "no current module" in for one that cannot be used, keeping the choice.
+
+    conf/current.json still names the module, so putting the plug-in back and
+    restarting brings it back; until then runs are taken without a current,
+    and the pages say why.
+    """
+    global module_error
+    module_error = reason
+    logger.error(f"Current module \"{settings.get('module_type')}\": {reason} "
+                 f"No beam current is measured until this is fixed.")
+    ctrl = NoCurrentController()
+    ctrl.set_total_accumulated_charge(settings.get("total_accumulated", 0))
+    return ctrl
 
 
 # Initialize the selected module
@@ -122,8 +170,7 @@ module_type = settings.get("module_type", "tetramm")
 
 if module_type == "none":
     # This experiment measures no beam current (utils/no_current.py).
-    from ..utils.no_current import NoCurrentController
-    controller = NoCurrentController()
+    controller = current_modules.create("none", settings)
     # What an earlier module accumulated is kept for when one is chosen again.
     controller.set_total_accumulated_charge(settings.get("total_accumulated", 0))
 elif module_type == "graphite":
@@ -138,6 +185,21 @@ elif module_type == "graphite":
     except Exception as e:
         print(f"Warning: Could not start the Graphite current module at startup: {e}")
     controller = graphite_ctrl
+elif current_modules.get(module_type) is None:
+    # Not a module this installation has: a plug-in whose file was removed or
+    # no longer loads, or a hand-edited file. The server still has to start.
+    controller = _nothing_measures(
+        current_modules.why_unavailable(module_type)
+        or f"this installation has no current module called \"{module_type}\".")
+elif current_modules.is_plugin(module_type):
+    # A laboratory's own module (doc/hardware-plugins.md). Like the Graphite
+    # one it is itself in test mode too: whether it needs hardware is its
+    # author's business, and the simulated picoammeter is not a stand-in for it.
+    try:
+        controller = _build_plugin_controller(module_type)
+        controller.initialize()
+    except Exception as e:
+        controller = _nothing_measures(f"it could not be started ({type(e).__name__}: {e}).")
 elif TEST_FLAG:
     # No picoammeter in test mode. Substitute a simulated one so the current
     # readout, the accumulated charge and the per-run current.txt all behave —
@@ -277,6 +339,11 @@ if controller is not None and daq_mgr.is_running():
 @jwt_required_custom
 def set_ip_port(ip, port):
     global settings
+    # An old route of the TetrAMM's. A plug-in has no such thing to set (its
+    # address, if it has one, is one of its own settings), and a port that is
+    # not a number is a typing mistake, not a server error.
+    if current_modules.is_plugin(settings.get("module_type")) or not port.isdigit():
+        return jsonify({"message": "An IP address and a port number can only be set for the TetrAMM"}), 400
     controller.set_ip(ip)
     controller.set_port(int(port))
     settings["tetramm_ip"] = ip
@@ -518,7 +585,8 @@ def _collimator(channel: str):
     """
     if _is_single_channel():
         return jsonify(0)
-    data = controller.get_data()[channel]
+    # A multi-channel module need not have as many inputs as the TetrAMM.
+    data = controller.get_data().get(channel, 0)
     if( data < 1e-9 ): data = 0
     return jsonify(data)
 
@@ -554,6 +622,10 @@ def _history_metric(channel: int) -> str:
     record of a run even when it is far longer than the in-memory buffer.
     """
     module = settings.get("module_type", "tetramm")
+    if module_error or current_modules.is_plugin(module):
+        # A plug-in says where it publishes, if it does ('' when it does not).
+        name = getattr(controller, "history_metric", None)
+        return str(name(channel) or "") if callable(name) else ""
     if module == "graphite":
         return str(settings.get("graphite_metric", "") or "")
     if module == "rbd9103":
@@ -844,15 +916,23 @@ def get_module_type():
 @bp.route('/current/module_type', methods=['POST'])
 @jwt_required_custom
 def set_module_type():
-    global settings, controller, tetramm_ctrl, rbd9103_ctrl, graphite_ctrl, running
+    global settings, controller, tetramm_ctrl, rbd9103_ctrl, graphite_ctrl, running, module_error
 
-    data = request.get_json()
-    new_module_type = data.get('module_type')
+    data = request.get_json(silent=True)
+    new_module_type = data.get('module_type') if isinstance(data, dict) else None
 
-    if new_module_type not in ['none', 'tetramm', 'rbd9103', 'graphite']:
-        return jsonify({"error": "Invalid module type. Must be 'none', 'tetramm', 'rbd9103' or 'graphite'"}), 400
+    # The registry knows what there is to choose from: the built-in modules
+    # and the laboratory's own.
+    if current_modules.get(new_module_type) is None:
+        reason = current_modules.why_unavailable(new_module_type)
+        if reason:
+            return jsonify({"error": f"The current module \"{new_module_type}\" cannot be used: {reason}"}), 400
+        valid = ", ".join(f"'{key}'" for key in current_modules.keys())
+        return jsonify({"error": f"Invalid module type. Must be one of {valid}"}), 400
 
-    if new_module_type == settings.get("module_type"):
+    # A chosen module that failed to load is not "already set": choosing it
+    # again is how it is tried again.
+    if new_module_type == settings.get("module_type") and not module_error:
         return jsonify({"message": "Module type already set"}), 200
 
     # Stop current controller if running
@@ -873,16 +953,33 @@ def set_module_type():
 
     # Update settings
     settings["module_type"] = new_module_type
+    module_error = None
     with open("conf/current.json", "w") as f:
         json.dump(settings, f, indent=2)
 
     # Initialize new controller
     try:
         if new_module_type == "none":
-            from ..utils.no_current import NoCurrentController
-            controller = NoCurrentController()
+            controller = current_modules.create("none", settings)
             controller.set_total_accumulated_charge(settings.get("total_accumulated", 0))
             return jsonify({"message": "This experiment now measures no beam current"}), 200
+
+        if current_modules.is_plugin(new_module_type):
+            # A laboratory's own module: always a new controller (the one of
+            # an earlier choice was disconnected above and is not kept), and
+            # itself in test mode too.
+            label = current_modules.get(new_module_type).label
+            try:
+                controller = _build_plugin_controller(new_module_type)
+                controller.initialize()
+            except Exception as e:
+                # The old module is already disconnected. Leave something
+                # that answers in its place rather than a dead controller.
+                controller = _nothing_measures(f"it could not be started ({type(e).__name__}: {e}).")
+                return jsonify({"error": f"{label} could not be started: {e}. No beam current "
+                                         f"is measured until this is fixed."}), 500
+            controller.set_accumulating(daq_mgr.is_running())
+            return jsonify({"message": f"Switched to {label}"}), 200
 
         if new_module_type == "graphite":
             # Needs no hardware, so it is the real module in test mode too.
@@ -915,21 +1012,14 @@ def set_module_type():
 
         if new_module_type == "tetramm":
             if not tetramm_ctrl:
-                tetramm_ctrl = _push_to_monitoring(TetrAMMController(
-                    ip=settings.get("tetramm_ip", DEFAULT_TETRAMM_IP),
-                    port=settings.get("tetramm_port", 10001)
-                ))
+                tetramm_ctrl = _push_to_monitoring(current_modules.create("tetramm", settings))
             tetramm_ctrl.set_total_accumulated_charge(settings.get("total_accumulated", 0))
             tetramm_ctrl.set_charge_channel(settings.get("tetramm_charge_channel", 0))
             tetramm_ctrl.initialize()
             controller = tetramm_ctrl
         else:  # rbd9103
             if not rbd9103_ctrl:
-                rbd9103_ctrl = _push_to_monitoring(RBD9103Controller(
-                    port=settings.get("rbd9103_port", ""),
-                    baudrate=settings.get("rbd9103_baudrate", 57600),
-                    high_speed=settings.get("rbd9103_high_speed", False)
-                ))
+                rbd9103_ctrl = _push_to_monitoring(current_modules.create("rbd9103", settings))
             rbd9103_ctrl.set_total_accumulated_charge(settings.get("total_accumulated", 0))
             rbd9103_ctrl.initialize()
             controller = rbd9103_ctrl
@@ -957,6 +1047,15 @@ def get_module_settings():
     # configured" for a device that is perfectly well configured.
     if module_type == "none":
         return jsonify({"module_type": "none", "settings": {}})
+
+    if module_error:
+        # The chosen module is not there: nothing of it to show but the reason.
+        return jsonify({"module_type": module_type, "settings": {}, "error": module_error})
+
+    if current_modules.is_plugin(module_type):
+        # A plug-in's settings are described by its schema, which is all the
+        # page needs to draw them (see also /current/modules/<key>/settings).
+        return jsonify(_plugin_settings_body(module_type))
 
     if module_type == "graphite":
         # No device file: the module IS its configuration.
@@ -1010,11 +1109,17 @@ def get_module_settings():
 def update_module_settings():
     global settings, controller
 
-    data = request.get_json()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "The settings must be sent as names and values"}), 400
     module_type = settings.get("module_type", "tetramm")
     warning = None
     if module_type == "none":
         return jsonify({"error": "This experiment measures no beam current: choose a current module first"}), 400
+    if module_error:
+        return jsonify({"error": f"The current module \"{module_type}\" is not available: {module_error}"}), 400
+    if current_modules.is_plugin(module_type):
+        return _save_plugin_settings(module_type, data)
 
     try:
         if module_type == "graphite":
@@ -1144,6 +1249,107 @@ def update_module_settings():
     except Exception as e:
         return jsonify({"error": f"Failed to update settings: {str(e)}"}), 500
 
+def _plugin_settings_body(key: str) -> dict:
+    """A plug-in's settings and how to draw them."""
+    info = current_modules.get(key)
+    active = key == settings.get("module_type") and not module_error
+    return {
+        "module_type": key,
+        "label": info.label,
+        "schema": [field.to_dict() for field in info.schema],
+        "settings": _plugin_settings(key),
+        "active": active,
+        "last_error": getattr(controller, 'last_error', None) if active else None,
+    }
+
+
+def _save_plugin_settings(key: str, changes):
+    """Check, store and apply a plug-in's settings. Returns a Flask response.
+
+    Checked against the module's schema as a whole before anything is kept, so
+    a refused value leaves both the file and the instrument as they were.
+    """
+    info = current_modules.get(key)
+    try:
+        values = changed_settings(info.schema, _plugin_settings(key), changes)
+    except SettingError as e:
+        return jsonify({"error": str(e)}), 400
+
+    if not isinstance(settings.get("plugins"), dict):
+        settings["plugins"] = {}
+    settings["plugins"][key] = values
+    try:
+        with open("conf/current.json", "w") as f:
+            json.dump(settings, f, indent=2)
+    except OSError as e:
+        return jsonify({"error": f"The settings could not be saved to conf/current.json: {e}"}), 500
+
+    body = {"message": "Settings updated successfully", "settings": values}
+    if key == settings.get("module_type") and not module_error and hasattr(controller, "update_settings"):
+        # The module that is measuring takes them now. What it does with them
+        # is its own code: a failure there is reported, not turned into an
+        # error page, and the settings stay saved for the next start.
+        try:
+            controller.update_settings(values)
+        except Exception as e:
+            logger.error(f"Current module {key}: applying the settings failed: {e}")
+            body["message"] = "Settings updated"
+            body["warning"] = f"Settings saved, but {info.label} did not take them: {e}"
+    return jsonify(body), 200
+
+
+@bp.route('/current/modules', methods=['GET'])
+@jwt_required_custom
+def list_modules():
+    """
+    The current modules this installation can use: the built-in ones and the
+    laboratory's own, each with its label, whether it reports one current or a
+    set of channels, and its settings as a schema. One that could not be loaded
+    is listed too, with `available` false and the reason in `error`.
+    """
+    return jsonify({
+        "modules": [info.describe() for info in current_modules.modules()],
+        "active": settings.get("module_type", "tetramm"),
+        "active_error": module_error,
+        "plugins_dir": current_modules.plugins_dir(),
+    })
+
+
+def _plugin_or_refusal(key: str):
+    """(None, refusal) when the generic settings routes cannot serve this module."""
+    info = current_modules.get(key)
+    if info is None:
+        reason = current_modules.why_unavailable(key)
+        if reason:
+            return None, (jsonify({"error": f"The current module \"{key}\" is not available: {reason}"}), 400)
+        return None, (jsonify({"error": f"There is no current module called \"{key}\""}), 404)
+    if info.builtin:
+        return None, (jsonify({"error": f"{info.label} is a built-in module: its settings are read and "
+                                        f"written through /current/module_settings while it is the "
+                                        f"active one"}), 400)
+    return info, None
+
+
+@bp.route('/current/modules/<key>/settings', methods=['GET'])
+@jwt_required_custom
+def get_plugin_settings(key):
+    """A plug-in's settings, whether or not it is the active module."""
+    info, refusal = _plugin_or_refusal(key)
+    if refusal:
+        return refusal
+    return jsonify(_plugin_settings_body(key))
+
+
+@bp.route('/current/modules/<key>/settings', methods=['POST'])
+@jwt_required_custom
+def set_plugin_settings(key):
+    """Change a plug-in's settings: names and values, checked against its schema."""
+    info, refusal = _plugin_or_refusal(key)
+    if refusal:
+        return refusal
+    return _save_plugin_settings(key, request.get_json(silent=True))
+
+
 @bp.route('/current/graphite_config', methods=['GET'])
 @jwt_required_custom
 def get_graphite_config():
@@ -1203,6 +1409,9 @@ def get_status():
             "connected": False,
             "settings": getattr(controller, 'settings', {})
         }
+        if module_error:
+            # The chosen module is not the one answering (see _nothing_measures).
+            basic_status["module_error"] = module_error
         
         # Safely check thread status
         try:
@@ -1233,6 +1442,12 @@ def get_status():
                 basic_status["connected"] = controller.is_connected()
                 basic_status["metric"] = getattr(controller, 'metric', '')
                 basic_status["latest_measurement"] = float(controller.get_data())
+            elif not module_error and current_modules.is_plugin(module_type):
+                # Why it is not connected, in the instrument's own words.
+                basic_status["last_error"] = getattr(controller, 'last_error', None)
+                basic_status["connected"] = bool(controller.is_connected())
+                if basic_status["connected"]:
+                    basic_status["latest_measurement"] = float(_charge_channel_reading())
             elif module_type == "rbd9103":
                 basic_status["connected"] = controller.is_connected()
                 # Report whether the configured serial device file exists at all,

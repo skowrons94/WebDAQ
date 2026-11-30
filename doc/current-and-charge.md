@@ -9,6 +9,9 @@ Whichever source you pick behaves identically everywhere else: the same plot, th
 same `current.txt`, the same accumulated charge. Choose it in
 Settings → Current Measurement Module.
 
+An instrument that is none of these can be added as a plug-in, without changing
+WebDAQ: see [Adding your own hardware](hardware-plugins.md).
+
 ---
 
 ## 1. The two charges, and why they differ

@@ -21,10 +21,14 @@ import {
   getSerialPorts,
   getCurrentGraphiteConfig,
   type CurrentGraphiteTarget,
+  getCurrentModules,
+  type CurrentModuleInfo,
   browseMetrics,
   type MetricNode
 } from '@/lib/api'
 import { RefreshCw, Search } from 'lucide-react'
+import { CurrentPluginSettings } from '@/components/current-plugin-settings'
+import { BUILTIN_MODULES, moduleLabel } from '@/lib/current-modules'
 
 /** Scale factors turning a monitored metric's own unit into the µA used here. */
 const METRIC_UNITS = [
@@ -33,13 +37,6 @@ const METRIC_UNITS = [
   { value: '1000', label: 'mA — milliamps' },
   { value: '1000000', label: 'A — amps' },
 ] as const
-
-const MODULE_LABELS: Record<string, string> = {
-  none: 'no current module',
-  tetramm: 'TetrAMM',
-  rbd9103: 'RBD 9103',
-  graphite: 'Monitored value',
-}
 
 interface SerialPort {
   device: string
@@ -79,6 +76,15 @@ export function CurrentModuleSettings() {
   const [status, setStatus] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [switching, setSwitching] = useState(false)
+  // The modules there are come from the server: the built-in ones and the
+  // laboratory's own plug-ins. Until it has answered (or if it cannot), the
+  // four every installation has.
+  const [modules, setModules] = useState<CurrentModuleInfo[]>(BUILTIN_MODULES)
+  const [pluginsDir, setPluginsDir] = useState('')
+  const activeModule = modules.find((m) => m.key === moduleType)
+  // A module without a hand-written card below is drawn from its schema.
+  const isPlugin = !!activeModule?.generic_settings
+  const unavailable = modules.filter((m) => !m.available)
 
   // TetrAMM settings
   const [tetramIp, setTetramIp] = useState('')
@@ -146,6 +152,14 @@ export function CurrentModuleSettings() {
       // Get current module type first
       const typeResponse = await getCurrentModuleType()
       setModuleTypeState(typeResponse.module_type)
+
+      try {
+        const list = await getCurrentModules()
+        if (list.modules?.length) setModules(list.modules)
+        setPluginsDir(list.plugins_dir || '')
+      } catch (listError) {
+        console.warn('Failed to list the current modules, offering the built-in ones:', listError)
+      }
 
       // Load graphite configuration
       await loadGraphiteConfig()
@@ -237,7 +251,7 @@ export function CurrentModuleSettings() {
 
       toast({
         title: 'Success',
-        description: `Switched to ${MODULE_LABELS[newModuleType] ?? newModuleType}`
+        description: `Switched to ${moduleLabel(modules, newModuleType)}`
       })
 
       // Reload settings
@@ -399,10 +413,14 @@ export function CurrentModuleSettings() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">None: this experiment measures no beam current</SelectItem>
-                  <SelectItem value="tetramm">TetrAMM (4-channel TCP/IP)</SelectItem>
-                  <SelectItem value="rbd9103">RBD 9103 (single-channel serial)</SelectItem>
-                  <SelectItem value="graphite">Monitored value (Graphite metric)</SelectItem>
+                  {modules.filter((m) => m.available).map((m) => (
+                    <SelectItem key={m.key} value={m.key}>{m.description || m.label}</SelectItem>
+                  ))}
+                  {/* The chosen module is not among them (its plug-in was
+                      removed): still shown, so the choice can be read. */}
+                  {!modules.some((m) => m.available && m.key === moduleType) && (
+                    <SelectItem value={moduleType} disabled>{moduleType} (not available)</SelectItem>
+                  )}
                 </SelectContent>
               </Select>
             </div>
@@ -424,6 +442,27 @@ export function CurrentModuleSettings() {
               Stop current acquisition before switching modules
             </p>
           )}
+          {status?.module_error && (
+            <p className="text-sm text-destructive" role="alert">
+              The chosen module is not measuring: {status.module_error} Runs are taken without a beam
+              current until it is fixed or another module is chosen.
+            </p>
+          )}
+          {unavailable.length > 0 && (
+            <div className="space-y-1 text-xs text-muted-foreground">
+              <p>
+                Added to this installation but not loaded
+                {pluginsDir && <> (from <span className="break-all font-mono">{pluginsDir}</span>)</>}:
+              </p>
+              <ul className="list-disc space-y-1 pl-5">
+                {unavailable.map((m) => (
+                  <li key={`${m.key}-${m.source}`}>
+                    <span className="font-medium text-foreground">{m.label}</span>: {m.error}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -435,7 +474,11 @@ export function CurrentModuleSettings() {
       )}
 
       {/* Module-specific settings */}
-      <Tabs value={moduleType} className={moduleType === 'none' ? 'hidden' : 'w-full'}>
+      {isPlugin && activeModule && (
+        <CurrentPluginSettings module={activeModule} onSaved={loadStatus} />
+      )}
+
+      <Tabs value={moduleType} className={moduleType === 'none' || !activeModule?.builtin ? 'hidden' : 'w-full'}>
         {/* Wraps on a phone rather than squeezing three labels into each other. */}
         <TabsList className="flex h-auto w-full flex-wrap">
           <TabsTrigger value="tetramm" className="flex-1">TetrAMM</TabsTrigger>
@@ -855,8 +898,13 @@ export function CurrentModuleSettings() {
             <div className="grid grid-cols-2 gap-4 text-sm">
               <div>
                 <span className="font-medium">Module:</span>{' '}
-                {MODULE_LABELS[status.module_type] ?? status.module_type}
+                {moduleLabel(modules, status.module_type)}
               </div>
+              {status.last_error && (
+                <div className="col-span-2 text-destructive">
+                  <span className="font-medium">Last error:</span> {status.last_error}
+                </div>
+              )}
               {status.metric && (
                 <div className="col-span-2">
                   <span className="font-medium">Metric:</span>{' '}

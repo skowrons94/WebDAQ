@@ -869,6 +869,58 @@ export const updateCurrentModuleSettings = (settings: any) =>
 export const getCurrentStatus = () =>
     api.get('/current/status').then(res => res.data);
 
+// The current modules this installation can use: the built-in ones and the
+// laboratory's own plug-ins (server/app/hardware/current/registry.py).
+export interface CurrentModuleField {
+    key: string;
+    label: string;
+    type: 'number' | 'text' | 'choice' | 'boolean';
+    default: number | string | boolean;
+    unit?: string;
+    help?: string;
+    choices?: string[];
+    minimum?: number;
+    maximum?: number;
+}
+export type CurrentModuleValues = Record<string, number | string | boolean>;
+export interface CurrentModuleInfo {
+    key: string;
+    label: string;
+    /** One line for the list of modules. */
+    description: string;
+    single_channel: boolean;
+    builtin: boolean;
+    /** Drawn from `schema` rather than by a hand-written card. */
+    generic_settings: boolean;
+    schema: CurrentModuleField[];
+    source: string;
+    /** False for a plug-in that could not be loaded; `error` says why. */
+    available: boolean;
+    error: string | null;
+}
+export interface CurrentModuleList {
+    modules: CurrentModuleInfo[];
+    active: string;
+    /** Why the chosen module is not the one measuring, when it is not. */
+    active_error: string | null;
+    plugins_dir: string;
+}
+export interface CurrentPluginSettings {
+    module_type: string;
+    label: string;
+    schema: CurrentModuleField[];
+    settings: CurrentModuleValues;
+    active: boolean;
+    last_error: string | null;
+}
+export const getCurrentModules = () =>
+    api.get('/current/modules').then(res => res.data as CurrentModuleList);
+export const getCurrentPluginSettings = (key: string) =>
+    api.get(`/current/modules/${encodeURIComponent(key)}/settings`).then(res => res.data as CurrentPluginSettings);
+export const updateCurrentPluginSettings = (key: string, values: CurrentModuleValues) =>
+    api.post(`/current/modules/${encodeURIComponent(key)}/settings`, values)
+        .then(res => res.data as { message: string; settings: CurrentModuleValues; warning?: string });
+
 // List serial ports detected on the DAQ host (for the RBD 9103 port picker)
 export const getSerialPorts = () =>
     api.get('/current/serial_ports').then(res => res.data);
