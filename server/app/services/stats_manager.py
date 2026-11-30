@@ -26,6 +26,7 @@ from typing import Dict, List, Optional, Any, Tuple
 from datetime import datetime
 
 from ..utils.graphite import GraphiteClient, GraphiteUnavailable
+from . import pinned_metrics
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +117,12 @@ class StatsManager:
                 if 'graphite_host' in config or 'graphite_port' in config:
                     self.graphite_client.base_url = f"http://{self.graphite_client.host}:{self.graphite_client.port}"
                 self.logger.info(f"Loaded stats config with {len(config.get('paths', []))} paths")
+                # Settings from before metrics could be pinned: decide once
+                # what the Stats page opens with and write it down, so that
+                # adding a metric later does not pin it behind the user's back.
+                if isinstance(config, dict) and 'pinned' not in config:
+                    config['pinned'] = pinned_metrics.seed(config.get('paths'))
+                    self._save_config(config)
                 return config
             except Exception as e:
                 self.logger.error(f"Error loading stats config: {e}")
@@ -127,7 +134,9 @@ class StatsManager:
             "graphite_prefix": DEFAULT_GRAPHITE_PREFIX,
             "stats_interval_ms": DEFAULT_STATS_INTERVAL_MS,
             "stats_first_interval_ms": DEFAULT_STATS_FIRST_INTERVAL_MS,
-            "paths": []
+            "paths": [],
+            # Nothing is pinned until the experiment says what matters to it.
+            "pinned": []
         }
 
         self._save_config(default_config)
@@ -215,6 +224,10 @@ class StatsManager:
             ]
 
             if len(self.stats_config['paths']) < initial_count:
+                # A pin is a reference to a monitored metric; it goes with it.
+                if isinstance(self.stats_config.get('pinned'), list):
+                    self.stats_config['pinned'] = pinned_metrics.tolerant(
+                        self.stats_config['pinned'], self.stats_config['paths'])
                 self._save_config(self.stats_config)
                 self.logger.info(f"Removed path: {path}")
                 return True
@@ -281,6 +294,25 @@ class StatsManager:
             List of enabled path configuration dictionaries
         """
         return [p for p in self.stats_config.get('paths', []) if p.get('enabled', True)]
+
+    # ---------------------------------------------------------- pinned metrics
+    def get_pinned(self) -> List[Dict[str, Any]]:
+        """The cards at the top of the Stats page: path, label, unit, decimals."""
+        return pinned_metrics.resolve(self.stats_config.get('pinned'), self.get_paths())
+
+    def set_pinned(self, raw: Any) -> List[Dict[str, Any]]:
+        """Replace the pinned list (its order is the order of the cards).
+
+        Raises pinned_metrics.PinnedMetricError, with nothing changed, for a
+        list that cannot be used, and OSError if it could not be written.
+        """
+        cleaned = pinned_metrics.clean(raw, self.get_paths())
+        previous = self.stats_config.get('pinned')
+        self.stats_config['pinned'] = cleaned
+        if not self._save_config(self.stats_config):
+            self.stats_config['pinned'] = previous
+            raise OSError('The pinned metrics could not be saved to conf/stats.json.')
+        return self.get_pinned()
 
     def get_graphite_prefix(self) -> str:
         """The experiment's metric subtree, e.g. 'ancillary.rates.12c12c'."""

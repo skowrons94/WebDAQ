@@ -21,6 +21,7 @@ import os
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 from ..utils.files import replace as replace_file
+from ..utils import platform_hints
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +111,7 @@ def _construct_daq(module: Any, out_dir: str, logger: logging.Logger, **kwargs: 
             logger.warning(
                 f"Installed caendaq does not accept '{stale}' — ignoring it and "
                 "retrying. Rebuild/reinstall the caendaq module to get this "
-                "setting (see server/native/README.md).")
+                f"setting ({platform_hints.native_module_hint()}).")
 
 
 def _webdaq_version() -> str:
@@ -364,7 +365,7 @@ class CaenAcquisition:
             self.logger.error(
                 f"caendaq module could not be imported ({self._import_error}). "
                 f"Python: {sys.executable}. Build/install it into this environment "
-                f"(see server/native/README.md) — until then, start a run fails.")
+                f"({platform_hints.native_module_hint()}) — until then, start a run fails.")
 
     # ------------------------------------------------------------------ status
     def is_available(self) -> bool:

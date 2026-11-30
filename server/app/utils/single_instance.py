@@ -39,7 +39,7 @@ import socket
 import time
 from typing import List, Optional, Tuple
 
-from . import processes
+from . import platform_hints, processes
 
 logger = logging.getLogger(__name__)
 
@@ -353,8 +353,7 @@ def ensure_sole_instance(port: int = DEFAULT_PORT,
         return (
             f"Port {port} is in use by a process that could not be identified, "
             f"so it was left alone.\n"
-            f"Check it with 'ss -tanlp | grep {port}', or use "
-            f"server/scripts/kill-server.sh to clear it by port.")
+            f"{platform_hints.unidentified_port_hint(port)}")
 
     if _taking_data(blockers, settings_file) and not force:
         return (
@@ -369,9 +368,9 @@ def ensure_sole_instance(port: int = DEFAULT_PORT,
         if not stop_process(pid):
             return (
                 f"A WebDAQ backend ({_describe(pid)}) is holding port {port} and "
-                f"would not stop, even after SIGKILL.\n"
+                f"would not stop, even after {platform_hints.forced_stop_name()}.\n"
                 f"It may be stuck in a driver call. Check it with "
-                f"'ps -p {pid}' before starting again.")
+                f"'{platform_hints.process_check_command(pid)}' before starting again.")
 
     _clear_pid_file(pid_file, blockers)
 
@@ -401,14 +400,14 @@ def refuse_if_already_running(port: int = DEFAULT_PORT,
             f"failed to take port {port}, tear down the acquisition the first "
             f"one is running.\n"
             f"Use the running server, or stop it first with "
-            f"server/scripts/kill-server.sh")
+            f"{platform_hints.stop_server_hint(pid)}")
 
     if port_in_use(port):
         return (
             f"Port {port} is already in use, so a backend (or something else) "
             f"is already listening.\n"
             f"No pid file names a live server, so this may be a leftover "
-            f"process: server/scripts/kill-server.sh will find it by port.")
+            f"process: {platform_hints.leftover_server_hint(port)}")
 
     return None
 

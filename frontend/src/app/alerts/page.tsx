@@ -53,7 +53,7 @@ function AlertsPageContent() {
       <div className="max-w-4xl mx-auto">
         <PageHeader
           title="Alerts"
-          description="Grafana's alert rules on the accelerator and DAQ metrics. The DAQ's own notifications are set up separately."
+          description="Grafana's alert rules on the monitored and DAQ metrics. The DAQ's own notifications are set up separately."
         />
         <BuiltInNotificationsCard />
         <GrafanaAlertManager />

@@ -253,7 +253,7 @@ export function NotificationSettings() {
             <div className="space-y-2">
               <Label htmlFor="zulip-stream">Stream</Label>
               <Input id="zulip-stream" value={stream}
-                     onChange={(e) => setStream(e.target.value)} placeholder="LUNA DAQ" />
+                     onChange={(e) => setStream(e.target.value)} placeholder="DAQ" />
             </div>
             <div className="space-y-2">
               <Label htmlFor="zulip-topic">Topic</Label>
@@ -527,7 +527,7 @@ function RuleCard({ rule, alerting, notReady, unmeasured, unmeasuredFor, busy,
           <div className="space-y-1.5 sm:col-span-2 lg:col-span-3">
             <Label className="text-xs">Graphite metric</Label>
             <Input value={draft.metric ?? String(params.metric ?? '')}
-                   placeholder="luna.terminal_voltage"
+                   placeholder="lab.some_reading"
                    onChange={(e) => setDraft((d) => ({ ...d, metric: e.target.value }))}
                    onBlur={(e) => {
                      const value = e.target.value.trim()

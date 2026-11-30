@@ -233,6 +233,11 @@ answering at all, so "server down" never looks like "metric with no data".
 a path from memory. The **name and unit** you give a metric are not cosmetic:
 they become the column heading in every run's `stats.csv`.
 
+The **pin** on a card keeps that metric in a row of larger cards at the top of
+the page, with as many decimals as you choose. Which metrics those are is up to
+the experiment; none are pinned to begin with (see
+[Monitoring](monitoring-and-alerts.md#2-the-stats-page)).
+
 The **Graphite server** card holds the host, the port and the **metric prefix**
 for this experiment. Give each campaign its own subtree — `ancillary.rates.12c12c`
 — and no campaign ever shares a series with another. A live run picks up a change
@@ -359,7 +364,7 @@ therefore the same for everyone. The boards are set up under Setup → **Boards*
 | Group | Section | What it holds |
 |---|---|---|
 | Hardware | **Current module** | Which source the beam current comes from — TetrAMM, RBD 9103 or a monitored Graphite value — and its settings. The measured current is pushed to the Graphite server of **Monitoring**. |
-| Services | **Monitoring (Graphite, Grafana)** | The Graphite server — host, web port (where the Stats page reads metrics), Carbon port (where the DAQ rates and the beam current are written) and the metric prefix of the experiment — and the Grafana address with a service-account token. **Detect** finds both on this PC and lunaserver. The DAQ server makes the requests, so the addresses have to be reachable from the server machine. |
+| Services | **Monitoring (Graphite, Grafana)** | The Graphite server — host, web port (where the Stats page reads metrics), Carbon port (where the DAQ rates and the beam current are written) and the metric prefix of the experiment — and the Grafana address with a service-account token. **Detect** finds both on this PC and on the hosts already named there. The DAQ server makes the requests, so the addresses have to be reachable from the server machine. |
 | Services | **Logbook (ELOG)** | The logbook URL, the shared account, default attributes, and whether WebDAQ may post at all. |
 | Alerts | **Notifications** | Telegram and Zulip credentials, and the alert rules. See [Monitoring and alerts](monitoring-and-alerts.md). |
 | Interface | **Appearance** | Theme, which dashboard views and cards are shown, and whether current acquisition is enabled at all. Browser-local. |

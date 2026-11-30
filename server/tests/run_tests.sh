@@ -16,7 +16,7 @@ cd "$SERVER_DIR" || exit 1
 
 if ! python -c "import flask" >/dev/null 2>&1; then
     echo "This interpreter has no Flask: $(command -v python || echo 'no python on PATH')" >&2
-    echo "Activate the environment first:  conda activate luna" >&2
+    echo "Activate the environment first:  conda activate ${WEBDAQ_CONDA_ENV:-${LUNA_CONDA_ENV:-luna}}" >&2
     echo "(or, without conda:  pip install -r requirements.txt)" >&2
     exit 1
 fi

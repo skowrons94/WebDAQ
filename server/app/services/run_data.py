@@ -23,6 +23,8 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..utils import platform_hints
+
 logger = logging.getLogger(__name__)
 
 DATA_DIR = "data"
@@ -557,9 +559,7 @@ class ConversionManager:
 
         binary = self.available()
         if not binary:
-            return False, (
-                f"'{RUREADER_BIN}' is not installed. Build it with ./install.sh, "
-                "or set RUREADER_BIN to its path.")
+            return False, platform_hints.rureader_missing_hint(RUREADER_BIN)
         if not run_exists(run_number):
             return False, f"Run {run_number} has no data directory."
         if not list_files(run_number)["data"]:
@@ -680,8 +680,7 @@ class ConversionManager:
                 lines.insert(0, (
                     "NOTE: the installed RUReader does not support "
                     + ", ".join(skipped)
-                    + " — converted without it. Rebuild it with ./install.sh to "
-                      "get the version pinned by this repository."))
+                    + " — converted without it. " + platform_hints.rureader_rebuild_hint()))
             ok = proc.returncode == 0 and os.path.isfile(output)
             with self._lock:
                 self._jobs[run_number] = {

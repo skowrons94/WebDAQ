@@ -204,7 +204,7 @@ export function MonitoringSettings() {
             <div className="min-w-0 flex-1 basis-64">
               <CardTitle>Find the servers</CardTitle>
               <CardDescription>
-                Looks for Graphite and Grafana on this PC, on lunaserver and on the hosts already
+                Looks for Graphite and Grafana on this PC and on the hosts already
                 named here. Takes a few seconds; nothing changes until you press Save.
               </CardDescription>
             </div>
@@ -305,7 +305,7 @@ export function MonitoringSettings() {
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-2 sm:col-span-3 md:col-span-1">
               <Label htmlFor="graphite-host">Host</Label>
-              <Input id="graphite-host" value={host} onChange={(e) => setHost(e.target.value)} placeholder="lunaserver" />
+              <Input id="graphite-host" value={host} onChange={(e) => setHost(e.target.value)} placeholder="graphite.example.org" />
             </div>
             <div className="space-y-2">
               <Label htmlFor="graphite-port">Web port</Label>
@@ -349,7 +349,7 @@ export function MonitoringSettings() {
         <CardContent className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="grafana-url">Grafana URL</Label>
-            <Input id="grafana-url" value={grafanaUrl} onChange={(e) => setGrafanaUrl(e.target.value)} placeholder="http://lunaserver:3000" />
+            <Input id="grafana-url" value={grafanaUrl} onChange={(e) => setGrafanaUrl(e.target.value)} placeholder="http://grafana.example.org:3000" />
             <p className="text-xs text-muted-foreground">Grafana itself (usually port 3000, or 3001 on this PC) — not Graphite.</p>
           </div>
           <div className="space-y-2">

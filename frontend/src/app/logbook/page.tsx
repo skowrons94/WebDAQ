@@ -20,7 +20,7 @@ function LogbookPageContent() {
                     description="Every run with its name, charge and notes. Open a run number for its full entry."
                 />
                 {/* Two logbooks live here: the run metadata WebDAQ records itself,
-                    and the collaboration's ELOG. */}
+                    and the group's ELOG. */}
                 <Tabs defaultValue="runs" className="space-y-4">
                     <TabsList>
                         <TabsTrigger value="runs">Runs</TabsTrigger>

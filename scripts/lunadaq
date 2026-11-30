@@ -31,13 +31,20 @@
 
 set -uo pipefail
 
-FRONTEND_PORT="${LUNADAQ_FRONTEND_PORT:-3000}"
-BACKEND_PORT="${LUNADAQ_BACKEND_PORT:-5001}"
-KILL_TIMEOUT="${LUNADAQ_KILL_TIMEOUT:-10}"   # seconds to wait for a clean exit
+# Each setting is read under its WEBDAQ_ name first; the LUNADAQ_ one is the
+# older name and keeps working.
+FRONTEND_PORT="${WEBDAQ_FRONTEND_PORT:-${LUNADAQ_FRONTEND_PORT:-3000}}"
+BACKEND_PORT="${WEBDAQ_BACKEND_PORT:-${LUNADAQ_BACKEND_PORT:-5001}}"
+KILL_TIMEOUT="${WEBDAQ_KILL_TIMEOUT:-${LUNADAQ_KILL_TIMEOUT:-10}}"   # seconds to wait for a clean exit
 
-LOG_DIR="${LUNADAQ_LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/lunadaq}"
+LOG_DIR="${WEBDAQ_LOG_DIR:-${LUNADAQ_LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/lunadaq}}"
 FRONTEND_LOG="$LOG_DIR/frontend.log"
-START_TIMEOUT="${LUNADAQ_START_TIMEOUT:-60}"   # seconds to wait for the frontend to listen
+START_TIMEOUT="${WEBDAQ_START_TIMEOUT:-${LUNADAQ_START_TIMEOUT:-60}}"   # seconds to wait for the frontend to listen
+
+# The conda environment install.sh built into. One variable for all of WebDAQ
+# (install.sh and the pages' launcher read it too); 'luna' is the default
+# because that is what existing installations have.
+CONDA_ENV_NAME="${WEBDAQ_CONDA_ENV:-${LUNA_CONDA_ENV:-luna}}"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
@@ -140,9 +147,9 @@ require_dir() {
     [ -d "$1" ] || { err "Not found: $1 (is this script still inside the WebDAQ checkout?)"; exit 1; }
 }
 
-# node and python both come from the luna environment.
+# node and python both come from the conda environment ($CONDA_ENV_NAME).
 activate_env() {
-    [ "${CONDA_DEFAULT_ENV:-}" = "luna" ] && return 0
+    [ "${CONDA_DEFAULT_ENV:-}" = "$CONDA_ENV_NAME" ] && return 0
     command -v conda >/dev/null 2>&1 || return 0
 
     local base prefix
@@ -152,8 +159,8 @@ activate_env() {
     case "$base" in */envs/*) base="${base%/envs/*}" ;; esac
     [ -n "$base" ] && [ -f "$base/etc/profile.d/conda.sh" ] || return 0
 
-    # Ask conda where luna actually is instead of assuming envs_dirs.
-    prefix="$(conda env list 2>/dev/null | awk '$1 == "luna" { print $NF }' | head -1)"
+    # Ask conda where the environment actually is instead of assuming envs_dirs.
+    prefix="$(conda env list 2>/dev/null | awk -v name="$CONDA_ENV_NAME" '$1 == name { print $NF }' | head -1)"
 
     # conda's shell functions read unset variables, so nounset has to stand down
     # while they run — with it on, activation fails and the app starts against
@@ -164,10 +171,10 @@ activate_env() {
     if [ -n "$prefix" ]; then
         conda activate "$prefix" 2>/dev/null
     else
-        conda activate luna 2>/dev/null
+        conda activate "$CONDA_ENV_NAME" 2>/dev/null
     fi
-    if [ "${CONDA_DEFAULT_ENV:-}" != "luna" ] && [ "${CONDA_PREFIX:-}" != "$prefix" ]; then
-        warn "Could not activate the 'luna' environment — using the current one"
+    if [ "${CONDA_DEFAULT_ENV:-}" != "$CONDA_ENV_NAME" ] && [ "${CONDA_PREFIX:-}" != "$prefix" ]; then
+        warn "Could not activate the '$CONDA_ENV_NAME' environment — using the current one"
     fi
     set -u
 }
@@ -349,13 +356,13 @@ cmd_backend() {
     }
     activate_env
 
-    # The backend must run in the luna environment: caendaq (and the CAEN
+    # The backend must run in the conda environment: caendaq (and the CAEN
     # libraries behind it) live there. Started against another interpreter it
     # comes up looking healthy and then fails at the first run, with an error
     # about acquisition rather than about the environment — so refuse instead.
     if ! python -c "import caendaq" >/dev/null 2>&1; then
         err "This interpreter has no 'caendaq' module: $(command -v python || echo 'no python on PATH')"
-        err "The backend needs the luna environment. Run 'conda activate luna' first,"
+        err "The backend needs the $CONDA_ENV_NAME environment. Run 'conda activate $CONDA_ENV_NAME' first,"
         err "or start the server from the web interface, which does it for you."
         exit 1
     fi

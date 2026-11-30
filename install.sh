@@ -18,9 +18,10 @@
 #   1. System build tools (git, cmake, make, g++, curl)
 #   2. Check out the git submodules (CaenDAQ, RUReader, SisDAQ)
 #   3. Install Miniforge (conda)            — skipped if conda is already present
-#   4. Create the `luna` conda environment  — skipped if it already exists
+#   4. Create the conda environment (`luna` unless WEBDAQ_CONDA_ENV names
+#      another)                             — updated if it already exists
 #   5. Build RUReader (offline .caendat → ROOT converter) and the caendaq
-#      Python module, and install sis3316daq (into the luna environment)
+#      Python module, and install sis3316daq (into that environment)
 #   6. Configure frontend/.env and build the frontend
 #   7. Add a `LunaDAQ` alias to ~/.bashrc that launches the frontend
 #
@@ -29,8 +30,14 @@
 #
 # Optional environment overrides:
 #   NEXT_PUBLIC_API_URL   pre-set the API URL (skips the prompt)
-#   LUNA_SRC_DIR          fallback checkout dir, used only when the submodules
+#   WEBDAQ_CONDA_ENV      name of the conda environment to build into
+#                         (default: luna). scripts/lunadaq and the pages'
+#                         launcher read the same variable, so set it where
+#                         they start too (e.g. in ~/.bashrc).
+#   WEBDAQ_SRC_DIR        fallback checkout dir, used only when the submodules
 #                         are unavailable (default: WebDAQ's parent)
+#
+# The older names LUNA_CONDA_ENV and LUNA_SRC_DIR are still read.
 #
 set -eo pipefail
 
@@ -42,7 +49,10 @@ NATIVE_DIR="$REPO_ROOT/server/native"
 CAENDAQ_DIR="$NATIVE_DIR/caendaq"
 RUREADER_DIR="$NATIVE_DIR/rureader"
 SISDAQ_DIR="$NATIVE_DIR/sis3316daq"
-SRC_DIR="${LUNA_SRC_DIR:-$(dirname "$REPO_ROOT")}"
+SRC_DIR="${WEBDAQ_SRC_DIR:-${LUNA_SRC_DIR:-$(dirname "$REPO_ROOT")}}"
+# The one place the environment's name is decided. 'luna' stays the default:
+# existing installations are built into it.
+ENV_NAME="${WEBDAQ_CONDA_ENV:-${LUNA_CONDA_ENV:-luna}}"
 GITHUB_USER="skowrons94"
 MINIFORGE_DIR="$HOME/miniforge3"
 
@@ -156,24 +166,25 @@ ensure_conda() {
     ok "conda ready ($conda_base)"
 }
 
-# ── 3. luna environment ────────────────────────────────────────────────────────
+# ── 3. conda environment ────────────────────────────────────────────────────────
 ensure_luna_env() {
-    step "Creating the 'luna' conda environment"
-    if conda env list | grep -qE '(^|/)luna[[:space:]]*$|/luna$'; then
+    step "Creating the '$ENV_NAME' conda environment"
+    # -n on the commands below overrides the name written in environment.yml.
+    if conda env list | awk -v name="$ENV_NAME" '$1 == name { found = 1 } END { exit !found }'; then
         # An existing environment used to be left alone, so a dependency added
         # to environment.yml after the first install never arrived — the
         # failure then surfaced much later as a missing module. Update it.
-        info "Environment 'luna' exists — updating it from environment.yml…"
-        conda env update -f "$REPO_ROOT/environment.yml" --prune \
+        info "Environment '$ENV_NAME' exists — updating it from environment.yml…"
+        conda env update -n "$ENV_NAME" -f "$REPO_ROOT/environment.yml" --prune \
             || warn "Update failed; the environment is unchanged. Fix the error above and re-run."
-        ok "Environment 'luna' up to date"
+        ok "Environment '$ENV_NAME' up to date"
     else
         info "Building environment from environment.yml (this can take several minutes)…"
-        conda env create -f "$REPO_ROOT/environment.yml"
-        ok "Environment 'luna' created"
+        conda env create -n "$ENV_NAME" -f "$REPO_ROOT/environment.yml"
+        ok "Environment '$ENV_NAME' created"
     fi
-    conda activate luna
-    ok "Activated 'luna'"
+    conda activate "$ENV_NAME"
+    ok "Activated '$ENV_NAME'"
 
     verify_env_packages
 }
@@ -194,12 +205,12 @@ verify_env_packages() {
         return
     fi
 
-    warn "These modules do not import in 'luna': ${missing[*]}"
+    warn "These modules do not import in '$ENV_NAME': ${missing[*]}"
     for module in "${missing[@]}"; do
         case "$module" in
             elog)
                 warn "  elog — the ELOG logbook will not work. It is NOT on PyPI:"
-                warn "         conda install -n luna -c paulscherrerinstitute elog"
+                warn "         conda install -n $ENV_NAME -c paulscherrerinstitute elog"
                 ;;
             *)
                 warn "  $module — try: conda env update -f environment.yml"

@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { EmptyState, ErrorState } from '@/components/ui/empty-state'
 import { useCallback, useEffect, useState } from 'react'
 import { AuthGate } from '@/components/auth-gate'
-import { Eye, EyeOff, Gauge, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Eye, EyeOff, Gauge, Pencil, Pin, PinOff, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { PageHeader } from '@/components/page-header'
@@ -26,7 +26,13 @@ import {
   getStatsMetricSeries,
   getStatsGraphiteConfig,
   getStatsConnection,
+  getPinnedMetrics,
+  setPinnedMetrics,
 } from '@/lib/api'
+import {
+  formatPinnedValue, formatReadingAuto as formatValue, isPinned, MAX_DECIMALS, pinRequests,
+  togglePin, withDecimals, type PinnedMetric, type PinRequest,
+} from '@/lib/pinned-metrics'
 import { Label } from '@/components/ui/label'
 import { useToast } from '@/components/ui/use-toast'
 import { MetricBrowser } from '@/components/stats/metric-browser'
@@ -40,15 +46,6 @@ const VALUE_REFRESH_MS = 5000
 const HISTORY_REFRESH_MS = 60000
 const CONNECTION_REFRESH_MS = 15000
 
-/** A reading is easier to compare across metrics when its magnitude decides the format. */
-function formatValue(value: number): string {
-  if (value === 0) return '0'
-  const magnitude = Math.abs(value)
-  if (magnitude >= 1e6 || magnitude < 1e-3) return value.toExponential(3)
-  if (magnitude >= 100) return value.toFixed(1)
-  return value.toFixed(3)
-}
-
 function StatsPageContent() {
   const { toast } = useToast()
   const { paths, currentValues, setCurrentValue, setPaths } = useStatsStore()
@@ -60,6 +57,9 @@ function StatsPageContent() {
   // null while the first check is in flight, so the light can say "checking"
   // instead of claiming the server is down.
   const [connection, setConnection] = useState<{ reachable: boolean; error: string } | null>(null)
+  // The metrics this experiment keeps at the top of the page. They are chosen
+  // among the ones below, so their names and units are typed once.
+  const [pinned, setPinned] = useState<PinnedMetric[]>([])
   // The metric being named: a new one picked in the browser, or an existing one
   // being renamed. Both use the same dialog.
   const [details, setDetails] = useState<
@@ -102,6 +102,14 @@ function StatsPageContent() {
   const reloadPaths = useCallback(async () => {
     const data = await getStatsPaths()
     setPaths(data || [])
+    // Read together with the metrics: a pinned card's name and unit are its
+    // metric's, and removing a metric removes its pin. A server from before
+    // pinning has no such list; the page is then simply without the row.
+    try {
+      setPinned((await getPinnedMetrics()) || [])
+    } catch {
+      setPinned([])
+    }
     return data || []
   }, [setPaths])
 
@@ -216,6 +224,26 @@ function StatsPageContent() {
     }
   }
 
+  const savePinned = async (next: PinRequest[]) => {
+    try {
+      setPinned((await setPinnedMetrics(next)) || [])
+      setLocalError(null)
+    } catch (err: any) {
+      // The server's own sentence where it gave one (a metric removed meanwhile).
+      setLocalError(err?.response?.data?.error
+        || (err instanceof Error ? err.message : 'Failed to save the pinned metrics'))
+    }
+  }
+
+  const handleTogglePin = (path: string) => {
+    const next = togglePin(pinRequests(pinned), path)
+    if (typeof next === 'string') {
+      toast({ title: 'Not pinned', description: next, variant: 'destructive' })
+      return
+    }
+    void savePinned(next)
+  }
+
   const handleRefreshValues = async () => {
     try {
       setIsLoading(true)
@@ -325,7 +353,81 @@ function StatsPageContent() {
             Use Add metric above to browse what Graphite is collecting and pick
             the ones to watch.
           </EmptyState>
-        ) : (
+        ) : (<>
+          {/* Pinned — what this experiment wants to see first. Which metrics
+              those are is its own choice; none are built in. */}
+          {pinned.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Nothing is pinned. Use the <Pin className="inline h-3.5 w-3.5 align-text-bottom" aria-label="pin" /> on
+              a metric below to keep it in a larger card at the top of this page.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {pinned.map((pin) => {
+                const reading = currentValues[pin.path]
+                const value = pin.enabled && reading?.value !== undefined ? reading.value : null
+                return (
+                  <Card key={pin.path} className={pin.enabled ? 'min-w-0' : 'min-w-0 opacity-60'}>
+                    <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0 pb-2">
+                      <div className="min-w-0">
+                        <CardTitle className="truncate text-base font-semibold" title={pin.label}>
+                          {pin.label}
+                        </CardTitle>
+                        <p className="truncate text-xs text-muted-foreground" title={pin.path}>
+                          {pin.path}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <select
+                          aria-label={`Decimals shown for ${pin.label}`}
+                          title="Decimals shown"
+                          className="h-7 rounded-md border border-input bg-background px-1 text-xs text-muted-foreground"
+                          value={pin.decimals === null ? 'auto' : String(pin.decimals)}
+                          onChange={(e) => void savePinned(withDecimals(pinRequests(pinned), pin.path, e.target.value))}
+                        >
+                          <option value="auto">auto</option>
+                          {Array.from({ length: MAX_DECIMALS + 1 }, (_, n) => (
+                            <option key={n} value={String(n)}>{n === 0 ? 'no decimals' : `${n} decimal${n === 1 ? '' : 's'}`}</option>
+                          ))}
+                        </select>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 w-7 p-0"
+                          onClick={() => handleTogglePin(pin.path)}
+                          title="Unpin"
+                          aria-label={`Unpin ${pin.label}`}
+                        >
+                          <PinOff className="h-3.5 w-3.5 text-muted-foreground" />
+                        </Button>
+                      </div>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-4xl font-bold tabular-nums">
+                          {pin.enabled ? formatPinnedValue(value === null ? null : Number(value), pin.decimals) : 'Off'}
+                        </span>
+                        {pin.unit && <span className="text-base text-muted-foreground">{pin.unit}</span>}
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {!pin.enabled
+                          ? 'This metric is switched off below'
+                          : reading?.timestamp
+                            ? new Date(reading.timestamp as string).toLocaleTimeString()
+                            : 'No data in the last readings'}
+                      </p>
+                      {pin.enabled && (
+                        <div className="mt-2 border-t pt-2">
+                          <Sparkline values={history[pin.path] ?? []} height={56} />
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                )
+              })}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {paths.map((path) => {
               const reading = currentValues[path.path]
@@ -343,6 +445,17 @@ function StatsPageContent() {
                       </p>
                     </div>
                     <div className="flex shrink-0">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 w-7 p-0"
+                        onClick={() => handleTogglePin(path.path)}
+                        disabled={isLoading}
+                        title={isPinned(pinned, path.path) ? 'Unpin from the top of the page' : 'Pin to the top of the page'}
+                        aria-pressed={isPinned(pinned, path.path)}
+                      >
+                        <Pin className={`h-3.5 w-3.5 ${isPinned(pinned, path.path) ? 'text-primary' : 'text-muted-foreground'}`} />
+                      </Button>
                       <Button
                         variant="ghost"
                         size="sm"
@@ -406,7 +519,7 @@ function StatsPageContent() {
               )
             })}
           </div>
-        )}
+        </>)}
 
         {/* The server itself is set up in Settings → Monitoring. */}
         <p className="text-xs text-muted-foreground">

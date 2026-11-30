@@ -114,7 +114,7 @@ export function ElogSettings() {
     <Card>
       <CardContent className="space-y-6 pt-6">
         <p className="text-sm text-muted-foreground">
-          Connect the DAQ to the collaboration&apos;s PSI ELOG logbook. One shared account is used for
+          Connect the DAQ to your group&apos;s ELOG logbook (the PSI ELOG server). One shared account is used for
           the connection; each entry is signed with the DAQ user who writes it.
         </p>
         {settings && !settings.available && (
@@ -131,7 +131,7 @@ export function ElogSettings() {
             id="elog-url"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://elog.example.org/elogs/LUNA/"
+            placeholder="https://elog.example.org/elogs/Experiment/"
           />
           <p className="text-xs text-muted-foreground">
             The full address of the logbook, as it appears in the browser.

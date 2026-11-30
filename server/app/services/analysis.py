@@ -218,7 +218,9 @@ def root_module():
         import uproot
         return uproot
     except ImportError as exc:
-        raise AnalysisError('ROOT analysis requires uproot. Update the luna environment from environment.yml.') from exc
+        from ..utils import platform_hints
+        raise AnalysisError('ROOT analysis requires uproot. Install it into the environment the server runs in '
+                            f"({platform_hints.setup_command()}).") from exc
 
 
 def root_paths(run, filename=''):

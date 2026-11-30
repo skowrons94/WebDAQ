@@ -36,7 +36,7 @@ warn() { echo -e "  ${YELLOW}!${RESET} $*"; }
 die()  { echo -e "${RED}✗ $*${RESET}" >&2; exit 1; }
 
 [ -d "$MIGRATIONS_DIR/versions" ] || die "Migrations directory not found: $MIGRATIONS_DIR/versions"
-command -v python  >/dev/null 2>&1 || die "python is required (activate the 'luna' conda env first)"
+command -v python  >/dev/null 2>&1 || die "python is required (activate the '${WEBDAQ_CONDA_ENV:-${LUNA_CONDA_ENV:-luna}}' conda env first)"
 
 # ── Find the latest migration head ───────────────────────────────────────────
 # The head is the revision that no other migration points back to via

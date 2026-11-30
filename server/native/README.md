@@ -24,7 +24,7 @@ git submodule update --init --recursive
 
 `./install.sh` does this for you (step 1) and then builds both. If the
 submodules are unavailable (e.g. a downloaded tarball), the installer falls
-back to standalone checkouts next to WebDAQ — set `LUNA_SRC_DIR` to choose
+back to standalone checkouts next to WebDAQ — set `WEBDAQ_SRC_DIR` to choose
 where.
 
 ## Updating a pinned version
