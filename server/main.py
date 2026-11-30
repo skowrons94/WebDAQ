@@ -625,7 +625,7 @@ if __name__ == '__main__':
     # the Task Scheduler shows the token written here (`standalone.py stop`).
     # On Windows that is their only way to stop it that closes a run.
     from app.utils import control_token as _control_token
-    _control_token.start(int(os.environ.get('WEBDAQ_PORT') or 5001))
+    _control_token.start(int(os.environ.get('WEBDAQ_PORT') or 5001), os.environ.get('WEBDAQ_HOST'))
 
     if not _simulated:
         _write_pid_file()

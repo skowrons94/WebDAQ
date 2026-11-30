@@ -439,8 +439,9 @@ the server starts in `X` and says so in its log. A run database set with
   a proxy, and only with that token — so the command works for the account
   that runs the server and for an administrator, and for nobody else. Whoever
   can read the file could already end the process; the token only makes the
-  stop a clean one. A server that listens on one outside address only
-  (`--host 192.168.1.5`) cannot be reached this way: stop it from the page.
+  stop a clean one. A server that listens on one address only
+  (`--host 192.168.1.5`) writes that address next to the token
+  (`control-<port>.address`), and the command asks it there.
   `lunadaq stop` uses this command first and falls back to signals.
 - **From outside the laboratory network**, put a web server that speaks HTTPS
   in front of it and let the DAQ server listen on this computer only;

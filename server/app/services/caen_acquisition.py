@@ -31,7 +31,6 @@ _CONN_TYPE = {"USB": 0, "Optical": 1, "A4818": 5}
 
 _STATS_FILE = "conf/stats.json"
 _DEFAULT_CARBON_PORT = 2003   # Graphite/Carbon plaintext ingestion port
-_DEFAULT_GRAPHITE_PREFIX = "ancillary.rates"
 
 
 def _graphite_from_stats() -> Tuple[str, int, str]:
@@ -42,7 +41,7 @@ def _graphite_from_stats() -> Tuple[str, int, str]:
     HTTP render port; Carbon uses 'carbon_port' (default 2003).
 
     'graphite_prefix' is the root of the metric tree and belongs to the
-    EXPERIMENT, not to a board: set it to e.g. 'ancillary.rates.12c12c' and that
+    EXPERIMENT, not to a board: set it to e.g. 'daq.rates.12c12c' and that
     campaign owns the subtree, with boards below it as bo_<VME board id>. Each
     experiment gets its own, so two campaigns never write into one series.
     """
@@ -54,10 +53,9 @@ def _graphite_from_stats() -> Tuple[str, int, str]:
     try:
         cfg = metrics.read_config(_STATS_FILE)
         host, port = metrics.push_target(cfg)
-        prefix = str(cfg.get("graphite_prefix", "") or "") or _DEFAULT_GRAPHITE_PREFIX
-        return host, port, prefix
+        return host, port, metrics.rate_prefix(cfg)
     except Exception:
-        return "", _DEFAULT_CARBON_PORT, _DEFAULT_GRAPHITE_PREFIX
+        return "", _DEFAULT_CARBON_PORT, metrics.DEFAULT_RATE_PREFIX
 
 
 def _sampling_from_stats() -> Tuple[int, int]:

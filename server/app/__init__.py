@@ -95,6 +95,19 @@ def create_app(config_class=Config):
     for name in site_settings.apply_template():
         app.logger.info(f'conf/{name} taken from the experiment template')
 
+    # An experiment without a list of run parameters: one from before the
+    # list keeps the two voltages every run then had, a new one starts with
+    # none (services/run_fields.py). After the template, which may bring a list.
+    from app.services import run_fields as _run_fields
+    try:
+        with app.app_context():
+            from app.models.run_metadata import RunMetadata as _RunMetadata
+            _has_runs = db.session.query(_RunMetadata.id).first() is not None
+    except Exception:
+        _has_runs = None             # no run table yet, or unreadable: decide later
+    if _run_fields.ensure_file(_has_runs) == 'legacy':
+        app.logger.info('conf/run_fields.json written: this experiment keeps the terminal and probe voltage')
+
     from app.routes import site as site_routes
     app.register_blueprint(site_routes.bp)
     # Whether a newer release exists (administrators; services/updates.py).

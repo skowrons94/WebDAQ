@@ -109,10 +109,9 @@ describe('where a dashboard card reads its series', () => {
     expect(seriesRoute('metric/lab.vacuum.pressure')).toBe('/stats/metric/lab.vacuum.pressure')
   })
 
-  it('keeps the old fixed names working for cards that were set up with them', () => {
-    expect(seriesRoute('terminal_voltage')).toBe('/stats/terminal_voltage')
-    expect(seriesRoute('column_current')).toBe('/stats/column_current')
-    expect(seriesRoute('extraction_voltage')).toBe('/stats/extraction_voltage')
-    expect(seriesRoute('/board_rates/')).toBe('/stats/board_rates')
+  it('reads a card set up under an old fixed name through the generic route too', () => {
+    expect(seriesRoute('terminal_voltage')).toBe('/stats/metric/accelerator.terminal_voltage')
+    expect(seriesRoute('column_current')).toBe('/stats/metric/accelerator.upcharge_current')
+    expect(seriesRoute('/extraction_voltage/')).toBe('/stats/metric/accelerator.extraction_voltage')
   })
 })

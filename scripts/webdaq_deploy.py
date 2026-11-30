@@ -78,6 +78,34 @@ def read_token(port: int):
     return None, 'missing'
 
 
+def address_path(port: int) -> str:
+    return os.path.join(instance_dir(), f'control-{int(port)}.address')
+
+
+def server_host(port: int) -> str:
+    """
+    Where the server on this port is reached from this computer: 127.0.0.1,
+    unless it wrote down that it listens on one address only (--host), which
+    is then the only place it answers.
+    """
+    try:
+        with open(address_path(port), 'r', encoding='utf-8', errors='replace') as f:
+            host = f.read().strip()
+    except OSError:
+        return '127.0.0.1'
+    # Only what a host can look like: this goes into a URL.
+    if not host or len(host) > 255 or not re.fullmatch(r'[A-Za-z0-9.:_\-\[\]]+', host):
+        return '127.0.0.1'
+    return host
+
+
+def _url(port: int, path: str) -> str:
+    host = server_host(port)
+    if ':' in host and not host.startswith('['):
+        host = f'[{host}]'           # an IPv6 address
+    return f'http://{host}:{int(port)}{path}'
+
+
 def _open(request, timeout):
     # Never through a proxy: http_proxy in the environment would send a
     # request meant for this computer — and the token — somewhere else.
@@ -88,7 +116,7 @@ def _open(request, timeout):
 def port_open(port: int, timeout: float = 1.0) -> bool:
     """Whether anything accepts connections on this computer's port."""
     try:
-        with socket.create_connection(('127.0.0.1', int(port)), timeout=timeout):
+        with socket.create_connection((server_host(port).strip('[]'), int(port)), timeout=timeout):
             return True
     except OSError:
         return False
@@ -97,7 +125,7 @@ def port_open(port: int, timeout: float = 1.0) -> bool:
 def answers(port: int, timeout: float = 3.0) -> bool:
     """Whether a WebDAQ server answers on this port."""
     try:
-        with _open(urllib.request.Request(f'http://127.0.0.1:{int(port)}/api/server-control'), timeout) as r:
+        with _open(urllib.request.Request(_url(port, '/api/server-control')), timeout) as r:
             body = json.loads(r.read(65536).decode('utf-8', 'replace'))
         return isinstance(body, dict) and body.get('running') is True
     except (OSError, ValueError):
@@ -137,7 +165,7 @@ def clean_stop(port: int, timeout: float = 60.0):
             f'checkout, or another WEBDAQ_HOME), or it was started by a version without this command. '
             f'Stop it with Ctrl+C in its window or with "Stop server" on the page.')
     request = urllib.request.Request(
-        f'http://127.0.0.1:{int(port)}/api/server-control', method='POST',
+        _url(port, '/api/server-control'), method='POST',
         data=json.dumps({'action': 'stop'}).encode(),
         headers={'Content-Type': 'application/json', CONTROL_HEADER: token})
     try:
@@ -151,8 +179,8 @@ def clean_stop(port: int, timeout: float = 60.0):
         if e.code == 401:
             return 'refused', (
                 f'The server on port {port} did not accept the control token of this installation '
-                f'({token_path(port)}): it belongs to another installation, it is behind a proxy '
-                f'(WEBDAQ_BEHIND_PROXY), or it does not listen on this computer\'s own address.')
+                f'({token_path(port)}): it belongs to another installation, or it is behind a proxy '
+                f'(WEBDAQ_BEHIND_PROXY).')
         return 'refused', f'The server on port {port} refused to stop (HTTP {e.code}). {said}'.strip()
     except OSError as e:
         if not port_open(port):

@@ -994,17 +994,6 @@ export const getRunStatus = () =>
 export const getStartTime = () => 
     api.get('/experiment/get_start_time').then(res => res.data);
 
-    // Graphite-related functions
-export const getBoardRates = (boardId: string, boardName: string, channel: string, from: string = '-10s', until: string = 'now') =>
-    api.get('/stats/board_rates', { params: { board_id: boardId, board_name: boardName, channel, from, until } }).then(res => res.data);
-export const getBoardRatesP = (boardId: string, boardName: string, channel: string, from: string = '-10s', until: string = 'now') =>
-    api.get('/stats/board_rates_pu', { params: { board_id: boardId, board_name: boardName, channel, from, until } }).then(res => res.data);
-export const getBoardRatesL = (boardId: string, boardName: string, channel: string, from: string = '-10s', until: string = 'now') =>
-    api.get('/stats/board_rates_lost', { params: { board_id: boardId, board_name: boardName, channel, from, until } }).then(res => res.data);
-export const getBoardRatesS = (boardId: string, boardName: string, channel: string, from: string = '-10s', until: string = 'now') =>
-    api.get('/stats/board_rates_satu', { params: { board_id: boardId, board_name: boardName, channel, from, until } }).then(res => res.data);
-export const getBoardRatesD = (boardId: string, boardName: string, channel: string, from: string = '-10s', until: string = 'now') =>
-    api.get('/stats/board_rates_dt', { params: { board_id: boardId, board_name: boardName, channel, from, until } }).then(res => res.data);
 
 export const getRebinFactor = () =>
     api.get(`/histograms/rebin`).then(res => res.data);
@@ -1082,10 +1071,6 @@ export const resetDeviceCurrent = () =>
     api.post('/current/reset');
 export const getDataCurrent = () =>
     api.get('/current/data').then(res => res.data);
-export const getDataCollimator1 = () =>
-    api.get('/current/collimator/1').then(res => res.data);
-export const getDataCollimator2 = () =>
-    api.get('/current/collimator/2').then(res => res.data);
 export const getArrayDataCurrent = () =>
     api.get('/current/data_array').then(res => res.data);
 export interface LiveCurrentHistory {
@@ -1309,7 +1294,7 @@ export const getA4818Pids = () =>
 
 // The series of one metric, for a dashboard card. `entityName` is a metric
 // path ("lab.vacuum.pressure"), read through the generic route; the fixed
-// names of older set-ups ("terminal_voltage") keep their own (seriesRoute).
+// names of older cards ("terminal_voltage") are read as the path they stood for (seriesRoute).
 export const getMetricData = (entityName: string, from: string = '-10s', until: string = 'now') =>
     api.get(seriesRoute(entityName), { params: { from, until } }).then(res => res.data);
 
@@ -1495,18 +1480,6 @@ export const saveMetricSettings = (settings: Partial<Omit<MetricSettings, 'reten
     api.post('/stats/graphite_config', settings).then(res => res.data as {
         graphite_prefix: string; metric_backend: MetricBackend; listener: MetricListenerStatus;
     });
-
-// graphite_prefix is the root of the metric tree caendaq publishes rates under
-// and names the EXPERIMENT, not a board ('ancillary.rates.12c12c'). It is sent
-// with the server so one Save covers both, and the server normalises it — use
-// the graphite_prefix in the response rather than what was typed.
-export const setStatsGraphiteConfig = (
-    graphite_host: string, graphite_port: number, graphite_prefix?: string, carbon_port?: number) =>
-    api.post('/stats/graphite_config',
-             { graphite_host, graphite_port,
-               ...(graphite_prefix !== undefined ? { graphite_prefix } : {}),
-               ...(carbon_port !== undefined ? { carbon_port } : {}) })
-       .then(res => res.data);
 
 // Rate sampling cadence. One caendaq tick samples the counters, differences
 // them and pushes to Graphite, so stats_interval_ms is simultaneously the
@@ -2055,6 +2028,8 @@ export interface AnalysisContext {
     /** Why ROOT files cannot be read (uproot not installed), or null. */
     uproot_missing: string | null
     run_active: boolean
+    /** The experiment's number run parameters, for nodes and filters that read one. */
+    run_parameters?: { key: string; label: string; unit?: string }[]
 }
 export type AnalysisPlot = {
     node: string; title: string; kind: 'histogram'; edges: number[]

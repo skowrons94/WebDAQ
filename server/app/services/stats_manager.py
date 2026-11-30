@@ -36,10 +36,13 @@ logger = logging.getLogger(__name__)
 STATS_READ_TIMEOUT_S = 5
 
 # Root of the metric tree caendaq publishes rates under. It names the
-# EXPERIMENT, not a board — set it to 'ancillary.rates.12c12c' and that campaign
+# EXPERIMENT, not a board — set it to 'daq.rates.12c12c' and that campaign
 # owns the subtree, with boards below it as bo_<VME board id>. Kept here (and in
 # conf/stats.json) so switching experiment is a settings change, not a rebuild.
-DEFAULT_GRAPHITE_PREFIX = "ancillary.rates"
+# Experiments from before this default keep the prefix they have been
+# publishing under: see metrics.rate_prefix.
+DEFAULT_GRAPHITE_PREFIX = metrics.DEFAULT_RATE_PREFIX
+LEGACY_GRAPHITE_PREFIX = metrics.LEGACY_RATE_PREFIX
 
 # Rate sampling cadence, in milliseconds. One caendaq tick samples the counters,
 # differences them and pushes to Graphite, so this single number is the refresh
@@ -130,6 +133,13 @@ class StatsManager:
                 # the template made from it) and not a rule about old files.
                 if isinstance(config, dict) and config.get('metric_backend') not in metrics.BACKENDS:
                     config['metric_backend'] = metrics.backend_kind(config)
+                    changed = True
+                # And from before the rate prefix could be chosen (or with it
+                # emptied by hand): the series have been written under the old
+                # fixed prefix, and stay there. Written down so that the
+                # settings page shows what is really used.
+                if isinstance(config, dict) and not str(config.get('graphite_prefix') or '').strip():
+                    config['graphite_prefix'] = LEGACY_GRAPHITE_PREFIX
                     changed = True
                 if changed:
                     self._save_config(config)
@@ -342,8 +352,8 @@ class StatsManager:
         return self.get_pinned()
 
     def get_graphite_prefix(self) -> str:
-        """The experiment's metric subtree, e.g. 'ancillary.rates.12c12c'."""
-        return str(self.stats_config.get('graphite_prefix') or '') or DEFAULT_GRAPHITE_PREFIX
+        """The experiment's metric subtree, e.g. 'daq.rates.12c12c'."""
+        return metrics.rate_prefix(self.stats_config)
 
     def set_graphite_prefix(self, prefix: str) -> str:
         """Set the experiment's metric subtree and persist it.
@@ -551,7 +561,7 @@ class StatsManager:
                 # can always be traced back to its source.
                 start_iso = datetime.fromtimestamp(self.run_start_time).isoformat(timespec='seconds')
                 header_lines = [
-                    "# LUNA DAQ statistics",
+                    "# WebDAQ run statistics",
                     f"# Run number: {run_number}",
                     f"# Start time: {start_iso}",
                     "# Format: CSV. The first column is the elapsed acquisition time in seconds;",

@@ -64,6 +64,14 @@ BUILTIN_HOST = '@builtin'
 DEFAULT_GRAPHITE_PORT = 80
 DEFAULT_CARBON_PORT = 2003
 
+# Root of the metric tree the acquisition publishes its rates under. A new
+# experiment gets a name that says what is below it. The one before it was
+# the name of a branch in one laboratory's Graphite; an experiment that has
+# been publishing under it goes on doing so (rate_prefix), because a changed
+# prefix is a new set of series and the old trends would stop there.
+DEFAULT_RATE_PREFIX = 'daq.rates'
+LEGACY_RATE_PREFIX = 'ancillary.rates'
+
 # Short by GraphiteClient standards: these sit on dashboard poll paths, where
 # a slow answer is worse than no answer.
 _GRAPHITE_TIMEOUT_S = 10
@@ -101,6 +109,21 @@ def read_config(path: str = STATS_FILE) -> Dict[str, Any]:
         return config if isinstance(config, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def rate_prefix(config: Optional[Dict[str, Any]] = None) -> str:
+    """The prefix these settings (default: conf/stats.json) publish rates under.
+
+    Settings that exist but name none were written before the prefix could be
+    chosen, when it was always the old one. Only an experiment with no
+    settings at all (a new one) gets the new default.
+    """
+    if config is None:
+        config = read_config()
+    chosen = str(config.get('graphite_prefix') or '').strip()
+    if chosen:
+        return chosen
+    return LEGACY_RATE_PREFIX if config else DEFAULT_RATE_PREFIX
 
 
 def backend_kind(config: Optional[Dict[str, Any]] = None) -> str:

@@ -131,6 +131,10 @@ def _stop_from_this_computer() -> bool:
     with the token the server wrote to its private file at start
     (utils/control_token.py). Both, always — the token alone is not enough
     from another address or through a proxy, where it could only have leaked.
+
+    "This computer" is the loopback address, and for a server that listens on
+    one address only (--host 192.168.1.5), that address: it is the only one
+    such a server can be reached at, also from the computer it runs on.
     """
     from ..services import accounts
     from ..utils import control_token
@@ -138,11 +142,15 @@ def _stop_from_this_computer() -> bool:
     given = headers.get(control_token.HEADER)
     if not given:
         return False
+    forwarded_for = headers.get('X-Forwarded-For') or headers.get('X-Real-IP')
     if not accounts.is_this_computer(
-            request.remote_addr,
-            forwarded_for=headers.get('X-Forwarded-For') or headers.get('X-Real-IP'),
+            request.remote_addr, forwarded_for=forwarded_for,
             origin=headers.get('Origin'), forwarded=headers.get('Forwarded')):
-        return False
+        # A browser never sends this request (Origin), and nothing that came
+        # through a proxy counts, exactly as for the loopback address.
+        if (accounts.behind_proxy() or forwarded_for or headers.get('Forwarded') or headers.get('Origin')
+                or not control_token.from_own_address(request.remote_addr)):
+            return False
     return control_token.matches(given)
 
 

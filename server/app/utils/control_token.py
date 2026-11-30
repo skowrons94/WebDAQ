@@ -18,9 +18,14 @@ one, say) do not take each other's stop. Removed at a clean exit; one left by
 a crash is replaced at the next start and opens nothing meanwhile — the server
 compares with the token it holds in memory, never with the file.
 
-scripts/webdaq_deploy.py reads the file (`standalone.py stop`). It does not
+Next to it, `control-<port>.address` says which address the server listens on
+when that is one address and not all of them (`--host 192.168.1.5`): such a
+server cannot be reached at 127.0.0.1, and a stop that could not find it could
+only end the process. Nothing secret is in it.
+
+scripts/webdaq_deploy.py reads the files (`standalone.py stop`). It does not
 import this package (it runs without the server's environment), so the file
-name is written there a second time; a test keeps the two in step.
+names are written there a second time; a test keeps the two in step.
 """
 
 import hmac
@@ -38,21 +43,74 @@ HEADER = 'X-WebDAQ-Control'
 
 _token: Optional[str] = None      # this server's, while it serves
 _port: Optional[int] = None
+_host: str = ''                   # the one address it listens on, '' for all
+
+# "Every address": reached at 127.0.0.1 like a server that names none.
+_ANY_ADDRESS = ('', '0.0.0.0', '::', '[::]', '*')
 
 
 def path(port: int) -> str:
     return os.path.join(instance.instance_dir(), f'control-{int(port)}.token')
 
 
-def start(port: int) -> Optional[str]:
+def address_path(port: int) -> str:
+    return os.path.join(instance.instance_dir(), f'control-{int(port)}.address')
+
+
+def _one_address(host) -> str:
+    host = str(host or '').strip()
+    return '' if host in _ANY_ADDRESS else host[:255]
+
+
+def listen_host() -> str:
+    """The one address this server listens on; '' when it listens on all."""
+    return _host
+
+
+def _addresses_of(host: str) -> set:
+    import socket
+    try:
+        return {info[4][0].split('%')[0] for info in socket.getaddrinfo(host, None)}
+    except (OSError, UnicodeError):
+        return set()
+
+
+def from_own_address(remote_addr) -> bool:
+    """
+    Whether a request arrived from the address this server itself listens on.
+
+    A server bound to one address of this computer is reached there by the
+    programs on this computer too, and they then show that address and not
+    127.0.0.1. Never true for a server that listens on every address: there
+    this computer's own requests come from the loopback address.
+    """
+    if not _host or not remote_addr:
+        return False
+    return str(remote_addr).split('%')[0] in _addresses_of(_host)
+
+
+def start(port: int, host: Optional[str] = None) -> Optional[str]:
     """
     Make this server's token and write it down. None when the file could not be
     written: the server still runs, and can still be stopped from its window or
     from the page — only `standalone.py stop` will have to say it cannot.
     """
-    global _token, _port
+    global _token, _port, _host
     token = secrets.token_hex(32)
     target = path(port)
+    _host = _one_address(host)
+    try:
+        # Always replaced or removed: the one of a server that listened
+        # elsewhere would send the next stop to the wrong address.
+        if _host:
+            with open(address_path(port), 'w', encoding='utf-8') as f:
+                f.write(_host + '\n')
+        else:
+            os.unlink(address_path(port))
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        logger.warning(f'The address of this server could not be written to {address_path(port)} ({e}).')
     try:
         # Never widen what a previous file allowed, and never write through a
         # link someone put in its place: remove, then create exclusively with
@@ -102,5 +160,9 @@ def stop() -> None:
     try:
         if read(port) == token:
             os.unlink(path(port))
+            try:
+                os.unlink(address_path(port))
+            except OSError:
+                pass
     except OSError:
         pass

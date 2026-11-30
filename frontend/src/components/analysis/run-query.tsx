@@ -5,13 +5,19 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select'
 
-export const emptyQuery = { runs: '', flag: '', exclude: '', date_from: '', date_to: '', voltage_min: '', voltage_max: '' }
+// voltage_min / voltage_max: the names saved workflows carry for the range of
+// the run parameter named in 'parameter' (the experiment's own choice).
+export const emptyQuery = { runs: '', flag: '', exclude: '', date_from: '', date_to: '', parameter: '', voltage_min: '', voltage_max: '' }
+
+export type QueryParameter = { key: string; label: string; unit?: string }
 
 type Props = {
   target: string; runType: string; targets: string[]; runTypes: string[]
   fields: Record<string,string>; onTarget: (value: string) => void; onType: (value: string) => void
   onField: (key: string, value: string) => void; onReset: () => void; onApply: () => void
   count: number; pending: boolean; error: string; active: boolean
+  /** The experiment's number run parameters: what a range can be asked of. */
+  parameters: QueryParameter[]
 }
 function Choice({ label, value, options, all, onChange }: { label: string; value: string; options: string[]; all: string; onChange: (value: string) => void }) {
   return <div className="space-y-1.5"><span className="text-xs font-medium text-muted-foreground">{label}</span>
@@ -34,10 +40,15 @@ export function RunQuery(p: Props) {
       {field('runs','Include runs','text','e.g. 101-107, 112')}
       {field('exclude','Exclude runs','text','e.g. 104, 109-111')}
       </div></details>
-      <details className="group border-t pt-3"><summary className="flex cursor-pointer list-none items-center justify-between text-xs font-medium [&::-webkit-details-marker]:hidden">Date & voltage {advancedCount > 0 && <span className="ml-auto mr-2 rounded bg-primary/10 px-1.5 text-primary">{advancedCount}</span>}<ChevronDown size={14} className="transition-transform group-open:rotate-180" /></summary>
+      <details className="group border-t pt-3"><summary className="flex cursor-pointer list-none items-center justify-between text-xs font-medium [&::-webkit-details-marker]:hidden">Date & run parameters {advancedCount > 0 && <span className="ml-auto mr-2 rounded bg-primary/10 px-1.5 text-primary">{advancedCount}</span>}<ChevronDown size={14} className="transition-transform group-open:rotate-180" /></summary>
         <div className="space-y-3 pt-3">
           <fieldset className="space-y-2"><legend className="mb-2 text-[11px] uppercase tracking-wide text-muted-foreground">Run start date</legend>{field('date_from','From date','date')}{field('date_to','Through date','date')}</fieldset>
-          <fieldset className="space-y-2"><legend className="mb-2 text-[11px] uppercase tracking-wide text-muted-foreground">Terminal voltage (kV)</legend><div className="grid grid-cols-2 gap-2">{field('voltage_min','Minimum kV','number','Min')}{field('voltage_max','Maximum kV','number','Max')}</div></fieldset>
+          {p.parameters.length > 0 && <fieldset className="space-y-2"><legend className="mb-2 text-[11px] uppercase tracking-wide text-muted-foreground">Run parameter in a range</legend>
+            <Select value={p.fields.parameter || '__none__'} onValueChange={v => p.onField('parameter', v === '__none__' ? '' : v)}>
+              <SelectTrigger aria-label="Run parameter" className="h-9 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="__none__">Choose a parameter</SelectItem>{p.parameters.map(f => <SelectItem key={f.key} value={f.key}>{f.unit ? `${f.label} (${f.unit})` : f.label}</SelectItem>)}</SelectContent>
+            </Select>
+            <div className="grid grid-cols-2 gap-2">{field('voltage_min','Minimum','number','Min')}{field('voltage_max','Maximum','number','Max')}</div></fieldset>}
         </div>
       </details>
     </div>

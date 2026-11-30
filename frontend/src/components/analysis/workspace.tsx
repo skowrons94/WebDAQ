@@ -69,7 +69,8 @@ export default function AnalysisWorkspace() {
   const [queryError, setQueryError] = useState('')
   const [queryPending, setQueryPending] = useState(false)
   const queryParams = useMemo(() => ({...extraQuery, target: targetFilter, run_type: typeFilter}), [extraQuery,targetFilter,typeFilter])
-  const hasQuery = Object.values(queryParams).some(v => v.trim())
+  // A parameter chosen without a minimum or maximum selects nothing yet.
+  const hasQuery = Object.entries(queryParams).some(([key, v]) => key !== 'parameter' && v.trim())
   useEffect(() => {
     let active = true
     if (!hasQuery) { setQueryNumbers(null); setQueryError(''); setQueryPending(false); return }
@@ -339,7 +340,7 @@ export default function AnalysisWorkspace() {
             <RunQuery target={targetFilter} runType={typeFilter} targets={targets} runTypes={runTypes} fields={extraQuery}
               onTarget={setTargetFilter} onType={setTypeFilter} onField={(key,value) => setExtraQuery(q => ({...q,[key]:value}))}
               onReset={() => { setTargetFilter(''); setTypeFilter(''); setExtraQuery(emptyQuery) }} onApply={() => useRuns(true)}
-              count={queryRuns.length} pending={queryPending} error={queryError} active={!!hasQuery} />
+              count={queryRuns.length} pending={queryPending} error={queryError} active={!!hasQuery} parameters={context.run_parameters || []} />
             <div className="flex gap-2"><Input placeholder="Run, target or type…" aria-label="Filter runs" value={filter} onChange={e => setFilter(e.target.value)} /><Button variant="ghost" size="icon" aria-label="Refresh runs" onClick={() => action(refreshRuns)}><RefreshCw size={15} /></Button></div>
             <div className="flex justify-between text-xs"><button className="text-primary pointer-coarse:min-h-11" onClick={() => setSelectedRuns(visibleRuns.filter(r => r.complete).slice(0, 100).map(r => r.run_number))}>Select visible (up to 100)</button><button className="pointer-coarse:min-h-11" onClick={() => setSelectedRuns([])}>Clear</button></div>
             <Button size="sm" className="w-full" disabled={!selectedRuns.length} onClick={() => useRuns()}>Use {selectedRuns.length} selected runs</Button>

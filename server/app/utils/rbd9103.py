@@ -84,7 +84,7 @@ class RBD9103Controller:
     """
 
     def __init__(self,
-                 port: str = '/dev/ttyUSB0',
+                 port: str = '',
                  baudrate: int = 57600,
                  high_speed: bool = False,
                  graphite_host: str = 'localhost',

@@ -32,9 +32,13 @@ label, and whether the beam is on target in such a run, which the logbook
 entry of a run states.
 
 `terminal_voltage` and `probe_voltage` are the two parameters every run had
-before the list existed. They are its default content, and their values are
-also kept in the two database columns of that name, which the analysis and
-older tools read.
+before the list existed, when the program served one accelerator. An
+experiment from that time keeps them as its list (ensure_file decides this
+once, when the server first finds an experiment without a list, and writes it
+down); a new experiment starts with no parameters and chooses its own, in the
+setup guide or under Settings. Where an experiment does record them, their
+values are also kept in the two database columns of that name, which runs
+from before the list have instead of a recorded definition.
 """
 
 import json
@@ -68,12 +72,17 @@ RESERVED_KEYS = frozenset({
 # Kept in a database column of the same name as well (see the module comment).
 LEGACY_COLUMNS = ('terminal_voltage', 'probe_voltage')
 
-DEFAULT_FIELDS: List[Dict[str, Any]] = [
+# What every run recorded before the list existed: the list of an experiment
+# from that time, and the definition its runs' two columns are read under.
+LEGACY_FIELDS: List[Dict[str, Any]] = [
     {'key': 'terminal_voltage', 'label': 'Terminal voltage', 'type': 'number', 'unit': 'kV',
      'description': 'Accelerator terminal voltage during the run', 'carry_over': True},
     {'key': 'probe_voltage', 'label': 'Probe voltage', 'type': 'number', 'unit': 'kV',
      'description': 'Ion source probe (extraction) voltage during the run', 'carry_over': True},
 ]
+
+# A new experiment: nothing but what every run has, until it says otherwise.
+DEFAULT_FIELDS: List[Dict[str, Any]] = []
 
 
 DEFAULT_RUN_TYPES: List[Dict[str, Any]] = [
@@ -201,7 +210,7 @@ def load_all() -> Dict[str, List[Dict[str, Any]]]:
     """
     This experiment's run parameters and run types.
 
-    Each falls back to its default on its own: the two voltages and the four
+    Each falls back to its default on its own: no parameters, and the four
     run types every experiment had before they could be chosen.
     """
     result = {'fields': [dict(f) for f in DEFAULT_FIELDS],
@@ -229,8 +238,32 @@ def load_all() -> Dict[str, List[Dict[str, Any]]]:
 
 
 def load() -> List[Dict[str, Any]]:
-    """This experiment's parameters; the default two where none were chosen."""
+    """This experiment's parameters; none where none were chosen."""
     return load_all()['fields']
+
+
+def ensure_file(has_runs) -> Optional[str]:
+    """
+    Decide, once, what an experiment without a list records with its runs.
+
+    Called when the server opens the experiment. One that already has runs was
+    set up when every run had the two voltages: it keeps them. One without
+    runs is new and starts with none. Either way the answer is written to
+    conf/run_fields.json, so that it is not asked again once a new experiment
+    has taken its first run. `has_runs` is None when the database could not
+    be asked: nothing is decided then.
+
+    Returns 'legacy' or 'new' when the file was written, None otherwise.
+    """
+    if has_runs is None or os.path.exists(_FILE):
+        return None
+    kind = 'legacy' if has_runs else 'new'
+    try:
+        save(fields=[dict(f) for f in (LEGACY_FIELDS if has_runs else DEFAULT_FIELDS)])
+    except (OSError, RunFieldError) as e:
+        logger.error(f'{_FILE} could not be written ({e})')
+        return None
+    return kind
 
 
 def load_run_types() -> List[Dict[str, Any]]:
@@ -336,7 +369,7 @@ def entries(run) -> Dict[str, Dict[str, Any]]:
     the definition those columns always had.
     """
     result = _stored(run)
-    defaults = {f['key']: f for f in DEFAULT_FIELDS}
+    defaults = {f['key']: f for f in LEGACY_FIELDS}
     for key in LEGACY_COLUMNS:
         value = getattr(run, key, None)
         if key not in result and value is not None:

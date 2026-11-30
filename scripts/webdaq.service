@@ -11,7 +11,8 @@
 #
 # The pages must be built once (lunadaq serve does it, or: npm run build:static
 # in frontend/). ExecStart uses the interpreter of the environment the server
-# was installed in: the conda environment's, or .venv/bin/python.
+# was installed in: .venv/bin/python as below, or the conda environment's
+# (<conda>/envs/<name>/bin/python).
 #
 # Stopping the service stops a run in progress, as stopping the server always
 # does: the run is closed properly first.
@@ -28,7 +29,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=daq
-ExecStart=/opt/conda/envs/luna/bin/python /opt/WebDAQ/server/main.py --default-dir /data/experiments/current
+ExecStart=/opt/WebDAQ/.venv/bin/python /opt/WebDAQ/server/main.py --default-dir /data/experiments/current
 # A clean stop closes the run and releases the digitizers; give it time.
 KillSignal=SIGTERM
 TimeoutStopSec=30

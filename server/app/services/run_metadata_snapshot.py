@@ -86,6 +86,15 @@ def _started_by(run_metadata) -> Optional[str]:
         return None
 
 
+def _legacy_voltages(run_metadata) -> Dict[str, Any]:
+    out = {}
+    for name, column in (("Terminal Voltage", "terminal_voltage"), ("Probe Voltage", "probe_voltage")):
+        value = getattr(run_metadata, column, None)
+        if value is not None:
+            out[name] = value
+    return out
+
+
 def _parameters(run_metadata) -> List[Dict[str, Any]]:
     from . import run_fields
     try:
@@ -168,16 +177,19 @@ def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -
         "Start Time": _isoformat(run_metadata.start_time),
         "Stop Time": _isoformat(run_metadata.end_time),
         "Duration (s)": duration,
-        "Terminal Voltage": run_metadata.terminal_voltage,
-        "Probe Voltage": run_metadata.probe_voltage,
+        # The two parameters every run had before the list was the
+        # experiment's own, where readers of the earlier format look for
+        # them. Only for a run that has them: an experiment without a
+        # terminal does not get a "Terminal Voltage" in its files.
+        **_legacy_voltages(run_metadata),
         "Run Type": run_metadata.run_type,
         "Target Name": run_metadata.target_name,
         "Accumulated Charge": run_metadata.accumulated_charge,
         # What the experiment chose to record with each run. Self-describing:
         # every value comes with the definition it was entered under, so this
         # file alone says what the numbers are (services/run_fields.py).
-        # "Terminal Voltage" and "Probe Voltage" above are kept for readers of
-        # the earlier format; their units are here.
+        # "Terminal Voltage" and "Probe Voltage" above, where a run has them,
+        # are kept for readers of the earlier format; their units are here.
         "Parameters": _parameters(run_metadata),
         "Units": {"Duration (s)": "s", "Accumulated Charge": "uC",
                   "Start Time": "ISO 8601, local time", "Stop Time": "ISO 8601, local time"},

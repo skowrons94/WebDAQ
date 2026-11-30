@@ -128,21 +128,22 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`
 }
 
-// The three routes that read one accelerator's metrics by name. A dashboard
-// card set up long ago may still name one; anything else is a metric path.
-const LEGACY_SERIES = new Set([
-  'terminal_voltage', 'extraction_voltage', 'column_current',
-  'board_rates', 'board_rates_pu', 'board_rates_lost', 'board_rates_satu', 'board_rates_dt',
-])
+// Names a dashboard card could be given before metrics were chosen by path:
+// three readings of one accelerator, each with a server route of its own. A
+// card that still carries one (they are kept in the browser) is read through
+// the generic route under the path that name stood for, so the pages call
+// nothing that belongs to one laboratory.
+const OLD_CARD_NAMES: Record<string, string> = {
+  terminal_voltage: 'accelerator.terminal_voltage',
+  extraction_voltage: 'accelerator.extraction_voltage',
+  column_current: 'accelerator.upcharge_current',
+}
 
 /**
- * The route a dashboard card reads its series from. A metric path
- * ("lab.vacuum.pressure") goes through the generic /stats/metric/<path>,
- * which works for any experiment and either back-end; only the old fixed
- * names keep their own routes.
+ * The route a dashboard card reads its series from: the generic
+ * /stats/metric/<path>, which works for any experiment and either back-end.
  */
 export function seriesRoute(name: string): string {
-  const cleaned = name.trim().replace(/^\/+|\/+$/g, '')
-  if (LEGACY_SERIES.has(cleaned) || cleaned.startsWith('metric/')) return `/stats/${cleaned}`
-  return `/stats/metric/${cleaned}`
+  const cleaned = name.trim().replace(/^\/+|\/+$/g, '').replace(/^metric\//, '')
+  return `/stats/metric/${OLD_CARD_NAMES[cleaned] ?? cleaned}`
 }

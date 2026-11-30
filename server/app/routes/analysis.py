@@ -21,7 +21,7 @@ from flask import Blueprint, current_app, jsonify, request
 
 from ..models.run_metadata import RunMetadata
 from ..utils.jwt_utils import jwt_required_custom
-from ..services import analysis, run_data, analysis_workflows
+from ..services import analysis, run_data, analysis_workflows, run_fields
 from ..services.daq_manager import get_daq_manager
 from .data import _boards_of
 
@@ -45,12 +45,37 @@ _batch = {'state': 'idle', 'runs': []}
 
 
 def metadata_snapshot():
+    # 'parameters': what each run recorded for the experiment's run
+    # parameters (services/run_fields.py), runs from before them included.
     return {r.run_number: {'run_number': r.run_number, 'complete': r.end_time is not None,
-                          'charge_uC': r.accumulated_charge, 'terminal_voltage': r.terminal_voltage,
-                          'probe_voltage': r.probe_voltage, 'target_name': r.target_name, 'run_type': r.run_type, 'flag': r.flag,
+                          'charge_uC': r.accumulated_charge, 'parameters': run_fields.values(r),
+                          'target_name': r.target_name, 'run_type': r.run_type, 'flag': r.flag,
                           'start_time': r.start_time.isoformat() if r.start_time else None,
                           'end_time': r.end_time.isoformat() if r.end_time else None}
             for r in RunMetadata.query.all()}
+
+
+def number_parameters():
+    """The run parameters a node can read a number from: the experiment's
+    own, and any that runs here recorded under an earlier list."""
+    found = {f['key']: {'key': f['key'], 'label': f['label'], 'unit': f.get('unit', '')}
+             for f in run_fields.load() if f['type'] == 'number'}
+    for record in RunMetadata.query.all():
+        for key, entry in run_fields.entries(record).items():
+            if key not in found and entry.get('type') == 'number':
+                found[key] = {'key': key, 'label': entry.get('label') or key, 'unit': entry.get('unit', '')}
+    return list(found.values())
+
+
+def catalog_for_this_experiment():
+    """The node catalogue, with the run parameters of this experiment offered
+    wherever a node asks for one (the pages draw a list from 'options')."""
+    keys = [''] + [p['key'] for p in number_parameters()]
+    catalog = copy.deepcopy(analysis.CATALOG)
+    for kind, names in (('load_runs', ('parameter',)), ('beam_energy', ('parameter', 'add'))):
+        for name in names:
+            catalog[kind]['params'][name]['options'] = keys
+    return catalog
 
 
 def library_path():
@@ -91,7 +116,8 @@ def context():
     except analysis.AnalysisError as exc:
         uproot_missing = str(exc)
     return jsonify({'project_id': hashlib.sha256(identity.encode()).hexdigest()[:16],
-                    'project_name': Path.cwd().name, 'catalog': analysis.CATALOG,
+                    'project_name': Path.cwd().name, 'catalog': catalog_for_this_experiment(),
+                    'run_parameters': number_parameters(),
                     'examples': examples(), 'workflow': saved, 'active_workflow': {k: v for k, v in active.items() if k != 'graph'} if active else None,
                     'warning': warning, 'uproot_missing': uproot_missing, 'run_active': run_active()})
 

@@ -98,6 +98,9 @@ export function CurrentModuleSettings() {
   const [rbdPort, setRbdPort] = useState('')
   const [serialPorts, setSerialPorts] = useState<SerialPort[]>([])
   const [manualPort, setManualPort] = useState(false)
+  // What a serial port is called on the computer the server runs on
+  // (COM3 on Windows, /dev/ttyUSB0 on Linux): the server says.
+  const [portExample, setPortExample] = useState('')
   const [rbdBaudrate, setRbdBaudrate] = useState('57600')
   const [rbdHighSpeed, setRbdHighSpeed] = useState(false)
   const [rbdRange, setRbdRange] = useState('R0')
@@ -131,6 +134,7 @@ export function CurrentModuleSettings() {
     try {
       const res = await getSerialPorts()
       setSerialPorts(res?.ports || [])
+      setPortExample(typeof res?.example === 'string' ? res.example : '')
     } catch (error) {
       console.warn('Failed to list serial ports:', error)
       setSerialPorts([])
@@ -503,7 +507,7 @@ export function CurrentModuleSettings() {
                     id="tetram-ip"
                     value={tetramIp}
                     onChange={(e) => setTetramIp(e.target.value)}
-                    placeholder="192.168.0.10"
+                    placeholder="192.168.0.10 (as delivered)"
                   />
                 </div>
                 <div className="space-y-2">
@@ -637,7 +641,7 @@ export function CurrentModuleSettings() {
                       className="flex-1"
                       value={rbdPort}
                       onChange={(e) => setRbdPort(e.target.value)}
-                      placeholder="/dev/ttyUSB0"
+                      placeholder={portExample || 'Serial port'}
                     />
                   )}
                   <Button
@@ -656,8 +660,8 @@ export function CurrentModuleSettings() {
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Pick a detected device, or choose “Enter manually…” to type a path
-                  (e.g. /dev/ttyUSB0 on Linux, COM3 on Windows). Use the refresh button to rescan.
+                  Pick a detected device, or choose “Enter manually…” to type its name
+                  {portExample ? ` (for example ${portExample})` : ''}. Use the refresh button to rescan.
                 </p>
                 {moduleType === 'rbd9103' && status && status.port_exists === false && (
                   <p className="text-xs text-destructive">
