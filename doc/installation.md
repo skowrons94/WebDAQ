@@ -310,10 +310,11 @@ cannot be redistributed), so CAEN boards are simulated only, and no ROOT, so
 runs are not converted to ROOT files in it. A DAQ computer with CAEN boards on
 USB or an optical link is installed with `install.sh`.
 
-**Windows.** The server, the pages and the simulated hardware are written to
-run on Windows with `scripts\standalone.py` as above, and the tests are run on
-a Windows machine at every change; treat it as new until you have seen it work
-on yours. Not available there: `lunadaq` and `install.sh` (shell scripts), the
+**Windows.** The server, the pages and the simulated hardware run on Windows
+with `scripts\standalone.py` as above. At every change the tests are run on a
+Windows machine, and the server is started there and used (first
+administrator, login, settings, the pages). No DAQ has been run on Windows
+with real instruments yet: treat that part as new. Not available there: `lunadaq` and `install.sh` (shell scripts), the
 launcher of section 4.1, and RUReader/ROOT. Real CAEN boards need `caendaq`
 built against CAEN's Windows libraries, which has not been tried.
 
