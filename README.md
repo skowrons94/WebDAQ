@@ -190,8 +190,9 @@ pip install server/native/caendaq
 
 ## License & contact
 
-MIT — see [LICENSE](LICENSE). Contributions welcome: open an issue or a pull
-request.
+[Apache License 2.0](LICENSE). You may use, change and redistribute WebDAQ, also inside other
+products, provided the [NOTICE](NOTICE) file — which credits its authors — goes with
+it. Contributions welcome: open an issue or a pull request.
 
 * jakub.skowronski@pd.infn.it
 * alessandro.compagnucci@gssi.it

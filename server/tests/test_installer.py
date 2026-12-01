@@ -251,6 +251,7 @@ class BuilderTests(InATemporaryFolder):
             ('scripts', 'standalone.py'): b'# standalone\n',
             ('doc', 'installation.md'): b'# Installation\n',
             ('LICENSE',): b'licence\n',
+            ('NOTICE',): b'notice\n',
             ('webdaq.bat',): b'@echo off\r\n',
             ('packaging', 'linux', 'webdaq.sh'): b'#!/bin/sh\n',
             ('packaging', 'linux', 'install.sh'): b'#!/bin/sh\n',
@@ -287,7 +288,7 @@ class BuilderTests(InATemporaryFolder):
         tree = self.build('v6.1.0', 'linux-x86_64')
         names = self.names(tree)
         self.assertEqual(names, sorted([
-            'LICENSE', 'MANIFEST.json', 'VERSION', 'doc/installation.md', 'frontend/out/VERSION',
+            'LICENSE', 'MANIFEST.json', 'NOTICE', 'VERSION', 'doc/installation.md', 'frontend/out/VERSION',
             'frontend/out/_next/app.js', 'frontend/out/index.html', 'install.sh', 'python/bin/python3',
             'scripts/standalone.py', 'scripts/webdaq_deploy.py', 'server/app/__init__.py', 'server/main.py',
             'uninstall.sh', 'webdaq']))

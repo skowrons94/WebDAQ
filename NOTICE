@@ -1,0 +1,13 @@
+WebDAQ
+Copyright 2024-2026 Jakub Skowronski and Alessandro Compagnucci
+
+This product includes software developed by Jakub Skowronski and
+Alessandro Compagnucci (https://github.com/skowrons94/WebDAQ),
+tested at the LUNA underground accelerator laboratory.
+
+Licensed under the Apache License, Version 2.0 (see the file LICENSE).
+Under section 4(d) of that licence, any distribution of this software or of
+a work derived from it must include a readable copy of this NOTICE: in the
+NOTICE file of the distribution, in its documentation, or in a display that
+the derived work generates, wherever such third-party notices normally
+appear.

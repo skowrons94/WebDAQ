@@ -17,7 +17,7 @@
 | `environment.yml` | The conda environment (`luna`) the server and the tests expect. |
 | `install.sh` | Installation helper: CAEN libraries, the environment, the native modules. |
 | `.github/workflows/documentation.yml` | Builds the documentation in CI. |
-| `README.md`, `LICENSE` | Project readme and licence. |
+| `README.md`, `LICENSE`, `NOTICE` | Project readme, licence (Apache 2.0) and the credit notice that must go with every copy. |
 
 Two more things may be present without being tracked: `manuals/`, which holds the CAEN register manuals that `app/utils/board_defaults.py` cites and is gitignored because the PDFs are large, and `CLAUDE.md`/`AGENTS.md`, which are notes for coding agents.
 

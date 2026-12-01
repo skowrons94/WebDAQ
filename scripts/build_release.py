@@ -10,7 +10,7 @@ It is run on the system it builds for (the release workflow runs it on a
 Windows and on a Linux runner) and writes, into --out:
 
     webdaq-<version>/                         the tree: what one installed version is
-        VERSION  MANIFEST.json  LICENSE
+        VERSION  MANIFEST.json  LICENSE  NOTICE
         python/                               a relocatable CPython with everything
                                               of server/requirements.txt installed
         server/  scripts/  doc/  frontend/out/
@@ -167,7 +167,7 @@ def copy_sources(tree: str, pages: str, repo: str = REPO) -> None:
                 target = os.path.join(tree, *parts, name)
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 shutil.copy2(os.path.join(folder, name), target)
-    for name in ('LICENSE', 'README.md'):
+    for name in ('LICENSE', 'NOTICE', 'README.md'):
         if os.path.isfile(os.path.join(repo, name)):
             shutil.copy2(os.path.join(repo, name), os.path.join(tree, name))
     if not os.path.isfile(os.path.join(pages, 'index.html')):

@@ -1,7 +1,7 @@
 # WebDAQ — data acquisition for the LUNA experiment
 
 ![GitHub commit activity](https://img.shields.io/github/commit-activity/m/skowrons94/WebDAQ) ![GitHub Release](https://img.shields.io/github/v/release/skowrons94/WebDAQ?include_prereleases) <img alt="Static Badge" src="https://img.shields.io/badge/Documentation-up-green?logo=Github&link=https%3A%2F%2Fskowrons94.github.io%2FWebDAQ%2Findex.html">
-[![Project License](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/skowrons94/WebDAQ/blob/main/LICENSE)
+[![Project License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/skowrons94/WebDAQ/blob/main/LICENSE)
 
 ![Dashboard](imgs/dashboard.png)
 
