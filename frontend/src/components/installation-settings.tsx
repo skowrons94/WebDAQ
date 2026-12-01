@@ -165,36 +165,51 @@ export function InstallationSettings() {
 
   return (
     <>
-      {/* Identity: what the pages, the login page and a deposit call this laboratory. */}
+      {/* Identity: what the pages, the login page and a deposit call this
+          laboratory. One Save for the typed fields; the logo is a file and
+          goes up at once. */}
       <Card>
         <CardContent className="space-y-4 pt-6">
           <h3 className="text-sm font-semibold">Identity</h3>
-          <form className="flex flex-wrap items-end gap-3"
-            onSubmit={(e) => { e.preventDefault(); change({ name }, 'Name changed') }}>
-            <div className="min-w-0 flex-1 basis-60 space-y-1.5">
+          <form className="grid gap-4 sm:grid-cols-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              change({ name: name.trim(), organisation, accent }, 'Identity saved')
+            }}>
+            <div className="space-y-1.5">
               <Label htmlFor="site-name">Name of this program</Label>
-              <Input id="site-name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)}
-                aria-describedby="site-name-hint" />
+              <Input id="site-name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
             </div>
-            <Button type="submit" disabled={busy || !name.trim() || name.trim() === settings.name}>Save</Button>
-          </form>
-          <p id="site-name-hint" className="!mt-1.5 text-xs text-muted-foreground">
-            In the header, the browser tab, the login page and notifications.
-          </p>
-          <form className="flex flex-wrap items-end gap-3"
-            onSubmit={(e) => { e.preventDefault(); change({ organisation }, organisation.trim() ? 'Organisation saved' : 'Organisation removed') }}>
-            <div className="min-w-0 flex-1 basis-60 space-y-1.5">
+            <div className="space-y-1.5">
               <Label htmlFor="site-organisation">Laboratory or institute (optional)</Label>
               <Input id="site-organisation" value={organisation} maxLength={100}
-                placeholder="For example: Institute of Nuclear Physics, Accelerator Laboratory"
-                aria-describedby="site-organisation-hint"
+                placeholder="Publisher of a deposited run"
                 onChange={(e) => setOrganisation(e.target.value)} />
             </div>
-            <Button type="submit" disabled={busy || organisation.trim() === (settings.organisation ?? '')}>Save</Button>
+            <div className="space-y-1.5">
+              <Label htmlFor="site-accent">Accent colour</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input id="site-accent" type="color" className="h-9 w-12 cursor-pointer rounded border bg-background p-1"
+                  value={isAccent(accent) ? accent : '#be185d'} onChange={(e) => setAccent(e.target.value)} />
+                <Input aria-label="Accent colour as #rrggbb" className="w-28 font-mono" value={accent} maxLength={7}
+                  placeholder="built-in" onChange={(e) => setAccent(e.target.value.trim())} />
+                {accent && (
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setAccent('')}>Built-in</Button>
+                )}
+              </div>
+              {accent !== '' && !isAccent(accent) && (
+                <p role="alert" className="text-xs text-destructive">Write the colour as #rrggbb, for example #1d4ed8.</p>
+              )}
+            </div>
+            <div className="sm:col-span-2">
+              <Button type="submit"
+                disabled={busy || !name.trim() || (accent !== '' && !isAccent(accent))
+                  || (name.trim() === settings.name && organisation.trim() === (settings.organisation ?? '')
+                      && accent === (settings.accent ?? ''))}>
+                Save
+              </Button>
+            </div>
           </form>
-          <p id="site-organisation-hint" className="!mt-1.5 text-xs text-muted-foreground">
-            On the login page, and the publisher of a deposited run.
-          </p>
           <div className="flex flex-wrap items-center gap-4 border-t pt-4">
             <div className="flex h-16 w-28 items-center justify-center rounded-md border bg-muted/30 p-2">
               <SiteLogo className="h-12 w-auto max-w-full" />
@@ -209,42 +224,18 @@ export function InstallationSettings() {
                 {settings.logo ? 'Replace the logo' : 'Choose a logo'}
               </Button>
               {settings.logo && (
-                <Button type="button" variant="outline" disabled={busy}
+                <Button type="button" variant="ghost" disabled={busy}
                   onClick={() => logo(deleteSiteLogo, 'Logo removed')}>
                   <Trash2 className="mr-1.5 h-4 w-4" />
                   Remove
                 </Button>
               )}
             </div>
+            <p className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground">
+              PNG, JPEG, GIF, WebP or plain SVG, at most {Math.round(settings.logo_max_bytes / 1024)} kB.
+              Visible on the login page.
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground">
-            PNG, JPEG, GIF, WebP or plain SVG, at most {Math.round(settings.logo_max_bytes / 1024)} kB.
-            Shown on the login page, so visible to anyone who can reach this server.
-          </p>
-          <form className="flex flex-wrap items-end gap-3"
-            onSubmit={(e) => { e.preventDefault(); change({ accent }, accent ? 'Colour changed' : 'Built-in colour restored') }}>
-            <div className="space-y-1.5">
-              <Label htmlFor="site-accent">Accent colour</Label>
-              <div className="flex items-center gap-2">
-                <input id="site-accent" type="color" className="h-9 w-12 cursor-pointer rounded border bg-background p-1"
-                  value={isAccent(accent) ? accent : '#be185d'} onChange={(e) => setAccent(e.target.value)} />
-                <Input aria-label="Accent colour as #rrggbb" className="w-28 font-mono" value={accent} maxLength={7}
-                  placeholder="built-in" onChange={(e) => setAccent(e.target.value.trim())} />
-              </div>
-            </div>
-            <Button type="submit" disabled={busy || accent === (settings.accent ?? '') || (accent !== '' && !isAccent(accent))}>
-              Save
-            </Button>
-            {settings.accent && (
-              <Button type="button" variant="outline" disabled={busy}
-                onClick={() => change({ accent: '' }, 'Built-in colour restored')}>
-                Use the built-in colour
-              </Button>
-            )}
-          </form>
-          {accent !== '' && !isAccent(accent) && (
-            <p role="alert" className="text-xs text-destructive">Write the colour as #rrggbb, for example #1d4ed8.</p>
-          )}
         </CardContent>
       </Card>
 
@@ -279,7 +270,7 @@ export function InstallationSettings() {
           <div>
             <h3 className="text-sm font-semibold">Defaults</h3>
             <p className="text-sm text-muted-foreground">
-              Dates and times as the pages show them; stored and exported times keep their UTC offset.
+              For dates and times on the pages; stored and exported times keep their UTC offset.
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -340,20 +331,11 @@ export function InstallationSettings() {
             <div>
               <h4 className="text-sm font-medium">Template for new experiments</h4>
               <p className="text-sm text-muted-foreground">
-                The settings of this experiment, saved for every experiment made later. Existing
-                experiments are not changed.
+                {settings.template.length === 0
+                  ? 'None saved: a new experiment starts unconfigured.'
+                  : `A new experiment starts with this laboratory's ${settings.template.map((file) => TEMPLATE_FILE_MEANS[file] ?? file).join(', ')}.`}
               </p>
             </div>
-            {settings.template.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No template saved: a new experiment starts unconfigured.
-              </p>
-            ) : (
-              <p className="text-sm">
-                A new experiment starts with this laboratory&apos;s{' '}
-                {settings.template.map((file) => TEMPLATE_FILE_MEANS[file] ?? file).join(', ')}.
-              </p>
-            )}
             <div className="flex flex-wrap gap-3">
               <ConfirmAction
                 trigger={
@@ -387,24 +369,13 @@ export function InstallationSettings() {
         </CardContent>
       </Card>
 
-      {/* Maintenance: the setup guide, and updates below. */}
-      <Card>
-        <CardContent className="flex flex-wrap items-center justify-between gap-3 pt-6">
-          <div className="min-w-0 flex-1 basis-64">
-            <h3 className="text-sm font-semibold">Maintenance</h3>
-            <p className="text-sm text-muted-foreground">
-              The setup guide shows what is set now; going through it changes nothing by itself.
-            </p>
-          </div>
-          <Button variant="outline" disabled={busy} onClick={runGuideAgain}>
-            <ListChecks className="mr-1.5 h-4 w-4" />
-            Review setup guide
-          </Button>
-        </CardContent>
-      </Card>
-
       <UpdateCheckSettings enabled={settings.update_check} repository={settings.update_repository} busy={busy}
-        onEnabled={(on) => change({ update_check: on }, on ? 'Update check switched on' : 'Update check switched off')} />
+        onEnabled={(on) => change({ update_check: on }, on ? 'Update check switched on' : 'Update check switched off')}>
+        <Button variant="outline" className="w-fit" disabled={busy} onClick={runGuideAgain}>
+          <ListChecks className="mr-1.5 h-4 w-4" />
+          Review setup guide
+        </Button>
+      </UpdateCheckSettings>
     </>
   )
 }

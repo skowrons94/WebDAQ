@@ -5,7 +5,8 @@ import { CheckCircle, Loader2, Plug, Plus, Trash2, XCircle } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { DestinationCard } from '@/components/alarms/destination-card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -102,11 +103,6 @@ function Result({ result }: { result?: TestResult | null }) {
   )
 }
 
-function ConfiguredBadge({ configured }: { configured: boolean }) {
-  return configured
-    ? <Badge variant="secondary" className="whitespace-nowrap">Configured</Badge>
-    : <Badge variant="outline" className="whitespace-nowrap">Not configured</Badge>
-}
 
 // ── E-mail ───────────────────────────────────────────────────────────────────
 
@@ -145,20 +141,11 @@ function EmailCard({ settings, canEdit, busy, act }: {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>E-mail</CardTitle>
-        <CardDescription>
-          Alarms by mail, through the mail server of your laboratory or provider. Who receives them is
-          chosen per severity.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <DestinationCard title="E-mail" configured={settings.configured} enabled={settings.enabled} canEdit={canEdit}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Switch id="email-enabled" checked={settings.enabled} disabled={!canEdit || !settings.configured || busy}
                   onCheckedChange={(checked) => act('email-enabled', () => setEmailTransport({ enabled: checked }))} />
           <Label htmlFor="email-enabled" className="min-w-0 flex-1">Send alarms by e-mail</Label>
-          <ConfiguredBadge configured={settings.configured} />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
@@ -255,8 +242,7 @@ function EmailCard({ settings, canEdit, busy, act }: {
             <Result result={result} />
           </div>
         )}
-      </CardContent>
-    </Card>
+    </DestinationCard>
   )
 }
 
@@ -302,20 +288,11 @@ function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }:
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Webhooks</CardTitle>
-        <CardDescription>
-          Alarms posted to a web address: a channel in Slack, Mattermost or Microsoft Teams, an ntfy
-          topic for phones, or a program of your own. Only http and https addresses are used.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <DestinationCard title="Webhooks" configured={settings.configured} enabled={settings.enabled} canEdit={canEdit}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Switch id="webhook-enabled" checked={settings.enabled} disabled={!canEdit || !settings.configured || busy}
                   onCheckedChange={(checked) => act('webhook-enabled', () => setWebhookTransport({ enabled: checked }))} />
           <Label htmlFor="webhook-enabled" className="min-w-0 flex-1">Post alarms to the webhooks</Label>
-          <ConfiguredBadge configured={settings.configured} />
         </div>
 
         {endpoints.length === 0 && (
@@ -442,8 +419,7 @@ function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }:
             {dirty && <span className="text-xs text-muted-foreground">Not saved yet.</span>}
           </div>
         )}
-      </CardContent>
-    </Card>
+    </DestinationCard>
   )
 }
 
@@ -540,10 +516,6 @@ function RoutingCard({ delivery, canEdit, busy, act }: {
     <Card>
       <CardHeader>
         <CardTitle>Which alarm goes where</CardTitle>
-        <CardDescription>
-          Per destination: the severities it takes, its quiet hours, and how many messages an hour
-          it sends before the rest are summed up in one line.
-        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {[...names.filter((name) => delivery.ready[name]), ...(names.some((name) => !delivery.ready[name]) ? [OFF] : [])].map((name) => {

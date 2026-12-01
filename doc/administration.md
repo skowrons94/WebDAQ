@@ -132,7 +132,7 @@ card **Defaults**, and press **Save this experiment as the template**.
 
 ## Updates
 
-Open **Settings**, **Installation**, card **Updates**. The
+Open **Settings**, **Installation**, card **Maintenance**. The
 version that runs is shown there, on the System page and at the foot of every
 page.
 

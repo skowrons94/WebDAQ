@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 
 import { DeliverySettings } from '@/components/alarms/delivery-settings'
+import { DestinationCard } from '@/components/alarms/destination-card'
 import { RuleBuilder } from '@/components/alarms/rule-builder'
 import { SeverityBadge } from '@/components/alarms/severity-badge'
 import { useAccount } from '@/hooks/use-account'
@@ -210,15 +211,7 @@ export function NotificationSettings() {
         <p className="text-sm text-muted-foreground">Alarms are acknowledged and muted on the Alerts page.</p>
       )}
       {/* ── Where messages go ─────────────────────────────────────────────── */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Telegram</CardTitle>
-          <CardDescription>
-            A bot posts to one chat or group. Talk to @BotFather to create the bot, then
-            add it to the group that should receive the alerts.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <DestinationCard title="Telegram" configured={!!telegram?.configured} enabled={!!telegram?.enabled} canEdit={canEdit}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Switch
               id="telegram-enabled"
@@ -229,9 +222,6 @@ export function NotificationSettings() {
             />
             {/* Tapping the words toggles the switch too. */}
             <Label htmlFor="telegram-enabled" className="min-w-0 flex-1">Send messages to Telegram</Label>
-            {telegram?.configured
-              ? <Badge variant="secondary" className="whitespace-nowrap">Configured</Badge>
-              : <Badge variant="outline" className="whitespace-nowrap">Not configured</Badge>}
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
@@ -243,7 +233,10 @@ export function NotificationSettings() {
             <div className="space-y-2">
               <Label htmlFor="tg-chat">Chat ID</Label>
               <Input id="tg-chat" value={chatId} onChange={(e) => setChatId(e.target.value)}
-                     placeholder="-1001234567890" />
+                     placeholder="-1001234567890" aria-describedby="tg-chat-hint" />
+              <p id="tg-chat-hint" className="text-xs text-muted-foreground">
+                Of the group the bot (made with @BotFather) was added to.
+              </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -262,18 +255,9 @@ export function NotificationSettings() {
             </Button>
             <Result result={testResult.telegram} />
           </div>
-        </CardContent>
-      </Card>
+      </DestinationCard>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Zulip</CardTitle>
-          <CardDescription>
-            A bot posts every alert to one stream and topic, so they stay together in a
-            thread the shift can read and reply to.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <DestinationCard title="Zulip" configured={!!zulip?.configured} enabled={!!zulip?.enabled} canEdit={canEdit}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Switch
               id="zulip-enabled"
@@ -284,9 +268,6 @@ export function NotificationSettings() {
             />
             {/* Tapping the words toggles the switch too. */}
             <Label htmlFor="zulip-enabled" className="min-w-0 flex-1">Send messages to Zulip</Label>
-            {zulip?.configured
-              ? <Badge variant="secondary" className="whitespace-nowrap">Configured</Badge>
-              : <Badge variant="outline" className="whitespace-nowrap">Not configured</Badge>}
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
@@ -333,8 +314,7 @@ export function NotificationSettings() {
             </Button>
             <Result result={testResult.zulip} />
           </div>
-        </CardContent>
-      </Card>
+      </DestinationCard>
 
       <DeliverySettings canEdit={canEdit} onChanged={() => { void refresh() }} />
 
@@ -343,15 +323,10 @@ export function NotificationSettings() {
       <Card id="alerts" className="scroll-mt-20">
         <CardHeader>
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <Bell className="h-4 w-4" />
-                Alert rules
-              </CardTitle>
-              <CardDescription>
-                Each fires once when its condition starts, and again only after it clears.
-              </CardDescription>
-            </div>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Bell className="h-4 w-4" />
+              Alert rules
+            </CardTitle>
             <div className="flex items-center gap-2">
               {/* Amber, as on the Alerts page: a stopped watcher needs attention, it
                   is not an error of the run. */}
@@ -429,22 +404,15 @@ export function NotificationSettings() {
           </div>
 
           {canEdit && (
-            <div className="space-y-3 border-t pt-4">
-              <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 border-t pt-4">
                 <Button disabled={locked || !options}
                         onClick={() => { setEditing(null); setBuilderOpen(true) }}>
                   <Plus className="mr-1.5 h-4 w-4" />
                   New rule
                 </Button>
-                <p className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground">
-                  On anything measurable: a monitored value, a rate, the beam current, the run, the
-                  disk, a board link. With ready-made rules to start from.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
                 <Select value={newRuleType}
                         onValueChange={(value) => setNewRuleType(value as AlertRule['type'])}>
-                  <SelectTrigger className="w-full sm:w-72" aria-label="Type of the built-in alert"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="w-full sm:w-56" aria-label="Type of the built-in alert"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {types.filter((type) => type.type !== 'measurement').map((type) => (
                       <SelectItem key={type.type} value={type.type}>{type.name}</SelectItem>
@@ -460,10 +428,6 @@ export function NotificationSettings() {
                   <Plus className="mr-1.5 h-4 w-4" />
                   Add a built-in alert
                 </Button>
-                <p className="text-xs text-muted-foreground">
-                  {types.find((t) => t.type === newRuleType)?.description}
-                </p>
-              </div>
             </div>
           )}
         </CardContent>

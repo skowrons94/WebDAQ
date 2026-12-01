@@ -294,7 +294,7 @@ export function MonitoringSettings() {
                 {savedBackend === null ? 'Where counting rates, beam current and monitored values are kept.'
                   : <>In use: <span className="font-medium text-foreground">
                       {savedBackend === 'builtin' ? 'built-in store' : `Graphite server ${savedCfg?.host ?? ''}`}</span>.
-                      {' '}Monitored trends, alerts and run records read from here.</>}
+</>}
               </CardDescription>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -513,7 +513,7 @@ export function MonitoringSettings() {
                 Looks on this PC and the hosts named here. Nothing changes until you press Save.
               </CardDescription>
             </div>
-            <Button variant="outline" onClick={detect} disabled={detecting} className="max-sm:w-full">
+            <Button variant="outline" onClick={detect} disabled={detecting}>
               {detecting ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Radar className="mr-1.5 h-4 w-4" />}
               {detecting ? 'Looking…' : 'Detect'}
             </Button>
@@ -579,11 +579,11 @@ export function MonitoringSettings() {
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={() => requestSave()} disabled={saving} className="max-sm:w-full">
+        <Button onClick={() => requestSave()} disabled={saving}>
           {saving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
           {saving ? 'Saving…' : 'Save'}
         </Button>
-        <Button variant="ghost" onClick={checkStatus} disabled={saving} className="max-sm:w-full">Check again</Button>
+        <Button variant="ghost" onClick={checkStatus} disabled={saving}>Check again</Button>
         <p className="text-xs text-muted-foreground">
           <code className="font-mono">scripts/monitoring.sh start</code> runs Graphite and Grafana on this PC in Docker.
         </p>

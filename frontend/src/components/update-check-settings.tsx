@@ -17,11 +17,13 @@ import { checkedAtText, releaseNotesLink, updateSummary } from '@/lib/update-sta
  * and installs nothing; installing is the part below (UpdateInstall), and
  * only ever when someone presses the button.
  */
-export function UpdateCheckSettings({ enabled, repository, busy, onEnabled }: {
+export function UpdateCheckSettings({ enabled, repository, busy, onEnabled, children }: {
   enabled: boolean
   repository: string
   busy: boolean
   onEnabled: (on: boolean) => void
+  /** Other maintenance shown above the update check (the setup guide). */
+  children?: React.ReactNode
 }) {
   const [status, setStatus] = useState<UpdateStatus | null>(null)
   const [checking, setChecking] = useState(false)
@@ -55,17 +57,17 @@ export function UpdateCheckSettings({ enabled, repository, busy, onEnabled }: {
   return (
     <Card>
       <CardContent className="space-y-3 pt-6">
-        <div>
-          <h3 className="text-sm font-semibold">Updates</h3>
-          <p className="text-sm text-muted-foreground">
-            Once a day the server asks api.github.com for the latest release of {repository}; the
-            request carries nothing about this installation. Nothing is installed until asked below.
-          </p>
-        </div>
+        {/* What the daily check sends, and to whom, is said in the manual
+            (Administration, Updates) and in the tooltip of the check box. */}
+        <h3 className="text-sm font-semibold">Maintenance</h3>
+        {children}
         <div className="flex items-start gap-3">
           <Checkbox id="update-check" className="mt-0.5" disabled={busy} checked={enabled}
             onCheckedChange={(checked) => onEnabled(checked === true)} />
-          <Label htmlFor="update-check" className="font-normal">Check for new versions</Label>
+          <Label htmlFor="update-check" className="font-normal"
+            title={`Once a day the server asks api.github.com for the latest release of ${repository}`}>
+            Check for new versions
+          </Label>
         </div>
         <div className="rounded-md border bg-muted/30 p-3 text-sm" aria-live="polite">
           {failed && !status ? (

@@ -320,7 +320,7 @@ The pages alone, for a checkout without Node.js:
 ## Updating
 
 How an installation is updated depends on how it was installed. The page
-**Settings → Installation → Updates** shows the right way for
+**Settings → Installation → Maintenance** shows the right way for
 yours ([Updates](administration.md#updates)).
 
 | Installed with | Updated by |

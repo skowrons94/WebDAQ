@@ -212,10 +212,7 @@ export function ExperimentInfoSettings() {
         <CardContent className="space-y-4 pt-6">
           <div>
             <h3 className="text-sm font-semibold">Creators</h3>
-            <p className="text-sm text-muted-foreground">
-              The people to be named when the data are cited, in the order they are to be named.
-              An ORCID iD says which person of that name is meant.
-            </p>
+            <p className="text-sm text-muted-foreground">In the order they are to be cited.</p>
           </div>
           {draft.creators.length === 0 && (
             <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">

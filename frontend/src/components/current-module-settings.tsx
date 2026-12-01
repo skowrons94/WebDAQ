@@ -1,6 +1,5 @@
 'use client'
 
-import Link from 'next/link'
 import { useRunStatus } from '@/hooks/use-run-status'
 import { useState, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -19,8 +18,6 @@ import {
   updateCurrentModuleSettings,
   getCurrentStatus,
   getSerialPorts,
-  getCurrentGraphiteConfig,
-  type CurrentGraphiteTarget,
   getCurrentModules,
   type CurrentModuleInfo,
   browseMetrics,
@@ -116,10 +113,6 @@ export function CurrentModuleSettings() {
   const [metricMatches, setMetricMatches] = useState<MetricNode[]>([])
   const [searching, setSearching] = useState(false)
 
-  // Graphite configuration
-  // Where the beam current is pushed. Read-only here: it is the Carbon port
-  // of the one Graphite server, set in Settings → Monitoring.
-  const [carbonTarget, setCarbonTarget] = useState<CurrentGraphiteTarget | null>(null)
 
   useEffect(() => {
     loadSettings()
@@ -141,14 +134,6 @@ export function CurrentModuleSettings() {
     }
   }
 
-  const loadGraphiteConfig = async () => {
-    try {
-      setCarbonTarget(await getCurrentGraphiteConfig())
-    } catch (error) {
-      console.error('Error loading graphite config:', error)
-    }
-  }
-
   const loadSettings = async () => {
     try {
       setLoading(true)
@@ -164,9 +149,6 @@ export function CurrentModuleSettings() {
       } catch (listError) {
         console.warn('Failed to list the current modules, offering the built-in ones:', listError)
       }
-
-      // Load graphite configuration
-      await loadGraphiteConfig()
 
       // Get module settings - this should work even if device is disconnected
       console.log('Loading module settings...')
@@ -436,11 +418,6 @@ export function CurrentModuleSettings() {
               together under the choice of source. */}
           {status && moduleType !== 'none' && (
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-              <dt className="text-muted-foreground">Reading</dt>
-              <dd>
-                {status.acquiring ? 'Yes' : 'No'}
-                {status.acquiring && !status.thread_alive && <span className="text-muted-foreground"> (on demand)</span>}
-              </dd>
               <dt className="text-muted-foreground">Latest</dt>
               <dd className="tabular-nums">
                 {status.latest_measurements
@@ -597,8 +574,8 @@ export function CurrentModuleSettings() {
               </div>
 
               <RunGoingNote />
-              <Button onClick={handleSaveTetrammSettings} className="w-full">
-                Save TetrAMM settings
+              <Button onClick={handleSaveTetrammSettings} className="w-fit">
+                Save
               </Button>
             </CardContent>
           </Card>
@@ -780,8 +757,8 @@ export function CurrentModuleSettings() {
               </div>
 
               <RunGoingNote />
-              <Button onClick={handleSaveRbdSettings} className="w-full">
-                Save RBD 9103 settings
+              <Button onClick={handleSaveRbdSettings} className="w-fit">
+                Save
               </Button>
             </CardContent>
           </Card>
@@ -791,10 +768,6 @@ export function CurrentModuleSettings() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Monitored value</CardTitle>
-              <CardDescription>
-                A value already monitored (the accelerator&apos;s own readout, for instance), used
-                exactly as a picoammeter&apos;s reading.
-              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
@@ -887,29 +860,14 @@ export function CurrentModuleSettings() {
               </div>
 
               <RunGoingNote />
-              <Button onClick={handleSaveMetricSettings} className="w-full">
-                Save monitored value settings
+              <Button onClick={handleSaveMetricSettings} className="w-fit">
+                Save
               </Button>
             </CardContent>
           </Card>
         </TabsContent>
       </Tabs>
 
-      {/* The destination is where the rates go; saying where that is here
-          saves a trip to find out why the current is not on the Stats page. */}
-      <p className="text-sm text-muted-foreground">
-        {carbonTarget?.backend === 'builtin'
-          ? <>The measured beam current is kept by WebDAQ itself (the built-in store)</>
-          : <>The measured beam current is sent to Graphite at{' '}
-              <span className="font-mono">
-                {carbonTarget?.graphite_host ? `${carbonTarget.graphite_host}:${carbonTarget.graphite_port}` : 'the server not yet set'}
-              </span></>}
-        , the same place as the DAQ rates; change it in{' '}
-        <Link href="/settings?view=monitoring" className="underline underline-offset-2">Settings → Monitoring</Link>.
-        {carbonTarget?.legacy && (
-          <> It used to go to <span className="font-mono">{carbonTarget.legacy.host}:{carbonTarget.legacy.port}</span>.</>
-        )}
-      </p>
     </div>
   )
 }

@@ -158,7 +158,6 @@ export function DriverSettings() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Plug-in files</CardTitle>
-          <CardDescription>For digitizers and beam-current instruments.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-6">
           {refused && <p className="text-sm text-destructive" role="alert">{refused}</p>}

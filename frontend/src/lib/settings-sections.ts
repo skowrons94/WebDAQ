@@ -17,7 +17,7 @@ export interface SettingsSection {
   id: string
   group: string
   label: string
-  /** A few words on what is set there, for the list on a phone and under the heading. */
+  /** A few words on what is set there, for the list on a phone and the tooltip on a desktop. */
   summary: string
   scope: SettingsScope
   editBy: SettingsEditor

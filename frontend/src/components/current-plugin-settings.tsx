@@ -94,8 +94,8 @@ export function CurrentPluginSettings({ module, onSaved }: { module: CurrentModu
           </p>
         )}
         {schema.length > 0 && (
-          <Button onClick={save} className="w-full" disabled={!loaded || saving || !!problem}>
-            Save {module.label} settings
+          <Button onClick={save} disabled={!loaded || saving || !!problem}>
+            Save
           </Button>
         )}
       </CardContent>

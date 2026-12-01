@@ -115,10 +115,7 @@ function SettingsPageContent() {
 
     return (
         <Layout>
-            <PageHeader
-                title="Settings"
-                description="Boards are set up under Boards and DAQ settings."
-            />
+            <PageHeader title="Settings" />
             <div className="grid items-start gap-6 md:grid-cols-[192px_minmax(0,1fr)] lg:grid-cols-[216px_minmax(0,1fr)]">
                 {/* A compact index: one line per section, in labelled groups.
                     On a phone it is the whole page until a section is picked,
@@ -170,7 +167,7 @@ function SettingsPageContent() {
                         {/* Where a change here lands, before any control: an
                             installation's template, its accounts or another
                             experiment are not this experiment. */}
-                        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                        <p className="flex text-sm">
                             <span className="inline-flex min-w-0 items-center gap-1.5 rounded-sm border px-1.5 py-0.5 text-xs font-medium"
                                   data-testid="settings-scope">
                                 <ScopeIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -181,7 +178,6 @@ function SettingsPageContent() {
                                     })}
                                 </span>
                             </span>
-                            <span className="text-muted-foreground">{current.summary}</span>
                         </p>
                         {note && (
                             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
