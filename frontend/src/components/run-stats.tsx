@@ -28,6 +28,7 @@ import {
 } from "@/lib/chart-format"
 import { formatHz } from "@/lib/format-rate"
 import { boardLabel } from "@/lib/board-label"
+import { useDashboardTabStore } from "@/store/dashboard-tab-store"
 
 // Shape returned by GET /experiment/stats — present only while a run is active.
 interface ChannelRate {
@@ -342,6 +343,19 @@ export default function RunStats() {
       channelCount: Number(board.chan) || live?.channels.length || 0,
     }
   }), [configured, rates])
+
+  // A link from another view (a board or an ROI on the Overview) names the
+  // board and channel to show: taken once, when that board is in the list.
+  const linked = useDashboardTabStore((s) => s.selection)
+  const setLinked = useDashboardTabStore((s) => s.setSelection)
+  useEffect(() => {
+    if (!linked) return
+    const index = boardRows.findIndex((b) => String(b.id) === linked.board)
+    if (index < 0) return
+    setBoardIdx(index)
+    if (linked.channel !== undefined) setSelected([linked.channel])
+    setLinked(null)
+  }, [linked, boardRows, setLinked])
 
   // A board removed while the page was open must not leave the selection pointing
   // at somebody else.

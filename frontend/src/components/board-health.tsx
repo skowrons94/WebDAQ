@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { InfoTooltip } from '@/components/ui/info-tooltip'
 import { boardLabel } from '@/lib/board-label'
+import { useDashboardTabStore } from '@/store/dashboard-tab-store'
 import { formatHz } from '@/lib/format-rate'
 import {
   getBoardDiagnostics, getBoardConfiguration, getBoardConnectivity,
@@ -85,6 +86,19 @@ export default function BoardHealth() {
   // Connection is the board's own state, not a run counter: it is read (and
   // shown) whether or not a run is going.
   const [connected, setConnected] = useState<Record<string, { connected: boolean; failed: boolean }>>({})
+
+  // A link from another view names a board: shown marked and scrolled to,
+  // once its card is on the page.
+  const linked = useDashboardTabStore((s) => s.selection)
+  const setLinked = useDashboardTabStore((s) => s.setSelection)
+  const [marked, setMarked] = useState<string | null>(null)
+  useEffect(() => {
+    if (!linked || !rows.some((r) => String(r.id) === linked.board)) return
+    setMarked(linked.board)
+    setLinked(null)
+    requestAnimationFrame(() => document.getElementById(`board-health-${linked.board}`)
+      ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+  }, [linked, rows, setLinked])
   useEffect(() => {
     const read = () => getBoardConnectivity()
       .then((data) => { if (data && typeof data === 'object' && !data.error) setConnected(data) })
@@ -244,7 +258,8 @@ export default function BoardHealth() {
                 : ''
 
             return (
-              <Card key={row.id} className={accent}>
+              <Card key={row.id} id={`board-health-${row.id}`}
+                className={[accent, marked === String(row.id) ? 'ring-2 ring-primary' : ''].join(' ')}>
                 <CardHeader className="pb-2">
                   <div className="flex items-start justify-between gap-2">
                     <div>

@@ -1,6 +1,7 @@
 "use client"
 
 import { ConfirmAction } from '@/components/ui/confirm-action'
+import { useDashboardTabStore } from '@/store/dashboard-tab-store'
 import Link from "next/link"
 import { useState, useEffect, useMemo, useRef, useCallback } from "react"
 import { isCaen, offersPsd, type DriverBoard } from "@/lib/daq-drivers"
@@ -893,6 +894,19 @@ export default function EnhancedHistogramDashboard() {
   const failuresRef = useRef<{ [id: string]: string }>({})
   const [failures, setFailures] = useState<{ [id: string]: string }>({})
   const [expandedId, setExpandedId] = useState<string | null>(null)
+
+  // A link from another view (an ROI on the Overview) names a board and
+  // channel: that spectrum is shown first and large, once it is on the page.
+  const linked = useDashboardTabStore((st) => st.selection)
+  const setLinked = useDashboardTabStore((st) => st.setSelection)
+  useEffect(() => {
+    if (!linked) return
+    const match = histograms.find((h) => h.visible && h.boardId === linked.board
+      && (linked.channel === undefined || h.channel === linked.channel))
+    if (!match) return
+    setExpandedId(match.id)
+    setLinked(null)
+  }, [linked, histograms, setLinked])
   // ROI marking mode (Maestro-like): drags mark ROIs instead of zooming.
   const [markingROIs, setMarkingROIs] = useState(false)
   // Energy calibration: which channels are calibrated, and the one being calibrated.
