@@ -229,8 +229,8 @@ function CurrentTab({ runNumber }: { runNumber: number }) {
         <p className="text-xs text-muted-foreground mb-3">
           The measured current integrated over{" "}
           {data.integration?.span === "run" ? "the run, from its start to its stop" : "the recorded readings"}{" "}
-          ({formatDuration(data.integration?.duration_s ?? null)}), from all{" "}
-          {data.n_samples.toLocaleString()} samples.
+          ({formatDuration(data.integration?.duration_s ?? null)})
+          {data.downsampled ? `, from all ${data.n_samples.toLocaleString()} samples` : ""}.
         </p>
         {(data.integration?.uncovered_s ?? 0) >= 1 && (
           <p className="mb-3 rounded-md border border-warning/40 bg-warning/5 p-2 text-xs text-warning">
@@ -481,7 +481,7 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 flex-wrap">
                   {b.configured_name ?? b.model_name}
-                  <Badge variant="outline" className="text-xs font-mono">{b.dpp_type}</Badge>
+                  {b.dpp_type && <Badge variant="outline" className="text-xs font-mono">{b.dpp_type}</Badge>}
                   {b.sync_role && (b.sync_role as string) !== "unknown" && (
                     <Badge
                       variant={b.sync_role === "master" ? "default" : b.sync_role === "slave" ? "outline" : "secondary"}
@@ -496,7 +496,7 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
               <CardContent>
                 <Field label="Model" value={`${b.model_name} (${b.model})`} />
                 <Field label="Serial number" value={b.serial_number} />
-                <Field label="Channels" value={`${b.channels} × ${b.adc_bits} bit`} />
+                <Field label="Channels" value={b.adc_bits ? `${b.channels} × ${b.adc_bits} bit` : b.channels} />
                 <Field label="ROC firmware" value={b.roc_firmware} />
                 <Field label="AMC firmware" value={b.amc_firmware} />
                 <Field label="DPP licence" value={b.license || undefined} />
@@ -514,16 +514,18 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
         <div>
           <div className="flex items-baseline justify-between gap-4 mb-1">
             <h4 className="text-sm font-semibold">Register configuration</h4>
-            <Input
-              value={filter}
-              onChange={e => setFilter(e.target.value)}
-              placeholder="Filter registers…"
-              className="h-8 w-56 text-xs"
-            />
+            {detail.board_configs.some(c => c.n_registers > 0) && (
+              <Input
+                value={filter}
+                onChange={e => setFilter(e.target.value)}
+                placeholder="Filter registers…"
+                aria-label="Filter registers"
+                className="h-8 w-56 text-xs"
+              />
+            )}
           </div>
           <p className="text-xs text-muted-foreground mb-3">
-            The exact register dump each board ran with, copied into the run directory at
-            start. This is what makes the run reproducible.
+            The exact register dump each board ran with, copied into the run directory at start.
           </p>
           <div className="space-y-4">
             {detail.board_configs.map(config => {
@@ -547,6 +549,9 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
+                    {config.n_registers === 0 ? (
+                      <p className="text-xs text-muted-foreground">{registerNote(0, 0, "")}</p>
+                    ) : (
                     <div className="max-h-80 overflow-auto">
                       <table className="w-full text-xs">
                         <thead className="sticky top-0 bg-background">
@@ -572,6 +577,7 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
                         <p className="text-xs text-muted-foreground py-3">{registerNote(config.n_registers, rows.length, filter)}</p>
                       )}
                     </div>
+                    )}
                   </CardContent>
                 </Card>
               )
@@ -685,14 +691,14 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
         <h4 className="text-sm font-semibold">Convert to ROOT</h4>
         {formatKnown && format?.format && <p className={`text-xs mt-1 max-w-3xl ${support.supported === false ? "text-warning" : "text-muted-foreground"}`}
            data-run-format={format?.format ?? "none"}>
-          Format: {support.text}
+          {support.supported === false ? support.text : `Format: ${support.text}`}
           {support.supported !== false && detail.has_data && (
             <> Writes <span className="font-mono">run{detail.run_number}.root</span> next to the data.</>
           )}
         </p>}
       </div>
 
-      {noConverter && (
+      {noConverter && support.supported !== false && detail.has_data && (
         <Alert variant="destructive">
           <AlertTitle>RUReader is not installed</AlertTitle>
           <AlertDescription>
@@ -768,7 +774,7 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
           {running ? "Converting…" : detail.converted ? "Convert again" : "Convert to ROOT"}
         </Button>
 
-        {status && (
+        {status && !(status.state === "idle" && !status.converted) && (
           <Badge
             variant={
               status.state === "done" || status.converted ? "default"

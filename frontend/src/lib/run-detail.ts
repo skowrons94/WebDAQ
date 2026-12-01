@@ -59,7 +59,8 @@ export function formatSupport(format: { format: string | null; analysable: boole
     : format.format === 'mixed' ? '.caendat and HDF5' : format.format
   if (format.format === 'caendat') return { supported: true, text: `${name}: converted by RUReader.` }
   if (format.format === 'mixed') return { supported: true, text: `${name}: RUReader converts the .caendat files; the HDF5 files are left out.` }
-  return { supported: false, text: `${name}: ${format.reason || 'RUReader converts .caendat files only.'}` }
+  // The server's reason already names the format.
+  return { supported: false, text: format.reason || `${name}: RUReader converts .caendat files only.` }
 }
 
 /**

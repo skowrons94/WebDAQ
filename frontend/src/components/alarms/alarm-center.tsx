@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
-  BellOff, BellRing, Check, ChevronRight, Loader2, Mail, MessageSquare, Send, Volume2, Webhook,
+  BellOff, BellRing, Check, Loader2, Mail, MessageSquare, Send, Volume2, Webhook,
 } from 'lucide-react'
 
 import { SeverityBadge } from '@/components/alarms/severity-badge'
@@ -157,11 +157,6 @@ export function AlarmCenter() {
               )
             })}
           </ul>
-          <Link href="/settings?view=notifications"
-                className="inline-flex items-center gap-1 text-sm font-medium underline-offset-2 hover:underline">
-            Rules, recipients and routing: Settings → Notifications
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
         </CardContent>
       </Card>
 
@@ -171,8 +166,8 @@ export function AlarmCenter() {
         <CardHeader>
           <CardTitle className="text-lg">Past alarms</CardTitle>
           <CardDescription>
-            The alarms that are over, newest first. Every message that was sent is in the history on
-            the <Link href="/troubleshoot" className="underline underline-offset-2">Troubleshoot</Link> page.
+            Newest first. Every message sent is in the{' '}
+            <Link href="/troubleshoot" className="underline underline-offset-2">Troubleshoot</Link> history.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -299,8 +294,7 @@ function MuteCard({ data, now, canOperate, busy, act }: {
         <div className="min-w-0 flex-1 basis-64 space-y-1.5">
           <Label htmlFor="mute-reason" className="text-sm font-medium">Mute the messages</Label>
           <p className="text-xs text-muted-foreground">
-            For work that would set the alarms off. Alarms are still raised and listed; only the
-            messages wait. Your name is shown with the mute.
+            Alarms are still raised and listed; only the messages wait.
           </p>
           <Input id="mute-reason" value={reason} maxLength={200} placeholder="Why (optional), e.g. changing the target"
                  onChange={(e) => setReason(e.target.value)} />

@@ -216,10 +216,9 @@ export function LogbookTimeline() {
               <Button onClick={() => setComposing(true)} className="pointer-coarse:min-h-11">
                 <Plus className="mr-1.5 h-4 w-4" />New entry
               </Button>
-              <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-                A note, a problem, a change to the set-up, the summary of a shift
-                {currentRun !== null ? ` — about run ${currentRun} unless you say otherwise.` : "."}
-              </p>
+              {currentRun !== null && (
+                <p className="min-w-0 flex-1 text-sm text-muted-foreground">About run {currentRun} unless you say otherwise.</p>
+              )}
             </CardContent>
           )}
         </Card>

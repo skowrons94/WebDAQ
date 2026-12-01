@@ -482,11 +482,6 @@ function RestartServer() {
         <CardTitle className="text-base">Restart the DAQ server</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        <p className="text-muted-foreground">
-          The DAQ server runs as a service on the DAQ computer: it starts with the computer and is started again
-          if it fails. It is not started or stopped from these pages. An administrator can restart it here, for
-          example after a change on the DAQ computer.
-        </p>
         {failed && !state && <p className="text-muted-foreground">The server did not say whether it can be restarted from here.</p>}
         {state?.possible && (
           <>
@@ -594,12 +589,13 @@ function SupportBundle() {
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <p className="text-muted-foreground">
-          One zip file to send to whoever is helping you. It is made on the DAQ computer and downloaded to this one;
-          nothing is sent anywhere by the program. You can open it and read it first.
+          One zip file to send to whoever is helping you; the program sends nothing anywhere.
         </p>
         {failed && <p className="text-muted-foreground">The server did not say what the bundle holds.</p>}
         {plan && (
-          <div className="grid gap-4 md:grid-cols-2">
+          <details>
+          <summary className="cursor-pointer select-none font-medium">What is in it, and what never is</summary>
+          <div className="mt-2 grid gap-4 md:grid-cols-2">
             <div>
               <p className="font-medium">In it</p>
               <ul className="mt-1 space-y-1.5">
@@ -636,6 +632,7 @@ function SupportBundle() {
               )}
             </div>
           </div>
+          </details>
         )}
         <div className="flex flex-wrap items-center gap-3">
           <Button onClick={download} disabled={downloading || !plan}>

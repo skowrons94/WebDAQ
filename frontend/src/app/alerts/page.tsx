@@ -30,7 +30,7 @@ function BuiltInNotificationsCard() {
       <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">Rules and delivery</span>
+          <span className="font-medium">Rules and delivery: Settings → Notifications</span>
           <StatusBadge state={state} label={label} />
         </div>
         {known && (
@@ -39,7 +39,6 @@ function BuiltInNotificationsCard() {
               ? `sent to ${destinations.join(' and ')}` : 'no destination set up'}.
           </p>
         )}
-        <p className="mt-1 text-sm font-medium">Settings → Notifications</p>
       </div>
       <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
     </Link>

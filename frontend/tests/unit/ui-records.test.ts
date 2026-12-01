@@ -48,7 +48,8 @@ describe('completed run', () => {
   it('says whether RUReader reads the format', () => {
     expect(formatSupport({ format: 'caendat', analysable: true, reason: null }).supported).toBe(true)
     expect(formatSupport({ format: 'hdf5', analysable: false, reason: 'SIS3316 runs are HDF5 files.' }))
-      .toEqual({ supported: false, text: 'SIS3316 HDF5: SIS3316 runs are HDF5 files.' })
+      .toEqual({ supported: false, text: 'SIS3316 runs are HDF5 files.' })
+    expect(formatSupport({ format: 'hdf5', analysable: false, reason: null }).text).toBe('SIS3316 HDF5: RUReader converts .caendat files only.')
     expect(formatSupport(undefined).supported).toBeNull()
   })
   it('keeps the recorded start time to the second', () => {

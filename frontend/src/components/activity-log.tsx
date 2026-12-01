@@ -113,13 +113,13 @@ function RecoveryRow({ action, busy, working, isRunning, onRun, onStopRun }: {
         ) : button}
         {/* A disabled button shows no tooltip in most browsers: the reason is on the page. */}
         {action.blocked_reason && (
-          <span className="text-xs text-muted-foreground sm:max-w-[14rem] sm:text-right">
+          <span className="text-xs text-muted-foreground sm:max-w-[20rem] sm:text-right">
             {action.blocked_reason}
             {isRunning && (
               <>
                 {' '}
                 <Link href="/dashboard#run-control" onClick={onStopRun}
-                      className="font-medium text-foreground underline underline-offset-2">
+                      className="whitespace-nowrap font-medium text-foreground underline underline-offset-2">
                   Stop the run
                 </Link>
               </>
@@ -282,11 +282,9 @@ export default function ActivityLog({ headerActions }: {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <CardTitle>History</CardTitle>
-              <CardDescription>
-                Every alert and recovery, newest first, kept on the DAQ server across
-                restarts.
-                {summary ? ` ${summary.total} recorded, ${summary.unseen} unread.` : ''}
-              </CardDescription>
+              {summary && (
+                <CardDescription>{summary.total} recorded, {summary.unseen} unread. Newest first.</CardDescription>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex w-full overflow-hidden rounded-lg border sm:w-auto">
