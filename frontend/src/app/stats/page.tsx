@@ -309,7 +309,9 @@ function StatsPageContent() {
                 }`}
                 title={light.title}
               />
-              <span>{light.text}</span>
+              {/* Where the metrics are kept, and the way to change it (this
+                  used to be said again in a footer line). */}
+              <Link href="/settings?view=monitoring" className="hover:underline underline-offset-2" title="Change it in Settings, Monitoring">{light.text}</Link>
               {paths.length > 0 && (
                 <span>
                   · {state === 'awaiting'
@@ -540,14 +542,6 @@ function StatsPageContent() {
             })}
           </div>
         </>)}
-
-        {/* The server itself is set up in Settings → Monitoring. */}
-        <p className="text-xs text-muted-foreground">
-          {builtin
-            ? <>The metrics are kept by WebDAQ (built-in store) —{' '}</>
-            : <>Graphite server <span className="font-mono">{graphiteHost}:{graphitePort}</span> —{' '}</>}
-          <Link href="/settings?view=monitoring" className="underline underline-offset-2 hover:text-foreground">change it in Settings</Link>.
-        </p>
 
         <MetricBrowser
           open={browserOpen}

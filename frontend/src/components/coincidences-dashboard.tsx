@@ -619,7 +619,7 @@ export default function CoincidencesDashboard() {
               {/* Collecting is the normal state during a run: green, not the rose of
                   an action or anything that reads as an error. */}
               <Badge variant="outline" className={live ? 'border-success text-success' : ''}>{live ? 'Collecting' : 'Idle — start a run'}</Badge>
-              {live && <Badge variant="outline" title="Hits waiting to be compared">{memory.toFixed(1)} MB pending</Badge>}
+              {live && memory >= 0.1 && <Badge variant="outline" title="Hits waiting to be compared">{memory.toFixed(1)} MB pending</Badge>}
               {late > 0 && <Badge variant="outline" className="border-warning text-warning"
                                   title="Hits that arrived after their time had been evaluated: raise the latency below">{formatCount(late)} late</Badge>}
               {(status?.dropped ?? 0) > 0 && <Badge variant="outline" className="border-warning text-warning"

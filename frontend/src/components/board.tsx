@@ -28,6 +28,7 @@ import { boardLabel } from '@/lib/board-label'
 import { useDemo } from '@/store/demo-store'
 import { nextFreeBoardId, serverSaid } from '@/lib/setup-guide'
 import Link from 'next/link'
+import { PageHeader } from '@/components/page-header'
 
 const formSchema = z.object({
   id: z.string().min(1, "Board ID is required"),
@@ -232,33 +233,40 @@ export function Board() {
   const offered = offeredDrivers(drivers, { sis3316: site.has('sis3316') })
   const broken = brokenDrivers(drivers)
   const chosen = offered.find((d) => d.key === driverChoice) ?? offered[0]
+  // The add-a-board forms (scan, driver choice, manual entry) are opened from
+  // the header; open by themselves while there is no board at all.
+  const [adding, setAdding] = useState<boolean | null>(null)
+  const showAdd = !demo.enabled && (adding ?? boards.length === 0)
 
   return (
-    <div className="flex flex-col text-foreground gap-8">
-        {/* Added boards — shown first, as a grid of status cards */}
-        <Card className="w-full mx-auto">
-          <CardHeader>
-            <CardTitle>Configured digitizers</CardTitle>
-          </CardHeader>
-          <CardContent>
+    <div className="flex flex-col text-foreground gap-6">
+        {/* The page's one add action sits by its title: in demo mode a
+            simulated board (the server refuses real ones), otherwise the
+            add-a-board forms below. */}
+        <PageHeader
+          title="Boards"
+          className="mb-0"
+          actions={demo.enabled ? (
+            <Button onClick={addSimulatedBoard} disabled={runActive} size="sm"
+                    title={runActive ? "Boards cannot be added while a run is going" : "Two detectors, on channels 0 and 1"}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              Add a simulated board
+            </Button>
+          ) : (
+            <Button onClick={() => setAdding(!showAdd)} size="sm" variant={showAdd ? "outline" : "default"}
+                    aria-expanded={showAdd}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              {showAdd ? "Close adding a board" : "Add a board"}
+            </Button>
+          )}
+        />
+        {/* The board cards sit on the page itself: no card around cards. */}
             {boards.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-10 text-center">
+              <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-10 text-center">
                 <Cpu className="h-8 w-8 text-muted-foreground" />
                 <p className="font-semibold">No boards yet</p>
-                <p className="max-w-md px-4 text-sm text-muted-foreground">
-                  {demo.enabled
-                    ? 'This experiment is in demo mode: add a simulated board to try a run.'
-                    : 'Scan for the digitizers that are connected, or enter one by hand below. Without hardware, switch on demo mode to try the program with a simulated board.'}
-                </p>
-                {demo.enabled ? (
-                  <Button onClick={addSimulatedBoard} disabled={runActive}>
-                    <Plus className="mr-1.5 h-4 w-4" />
-                    Add a simulated board
-                  </Button>
-                ) : (
-                  <Button asChild variant="outline">
-                    <Link href="/settings?view=demo">Try it without hardware</Link>
-                  </Button>
+                {!demo.enabled && (
+                  <Link href="/settings?view=demo" className="text-sm underline underline-offset-2">Try it without hardware</Link>
                 )}
               </div>
             ) : (
@@ -371,31 +379,8 @@ export function Board() {
                 })}
               </div>
             )}
-          </CardContent>
-        </Card>
 
-        {/* Demo mode: only simulated boards are added (the server refuses
-            real ones), so the scan and the forms below would lead nowhere. */}
-        {demo.enabled && (
-          <Card className="w-full mx-auto">
-            <CardHeader>
-              <CardTitle>Add a simulated board</CardTitle>
-              <CardDescription>
-                Demo mode: a simulated board has two detectors, on channels 0 and 1. For real boards,
-                switch demo mode off under{' '}
-                <Link href="/settings?view=demo" className="underline underline-offset-2">Settings</Link>.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Button onClick={addSimulatedBoard} disabled={runActive}>
-                <Plus className="mr-1.5 h-4 w-4" />
-                Add a simulated board
-              </Button>
-            </CardContent>
-          </Card>
-        )}
-
-        {!demo.enabled && (<>
+        {showAdd && (<>
         {/* Which kind of board: asked only when there is more than one kind,
             or an added driver that could not be loaded has to be explained. */}
         {(offered.length > 1 || broken.length > 0) && (

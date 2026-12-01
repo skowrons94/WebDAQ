@@ -96,3 +96,14 @@ export function settingsSaveState(
   const applies = when.running ? (when.online ? 'applies at once' : 'applies at the next run') : 'applies at the next run'
   return `${values} unsaved ${values === 1 ? 'value' : 'values'} (${where}); saving ${applies}.`
 }
+
+/**
+ * A driver's "read with" note, split into what a physicist uses ("numpy
+ * (three lines, in the documentation)") and the code references (dotted
+ * Python module paths), which belong with the record layout.
+ */
+export function splitReader(reader: string): { plain: string; code: string[] } {
+  const parts = reader.split(';').map((p) => p.trim()).filter(Boolean)
+  const isPath = (p: string) => /^[A-Za-z_]\w*(\.[A-Za-z_]\w*){2,}(\(\))?$/.test(p)
+  return { plain: parts.filter((p) => !isPath(p)).join('; '), code: parts.filter(isPath) }
+}

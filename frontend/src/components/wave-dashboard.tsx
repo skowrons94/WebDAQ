@@ -9,7 +9,6 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Pause, Play } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -840,7 +839,7 @@ export default function WaveformDashboard() {
                 <CardTitle className="flex flex-wrap items-center justify-between gap-2">
                   <span>{boardLabel(board)}</span>
                   {/* Which trace is drawn. With one trace there is nothing to
-                      choose, so it is only a label; with two, a neutral
+                      choose, so nothing is shown; with two, a neutral
                       segmented switch (not a primary action button). */}
                   {config && config.dualTrace ? (
                     <div role="group" aria-label={`Trace shown, board ${board.id}`} className="inline-flex rounded-md border p-0.5 text-sm font-normal">
@@ -859,9 +858,7 @@ export default function WaveformDashboard() {
                         )
                       })}
                     </div>
-                  ) : (
-                    <Badge variant="outline" className="font-normal text-muted-foreground">Waveform 1</Badge>
-                  )}
+                  ) : null}
                 </CardTitle>
                 {hasPage(board, 'sis3316') && (
                   <p className="text-sm text-muted-foreground">

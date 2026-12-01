@@ -46,12 +46,12 @@ export function isGeneric(board: DriverBoard | null | undefined): boolean {
 /** A CAEN board: registers, probes, the daisy chain. */
 export const isCaen = (board: DriverBoard | null | undefined): boolean => hasPage(board, 'caen-registers')
 
-/** "CAEN digitizer · driver 1.2.0"; '' when the list did not name the driver. */
+/** "CAEN digitizer, driver version 1.2.0"; '' when the list did not name the driver. */
 export function driverLine(board: Pick<DriverBoard, 'driver' | 'driver_label' | 'driver_version'> | null | undefined): string {
   const label = (board?.driver_label || board?.driver || '').trim()
   if (!label) return ''
   const version = String(board?.driver_version ?? '').trim()
-  return version ? `${label} · driver ${version}` : label
+  return version ? `${label}, driver version ${version}` : label
 }
 
 /** Waveforms are offered unless the driver says it has none (a missing driver has none). */

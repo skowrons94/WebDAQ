@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  frozenAge, hasSample, metricSampleLine, metricsState, psdLimitation, settingsSaveState,
+  frozenAge, hasSample, metricSampleLine, metricsState, psdLimitation, settingsSaveState, splitReader,
 } from '@/lib/hardware-views'
 
 describe('metricsState', () => {
@@ -60,5 +60,13 @@ describe('settingsSaveState', () => {
       .toBe('3 unsaved values (board-wide and channel 0); saving applies at the next run.')
     expect(settingsSaveState({ channels: { '0': { t: 1 }, '1': { t: 1 } } }, { running: true, online: true }))
       .toBe('2 unsaved values (channels 0, 1); saving applies at once.')
+  })
+})
+
+describe('splitReader', () => {
+  it('moves module paths out of the plain reading note', () => {
+    expect(splitReader('numpy (three lines, in the documentation); app.hardware.daq.listmode.read_list_mode'))
+      .toEqual({ plain: 'numpy (three lines, in the documentation)', code: ['app.hardware.daq.listmode.read_list_mode'] })
+    expect(splitReader('ROOT')).toEqual({ plain: 'ROOT', code: [] })
   })
 })

@@ -23,7 +23,7 @@ import {
   connectionRows, driverLine, groupFields, refusal, settingsChange, settingsForm, settingsProblem,
   type SettingsForm,
 } from '@/lib/daq-drivers'
-import { settingsSaveState } from '@/lib/hardware-views'
+import { settingsSaveState, splitReader } from '@/lib/hardware-views'
 
 type Refused = { status: number | undefined; message: string }
 
@@ -132,45 +132,25 @@ export function GenericBoardSettings({ boardId, context = 'daq' }: {
 
   return (
     <div className="grid min-w-0 gap-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="break-words">{boardLabel(board)}</CardTitle>
-          <CardDescription className="break-words">
-            {driverLine(board)}
-            {/* The same settings, two entries: say so, and link the other. */}
-            {context === 'board'
-              ? <> · also under <Link href="/DAQ" className="underline underline-offset-2">DAQ settings</Link></>
-              : <> · also under <Link href={`/board/settings?id=${encodeURIComponent(String(board.id))}`} className="underline underline-offset-2">Boards, Configure</Link></>}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <dl className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
-            <dt className="text-muted-foreground">Board ID</dt>
-            <dd>{String(board.id)}</dd>
-            {board.chan != null && (<>
-              <dt className="text-muted-foreground">Channels</dt>
-              <dd>{board.chan}</dd>
-            </>)}
-            {board.serial != null && board.serial !== '' && (<>
-              <dt className="text-muted-foreground">Serial number</dt>
-              <dd className="break-all font-mono">{String(board.serial)}</dd>
-            </>)}
-            {board.firmware && (<>
-              <dt className="text-muted-foreground">Firmware</dt>
-              <dd className="break-all font-mono">{board.firmware}</dd>
-            </>)}
-            {connection.map((row) => (
-              <div key={row.key} className="contents">
-                <dt className="text-muted-foreground">{row.label}</dt>
-                <dd className="break-all font-mono">{row.value}</dd>
-              </div>
-            ))}
-          </dl>
-        </CardContent>
-      </Card>
+      {/* Who the board is, in one line under the page title: it was a card
+          of its own. Connection details follow for a board that has them. */}
+      <p className="min-w-0 break-words text-sm text-muted-foreground">
+        <span className="font-medium text-foreground">{boardLabel(board)}</span>
+        {[
+          driverLine(board),
+          board.chan != null ? `${board.chan} channels` : null,
+          board.serial != null && board.serial !== '' ? `serial ${board.serial}` : null,
+          board.firmware ? `firmware ${board.firmware}` : null,
+          ...connection.map((row) => `${row.label.toLowerCase()} ${row.value}`),
+        ].filter(Boolean).map((part) => ` · ${part}`).join('')}
+        {/* The same settings, two entries: say so, and link the other. */}
+        {context === 'board'
+          ? <> · also under <Link href="/DAQ" className="underline underline-offset-2">DAQ settings</Link></>
+          : <> · also under <Link href={`/board/settings?id=${encodeURIComponent(String(board.id))}`} className="underline underline-offset-2">Boards, Configure</Link></>}
+      </p>
 
       {running && (
-        <p className="rounded-md border border-warning/50 bg-warning/5 px-3 py-2 text-sm" role="note">
+        <p className="text-sm text-warning" role="note">
           <span className="font-medium">A run is going.</span>{' '}
           {data.online
             ? 'What you save here applies at once, to the running acquisition.'
@@ -187,7 +167,8 @@ export function GenericBoardSettings({ boardId, context = 'daq' }: {
             {groups.map(({ group, fields }) => (
               <div key={group || 'general'} className="space-y-3">
                 {group && <h3 className="text-sm font-semibold">{group}</h3>}
-                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {/* Fields as wide as a value needs, not a third of the page. */}
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(0,16rem))] gap-4">
                   <SchemaFields schema={fields} values={form.board} onChange={setBoard} idPrefix={`board-${boardId}`} />
                 </div>
               </div>
@@ -205,7 +186,7 @@ export function GenericBoardSettings({ boardId, context = 'daq' }: {
             {/* From sm up a table, scrolling sideways inside the card when the
                 driver has many fields; on a phone one block per channel. */}
             <div className="hidden overflow-x-auto sm:block">
-              <table className="w-full border-separate border-spacing-0 text-sm">
+              <table className="border-separate border-spacing-0 text-sm">
                 <thead>
                   <tr>
                     <th scope="col" className="sticky left-0 z-10 border-b bg-card py-2 pr-3 text-left text-xs font-semibold text-muted-foreground">
@@ -224,7 +205,9 @@ export function GenericBoardSettings({ boardId, context = 'daq' }: {
                     <tr key={n}>
                       <th scope="row" className="sticky left-0 z-10 border-b bg-card py-2 pr-3 text-left font-mono font-medium">{n}</th>
                       {channelSchema.map((field) => (
-                        <td key={field.key} className={`border-b px-2 py-2 align-middle ${field.type === 'boolean' ? '' : 'min-w-[8rem]'}`}>
+                        <td key={field.key} className="border-b px-2 py-2 align-middle">
+                          {/* Sized to a value (about 8 characters), not stretched across the page. */}
+                          <div className={field.type === 'boolean' ? '' : field.type === 'number' ? 'w-32' : 'w-48'}>
                           <SchemaControl
                             field={field}
                             id={`ch-${boardId}-${n}-${field.key}`}
@@ -232,6 +215,7 @@ export function GenericBoardSettings({ boardId, context = 'daq' }: {
                             value={values[field.key]}
                             onChange={(value) => setChannel(n, field.key, value)}
                           />
+                          </div>
                         </td>
                       ))}
                     </tr>
@@ -241,7 +225,7 @@ export function GenericBoardSettings({ boardId, context = 'daq' }: {
             </div>
             <div className="grid gap-4 sm:hidden">
               {form.channels.map((values, n) => (
-                <fieldset key={n} className="grid gap-3 rounded-lg border p-3">
+                <fieldset key={n} className="grid max-w-[16rem] gap-3">
                   <legend className="px-1 text-sm font-semibold">Channel {n}</legend>
                   <SchemaFields schema={channelSchema} values={values}
                                 onChange={(key, value) => setChannel(n, key, value)}
@@ -271,12 +255,14 @@ export function GenericBoardSettings({ boardId, context = 'daq' }: {
             <Button onClick={save} disabled={saving || !change}>
               {saving ? 'Saving…' : 'Save settings'}
             </Button>
-            <Button variant="outline" onClick={() => { setForm(read); setSaid(null) }}
-                    disabled={saving || (!change && !problem)}>
-              Discard changes
-            </Button>
-            {!problem && !said && (
-              <span className={`text-xs ${change ? 'font-medium text-foreground' : 'text-muted-foreground'}`} role="status">
+            {/* Discard and the save state only when there is something unsaved. */}
+            {(change || problem) && (
+              <Button variant="outline" onClick={() => { setForm(read); setSaid(null) }} disabled={saving}>
+                Discard changes
+              </Button>
+            )}
+            {change && !problem && !said && (
+              <span className="text-xs font-medium" role="status">
                 {settingsSaveState(change, { running, online: !!data.online })}
               </span>
             )}
@@ -296,19 +282,26 @@ export function GenericBoardSettings({ boardId, context = 'daq' }: {
                   {format.name}{' '}
                   {format.pattern && <span className="break-all font-mono text-xs font-normal text-muted-foreground">{format.pattern}</span>}
                 </p>
-                {format.reader && (
-                  <p className="mt-0.5 break-words text-muted-foreground">
-                    <span className="font-medium text-foreground">Read with</span> {format.reader}
-                  </p>
-                )}
-                {/* Byte order and field widths: for whoever writes a reader. */}
-                {(format.description || format.documentation) && (
-                  <details className="mt-1 text-xs text-muted-foreground">
-                    <summary className="cursor-pointer select-none rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Record layout</summary>
-                    {format.description && <p className="mt-1 break-words">{format.description}</p>}
-                    {format.documentation && <p className="mt-1 break-all">Described in: {format.documentation}</p>}
-                  </details>
-                )}
+                {(() => {
+                  // What a physicist reads it with up front; module paths, byte
+                  // order and field widths are for whoever writes a reader.
+                  const reader = splitReader(format.reader ?? '')
+                  return (<>
+                    {reader.plain && (
+                      <p className="mt-0.5 break-words text-muted-foreground">
+                        <span className="font-medium text-foreground">Read with</span> {reader.plain}
+                      </p>
+                    )}
+                    {(format.description || format.documentation || reader.code.length > 0) && (
+                      <details className="mt-1 text-xs text-muted-foreground">
+                        <summary className="cursor-pointer select-none rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Record layout</summary>
+                        {format.description && <p className="mt-1 break-words">{format.description}</p>}
+                        {reader.code.map((c) => <p key={c} className="mt-1 break-all font-mono">{c}</p>)}
+                        {format.documentation && <p className="mt-1 break-all">Described in: {format.documentation}</p>}
+                      </details>
+                    )}
+                  </>)
+                })()}
               </div>
             ))}
           </CardContent>

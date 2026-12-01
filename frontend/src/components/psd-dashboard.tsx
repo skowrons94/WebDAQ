@@ -1,8 +1,6 @@
 'use client'
 
 import { useRunStatus } from '@/hooks/use-run-status'
-import { useRunBadge } from '@/hooks/use-run-badge'
-import { StatusBadge } from '@/components/ui/status-badge'
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { getBoardsWithDrivers, getPsd } from '@/lib/api'
 import { offersPsd } from '@/lib/daq-drivers'
@@ -58,8 +56,6 @@ export default function PSDDashboard() {
   const [boardsLoaded, setBoardsLoaded] = useState(false)
   // From the app's shared run-status poller (hooks/use-run-status.ts).
   const isRunning = useRunStatus((s) => s.isRunning)
-  const runBadge = useRunBadge()
-  const runNumber = useRunStatus((s) => s.runNumber)
   const [jsrootLoaded, setJsrootLoaded] = useState(false)
   // Plots follow the light/dark theme like the rest of the page.
   useJsrootTheme(jsrootLoaded)
@@ -292,10 +288,6 @@ export default function PSDDashboard() {
               <CardHeader>
                 <CardTitle className="flex flex-wrap items-center justify-between gap-2">
                   <span>{boardLabel(board)}</span>
-                  <div className="flex items-center gap-2 text-sm font-normal text-muted-foreground">
-                    <StatusBadge state={runBadge.state} label={runBadge.label} title={runBadge.title} />
-                    {runNumber && <span>Run {runNumber}</span>}
-                  </div>
                 </CardTitle>
                 <div className="flex flex-col space-y-4 mt-4">
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
