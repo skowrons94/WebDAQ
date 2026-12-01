@@ -6,7 +6,7 @@ from app.utils.jwt_utils import jwt_required_custom
 from ..services.daq_manager import get_daq_manager
 from ..services.spy_manager import get_spy_manager
 from ..utils.hist import ROOT
-from ..services import roi_analysis
+from ..services import roi_analysis, roi_history
 from ..services.histogram_config import get_histogram_config
 
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
@@ -22,6 +22,8 @@ histogram_config = get_histogram_config()
 
 # Record every run's ROIs into its data directory when it stops.
 roi_analysis.register_run_hook()
+# Sample the ROI counts with the charge while a run goes (roi_history.csv).
+roi_history.register_run_hook()
 
 
 # ─────────────────────────────────────────────── dashboard configuration
@@ -193,6 +195,26 @@ def write_roi_snapshot(run_number):
     if path is None:
         return jsonify({'error': 'Nothing to record, or the run has no data directory'}), 404
     return jsonify({'message': 'ROI snapshot written', 'path': path}), 200
+
+@bp.route('/histograms/roi_history', methods=['GET'])
+@jwt_required_custom
+def get_roi_history():
+    """
+    The ROI counts against the run's charge and time: of the run being taken
+    (or the last one) without ?run=, of run N with ?run=N.
+    """
+    run = request.args.get('run')
+    if run in (None, ''):
+        return jsonify(roi_history.get_roi_history().snapshot()), 200
+    try:
+        number = int(run)
+    except ValueError:
+        return jsonify({'message': 'run is a run number'}), 400
+    series = roi_history.run_series(number)
+    if series is None:
+        return jsonify({'message': f'Run {number} has no ROI history'}), 404
+    return jsonify(series), 200
+
 
 @bp.route('/histograms/rebin', methods=['POST'])
 @jwt_required_custom

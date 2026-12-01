@@ -45,7 +45,7 @@ def _artifact_role(name: str) -> str:
         return "root"
     if name == run_data.CURRENT_FILE:
         return "beam-current"
-    if name == "stats.csv":
+    if name in ("stats.csv", run_data.ROI_HISTORY_FILE):
         return "statistics"
     if name.endswith(".json"):
         return "board-configuration"

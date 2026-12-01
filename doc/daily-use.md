@@ -62,6 +62,8 @@ box, then start a new run.
   saving but no data reaches the disk: look at the boards.
 - **ROI integrals** lists every region of interest under the run its counts
   belong to (**Run 7, since start**; after the stop, **Run 7, completed**).
+  **Counts/µC** is the yield so far; an arrow beside it means it is moving.
+  Click a row for its counts against the charge.
 - A monitored value shows the time of its sample. **Stale** means the source
   has stopped updating, not that the value is zero.
 

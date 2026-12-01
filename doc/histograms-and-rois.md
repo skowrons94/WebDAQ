@@ -203,6 +203,28 @@ Together with `metadata.json`, the board configurations and `current.txt`, this
 makes the run folder self-describing: the counts, the regions they came from, the
 settings, and the charge to normalise by.
 
+### The yield during the run
+
+Every 10 s of a run, WebDAQ reads the counts of each ROI shown on the Overview
+(histogram visible, ROI switched on) together with the charge accumulated in the
+run, and writes them to **`data/run<N>/roi_history.csv`**: the time since the
+start in s, the charge in µC (empty without a current module), then one column
+per ROI. The `#` lines at the top say what each column is. A ROI added, switched
+off or changed during the run (window, pile-up or saturated events) gets a new
+column from then on rather than changing the meaning of an old one.
+
+On the Overview, **Counts/µC** is the yield of the run so far: the counts over
+the charge. While target and beam are stable it stays constant. An arrow and a
+percentage appear beside it when the yield of the last minute departs from the
+yield before it by more than 3 standard deviations (Poisson) and by at least
+5 %: a target degrading, a beam that moved, a change in dead time. Click a row to
+plot its counts against the charge, with the straight line through the origin
+whose slope is the yield; **Time** plots them against the time instead. Click
+the row again to close the plot. Without a current module there is no yield
+column and the plot is against the time.
+
+A finished run that has the file shows the same plot on its Overview tab.
+
 ---
 
 ## 6. Waveforms and PSD

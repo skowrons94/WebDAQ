@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp } from 'lucide-react'
 
 import { Card } from '@/components/ui/card'
 import { ChannelLink } from '@/components/channel-link'
@@ -10,6 +11,10 @@ import { getBoardsWithDrivers, getCalibStatus, getRunMetadataAll, type CalibStat
 import { channelLabel } from '@/lib/board-label'
 import { getHistogramDashboardConfig, getROIIntegrals, roiKey } from '@/lib/histogram-config'
 import { runBasis } from '@/lib/measurement'
+import {
+  columnFor, columnSeries, formatYield, getRoiHistory, slopeThroughOrigin, yieldTrend, type RoiHistory,
+} from '@/lib/roi-yield'
+import { RoiHistoryPlot } from '@/components/roi-history-plot'
 
 /**
  * The overview's ROI integrals as one table under the run they belong to
@@ -22,6 +27,8 @@ import { runBasis } from '@/lib/measurement'
 
 interface Row {
   key: string
+  histogramId: string
+  roiId: string
   boardId: string
   channel: number
   detector: string
@@ -33,6 +40,8 @@ interface Row {
 }
 
 const POLL_MS = 1000
+// The server samples every 10 s (services/roi_history.py); asking more often gains nothing.
+const HISTORY_POLL_MS = 10000
 
 const bound = (v: number) => Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 })
 
@@ -49,6 +58,9 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
   // The run a stopped spectrum came from: the highest run on record (a run
   // just stopped unsaved has none, and is named as such).
   const [lastRecord, setLastRecord] = useState<number | null>(null)
+  const [history, setHistory] = useState<RoiHistory | null>(null)
+  // The rows whose plot is open, by ROI key.
+  const [open, setOpen] = useState<Set<string>>(new Set())
 
   useEffect(() => {
     getBoardsWithDrivers().then((r: any) => { boardsRef.current = r?.data ?? [] }).catch(() => {})
@@ -71,6 +83,8 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
             const key = roiKey(h.id, roi.id)
             next.push({
               key,
+              histogramId: h.id,
+              roiId: roi.id,
               boardId: String(h.boardId),
               channel: h.channel,
               detector: h.customLabel || channelLabel(board, h.channel, h.boardId),
@@ -94,6 +108,14 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
   }, [])
 
   useEffect(() => {
+    let alive = true
+    const load = () => getRoiHistory().then((h) => { if (alive) setHistory(h) }).catch(() => {})
+    load()
+    const id = isRunning ? setInterval(load, HISTORY_POLL_MS) : undefined
+    return () => { alive = false; if (id) clearInterval(id) }
+  }, [isRunning, runNumber])
+
+  useEffect(() => {
     if (isRunning) return
     let alive = true
     const load = () => getRunMetadataAll().then((res) => {
@@ -111,6 +133,21 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
   const unsavedJustNow = !isRunning && unsavedRun !== null && unsavedRun === runNumber
   const basis = unsavedJustNow ? `Run ${unsavedRun}, not saved` : runBasis(isRunning, runNumber, lastRecord)
   const unit = (r: Row) => calib?.[r.boardId]?.[r.channel]?.calibrated ? 'keV' : 'ADC'
+  const withCharge = !!history?.charge_known
+  const toggle = (key: string) => setOpen((prev) => {
+    const next = new Set(prev)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
+    return next
+  })
+  const reading = (r: Row) => {
+    const column = columnFor(history, r.histogramId, r.roiId)
+    if (!history || column < 0) return { column, yield: null, trend: null }
+    const series = columnSeries(history, column, 'charge')
+    return { column, yield: slopeThroughOrigin(series), trend: yieldTrend(series) }
+  }
+  const plotted = rows.filter((r) => open.has(r.key)).map((r) => ({ r, column: reading(r).column }))
+    .filter((p) => p.column >= 0)
 
   return (
     <Card className="overflow-hidden">
@@ -126,13 +163,19 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
               <th scope="col" className="px-2 py-2 font-medium">ROI</th>
               <th scope="col" className="hidden px-2 py-2 text-right font-medium sm:table-cell">Window</th>
               <th scope="col" className="px-2 py-2 text-right font-medium last:pr-4">Counts</th>
+              {withCharge && <th scope="col" className="px-2 py-2 text-right font-medium last:pr-4">Counts/µC</th>}
               {isRunning && <th scope="col" className="hidden px-4 py-2 text-right font-medium sm:table-cell">Run average</th>}
             </tr>
           </thead>
           <tbody className="divide-y">
-            {rows.map((r) => (
-              <tr key={r.key}>
-                <td className="max-w-[12rem] truncate px-4 py-1.5">
+            {rows.map((r) => {
+              const now = reading(r)
+              return (
+              <tr key={r.key} tabIndex={0} aria-expanded={open.has(r.key)}
+                  className={`cursor-pointer hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${open.has(r.key) ? 'bg-muted/40' : ''}`}
+                  onClick={() => toggle(r.key)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(r.key) } }}>
+                <td className="max-w-[12rem] truncate px-4 py-1.5" onClick={(e) => e.stopPropagation()}>
                   {/* The spectrum of this channel, selected on arrival. */}
                   <ChannelLink view="histograms" selection={{ board: r.boardId, channel: r.channel }}
                                title={`Spectrum of ${r.detector}`} className="hover:underline">
@@ -151,6 +194,19 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
                 <td className="whitespace-nowrap px-2 py-1.5 text-right font-semibold last:pr-4">
                   {Number.isFinite(r.counts) ? Math.round(r.counts).toLocaleString('en-US') : '—'}
                 </td>
+                {withCharge && (
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums last:pr-4">
+                    {now.trend && (
+                      <span className="mr-1.5 inline-flex items-center text-xs text-warning">
+                        {now.trend.change < 0
+                          ? <ArrowDown className="h-3 w-3" aria-label="falling" />
+                          : <ArrowUp className="h-3 w-3" aria-label="rising" />}
+                        {Math.abs(Math.round(now.trend.change * 100))} %
+                      </span>
+                    )}
+                    {now.yield ? formatYield(now.yield.slope) : '—'}
+                  </td>
+                )}
                 {isRunning && (
                   <td className="hidden whitespace-nowrap px-4 py-1.5 text-right text-muted-foreground sm:table-cell">
                     {Number.isFinite(r.counts) && elapsed > 0
@@ -159,10 +215,18 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
                   </td>
                 )}
               </tr>
-            ))}
+              )
+            })}
           </tbody>
         </table>
       </div>
+      {history && plotted.length > 0 && (
+        <div className="border-t">
+          <RoiHistoryPlot history={history} columns={plotted.map((p) => p.column)}
+                          names={plotted.map((p) => `${p.r.detector} ${p.r.name}`)}
+                          colors={plotted.map((p) => p.r.color)} />
+        </div>
+      )}
     </Card>
   )
 }

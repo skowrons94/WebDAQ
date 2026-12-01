@@ -71,6 +71,7 @@ Two more things may be present without being tracked: `manuals/`, which holds th
 | `spy_manager.py` | Online spectra, waveforms and ROI reads, plus the calibration applied to their axes. |
 | `histogram_config.py` | The server-owned histogram dashboard in `conf/histograms.json`. |
 | `roi_analysis.py` | Every ROI integral in one pass, and the per-run `roi.json`. |
+| `roi_history.py` | The ROI counts with the charge every 10 s during a run, and the per-run `roi_history.csv`. |
 | `stats_manager.py` | The Graphite metric list and the loop that writes a run's `stats.csv`. |
 | `graphite_reader.py` | Read-side Graphite access for everything that plots history. |
 | `run_data.py` | A finished run directory: its files, its current, its charge, and the ROOT conversion. |

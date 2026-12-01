@@ -88,7 +88,8 @@ CONTENTS: List[Dict[str, Any]] = [
      'description': 'The registers each board ran with, the histogram and coincidence settings, '
                     'the regions of interest.'},
     {'key': 'monitoring', 'label': 'Beam current and statistics', 'default': True,
-     'description': 'current.txt and stats.csv: the beam and the monitored quantities during the run.'},
+     'description': 'current.txt, stats.csv and roi_history.csv: the beam, the monitored quantities '
+                    'and the ROI counts during the run.'},
     {'key': 'logbook', 'label': 'Logbook entries', 'default': True,
      'description': 'What was written in the logbook about these runs, with the attachments.'},
     {'key': 'report', 'label': 'Run report', 'default': True,
@@ -141,7 +142,8 @@ def classify(name: str) -> Optional[str]:
         return 'converted'
     if lower.endswith('.cal') or name == 'calib_history.jsonl':
         return 'calibration'
-    if name == run_data.CURRENT_FILE or name == run_data.STATS_FILE or name.startswith('stats.csv.part'):
+    if (name in (run_data.CURRENT_FILE, run_data.STATS_FILE, run_data.ROI_HISTORY_FILE)
+            or name.startswith('stats.csv.part')):
         return 'monitoring'
     if lower.endswith(('.json', '.jsonl')):
         return 'configuration'
@@ -865,6 +867,11 @@ _HOW_TO_READ = (
     ('monitoring', 'stats.csv',
      '`stats.csv` — the monitored quantities sampled during the run. The lines starting with `#` '
      'name each column, its unit and where it was read from; then one row per sample.'),
+    ('monitoring', 'roi_history.csv',
+     '`roi_history.csv` — the counts in each region of interest during the run, every 10 s: time in '
+     'seconds since the start, the beam charge accumulated so far in microcoulomb (empty without a '
+     'current module), then one column per region. The lines starting with `#` describe each column: '
+     'its histogram and region, the window, and the times it was recorded.'),
     ('configuration', '.json',
      '`<board>_<id>.json` — every register a digitizer ran with. `histograms.json`, '
      '`coincidences.json` and `roi.json` are the histogram ranges, the coincidence gates and the '

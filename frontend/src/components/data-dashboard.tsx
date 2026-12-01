@@ -31,6 +31,8 @@ import { parameterText, runTypeLabel, useRunTypes } from "@/components/run-param
 import { RunIdentity } from "@/components/run-identity"
 import { RunExportButton } from "@/components/export/run-export"
 import { RunHistory } from "@/components/audit-trail"
+import { RoiHistoryPlot } from "@/components/roi-history-plot"
+import { getRoiHistory, type RoiHistory } from "@/lib/roi-yield"
 import { alertCount, getAlertsByRun } from "@/lib/run-alerts"
 import { formatCharge } from "@/lib/format-charge"
 import { useRunStatus } from "@/hooks/use-run-status"
@@ -923,6 +925,27 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
 
 // ── Overview ─────────────────────────────────────────────────────────────────
 
+/** The run's ROI counts against its charge, when it has a roi_history.csv. */
+function RunRoiHistory({ detail, className }: { detail: RunDetail; className?: string }) {
+  const [history, setHistory] = useState<RoiHistory | null>(null)
+  const hasFile = !!detail.files.roi_history
+  useEffect(() => {
+    if (!hasFile) return
+    let alive = true
+    getRoiHistory(detail.run_number).then((h) => { if (alive) setHistory(h) }).catch(() => {})
+    return () => { alive = false }
+  }, [detail.run_number, hasFile])
+  if (!hasFile || !history || history.columns.length === 0) return null
+  return (
+    <Card className={className}>
+      <CardHeader className="pb-0"><CardTitle className="text-sm">ROI counts</CardTitle></CardHeader>
+      <RoiHistoryPlot history={history} columns={history.columns.map((_, i) => i)}
+                      names={history.columns.map((c) => c.label)}
+                      colors={history.columns.every((c) => c.color) ? history.columns.map((c) => c.color as string) : undefined} />
+    </Card>
+  )
+}
+
 function OverviewTab({ detail }: { detail: RunDetail }) {
   const sw = detail.software_versions ?? {}
   const f = detail.files
@@ -982,6 +1005,8 @@ function OverviewTab({ detail }: { detail: RunDetail }) {
           <Field label="Total size" value={formatBytes(f.total_bytes)} />
         </CardContent>
       </Card>
+
+      <RunRoiHistory detail={detail} className="lg:col-span-2" />
 
       <Card className="lg:col-span-2">
         <CardHeader className="pb-3"><CardTitle>Notes</CardTitle></CardHeader>
@@ -1261,6 +1286,8 @@ function LogbookOverviewTab({ detail }: { detail: RunDetail }) {
       </Card>
 
       <RunFilesCard detail={detail} />
+
+      <RunRoiHistory detail={detail} className="lg:col-span-3" />
 
       {/* What the logbook says about this run besides its notes. */}
       <RunLogEntries runNumber={detail.run_number} />
