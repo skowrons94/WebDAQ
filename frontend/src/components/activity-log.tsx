@@ -191,8 +191,7 @@ export default function ActivityLog({ headerActions }: {
       })
       await refresh()
     } catch (error) {
-      toast({ title: 'Error', description: 'The server could not be reached.',
-              variant: 'destructive' })
+      toast({ title: 'No answer from the server', variant: 'destructive' })
     } finally {
       setRunning(null)
     }
@@ -221,7 +220,7 @@ export default function ActivityLog({ headerActions }: {
           </CardTitle>
           <CardDescription>
             {problemCount
-              ? `${problemCount} thing${problemCount === 1 ? ' needs' : 's need'} attention. Nothing here runs by itself.`
+              ? `${problemCount} thing${problemCount === 1 ? ' needs' : 's need'} attention.`
               : 'Everything answers.'}
           </CardDescription>
         </CardHeader>
@@ -234,12 +233,12 @@ export default function ActivityLog({ headerActions }: {
                 A board reported a failure during run{runNumber !== null ? ` ${runNumber}` : ''}.
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Its data has holes from that moment. The boards cannot be reset during a run.
+                Its data has gaps from then on.
               </p>
               <ol className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                 <li><RunControlLink>1. Stop the run</RunControlLink></li>
                 <li aria-hidden="true"><ArrowRight className="h-3.5 w-3.5 text-muted-foreground" /></li>
-                <li>2. Reset the acquisition (below)</li>
+                <li>2. Reset the acquisition below</li>
                 <li aria-hidden="true"><ArrowRight className="h-3.5 w-3.5 text-muted-foreground" /></li>
                 <li><RunControlLink>3. Start a new run</RunControlLink></li>
               </ol>
@@ -247,7 +246,7 @@ export default function ActivityLog({ headerActions }: {
           )}
           {unreadAlerts > 0 && (
             <p className="rounded-lg border border-warning/60 bg-warning/5 p-3 text-sm md:col-span-2">
-              {unreadAlerts} unread alert{unreadAlerts === 1 ? '' : 's'} in the History below.
+              {unreadAlerts} unread alert{unreadAlerts === 1 ? '' : 's'} below.
             </p>
           )}
           {SCOPES.map((scope) => {
@@ -270,7 +269,7 @@ export default function ActivityLog({ headerActions }: {
           })}
           {actions.length === 0 && !loading && (
             <p className="text-sm text-muted-foreground">
-              No recovery actions are available.
+              No recovery actions
             </p>
           )}
         </CardContent>
@@ -283,7 +282,7 @@ export default function ActivityLog({ headerActions }: {
             <div>
               <CardTitle>History</CardTitle>
               {summary && (
-                <CardDescription>{summary.total} recorded, {summary.unseen} unread. Newest first.</CardDescription>
+                <CardDescription>{summary.total} recorded, {summary.unseen} unread</CardDescription>
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -309,9 +308,7 @@ export default function ActivityLog({ headerActions }: {
                           setSummary(data.summary)
                           setEvents((c) => c.map((e) => ({ ...e, seen: true })))
                         } catch {
-                          toast({ title: 'Could not mark them read',
-                                  description: 'The DAQ server did not answer.',
-                                  variant: 'destructive' })
+                          toast({ title: 'Not marked read', variant: 'destructive' })
                         }
                       }}>
                 <CheckCheck className="mr-1.5 h-3.5 w-3.5" />
@@ -322,8 +319,8 @@ export default function ActivityLog({ headerActions }: {
                 onOpenChange={setConfirmClear}
                 trigger={
                   <Button variant="ghost" size="sm" className="text-destructive"
-                          title="Delete the whole history"
-                          aria-label="Delete the whole history"
+                          title="Delete history"
+                          aria-label="Delete history"
                           disabled={!summary?.total}>
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
@@ -331,8 +328,7 @@ export default function ActivityLog({ headerActions }: {
                 title={`Delete all ${summary?.total ?? 0} events?`}
                 description={
                   <p>
-                    The whole alert history is deleted from the DAQ server: what happened
-                    overnight cannot be looked up afterwards. Alerts keep working.
+                    The alert history cannot be looked up afterwards. Alerts keep working.
                   </p>
                 }
                 confirmLabel={`Delete all ${summary?.total ?? 0}`}
@@ -342,9 +338,7 @@ export default function ActivityLog({ headerActions }: {
                     await refresh()
                     toast({ title: `Deleted ${removed} event(s)` })
                   } catch {
-                    toast({ title: 'Nothing was deleted',
-                            description: 'The DAQ server did not answer.',
-                            variant: 'destructive' })
+                    toast({ title: 'Nothing deleted', variant: 'destructive' })
                   }
                 }}
               />
@@ -355,19 +349,15 @@ export default function ActivityLog({ headerActions }: {
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-16 text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Reading the history…
+              Loading…
             </div>
           ) : error ? (
             <div className="py-16 text-center text-sm">
-              <p className="text-destructive">The history could not be read.</p>
-              <p className="mt-1 text-muted-foreground">
-                The DAQ server did not answer — this is not the same as nothing
-                having happened.
-              </p>
+              <p className="text-destructive">The history did not load.</p>
             </div>
           ) : events.length === 0 ? (
             <p className="py-16 text-center text-sm text-muted-foreground">
-              Nothing recorded{kind ? ' of this kind' : ''} yet.
+              Nothing recorded{kind ? ' of this kind' : ''} yet
             </p>
           ) : (
             <div className="divide-y">

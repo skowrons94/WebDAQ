@@ -41,7 +41,7 @@ export function AlertingStatusStrip() {
 
   const fault = 'flex min-h-11 items-center gap-2 rounded-md border border-warning/60 bg-warning/10 px-3 py-2 text-sm hover:bg-warning/15'
   return (
-    <div className="grid gap-2" role="status" aria-label="Things to know">
+    <div className="grid gap-2" role="status" aria-label="Alerts">
       {attention.length > 0 && (
         <Link href="/troubleshoot" className={fault}>
           <Wrench className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
@@ -74,7 +74,7 @@ export function AlertingStatusStrip() {
               variant="ghost"
               size="sm"
               className="h-7 shrink-0 px-2 text-xs"
-              aria-label="Dismiss notification setup reminder"
+              aria-label="Dismiss reminder"
               onClick={dismiss}
             >
               Dismiss

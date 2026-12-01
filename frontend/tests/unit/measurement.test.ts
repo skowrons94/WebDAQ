@@ -89,14 +89,14 @@ describe('recording: requested against observed', () => {
 
   it('says "Checking run state" until the server has answered', () => {
     expect(recordingState({ ...base, known: false }).kind).toBe('checking')
-    expect(recordingState({ ...base, saveRequested: null }).text).toBe('Checking run state')
+    expect(recordingState({ ...base, saveRequested: null }).text).toBe('Checking')
   })
 
   it('before Start, says prominently when nothing will be saved', () => {
     expect(recordingState(base).text).toBe('On')
     const off = recordingState({ ...base, saveRequested: false })
     expect(off.tone).toBe('danger')
-    expect(off.text).toBe('Off: the next run is not recorded')
+    expect(off.text).toBe('Off. The next run is not saved.')
   })
 
   it('during a run, shows the bytes actually written', () => {

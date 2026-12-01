@@ -59,7 +59,6 @@ function HelpPanel({ target, open, onOpenChange }: { target: string; open: boole
         <div className="border-b px-5 py-4 pr-12">
           <SheetTitle className="text-base">Help</SheetTitle>
           <SheetDescription className="text-xs">
-            From the manual that comes with the program.{' '}
             <Link href={helpHref(place.doc, place.anchor)} onClick={() => onOpenChange(false)}
                   className="font-medium text-primary underline underline-offset-2">
               Open in Help
@@ -72,8 +71,8 @@ function HelpPanel({ target, open, onOpenChange }: { target: string; open: boole
           )}
           {markdown === false && (
             <p className="text-sm text-muted-foreground">
-              This part of the manual did not come with the pages. Build them again
-              (<code className="font-mono">npm run build:static</code>) from a checkout that has the <code className="font-mono">doc</code> directory.
+              This part of the manual is missing. Rebuild
+              with <code className="font-mono">npm run build:static</code> from a checkout with <code className="font-mono">doc</code>.
             </p>
           )}
           {typeof markdown === 'string' && (

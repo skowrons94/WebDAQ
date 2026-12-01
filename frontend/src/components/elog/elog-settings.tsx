@@ -50,7 +50,7 @@ export function ElogSettings() {
       setPassword('')
     } catch (error) {
       console.error('Failed to fetch ELOG settings:', error)
-      toast({ title: 'ELOG settings not loaded', description: 'The DAQ server did not answer.', variant: 'destructive' })
+      toast({ title: 'ELOG settings not loaded', variant: 'destructive' })
     } finally {
       setLoading(false)
     }
@@ -67,7 +67,7 @@ export function ElogSettings() {
       toast({ title: 'ELOG settings saved' })
     } catch (error) {
       console.error('Failed to save ELOG settings:', error)
-      toast({ title: 'ELOG settings not saved', description: 'The server did not accept them.', variant: 'destructive' })
+      toast({ title: 'ELOG settings not saved', variant: 'destructive' })
     } finally {
       setSaving(false)
     }
@@ -77,15 +77,10 @@ export function ElogSettings() {
     try {
       await setElogSettings({ enabled: checked })
       setSettings(prev => (prev ? { ...prev, enabled: checked } : prev))
-      toast({
-        title: checked ? 'Posting enabled' : 'Posting disabled',
-        description: checked
-          ? 'The DAQ may submit entries to the logbook.'
-          : 'Entries can be read but not submitted.',
-      })
+      toast({ title: checked ? 'Posting on' : 'Posting off' })
     } catch (error) {
       console.error('Failed to update ELOG settings:', error)
-      toast({ title: 'Not changed', description: 'The server did not accept it.', variant: 'destructive' })
+      toast({ title: 'Not changed', variant: 'destructive' })
     }
   }
 
@@ -94,7 +89,7 @@ export function ElogSettings() {
       setTesting(true)
       setTestResult(await testElogConnection())
     } catch (error) {
-      setTestResult({ success: false, message: 'The server could not be reached.' })
+      setTestResult({ success: false, message: 'No answer from the DAQ server' })
     } finally {
       setTesting(false)
     }
@@ -122,14 +117,14 @@ export function ElogSettings() {
               : <StatusBadge state="off" label="Posting off" />}
           <span className="text-muted-foreground">
             {settings?.configured
-              ? 'One shared ELOG account; each entry is signed with the WebDAQ user who writes it.'
-              : 'Enter the logbook URL and press Save.'}
+              ? 'One shared ELOG account. Entries are signed with the WebDAQ user.'
+              : 'Enter the logbook URL and save.'}
           </span>
         </div>
         {settings && !settings.available && (
           <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
-            The <code>py_elog</code> package is not installed on the server, so reading and posting
-            will fail. Install it with <code>conda install -c paulscherrerinstitute elog</code>{' '}
+            <code>py_elog</code> is not installed. Install it
+            with <code>conda install -c paulscherrerinstitute elog</code>{' '}
             and restart the server.
           </p>
         )}
@@ -155,7 +150,7 @@ export function ElogSettings() {
               aria-describedby="elog-user-hint"
             />
             <p id="elog-user-hint" className="text-xs text-muted-foreground">
-              Leave empty if the logbook needs no login.
+              Empty for no login
             </p>
           </div>
           <div className="space-y-2">
@@ -173,8 +168,7 @@ export function ElogSettings() {
         <div className="space-y-2">
           <Label>Default attributes</Label>
           <p className="text-xs text-muted-foreground">
-            Filled into every new entry — useful for fields the logbook requires, such as
-            a category or a system name.
+            Filled into every new entry
           </p>
           <div className="space-y-2">
             {attributes.map(([name, value], index) => (

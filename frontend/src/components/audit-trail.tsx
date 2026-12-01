@@ -34,7 +34,7 @@ const PAGE = 100
 
 const errorText = (error: unknown, fallback: string): string => {
   const response = (error as { response?: { status?: number; data?: { error?: string; message?: string } } })?.response
-  if (response?.status === 403) return 'This account may not read the audit trail.'
+  if (response?.status === 403) return 'This account cannot read the audit trail.'
   return response?.data?.error ?? response?.data?.message ?? fallback
 }
 
@@ -89,12 +89,7 @@ function Entry({ entry, showRun = true }: { entry: AuditEntry; showRun?: boolean
           <p className="font-mono text-muted-foreground">{entry.action}</p>
           {details
             ? <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono">{details}</pre>
-            : <p className="text-muted-foreground">Nothing was sent with it.</p>}
-          {details && (
-            <p className="text-muted-foreground">
-              What was asked for, shortened; passwords, tokens and keys are never kept.
-            </p>
-          )}
+            : <p className="text-muted-foreground">No content</p>}
         </div>
       )}
     </div>
@@ -125,7 +120,7 @@ function useAuditEntries(scope: AuditScope, filters: AuditFilters, run?: number,
       if (mine !== request.current) return
       setEntries([])
       setCursor(null)
-      setError(errorText(e, 'The DAQ server did not answer.'))
+      setError(errorText(e, 'No answer from the DAQ server'))
     } finally {
       if (mine === request.current) setLoading(false)
     }
@@ -143,7 +138,7 @@ function useAuditEntries(scope: AuditScope, filters: AuditFilters, run?: number,
       setEntries((current) => [...current, ...page.entries])
       setCursor(page.next_cursor)
     } catch (e) {
-      setError(errorText(e, 'The older entries could not be read.'))
+      setError(errorText(e, 'Older entries did not load.'))
     } finally {
       setLoadingMore(false)
     }
@@ -184,7 +179,7 @@ export default function AuditTrail() {
       const name = await exportAudit(scope, filters)
       toast({ title: 'Exported', description: name })
     } catch (e) {
-      toast({ title: 'Nothing was exported', description: errorText(e, 'The DAQ server did not answer.'),
+      toast({ title: 'Not exported', description: errorText(e, ''),
               variant: 'destructive' })
     } finally {
       setExporting(false)
@@ -202,18 +197,17 @@ export default function AuditTrail() {
             </CardTitle>
             <CardDescription className="mt-1 max-w-2xl">
               {scope === 'installation'
-                ? 'Logins, accounts, backups and the installation’s own settings, by account.'
-                : 'Every change to this experiment, by account: runs, boards, calibrations, settings. '
-                  + 'Looking is not recorded; passwords and tokens never are.'}
-              {' '}An account shared by a shift cannot say which person acted:{' '}
+                ? 'Logins, accounts, backups and installation settings.'
+                : 'Every change to this experiment.'}
+              {' '}A shared account cannot tell people apart.{' '}
               <Link href="/settings?view=users" className="underline underline-offset-2">
-                give people their own
+                Give each person an account
               </Link>.
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {isAdmin && (
-              <div className="flex overflow-hidden rounded-lg border" role="group" aria-label="Which entries">
+              <div className="flex overflow-hidden rounded-lg border" role="group" aria-label="Scope">
                 {([['experiment', 'This experiment'], ['installation', 'Installation']] as const).map(([value, label]) => (
                   <button key={value} type="button" onClick={() => change(value)} aria-pressed={scope === value}
                           className={`px-3 py-1.5 text-xs font-medium transition-colors ${
@@ -229,7 +223,7 @@ export default function AuditTrail() {
               Refresh
             </Button>
             <Button variant="outline" size="sm" onClick={download} disabled={exporting || loading || !!error}
-                    title="Everything the filters match, as a CSV file">
+                    title="CSV of the filtered entries">
               {exporting ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                          : <Download className="mr-1.5 h-3.5 w-3.5" />}
               Export
@@ -246,7 +240,7 @@ export default function AuditTrail() {
                    className="h-9" onChange={(e) => setDraft({ ...draft, user: e.target.value })} />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="audit-kind" className="text-xs">Kind of action</Label>
+            <Label htmlFor="audit-kind" className="text-xs">Action</Label>
             <select id="audit-kind" value={draft.kind}
                     className="flex h-9 w-full rounded-md border border-input bg-background px-2 text-sm pointer-coarse:min-h-11"
                     onChange={(e) => apply({ ...draft, kind: e.target.value })}>
@@ -279,7 +273,7 @@ export default function AuditTrail() {
           <label className="flex items-center gap-2 text-xs text-muted-foreground sm:col-span-2 lg:col-span-6">
             <input type="checkbox" checked={draft.refusedOnly} className="h-4 w-4"
                    onChange={(e) => apply({ ...draft, refusedOnly: e.target.checked })} />
-            Only what was refused or failed
+            Refused or failed only
           </label>
           {problem && <p role="alert" className="text-xs text-destructive sm:col-span-2 lg:col-span-6">{problem}</p>}
         </form>
@@ -289,18 +283,17 @@ export default function AuditTrail() {
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-16 text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
-            Reading the audit trail…
+            Loading…
           </div>
         ) : error ? (
           <div className="px-4 py-16 text-center text-sm">
-            <p className="text-destructive">The audit trail could not be read.</p>
+            <p className="text-destructive">The audit trail did not load.</p>
             <p className="mt-1 text-muted-foreground">{error}</p>
-            <p className="mt-1 text-muted-foreground">This is not the same as nothing having been done.</p>
           </div>
         ) : entries.length === 0 ? (
           <p className="px-4 py-16 text-center text-sm text-muted-foreground">
-            {filtered ? 'Nothing recorded matches these filters.'
-                      : 'Nothing recorded yet. Entries start with the version that introduced the audit trail.'}
+            {filtered ? 'No match'
+                      : 'Nothing recorded yet'}
           </p>
         ) : (
           <>
@@ -308,7 +301,7 @@ export default function AuditTrail() {
               {entries.map((entry) => <Entry key={entry.id} entry={entry} />)}
             </div>
             <div className="flex items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground">
-              <span>{entries.length} shown, newest first.</span>
+              <span>{entries.length} shown</span>
               {hasMore
                 ? (
                   <Button variant="outline" size="sm" onClick={more} disabled={loadingMore}>
@@ -316,7 +309,7 @@ export default function AuditTrail() {
                     Show older
                   </Button>
                 )
-                : <span>That is all of them.</span>}
+                : <span>All shown</span>}
             </div>
           </>
         )}
@@ -336,7 +329,7 @@ export function RunHistory({ runNumber }: { runNumber: number }) {
   if (!canOperate) {
     return (
       <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-        Who did what on this run is shown to operators and administrators.
+        Operators and administrators see the run history.
       </p>
     )
   }
@@ -360,7 +353,7 @@ function RunHistoryList({ runNumber }: { runNumber: number }) {
               Operator actions on run {runNumber}
             </CardTitle>
             <CardDescription className="mt-1">
-              What the DAQ did by itself is in the{" "}
+              Automatic actions are in the{" "}
               <Link href="/troubleshoot" className="underline underline-offset-2">alert history</Link>.
             </CardDescription>
           </div>
@@ -379,15 +372,15 @@ function RunHistoryList({ runNumber }: { runNumber: number }) {
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
-            Reading the history…
+            Loading…
           </div>
         ) : error ? (
           <p className="px-4 py-10 text-center text-sm text-destructive">
-            The history could not be read. {error}
+            The history did not load. {error}
           </p>
         ) : entries.length === 0 ? (
           <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-            Nothing is recorded for this run. Runs taken before the audit trail existed have no history.
+            Nothing recorded for this run
           </p>
         ) : (
           <>

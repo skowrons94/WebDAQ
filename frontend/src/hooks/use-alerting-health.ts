@@ -118,17 +118,17 @@ export function alertingProblems(s: Pick<AlertingHealthState,
   if (!s.watching) {
     return [{
       title: 'Alerts are off',
-      detail: 'Nothing is watching the run, so no alert can be raised.',
+      detail: 'No alert can be raised.',
       href: ALERTS_CARD,
-      linkLabel: 'Settings → Notifications',
+      linkLabel: 'Settings, Notifications',
     }]
   }
   if (s.destinations.length === 0) {
     return [{
       // Optional setup, not a fault: a quiet line that can be dismissed. The
       // delivery options are listed on the settings page, not here.
-      title: 'No alert destination configured',
-      detail: 'Alerts are raised but not sent anywhere.',
+      title: 'No alert destination',
+      detail: 'Alerts are not sent anywhere.',
       href: NOTIFICATIONS,
       linkLabel: 'Set up notifications',
       isSetupReminder: true,
@@ -136,18 +136,18 @@ export function alertingProblems(s: Pick<AlertingHealthState,
   }
   if (s.enabledRules === 0) {
     return [{
-      title: 'No alert is set up',
-      detail: 'No rule is switched on, so nothing will be sent.',
+      title: 'No alert rules on',
+      detail: 'Nothing will be sent.',
       href: ALERTS_CARD,
-      linkLabel: 'Settings → Notifications',
+      linkLabel: 'Settings, Notifications',
     }]
   }
   if (s.undeliverableRules > 0) {
     return [{
       title: `${s.undeliverableRules} alert${s.undeliverableRules === 1 ? '' : 's'} reach nobody`,
-      detail: 'Their destinations are off or not configured.',
+      detail: 'Their destinations are off or not set.',
       href: ALERTS_CARD,
-      linkLabel: 'Settings → Notifications',
+      linkLabel: 'Settings, Notifications',
     }]
   }
   return []

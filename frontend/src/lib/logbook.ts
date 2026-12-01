@@ -200,7 +200,7 @@ export function exportScope(f: LogbookFilters): ExportScope {
     : 'Export entire logbook'
   const narrowed = activeFilterCount({ ...f, from: '', to: '' }) > 0
   const note = narrowed
-    ? `The search and other filters are not applied: every entry and run ${from || to ? 'of these days' : 'in the logbook'} is in the file.`
+    ? `Search and filters not applied. Has every entry and run ${from || to ? 'of these days' : 'in the logbook'}.`
     : null
   return { label, note }
 }

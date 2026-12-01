@@ -66,11 +66,11 @@ export function RunLogEntries({ runNumber }: { runNumber: number }) {
           </div>
         )}
         {failed ? (
-          <p role="alert" className="text-sm text-destructive">The entries could not be read.</p>
+          <p role="alert" className="text-sm text-destructive">The entries did not load.</p>
         ) : entries === null ? (
-          <p className="text-sm text-muted-foreground">Reading…</p>
+          <p className="text-sm text-muted-foreground">Loading…</p>
         ) : entries.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No logbook entry about this run yet.</p>
+          <p className="text-sm text-muted-foreground">No entries yet</p>
         ) : entries.map((entry) => (
           <EntryCard key={entry.id} entry={entry} types={types} maxAttachmentMb={maxMb} showDate elogOn={elogOn}
                      onChanged={() => load()} />

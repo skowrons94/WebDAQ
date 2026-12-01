@@ -302,8 +302,8 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
             // A run of demo or test mode: no hardware was read. Said in the
             // list too, where it would otherwise look like any measurement.
             const simulated = row.original.simulated === true
-            const label = `Open logbook entry for run ${row.original.run_number}`
-                + (simulated ? " (simulated, not measured data)" : "")
+            const label = `Open run ${row.original.run_number}`
+                + (simulated ? " (simulated)" : "")
                 + (alerts ? ` (${alertCount(alerts)} during this run)` : "")
             return (
                 <Button
@@ -315,7 +315,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
                     <Link
                         href={runHref(row.original.run_number)}
                         aria-label={label}
-                        title={[simulated ? "Simulated: not measured data" : "",
+                        title={[simulated ? "Simulated data" : "",
                                 alerts ? `${alertCount(alerts)} during this run` : ""].filter(Boolean).join(" · ") || undefined}
                     >
                         {alerts > 0 && <AlertTriangle className="h-3.5 w-3.5 text-destructive" aria-hidden="true" />}
@@ -446,7 +446,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
                 <Select value={flag} onValueChange={handleFlagChange}>
                     <SelectTrigger className={`h-8 w-auto min-w-[6.5rem] gap-2 ${flagClass}`}
                                    aria-label={`Quality flag of run ${row.original.run_number}`}
-                                   title="Data quality, set by the shift: good, bad, or not judged yet">
+                                   title="Data quality">
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -540,7 +540,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
                                     Ctrl/⌘+Enter saves, Esc cancels
                                 </span>
                                 {saveState === "failed" && (
-                                    <span className="text-xs text-destructive" role="alert">Not saved: the server did not answer.</span>
+                                    <span className="text-xs text-destructive" role="alert">Not saved</span>
                                 )}
                             </div>
                         </div>
@@ -552,7 +552,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
                         >
                             {notes || (
                                 <span className="text-muted-foreground italic">
-                                    Tap to add notes…
+                                    Add notes…
                                 </span>
                             )}
                             {saveState === "saved" && (
@@ -640,7 +640,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
                             <DialogHeader>
                                 <DialogTitle>Edit run metadata</DialogTitle>
                                 <DialogDescription>
-                                    Update the metadata for run #{data.run_number}
+                                    Run {data.run_number}
                                 </DialogDescription>
                             </DialogHeader>
                             <EditRunForm

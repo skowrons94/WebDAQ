@@ -72,16 +72,15 @@ export function HelpBrowser() {
     () => (typeof markdown === 'string' ? headings(markdown).filter((h) => h.level === 2) : []), [markdown])
 
   if (manifest === null) {
-    return <><PageHeader title="Help" /><EmptyState icon={Loader2} title="Loading the manual…" /></>
+    return <><PageHeader title="Help" /><EmptyState icon={Loader2} title="Loading…" /></>
   }
   if (manifest === false || !docs.length) {
     return (
       <>
         <PageHeader title="Help" />
-        <EmptyState title="The manual did not come with these pages">
-          The pages were built without the <code className="font-mono">doc</code> directory. Build them again from a
-          complete checkout (<code className="font-mono">python scripts/standalone.py setup</code>), or read the
-          files in <code className="font-mono">doc/</code> of the installation.
+        <EmptyState title="The manual is missing from these pages">
+          Rebuild with <code className="font-mono">python scripts/standalone.py setup</code>, or read
+          the files in <code className="font-mono">doc/</code>.
         </EmptyState>
       </>
     )
@@ -91,7 +90,7 @@ export function HelpBrowser() {
 
   return (
     <>
-      <PageHeader title="Help" description="Read from this computer; no internet needed." />
+      <PageHeader title="Help" />
       <div className="grid items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
         <div className="space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pr-1">
           <div className="relative">
@@ -100,12 +99,12 @@ export function HelpBrowser() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search, e.g. gain, Save to disk"
+              placeholder="Search"
               aria-label="Search the manual"
               className="pl-8 pr-8"
             />
             {query && (
-              <button type="button" onClick={() => setQuery('')} aria-label="Clear the search"
+              <button type="button" onClick={() => setQuery('')} aria-label="Clear search"
                       className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground">
                 <X className="h-4 w-4" />
               </button>
@@ -150,7 +149,7 @@ export function HelpBrowser() {
                 {index === null ? 'Searching…' : hits.length ? `${hits.length} ${hits.length === 1 ? 'place' : 'places'} for “${query.trim()}”` : `Nothing for “${query.trim()}”`}
               </h2>
               {index !== null && !hits.length && (
-                <p className="text-sm text-muted-foreground">Try fewer or other words: every word has to be in the same section.</p>
+                <p className="text-sm text-muted-foreground">All words must be in one section. Try fewer.</p>
               )}
               <ul className="space-y-2">
                 {hits.map((hit) => (

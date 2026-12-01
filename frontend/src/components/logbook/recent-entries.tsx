@@ -63,11 +63,11 @@ export function RecentLogEntries() {
       </CardHeader>
       <CardContent className="grid gap-1 p-4 pt-0">
         {failed && entries === null ? (
-          <p className="text-sm text-muted-foreground">The logbook could not be read.</p>
+          <p className="text-sm text-muted-foreground">The logbook did not load.</p>
         ) : entries === null ? (
-          <p className="text-sm text-muted-foreground">Reading…</p>
+          <p className="text-sm text-muted-foreground">Loading…</p>
         ) : entries.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nothing written yet. Notes, problems and changes to the set-up go here.</p>
+          <p className="text-sm text-muted-foreground">No entries yet</p>
         ) : entries.map((entry) => (
           <Link key={entry.id} href="/logbook"
                 className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md px-1 py-1 text-sm hover:bg-muted">

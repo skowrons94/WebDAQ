@@ -167,8 +167,8 @@ export function NotificationBell() {
                   variant="ghost"
                   size="icon"
                   className="mr-1 mt-1 h-8 w-8 shrink-0 text-muted-foreground"
-                  aria-label="Dismiss notification setup reminder"
-                  title="Dismiss notification setup reminder"
+                  aria-label="Dismiss reminder"
+                  title="Dismiss reminder"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </Button>
@@ -194,27 +194,27 @@ export function NotificationBell() {
           <div className="flex items-start gap-2 border-b bg-warning/10 px-3 py-2 text-xs">
             <MailWarning className="mt-0.5 h-3.5 w-3.5 text-warning" />
             <span>
-              {undelivered} of them reached nobody — check Settings → Notifications.
+              {undelivered} reached nobody. Check Settings, Notifications.
             </span>
           </div>
         )}
 
         {error && (
           <div className="border-b bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            The DAQ server could not be reached, so this list may be out of date.
+            No answer from the DAQ server. This list may be out of date.
           </div>
         )}
 
         <div className="max-h-96 overflow-y-auto">
           {loading && events.length === 0 ? (
             <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-              Reading the history…
+              Loading…
             </p>
           ) : events.length === 0 ? (
             <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-              {error ? 'The history could not be read.'
-                : visibleProblems.length > 0 ? 'Nothing has been raised (notifications are not set up).'
-                : 'Nothing has been raised yet.'}
+              {error ? 'The history did not load.'
+                : visibleProblems.length > 0 ? 'No alerts. Notifications are not set up.'
+                : 'No alerts yet'}
             </p>
           ) : (
             events.map((event) => (

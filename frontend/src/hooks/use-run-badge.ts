@@ -40,19 +40,19 @@ export function deriveRunBadge(s: RunFields, opts: { boardFailed?: boolean } = {
   const base = { running, failed, tuning }
   if (s.unreachable) {
     return { ...base, state: 'warning', label: 'No answer',
-      title: 'The DAQ server did not answer the last run-status request; the run state is unknown until it does' }
+      title: 'Run state unknown until the DAQ server answers' }
   }
   if (!s.known) return { ...base, state: 'unknown', label: 'Unknown', title: 'Waiting for the DAQ server' }
   if (failed) {
     return { ...base, state: 'error', label: BOARD_FAILURE_LABEL,
-      title: 'A board reported a FAIL flag during this run: data may be incomplete. See Troubleshoot.' }
+      title: 'A board set its FAIL flag. Data may be incomplete.' }
   }
   if (tuning) {
     return { ...base, state: 'tuning', label: 'Tuning',
-      title: 'Tuning, not saved: the Tuner is acquiring with data saving off. This is not a production run: no data is saved to disk.' }
+      title: 'The Tuner is acquiring. Nothing is saved.' }
   }
-  if (running) return { ...base, state: 'running', label: 'Running', title: 'Acquisition is running' }
-  return { ...base, state: 'stopped', label: 'Stopped', title: 'No run in progress' }
+  if (running) return { ...base, state: 'running', label: 'Running', title: 'Acquiring' }
+  return { ...base, state: 'stopped', label: 'Stopped', title: 'No run' }
 }
 
 /** deriveRunBadge on the shared run-status poller. */
