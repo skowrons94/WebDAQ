@@ -217,7 +217,7 @@ def server_arguments(directory: str, test: bool = False, port=None, how: str = '
 
     how 'default'  what a service runs: the experiment last opened from the
                    page, and `directory` where none was (--default-dir)
-        'open'     what a launcher runs first: `directory`, remembered (--open)
+        'open'     what serve runs first: `directory`, remembered (--open)
         'pin'      `directory` and no other, whatever the page says (--dir)
     """
     option = {'default': '--default-dir', 'open': '--open', 'pin': '--dir'}[how]

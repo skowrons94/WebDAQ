@@ -23,7 +23,7 @@
 #   5. Build RUReader (offline .caendat → ROOT converter) and the caendaq
 #      Python module, and install sis3316daq (into that environment)
 #   6. Configure frontend/.env and build the frontend
-#   7. Add a `LunaDAQ` alias to ~/.bashrc that launches the frontend
+#   7. Add a `LunaDAQ` command to ~/.bashrc (scripts/lunadaq)
 #
 # Usage:
 #   ./install.sh
@@ -31,9 +31,9 @@
 # Optional environment overrides:
 #   NEXT_PUBLIC_API_URL   pre-set the API URL (skips the prompt)
 #   WEBDAQ_CONDA_ENV      name of the conda environment to build into
-#                         (default: luna). scripts/lunadaq and the pages'
-#                         launcher read the same variable, so set it where
-#                         they start too (e.g. in ~/.bashrc).
+#                         (default: luna). scripts/lunadaq reads the same
+#                         variable, so set it where it is started too
+#                         (e.g. in ~/.bashrc).
 #   WEBDAQ_SRC_DIR        fallback checkout dir, used only when the submodules
 #                         are unavailable (default: WebDAQ's parent)
 #
@@ -337,6 +337,11 @@ configure_and_build_frontend() {
     ( cd "$FRONTEND_DIR" && { [ -f package-lock.json ] && npm ci || npm install; } )
     info "Building the frontend (npm run build)…"
     ( cd "$FRONTEND_DIR" && npm run build )
+    # The pages the DAQ server serves itself: what the service runs. Through
+    # standalone.py, which notes what they were built from, so that a later
+    # update of the checkout builds them again.
+    info "Building the pages the DAQ server serves itself…"
+    python "$REPO_ROOT/scripts/standalone.py" pages || warn "They were not built: 'lunadaq serve' or 'python scripts/standalone.py pages' builds them later."
     ok "Frontend built"
 }
 
@@ -376,7 +381,7 @@ add_alias() {
 LunaDAQ() { "$script" "\$@"; }
 # <<< WebDAQ launcher <<<
 EOF
-    ok "Launcher added — 'LunaDAQ' starts the web app, 'LunaDAQ stop' shuts it down"
+    ok "Command added — 'LunaDAQ serve <directory>' starts the DAQ server, 'LunaDAQ stop' stops it"
 }
 
 # ── Run ──────────────────────────────────────────────────────────────────────
@@ -396,8 +401,10 @@ main() {
     add_alias
 
     step "Done!"
-    info "Start the web app with: ${BOLD}LunaDAQ${RESET} (open a new terminal first, or run 'source ~/.bashrc')"
-    info "Then open ${BOLD}http://localhost:3000${RESET} and click 'Start an Experiment'."
+    info "Run it as a service (it starts with the computer and restarts if it fails):"
+    info "  ${BOLD}python scripts/standalone.py service install <working directory>${RESET}"
+    info "  ${BOLD}python scripts/standalone.py service start${RESET}   then open ${BOLD}http://localhost:5001${RESET}"
+    info "To try it first: ${BOLD}LunaDAQ serve <working directory> --test${RESET} (open a new terminal first, or run 'source ~/.bashrc')"
     info "For a hardware-free trial, run the backend with ${BOLD}TEST_FLAG=True${RESET}."
 }
 
