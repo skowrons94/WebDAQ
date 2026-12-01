@@ -8,12 +8,21 @@ import { create } from 'zustand'
  * /dashboard?tab=… changes the URL without remounting the page, so a query-param
  * effect never runs and the entry looked broken.
  */
+import type { ChannelSelection } from '@/lib/channel-links'
+
 interface DashboardTabState {
   tab: string
   setTab: (tab: string) => void
+  /** The board/channel a link asked to show (?board=&channel=, lib/channel-links.ts):
+   *  the view that opens reads it to preselect, so a channel followed from
+   *  the overview arrives selected. Null when nothing was asked. */
+  selection: ChannelSelection | null
+  setSelection: (selection: ChannelSelection | null) => void
 }
 
 export const useDashboardTabStore = create<DashboardTabState>()((set) => ({
   tab: 'overview',
   setTab: (tab) => set({ tab }),
+  selection: null,
+  setSelection: (selection) => set({ selection }),
 }))

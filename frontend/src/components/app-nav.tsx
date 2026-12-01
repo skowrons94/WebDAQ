@@ -36,8 +36,8 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: 'Run',
     items: [
       { label: 'Overview', href: '/dashboard?tab=overview', tab: 'overview', icon: LayoutDashboard },
-      { label: 'Data rates', href: '/dashboard?tab=runstats', tab: 'runstats', icon: Activity },
-      { label: 'Stats', href: '/stats', icon: LineChart, module: 'monitoring' },
+      { label: 'Channel rates', href: '/dashboard?tab=runstats', tab: 'runstats', icon: Activity },
+      { label: 'Monitored trends', href: '/stats', icon: LineChart, module: 'monitoring' },
       { label: 'Board health', href: '/dashboard?tab=health', tab: 'health', icon: HeartPulse },
     ],
   },
@@ -70,7 +70,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { label: 'Alerts', href: '/alerts', icon: BellRing },
       { label: 'Troubleshoot', href: '/troubleshoot', icon: LifeBuoy },
-      { label: 'System', href: '/system', icon: Stethoscope },
+      { label: 'System status', href: '/system', icon: Stethoscope },
       { label: 'Settings', href: '/settings', icon: Cog },
       { label: 'Help', href: '/help', icon: CircleHelp },
     ],
