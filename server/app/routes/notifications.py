@@ -443,7 +443,7 @@ def acknowledge_alarm(alarm_id):
         return _refuse('The comment is at most 500 characters.')
     alarm = alerts.acknowledge(alarm_id, _who(), comment)
     if alarm is not None:
-        g.audit_extra = {'alarm': alarm['title']}
+        g.audit_extra = {'alarm': alarm['title'], 'comment': comment or None}
     if alarm is None:
         return _refuse('This alarm is not active any more.', 404)
     return jsonify({'message': 'Alarm acknowledged', 'alarm': alarm})
