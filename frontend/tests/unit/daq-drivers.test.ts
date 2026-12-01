@@ -67,7 +67,7 @@ describe('which pages a board has', () => {
     expect(offersPsd({ id: 0, vendor: 'sis3316', dpp: 'DPP-PSD' })).toBe(false)
   })
   it('names the driver and its version', () => {
-    expect(driverLine(caen)).toBe('CAEN digitizer · driver 1.2.0')
+    expect(driverLine(caen)).toBe('CAEN digitizer, driver version 1.2.0')
     expect(driverLine(missing)).toBe('gone')
     expect(driverLine({})).toBe('')
     expect(driverLine(null)).toBe('')

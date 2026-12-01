@@ -1,8 +1,6 @@
 'use client'
 
 import { useRunStatus } from '@/hooks/use-run-status'
-import { useRunBadge } from '@/hooks/use-run-badge'
-import { StatusBadge } from '@/components/ui/status-badge'
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { getBoardsWithDrivers, getPsd } from '@/lib/api'
 import { offersPsd } from '@/lib/daq-drivers'
@@ -16,6 +14,9 @@ import { useVisualizationStore } from '@/store/visualization-settings-store'
 import { useJsrootTheme } from '@/lib/jsroot-theme'
 import { EmptyState } from '@/components/ui/empty-state'
 import { boardLabel, channelLabel } from '@/lib/board-label'
+import { psdLimitation } from '@/lib/hardware-views'
+import { helpHref } from '@/lib/help'
+import Link from 'next/link'
 
 /** The server sends the 2D PSD plot without axis titles; the words go here. */
 function nameAxes(h: any) {
@@ -49,12 +50,12 @@ type BoardData = {
 
 export default function PSDDashboard() {
   const [boards, setBoards] = useState<BoardData[]>([])
+  // The boards without pulse shape, each with the reason, for the empty state.
+  const [without, setWithout] = useState<{ label: string; kind: 'firmware' | 'board'; text: string }[]>([])
   // The empty state waits for the board list, so it does not flash on load.
   const [boardsLoaded, setBoardsLoaded] = useState(false)
   // From the app's shared run-status poller (hooks/use-run-status.ts).
   const isRunning = useRunStatus((s) => s.isRunning)
-  const runBadge = useRunBadge()
-  const runNumber = useRunStatus((s) => s.runNumber)
   const [jsrootLoaded, setJsrootLoaded] = useState(false)
   // Plots follow the light/dark theme like the rest of the page.
   useJsrootTheme(jsrootLoaded)
@@ -113,7 +114,12 @@ export default function PSDDashboard() {
       // Only DPP-PSD firmware records the two charges a PSD plot is made of:
       // a DPP-PHA board, the SIS3316 or a board whose driver has no pulse
       // shape would only show an empty plot here (lib/daq-drivers offersPsd).
-      setBoards((response.data ?? [])
+      const all = response.data ?? []
+      setWithout(all.filter((board) => !offersPsd(board)).map((board) => ({
+        label: boardLabel(board),
+        ...psdLimitation(board as any, false)!,
+      })))
+      setBoards(all
         .filter((board: BoardData) => offersPsd(board))
         .map((board: BoardData) => ({
           ...board,
@@ -260,9 +266,15 @@ export default function PSDDashboard() {
         </div>
         )}
         {boardsLoaded && boards.length === 0 && (
-          <EmptyState title="No board records pulse shape">
-            PSD plots need a CAEN board on DPP-PSD firmware: they show the long-gate charge against
-            1 − Q<sub>short</sub>/Q<sub>long</sub>, which DPP-PHA firmware, the SIS3316 and other boards do not record.
+          // Why, board by board, when it can be told: the firmware chosen when
+          // the board was added (fixable on Boards), or the board itself.
+          <EmptyState title="No board records pulse shape"
+            action={without.length === 0 || without.some((w) => w.kind === 'firmware')
+              ? <Button asChild size="sm" variant="outline"><Link href="/board">Open Boards</Link></Button>
+              : <Button asChild size="sm" variant="outline"><Link href={helpHref('histograms-and-rois', '6-waveforms-and-psd')}>PSD help</Link></Button>}>
+            {without.length === 0
+              ? 'No board is configured.'
+              : without.map((w) => <p key={w.label}><span className="font-medium text-foreground">{w.label}:</span> {w.text}</p>)}
           </EmptyState>
         )}
         {boards.map((board: BoardData) => {
@@ -276,10 +288,6 @@ export default function PSDDashboard() {
               <CardHeader>
                 <CardTitle className="flex flex-wrap items-center justify-between gap-2">
                   <span>{boardLabel(board)}</span>
-                  <div className="flex items-center gap-2 text-sm font-normal text-muted-foreground">
-                    <StatusBadge state={runBadge.state} label={runBadge.label} title={runBadge.title} />
-                    {runNumber && <span>Run {runNumber}</span>}
-                  </div>
                 </CardTitle>
                 <div className="flex flex-col space-y-4 mt-4">
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -292,9 +300,6 @@ export default function PSDDashboard() {
                       <Label htmlFor={`select-all-${board.id}`} className="text-sm font-medium">
                         Select all channels
                       </Label>
-                    </div>
-                    <div className="text-sm text-muted-foreground">
-                      {`${selectedChannels.length} of ${board.chan} channels shown`}
                     </div>
                   </div>
                   {/* The same channel chips as the Waveforms page. */}
@@ -321,24 +326,22 @@ export default function PSDDashboard() {
               </CardHeader>
               <CardContent>
                 {channelsToShow.length > 0 ? (
-                  <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 min-[1800px]:grid-cols-3">
+                  <div className={`grid grid-cols-1 gap-4 ${channelsToShow.length > 1 ? "lg:grid-cols-2" : ""} ${channelsToShow.length > 2 ? "min-[1800px]:grid-cols-3" : ""}`}>
                     {channelsToShow.map((channelIndex: number) => {
                       const histoId = `board${board.id}_channel${channelIndex}`
                       return (
                         <div key={histoId} className="relative">
-                          <h3 className="text-base font-semibold mb-2">Channel {channelIndex}</h3>
+                          <h3 className="text-base font-semibold mb-2">{channelLabel(board, channelIndex)}</h3>
                           <div
                             ref={(el: HTMLDivElement | null) => { histogramRefs.current[histoId] = el }}
-                            className="w-full h-80 max-md:h-auto max-md:aspect-[4/3] border rounded-lg shadow-sm"
+                            className="w-full h-96 max-md:h-auto max-md:aspect-[4/3] border rounded-sm"
                           ></div>
                         </div>
                       )
                     })}
                   </div>
                 ) : (
-                  <div className="text-center text-muted-foreground py-8">
-                    No channel shown for this board. Click the channels above to show their PSD plots.
-                  </div>
+                  null
                 )}
               </CardContent>
             </Card>

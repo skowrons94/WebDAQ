@@ -18,7 +18,7 @@ function DaqPageContent() {
     <>
       <Layout>
         {/* Energy calibration lives on the histogram cards (the ruler button). */}
-        <PageHeader title="DAQ settings" description="Board registers, channel settings and synchronisation." />
+        <PageHeader title="DAQ settings" />
         <Tabs defaultValue="caen" orientation='vertical'>
             <div className="flex items-center">
             <TabsList>

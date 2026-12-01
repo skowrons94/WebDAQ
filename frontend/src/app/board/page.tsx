@@ -3,16 +3,12 @@
 import { AuthGate } from '@/components/auth-gate'
 import { Board } from '@/components/board'
 import { Layout } from '@/components/dashboard-layout';
-import { PageHeader } from '@/components/page-header';
 
 function BoardPageContent() {
     
     return (
         <Layout>
-            <PageHeader
-                title="Boards"
-                description="The digitizers this DAQ reads out: add, discover and remove them."
-            />
+            {/* The heading, with its add action, is the Board component's. */}
             <Board />
         </Layout>
     );

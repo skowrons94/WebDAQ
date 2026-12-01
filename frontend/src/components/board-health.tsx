@@ -12,7 +12,7 @@ import { InfoTooltip } from '@/components/ui/info-tooltip'
 import { boardLabel } from '@/lib/board-label'
 import { formatHz } from '@/lib/format-rate'
 import {
-  getBoardDiagnostics, getBoardConfiguration,
+  getBoardDiagnostics, getBoardConfiguration, getBoardConnectivity,
   type BoardCounters, type BoardDiagnostics,
 } from '@/lib/api'
 
@@ -81,6 +81,18 @@ export default function BoardHealth() {
   // each board's block count last moved, to spot one that has stopped.
   const previous = useRef<Record<string, Sample>>({})
   const lastProgress = useRef<Record<string, { buffers: number; at: number }>>({})
+
+  // Connection is the board's own state, not a run counter: it is read (and
+  // shown) whether or not a run is going.
+  const [connected, setConnected] = useState<Record<string, { connected: boolean; failed: boolean }>>({})
+  useEffect(() => {
+    const read = () => getBoardConnectivity()
+      .then((data) => { if (data && typeof data === 'object' && !data.error) setConnected(data) })
+      .catch(() => {})
+    read()
+    const t = setInterval(read, 5000)
+    return () => clearInterval(t)
+  }, [])
 
   useEffect(() => {
     getBoardConfiguration()
@@ -181,9 +193,16 @@ export default function BoardHealth() {
       {/* A compact status row: the tab already names the view, so the header
           only carries what changes — whether a run is in progress. */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <HeartPulse className="h-4 w-4" />
-          What each board has read, written and lost during this run
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <HeartPulse className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <span className="text-muted-foreground">Connection:</span>
+          {Object.keys(connected).length === 0
+            ? <span className="text-muted-foreground">unknown</span>
+            : Object.entries(connected).map(([id, c]) => (
+              <span key={id} className={c.failed ? 'font-medium text-destructive' : c.connected ? '' : 'text-warning'}>
+                {boardLabel({ id, name: names[id] })} {c.failed ? 'failed' : c.connected ? 'connected' : 'disconnected'}
+              </span>
+            ))}
         </div>
         <div className="flex items-center gap-2">
           {/* The header's rule: a FAIL on any board wins over "Run in progress". */}
@@ -206,13 +225,7 @@ export default function BoardHealth() {
       {!running ? (
         <Card>
           <CardContent className="py-16 text-center text-muted-foreground">
-            {loading ? 'Reading the counters…' : (
-              <>
-                <p>These counters belong to a run: they start at zero when a run starts
-                  and are gone when it ends.</p>
-                <p className="mt-2 text-sm">Start a run to watch the boards here.</p>
-              </>
-            )}
+            {loading ? 'Reading the counters…' : 'Counters are available during a run.'}
           </CardContent>
         </Card>
       ) : (
@@ -319,21 +332,18 @@ export default function BoardHealth() {
         </Card>
       )}
 
-      {diagnostics?.fail_meaning && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">What the FAIL flag means</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm text-muted-foreground">
-            {diagnostics.fail_meaning}
-          </CardContent>
-        </Card>
-      )}
-
-      <p className="px-1 text-xs text-muted-foreground">
-        Every counter is cumulative for the current run and starts again at zero with the
-        next one. A dash means the installed CaenDAQ build does not report that counter.
-      </p>
+      {/* The exact meanings, one level down: needed when reading a FAIL or
+          a dash, not on every look. */}
+      <details className="px-1 text-sm text-muted-foreground">
+        <summary className="cursor-pointer select-none rounded-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Details</summary>
+        <div className="mt-2 space-y-2">
+          {diagnostics?.fail_meaning && (
+            <p><span className="font-medium text-foreground">FAIL flag:</span> {diagnostics.fail_meaning}</p>
+          )}
+          <p>Every counter is cumulative for the current run and starts again at zero with the
+            next one. A dash means the installed CaenDAQ build does not report that counter.</p>
+        </div>
+      </details>
     </div>
   )
 }
@@ -345,8 +355,8 @@ function Counter({ label, value, rate, hint }: { label: string; value: string; r
         {label}
         {hint && <InfoTooltip text={hint} />}
       </p>
-      <p className="font-mono text-base">{value}</p>
-      {rate && <p className="font-mono text-xs text-muted-foreground">{rate}</p>}
+      <p className="text-base tabular-nums">{value}</p>
+      {rate && <p className="text-xs tabular-nums text-muted-foreground">{rate}</p>}
     </div>
   )
 }
@@ -356,7 +366,7 @@ function Problem({ label, value }: { label: string; value: number | null }) {
   return (
     <div>
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={`font-mono text-base ${bad ? 'text-destructive font-semibold' : ''}`}>
+      <p className={`text-base tabular-nums ${bad ? 'text-destructive font-semibold' : ''}`}>
         {formatCount(value)}
       </p>
     </div>

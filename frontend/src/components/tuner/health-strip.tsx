@@ -1,6 +1,7 @@
 'use client'
 
 import { AlertTriangle } from 'lucide-react'
+import { InfoTooltip } from '@/components/ui/info-tooltip'
 import { formatRate } from '@/components/tuner/format'
 import type { ChannelRates } from '@/components/tuner/use-channel-rates'
 
@@ -62,7 +63,7 @@ export function HealthStrip({
   if (!running) {
     return (
       <div className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground" role="status">
-        Rates appear here while a run is on: start one from here (Tuner run, not saved) or from the Dashboard.
+        Rates appear here while a run is on.
       </div>
     )
   }
@@ -84,9 +85,21 @@ export function HealthStrip({
     <div className="rounded-lg border bg-card px-4 py-3" role="region" aria-label="Channel health">
       <div className="flex flex-wrap gap-x-6 gap-y-2">
         <div className={cell}><span className={k}>Rate</span><span className={v}>{formatRate(rates.event)}</span></div>
+        {/* A measurement and a model estimate, labelled as such: reading the
+            estimate as a measurement could prompt a needless adjustment. The
+            formula is behind the "i" (a button: keyboard and touch). */}
         <div className={cell}>
-          <span className={k}>Pile-up</span>
-          <span className={v}>{(pu * 100).toFixed(1)} %<span className="ml-1 font-sans text-xs font-normal text-muted-foreground" title={psd ? 'Approximate for DPP-PSD: 1 − e^(−R·(offset + long gate)), to be verified on hardware' : '1 − e^(−2·R·T), T = rise + sampling delay + peak hold-off'}>({psd ? '≈ ' : ''}exp. {(exp * 100).toFixed(1)} %{psd ? ', approximate' : ''})</span></span>
+          <span className={k}>Pile-up, measured</span>
+          <span className={v}>{(pu * 100).toFixed(1)} %</span>
+        </div>
+        <div className={cell}>
+          <span className={`${k} flex items-center gap-1`}>
+            Expected (model){psd ? ', approximate' : ''}
+            <InfoTooltip side="bottom" text={psd
+              ? 'Approximate for DPP-PSD: 1 − e^(−R·(gate offset + long gate)), R the event rate; to be verified on hardware.'
+              : '1 − e^(−2·R·T): R the event rate, T = rise + sampling delay + peak hold-off; both pulses of a pair are flagged.'} />
+          </span>
+          <span className={`${v} text-muted-foreground`}>{psd ? '≈ ' : ''}{(exp * 100).toFixed(1)} %</span>
         </div>
         <div className={cell}>
           <span className={k}>Saturated</span>

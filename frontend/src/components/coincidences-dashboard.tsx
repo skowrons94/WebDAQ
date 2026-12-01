@@ -612,15 +612,14 @@ export default function CoincidencesDashboard() {
               {/* The page heading already says "Coincidences". */}
               <CardTitle className="flex items-center gap-2"><GitMerge className="h-5 w-5" />Gates</CardTitle>
               <CardDescription>
-                Spectra of channels gated by other channels, built live during the run. The data files keep every
-                hit, so nothing is lost if a gate is wrong.
+                Built live during the run; the data files keep every hit.
               </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {/* Collecting is the normal state during a run: green, not the rose of
                   an action or anything that reads as an error. */}
               <Badge variant="outline" className={live ? 'border-success text-success' : ''}>{live ? 'Collecting' : 'Idle — start a run'}</Badge>
-              {live && <Badge variant="outline" title="Hits waiting to be compared">{memory.toFixed(1)} MB pending</Badge>}
+              {live && memory >= 0.1 && <Badge variant="outline" title="Hits waiting to be compared">{memory.toFixed(1)} MB pending</Badge>}
               {late > 0 && <Badge variant="outline" className="border-warning text-warning"
                                   title="Hits that arrived after their time had been evaluated: raise the latency below">{formatCount(late)} late</Badge>}
               {(status?.dropped ?? 0) > 0 && <Badge variant="outline" className="border-warning text-warning"
@@ -631,14 +630,22 @@ export default function CoincidencesDashboard() {
           </div>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-2">
-          <Button onClick={() => setDraft({ ...draft, gates: [...draft.gates, newGate(draft.gates.length + 1)] })}
-                  disabled={draft.gates.length >= 16}>
-            <Plus className="mr-1 h-4 w-4" />Add gate
+          {/* With no gate the empty state below has the one "Add a gate". */}
+          {draft.gates.length > 0 && (
+            <Button onClick={() => setDraft({ ...draft, gates: [...draft.gates, newGate(draft.gates.length + 1)] })}
+                    disabled={draft.gates.length >= 16}>
+              <Plus className="mr-1 h-4 w-4" />Add gate
+            </Button>
+          )}
+          {/* Two different things: emptying the live spectra (settings
+              kept) and storing the gate settings (spectra start over). */}
+          <Button variant="outline" onClick={reset} disabled={!live}
+                  title="Empty the live gated spectra; the gate settings are kept">
+            <RotateCcw className="mr-1 h-4 w-4" />Clear live spectra
           </Button>
-          <Button variant="outline" onClick={reset} disabled={!live}><RotateCcw className="mr-1 h-4 w-4" />Clear spectra</Button>
           <div className="ml-auto flex gap-2">
             {dirty && <Button variant="ghost" onClick={() => setDraft(saved)}><Undo2 className="mr-1 h-4 w-4" />Discard</Button>}
-            <Button onClick={save} disabled={!dirty || saving}><Save className="mr-1 h-4 w-4" />{saving ? 'Saving…' : 'Save'}</Button>
+            <Button onClick={save} disabled={!dirty || saving}><Save className="mr-1 h-4 w-4" />{saving ? 'Saving…' : 'Save gate settings'}</Button>
           </div>
         </CardContent>
       </Card>
@@ -646,8 +653,7 @@ export default function CoincidencesDashboard() {
       {draft.gates.length === 0 && (
         <EmptyState icon={GitMerge} title="No coincidence gate yet"
                     action={<Button onClick={() => setDraft({ ...draft, gates: [newGate(1)] })}><Plus className="mr-1 h-4 w-4" />Add a gate</Button>}>
-          A gate keeps the hits of some channels that have (or, for a veto, do not have) a partner hit on other
-          channels within a time window, and shows their spectrum.
+          A gate shows the spectrum of channels with (or, for a veto, without) a partner hit within a time window.
         </EmptyState>
       )}
 
@@ -671,7 +677,7 @@ export default function CoincidencesDashboard() {
                                setGeneration((g) => g + 1)
                              }} />
               )}
-              {!unchanged && <p className="text-xs text-muted-foreground">Save to build this gate.</p>}
+              {!unchanged && <p className="text-xs text-muted-foreground">Not saved: save the gate settings to build it.</p>}
             </CardContent>
           </Card>
         )
@@ -728,10 +734,15 @@ export default function CoincidencesDashboard() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <CardTitle className="text-base">Time between hits</CardTitle>
-              <CardDescription>
-                A random source gives one smooth bump at 1/rate. A cut on its left is the dead time; a spike at short
-                times is double triggering or ringing; sharp lines are a pulser or periodic noise.
-              </CardDescription>
+              {/* The reading guide is help, one click away (and reachable by
+                  keyboard and touch), not a paragraph on the page. */}
+              <details className="mt-1 text-sm text-muted-foreground">
+                <summary className="cursor-pointer select-none rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">How to read it</summary>
+                <p className="mt-1 max-w-prose">
+                  A random source gives one smooth bump at 1/rate. A cut on its left is the dead time; a spike at short
+                  times is double triggering or ringing; sharp lines are a pulser or periodic noise.
+                </p>
+              </details>
             </div>
             <Select value={intervalChannel} onValueChange={setIntervalChannel}>
               <SelectTrigger className="h-8 w-auto"><SelectValue placeholder="Channel" /></SelectTrigger>

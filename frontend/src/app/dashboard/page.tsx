@@ -26,12 +26,27 @@ import {
 import { useVisualizationStore } from '@/store/visualization-settings-store'
 import { useDashboardTabStore } from '@/store/dashboard-tab-store'
 import { readChannelSelection } from '@/lib/channel-links'
+import { useSite } from '@/store/site-store'
+
+// The heading of each view, in the words the navigation uses (a view whose
+// name is not here takes the navigation's label).
+const TAB_TITLES: Record<string, string> = {
+  runstats: 'Channel rates',
+  health: 'Board health',
+  histograms: 'Histograms',
+  waveforms: 'Waveforms',
+  psd: 'PSD',
+  coincidences: 'Coincidences',
+}
 
 function DashboardContent() {
   const { settings } = useVisualizationStore()
   // Shared with the command palette, so a jump to a tab works from this page too.
   const tab = useDashboardTabStore((state) => state.tab)
   const setTab = useDashboardTabStore((state) => state.setTab)
+  // Coincidences are a module the installation can switch off: the sidebar
+  // then omits them, and a bookmark to ?tab=coincidences must not open them.
+  const coincidencesOn = useSite().has('coincidences')
 
   // Which tabs exist right now. A ?tab= naming a view that is switched off in
   // Appearance would otherwise select a tab with no trigger and no content, and
@@ -41,8 +56,8 @@ function DashboardContent() {
     ...(settings.showHistograms ? ['histograms'] : []),
     ...(settings.showWaveforms ? ['waveforms'] : []),
     ...((settings.showPSD ?? true) ? ['psd'] : []),
-    'coincidences',
-  ], [settings.showHistograms, settings.showWaveforms, settings.showPSD]);
+    ...(coincidencesOn ? ['coincidences'] : []),
+  ], [settings.showHistograms, settings.showWaveforms, settings.showPSD, coincidencesOn]);
 
   // Honor a ?tab= query param, for a bookmark or a link from outside the app.
   // Read on the client to avoid a Suspense boundary.
@@ -66,7 +81,7 @@ function DashboardContent() {
       <Layout>
         {/* The views are chosen from the sidebar (or the menu on a phone); the
             heading says which one this is. */}
-        <PageHeader title={active?.label ?? 'Dashboard'} />
+        <PageHeader title={TAB_TITLES[tab] ?? active?.label ?? 'Dashboard'} />
         <Tabs value={tab} onValueChange={setTab} orientation='vertical'>
           <TabsContent value="health">
               <BoardHealth />
@@ -93,9 +108,11 @@ function DashboardContent() {
           <TabsContent value="runstats">
             <RunStats />
           </TabsContent>
-          <TabsContent value="coincidences">
-            <CoincidencesDashboard />
-          </TabsContent>
+          {coincidencesOn && (
+            <TabsContent value="coincidences">
+              <CoincidencesDashboard />
+            </TabsContent>
+          )}
         </Tabs>
       </Layout>
   );

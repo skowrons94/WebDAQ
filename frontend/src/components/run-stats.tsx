@@ -506,7 +506,8 @@ export default function RunStats() {
   return (
     <div className="space-y-4">
       {/* Boards — always listed, whether or not a run is in progress, and
-          selectable so rates can be set up before pressing Start. */}
+          selectable so rates can be set up before pressing Start. The window of
+          the live numbers is said once, above the four totals. */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {boardRows.map((board, index) => {
           const isActive = index === boardIdx
@@ -534,28 +535,31 @@ export default function RunStats() {
                   </Badge>
                 )}
               </div>
+              {/* Live only: between runs the tile says so instead of a dash
+                  that could pass for a dead board. Its window is said once,
+                  above the totals. */}
               <div className="mt-2 text-xl font-semibold tabular-nums">
-                {boardEvents === null ? "—" : formatRate(boardEvents, "events")}
+                {boardEvents === null
+                  ? <span className="text-base font-medium text-muted-foreground">{isRunning ? "No rate yet" : "Idle"}</span>
+                  : formatRate(boardEvents, "events")}
               </div>
-              {/* The window of the number: Board health, the chips and the
-                  run average count over other windows, and a pulser's
-                  one-second counts wander by ±15 %. */}
-              <div className="text-xs text-muted-foreground">
-                events, all channels, last {samplingLabel(samplingMs)}
-              </div>
-              <div className="mt-1.5 flex items-center justify-between text-xs text-muted-foreground">
+              <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>{board.dpp} · {board.channelCount} ch</span>
-                <span>{live ? `${formatBytes(live.write_rate)} to file` : "idle"}</span>
+                {live && <span className="tabular-nums">{formatBytes(live.write_rate)} to file</span>}
               </div>
               {(() => {
                 const trend = boardTrend(board.id)
                 if (!trend || trend.line.length < 2) return null
+                // A summary of a whole run, not a live value: named as such,
+                // with the period the line covers.
                 return (
                   <div className="mt-2 border-t pt-2">
-                    <div className="flex items-baseline justify-between text-xs">
-                      <span className="text-muted-foreground">{isRunning ? "This run" : "Last run"}</span>
-                      <span className="tabular-nums">
-                        avg <span className="font-medium">{trend.average === null ? "—" : formatRate(trend.average, "events")}</span>
+                    <div className="flex items-baseline justify-between gap-2 text-xs">
+                      <span className="text-muted-foreground">
+                        {isRunning ? "This run so far" : "Last run"}, average
+                      </span>
+                      <span className="font-medium tabular-nums">
+                        {trend.average === null ? "—" : formatRate(trend.average, "events")}
                       </span>
                     </div>
                     <Sparkline values={trend.line} height={28} fromZero className="mt-1 text-primary" />
@@ -584,6 +588,14 @@ export default function RunStats() {
           used to sit in the same row looking like a fifth rate. */}
       {activeBoard && (
         <div className="space-y-3">
+          {/* The scope of the four numbers, once: which board, which
+              channels, which window. */}
+          <h2 className="text-sm font-medium">
+            {boardLabel(activeBoard)}
+            <span className="font-normal text-muted-foreground">
+              {" "}· all channels · {activeBoard.live ? `live, last ${samplingLabel(samplingMs)}` : "no run"}
+            </span>
+          </h2>
           <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
             {METRICS.map((m) => {
               const value = totals[m.key]
@@ -595,9 +607,6 @@ export default function RunStats() {
                     <p className={`text-lg font-semibold tabular-nums ${
                       highlight ? "text-warning" : ""}`}>
                       {activeBoard.live ? formatRate(value, m.noun) : "—"}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {boardLabel(activeBoard)}, all channels, last {samplingLabel(samplingMs)}
                     </p>
                   </CardContent>
                 </Card>
@@ -643,19 +652,29 @@ export default function RunStats() {
               {METRICS.find((m) => m.key === metric)?.axis} per second
               {activeBoard ? ` · ${boardLabel(activeBoard)}` : ""}
             </CardTitle>
-            <p className="text-xs text-muted-foreground">
-              {points.length
-                ? `Per channel, in ${unit.trim()} — ${windowS ? WINDOWS.find((w) => w.s === windowS)?.label.toLowerCase() : "the whole run"}, `
-                  + `one point every ${historyStep > samplingMs / 1000 + 0.01 ? `${historyStep.toFixed(historyStep < 10 ? 1 : 0)} s (averaged: a long run is thinned)` : samplingLabel(samplingMs)}`
-                  + (isRunning ? "" : " — the last run, kept until the next one starts")
-                : "No run yet — rates start when a run does"}
-            </p>
+            {/* Three facts, three places: the period shown, the point
+                spacing, and (between runs) that this is the last run's. */}
+            {points.length ? (
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                {!isRunning && (
+                  <Badge variant="outline" className="font-normal">Last run, kept until the next starts</Badge>
+                )}
+                <span>{windowS ? WINDOWS.find((w) => w.s === windowS)?.label : "Whole run"}</span>
+                <span>
+                  One point every {historyStep > samplingMs / 1000 + 0.01
+                    ? `${historyStep.toFixed(historyStep < 10 ? 1 : 0)} s (averaged: a long run is thinned)`
+                    : samplingLabel(samplingMs)}
+                </span>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">No run yet: rates start when a run does.</p>
+            )}
           </div>
           {/* Filters in one row above the plot, each saying what it changes. */}
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">
-                Plot
+                Sampling
               </Label>
             <Select
               value={String(samplingMs)}
