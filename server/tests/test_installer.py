@@ -105,7 +105,7 @@ class HandedToWindowsTests(unittest.TestCase):
 
     def test_the_linux_command_finds_the_installation_through_its_link(self):
         (path, text), = installed.stub_files('/opt/webdaq', 5001, windows=False).items()
-        self.assertEqual(path, '/opt/webdaq/bin/webdaq')
+        self.assertEqual(path.replace(os.sep, '/'), '/opt/webdaq/bin/webdaq')    # written on Linux; the test also runs on Windows
         self.assertTrue(text.startswith('#!/bin/sh\n'))
         self.assertIn('exec "$root/current/python/bin/python3" -X utf8 "$root/current/scripts/standalone.py" "$@"', text)
 

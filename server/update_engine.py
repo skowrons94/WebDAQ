@@ -794,6 +794,12 @@ def stage(archive: str, root: str, expected_version: Optional[str] = None, tag: 
         if current_name(root, links) == version:
             raise UpdateError(f'Version {version} is the one in use: there is nothing to install.')
         target = version_dir(root, version)
+        if os.path.isdir(target) and usable(target, windows) and read_manifest(target) == manifest:
+            # The same release is here already, whole: brought earlier (from a
+            # terminal, by an administrator of the computer, whose files this
+            # service may not be allowed to replace) or gone back from. It is
+            # used as it is; the copy just unpacked is thrown away below.
+            return manifest
         if os.path.lexists(target):
             # Unpacked before and never used, or the version before last.
             shutil.rmtree(target)

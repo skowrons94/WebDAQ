@@ -266,10 +266,28 @@ class StageTests(InATemporaryFolder):
 
     def test_a_version_unpacked_before_and_not_in_use_is_replaced(self):
         root = self.installation('v6.0.0', 'v6.1.0')
-        marker = os.path.join(root, 'versions', 'v6.1.0', 'left-over')
+        there = os.path.join(root, 'versions', 'v6.1.0')
+        marker = os.path.join(there, 'left-over')
         open(marker, 'w').close()
+        # Another build under the same name: not the release that is brought.
+        manifest = engine.read_json(os.path.join(there, engine.MANIFEST))
+        engine.write_json(os.path.join(there, engine.MANIFEST), dict(manifest, built='1999-01-01T00:00:00Z'))
         engine.stage(self.release(), root)
         self.assertFalse(os.path.exists(marker))
+
+    def test_the_same_release_already_unpacked_is_used_as_it_is(self):
+        # Brought earlier from a terminal by the computer's administrator: the
+        # service may not be allowed to replace those files, and need not.
+        root = self.installation('v6.0.0')
+        first = engine.stage(self.release(), root)
+        there = os.path.join(root, 'versions', 'v6.1.0')
+        marker = os.path.join(there, 'kept')
+        open(marker, 'w').close()
+        with mock.patch.object(engine.shutil, 'rmtree', wraps=engine.shutil.rmtree) as removed:
+            self.assertEqual(engine.stage(self.release(), root), first)
+        self.assertTrue(os.path.exists(marker))
+        self.assertNotIn(there, [call.args[0] for call in removed.call_args_list])
+        self.assertEqual([n for n in os.listdir(os.path.join(root, 'versions')) if n.startswith('.staging')], [])
 
     def test_what_is_not_a_release_is_refused_and_leaves_nothing(self):
         root = self.installation('v6.0.0')

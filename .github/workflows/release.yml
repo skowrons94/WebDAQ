@@ -65,6 +65,8 @@ jobs:
           sha256sum "webdaq-pages-${GITHUB_REF_NAME}.zip" > SHA256SUMS.pages
           cp -r frontend/out frontend/out.built
           python3 scripts/standalone.py pages --from "webdaq-pages-${GITHUB_REF_NAME}.zip" --sums SHA256SUMS.pages
+          # The build leaves an empty folder or two, which unpacking does not make.
+          find frontend/out.built frontend/out -type d -empty -delete
           diff -r frontend/out.built frontend/out
           rm -rf frontend/out.built
       - name: Keep the pages for the packages
