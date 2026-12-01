@@ -319,12 +319,18 @@ class DriverRuns:
 
     # ── arrays for the spy ───────────────────────────────────────────────────
 
-    def array(self, board_id: Any, kind: str, channel: int, wave_kind: str = 'any'):
+    def array(self, board_id: Any, kind: str, channel: int, wave_kind: str = 'any',
+              pileup: bool = True, saturated: bool = True):
         driver = self.driver_of(board_id)
         if driver is None:
             return None
         if kind == 'waveform':
             return driver.waveform(str(board_id), int(channel), wave_kind or 'any')
+        # Only a driver that says so is asked for part of its events: another
+        # one's spectrum() does not take the two.
+        if not (pileup and saturated) and getattr(driver, 'spectra_by_event_class', False):
+            return driver.spectrum(str(board_id), int(channel), kind,
+                                   pileup=pileup, saturated=saturated)
         return driver.spectrum(str(board_id), int(channel), kind)
 
     def events(self, board_id: Any, channel: int) -> int:

@@ -90,7 +90,8 @@ def compute_integrals(visible_only: bool = True,
         try:
             # Unrebinned: the counts must not depend on how the page shows them.
             histogram = spy_mgr.get_histogram(
-                target["boardId"], int(target["channel"]), boards, display_rebin=False)
+                target["boardId"], int(target["channel"]), boards, display_rebin=False,
+                pileup=target["includePileup"], saturated=target["includeSaturated"])
         except Exception as e:
             logger.error(f"Could not read board {target['boardId']} "
                          f"channel {target['channel']}: {e}")
@@ -136,6 +137,9 @@ def build_snapshot(run_number: int) -> Dict[str, Any]:
             "boardId": entry["boardId"],
             "channel": entry["channel"],
             "label": entry["customLabel"] or entry["label"],
+            # What the counts are of: a run's record must say so.
+            "includePileup": entry["includePileup"],
+            "includeSaturated": entry["includeSaturated"],
             "rois": rois,
         })
 

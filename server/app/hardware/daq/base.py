@@ -24,6 +24,7 @@ source) and from what the pages actually read:
                   stats()                per board and channel: events, pile-up, lost, saturated per second
                   counters()             per board: what the Board health page lists
     the screen    spectrum(board, channel, kind)   counts per bin, a numpy array
+                                                   (pileup=, saturated= when spectra_by_event_class)
                   waveform(board, channel, kind)   the latest trace
                   events(board, channel)           how many events so far
     the record    board_info(board)      identity and settings as the hardware reports them
@@ -202,6 +203,11 @@ class DaqDriver:
     # the tuner, the SIS3316 page). A plug-in has none: its board gets the
     # settings page drawn from the schemas.
     pages: Tuple[str, ...] = ()
+    # spectrum() takes pileup= and saturated= (whether events with that flag
+    # are counted) and answers for the whole run so far: the Histograms page
+    # then offers to leave them out. EventDriver does; a DaqDriver of your own
+    # says so only if its spectrum() accepts the two.
+    spectra_by_event_class = False
 
     def __init__(self) -> None:
         self.logger = logging.getLogger(f'{__name__}.{self.key or type(self).__name__}')
@@ -309,7 +315,9 @@ class DaqDriver:
         array's length is the spectrum's range), or None when there is
         nothing yet. For 'psd' a two-dimensional array [x bin][y bin], with
         `psd_axes()` saying what the bins span. From memory: never ask the
-        device here."""
+        device here. With spectra_by_event_class it is also called with
+        pileup=False and/or saturated=False: the spectrum without the events
+        carrying that flag (an event with both only when both are True)."""
         return None
 
     def psd_axes(self) -> Tuple[float, float]:
@@ -420,7 +428,11 @@ class _BoardRun:
         self.id = str(board['id'])
         self.channels = channels
         self.lock = threading.Lock()
-        self.spectra = np.zeros((channels, bins), dtype=np.uint32)
+        self.bins = bins
+        # The energy spectra by event class (flags & 3: clean, pile-up,
+        # saturated, both), each made on the first event of its class, so a
+        # page can leave pile-up or saturated events out of the whole run.
+        self.spectra: Dict[int, np.ndarray] = {}
         self.events = np.zeros(channels, dtype=np.int64)
         self.pileup = np.zeros(channels, dtype=np.int64)
         self.saturated = np.zeros(channels, dtype=np.int64)
@@ -451,6 +463,7 @@ class EventDriver(DaqDriver):
     """
 
     energy_bins = 16384         # the range of the energy axis; larger values land in the last bin
+    spectra_by_event_class = True
     data_formats = (DataFormat(
         name='WebDAQ list mode', pattern='*' + listmode.EXTENSION,
         media_type=listmode.MEDIA_TYPE, description=listmode.DESCRIPTION,
@@ -666,14 +679,20 @@ class EventDriver(DaqDriver):
             events, channels = events[inside], channels[inside]
             if not len(events):
                 return
-        bins = state.spectra.shape[1]
+        bins = state.bins
         energies = np.minimum(events['energy'].astype(np.int64), bins - 1)
         flags = events['flags']
+        classes = flags.astype(np.int64) & (listmode.FLAG_PILEUP | listmode.FLAG_SATURATED)
         with state.lock:
             # A zero energy is an event without a pulse height: counted, not
             # filled (the spectra have no bin for it, as with the other drivers).
             filled = energies > 0
-            np.add.at(state.spectra, (channels[filled], energies[filled]), 1)
+            for cls in np.unique(classes[filled]):
+                take = filled & (classes == cls)
+                spectra = state.spectra.get(int(cls))
+                if spectra is None:
+                    spectra = state.spectra[int(cls)] = np.zeros((state.channels, bins), dtype=np.uint32)
+                np.add.at(spectra, (channels[take], energies[take]), 1)
             state.events += np.bincount(channels, minlength=state.channels)
             state.pileup += np.bincount(channels[(flags & listmode.FLAG_PILEUP) != 0],
                                         minlength=state.channels)
@@ -749,14 +768,21 @@ class EventDriver(DaqDriver):
 
     # ── the screen (inherited) ───────────────────────────────────────────────
 
-    def spectrum(self, board_id: str, channel: int, kind: str = 'energy') -> Optional[np.ndarray]:
+    def spectrum(self, board_id: str, channel: int, kind: str = 'energy',
+                 pileup: bool = True, saturated: bool = True) -> Optional[np.ndarray]:
         state = self._runs.get(str(board_id))
         if state is None or kind != 'energy' or not 0 <= int(channel) < state.channels:
             return None
         with state.lock:
             if not state.events[int(channel)]:
                 return None
-            return state.spectra[int(channel)].copy()
+            out = np.zeros(state.bins, dtype=np.uint32)
+            for cls, spectra in state.spectra.items():
+                if (cls & listmode.FLAG_PILEUP and not pileup) or \
+                        (cls & listmode.FLAG_SATURATED and not saturated):
+                    continue
+                out += spectra[int(channel)]
+            return out
 
     def waveform(self, board_id: str, channel: int, kind: str = 'any') -> Optional[np.ndarray]:
         state = self._runs.get(str(board_id))

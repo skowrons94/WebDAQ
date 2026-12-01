@@ -143,6 +143,14 @@ switches. **Update interval** is how often the page refreshes; **Auto-update**
 turns refreshing off entirely, which is what you want if you are studying a
 spectrum and do not want it moving under you.
 
+**Pile-up and saturated events.** Each plot's menu (**⋯**) has **Include
+pile-up** and **Include saturated**; the **Pile-up, saturated** menu in the
+toolbar (**View** on a phone) sets them for every plot. The change applies to
+the whole run so far. The plot's counts and ROI integrals follow it, and its
+header shows "no pile-up" or "no saturated". An event with both flags is left
+out by either switch. Offered for CAEN boards (CAEN module 1.3 or later) and
+plug-in boards, not for the SIS3316.
+
 **Grid columns** and the small/medium/large card sizes control the layout. On a
 control-room screen, three columns of medium cards is usually the readable limit.
 
@@ -164,6 +172,7 @@ defined ROI and its final counts:
       "boardId": "0",
       "channel": 3,
       "label": "Ge clover",
+      "includePileup": true, "includeSaturated": true,
       "rois": [
         {
           "id": "roi_fc7ddde2dbec",
@@ -183,7 +192,8 @@ Points worth noting:
 
 - It records **every ROI you have defined**, including ones that were hidden or
   switched off in the browser. The file describes the setup, not somebody's view.
-- `rebin_factor` is stored because the counts depend on it.
+- `rebin_factor` is stored because the counts depend on it, and so are
+  `includePileup` / `includeSaturated` of each histogram.
 - `gross`, `background` and `net` are separate fields. There is no background
   estimation yet, so `background` is `null` and `net` equals `gross`. When an
   estimator is added, existing files stay readable and analysis code reading

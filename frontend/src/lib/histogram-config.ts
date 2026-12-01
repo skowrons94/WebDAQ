@@ -55,6 +55,9 @@ export interface HistogramConfig {
   /** Restored when the dashboard mounts; not pushed to other open browsers. */
   zoom: HistogramZoom | null
   rois: ROI[]
+  /** Whether this view counts pile-up / saturated events (src/lib/event-classes.ts). */
+  includePileup: boolean
+  includeSaturated: boolean
 }
 
 export interface DashboardSettings {
@@ -75,6 +78,8 @@ export interface HistogramDashboardConfig {
   version: number
   settings: DashboardSettings
   histograms: HistogramConfig[]
+  /** Per board id: whether its spectra can leave pile-up and saturated events out. Read only. */
+  eventClasses?: Record<string, boolean>
 }
 
 /**

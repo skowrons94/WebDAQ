@@ -324,9 +324,7 @@ class DemoDriver(EventDriver):
                 if not len(energies):
                     continue
                 stamps = last_ns + (rng.random(len(energies)) * span_ns).astype(np.uint64)
-                # Two events within about 2 µs of each other pile up.
-                flags = np.where(rng.random(len(energies)) < total_rate * 2e-6,
-                                 listmode.FLAG_PILEUP, 0)
+                energies, flags = self._pileup_and_saturation(energies, total_rate, cumulative, rng)
                 parts.append(listmode.events_array(stamps, ch, energies, flags))
         if not parts:
             return None
@@ -335,8 +333,34 @@ class DemoDriver(EventDriver):
         for ch in np.unique(events['channel']):
             last = events[events['channel'] == ch][-1]
             self.add_waveform(board, int(ch), self._trace(int(last['energy']), rng),
-                              'pileup' if last['flags'] & listmode.FLAG_PILEUP else 'good')
+                              'pileup' if last['flags'] & listmode.FLAG_PILEUP else
+                              'saturated' if last['flags'] & listmode.FLAG_SATURATED else 'good')
         return events
+
+    # Two pulses closer than this pile up: a slow amplifier with a long
+    # pile-up window, so that a demo run has enough pile-up (some 6 to 9 %)
+    # to see the difference when the Histograms page leaves it out.
+    PILEUP_RESOLVING_S = 100e-6
+    # Events beyond the ADC range anyway (cosmic muons, mostly).
+    SATURATED_SHARE = 0.004
+
+    def _pileup_and_saturation(self, energies: np.ndarray, rate: float, cumulative: np.ndarray,
+                               rng: Any):
+        """Flags for a batch of events, and the energies they end up with: a
+        piled-up pulse rides on the tail of the one before, so its height is
+        its own plus part of another's (a continuum above the lines); a
+        saturated one is at the top of the range."""
+        energies = energies.astype(np.int64)
+        flags = np.zeros(len(energies), dtype=np.uint16)
+        pile = rng.random(len(energies)) < min(0.3, rate * self.PILEUP_RESOLVING_S)
+        if pile.any():
+            other = np.searchsorted(cumulative, rng.random(int(pile.sum())))
+            energies[pile] += (other * rng.random(int(pile.sum()))).astype(np.int64)
+            flags[pile] |= listmode.FLAG_PILEUP
+        satu = (energies >= self.energy_bins - 1) | (rng.random(len(energies)) < self.SATURATED_SHARE)
+        energies[satu] = self.energy_bins - 1
+        flags[satu] |= listmode.FLAG_SATURATED
+        return energies, flags
 
     def _trace(self, energy: int, rng: Any) -> np.ndarray:
         """What a preamplifier pulse of this height looks like on a 14-bit ADC."""

@@ -32,8 +32,22 @@ roi_analysis.register_run_hook()
 @bp.route('/histograms/config', methods=['GET'])
 @jwt_required_custom
 def get_dashboard_config():
-    """The whole dashboard: settings and every histogram with its ROIs and zoom."""
-    return jsonify(histogram_config.get_config()), 200
+    """The whole dashboard: settings and every histogram with its ROIs and zoom.
+
+    Also 'eventClasses': for each board, whether its spectra can leave pile-up
+    and saturated events out — the page offers the switches only there. Not
+    part of the stored configuration (a PUT drops it)."""
+    config = histogram_config.get_config()
+    from ..services.caen_acquisition import get_caen_acquisition
+    acq = get_caen_acquisition()
+    classes = {}
+    for board in daq_mgr.get_boards():
+        try:
+            classes[str(board.get('id'))] = acq.splits_event_classes(board)
+        except Exception:
+            classes[str(board.get('id'))] = False
+    config['eventClasses'] = classes
+    return jsonify(config), 200
 
 
 @bp.route('/histograms/config', methods=['PUT'])
@@ -186,6 +200,13 @@ def set_rebin_factor():
     spy_mgr.set_rebin_factor(request.json.get('factor', 1))
     return jsonify({'message': 'Rebin factor set successfully'}), 200
 
+def _event_classes():
+    """?pileup=0 / ?saturated=0: leave those events out of the spectrum."""
+    def included(name):
+        return request.args.get(name, '1').strip().lower() not in ('0', 'false', 'no', 'off')
+    return {'pileup': included('pileup'), 'saturated': included('saturated')}
+
+
 # Histogram Routes
 @bp.route('/histograms/<board_id>/<channel>', methods=['GET'])
 @jwt_required_custom
@@ -202,7 +223,7 @@ def get_histogram(board_id, channel):
     """
     try:
         boards = daq_mgr.get_boards()
-        histo = spy_mgr.get_histogram(board_id, channel, boards)
+        histo = spy_mgr.get_histogram(board_id, channel, boards, **_event_classes())
         json_data = spy_mgr.convert_histogram_to_json(histo)
         return json_data if json_data else ""
     except Exception as e:
@@ -230,7 +251,8 @@ def get_histogram_by_type(board_id, channel, histogram_type):
         # calibration pick peaks from it).
         raw = request.args.get('raw', '').lower() in ('1', 'true', 'yes')
         histo = spy_mgr.get_histogram(board_id, channel, boards, histogram_type=histogram_type,
-                                      calibrate=not raw, display_rebin=not raw)
+                                      calibrate=not raw, display_rebin=not raw,
+                                      **_event_classes())
         json_data = spy_mgr.convert_histogram_to_json(histo)
         return json_data if json_data else ""
     except Exception as e:
