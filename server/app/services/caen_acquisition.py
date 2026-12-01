@@ -606,6 +606,19 @@ class CaenAcquisition:
             self.logger.error(f"Online coincidences did not finish cleanly: {e}")
 
     # ------------------------------------------------------------- monitoring
+    def splits_event_classes(self, board: Dict[str, Any]) -> bool:
+        """Whether this board's spectra can be read without its pile-up or its
+        saturated events, for the whole run so far: a driver that keeps its
+        spectra by event class, or a CAEN board with caendaq 1.3 or later.
+        Not the SIS3316, whose spectra are filled in one piece."""
+        if _is_plugin_board(board):
+            driver = _registry().driver_for(board)
+            return bool(getattr(driver, "spectra_by_event_class", False))
+        from .sis3316_acquisition import is_sis3316
+        if is_sis3316(board):
+            return False
+        return bool(getattr(self._caendaq, "HISTOGRAM_CLASSES", False))
+
     def board_index(self, board_id: str) -> Optional[int]:
         """caendaq board index for a WebDAQ board id, or None."""
         for i, b in enumerate(self._boards):
@@ -982,16 +995,20 @@ class _MixedDaq:
             return "sis", sis, idx
         return "caen", self._acq.daq, self._acq.caen_index(str(board["id"]))
 
-    def _get(self, kind: str, board_index: int, channel: int):
+    def _get(self, kind: str, board_index: int, channel: int, **classes):
+        """classes: pileup= / saturated=, passed only by a caller that asked
+        splits_event_classes() for this board (the SIS3316 is never asked)."""
         backend, obj, idx = self._route(board_index)
         if obj is None or idx is None:
             return None
-        if backend in ("sis", "drv"):
-            return obj.array(idx, "waveform" if kind == "waveform" else kind, channel)
-        return getattr(obj, kind)(idx, channel)
+        if backend == "drv":
+            return obj.array(idx, kind, channel, **classes)
+        if backend == "sis":
+            return obj.array(idx, kind, channel)
+        return getattr(obj, kind)(idx, channel, **classes)
 
-    def energy(self, b, ch):
-        return self._get("energy", b, ch)
+    def energy(self, b, ch, **classes):
+        return self._get("energy", b, ch, **classes)
 
     def waveform(self, b, ch):
         return self._get("waveform", b, ch)
@@ -1006,14 +1023,14 @@ class _MixedDaq:
             raise NotImplementedError("the installed caendaq has no waveform_of")
         return obj.waveform_of(idx, ch, kind)
 
-    def qshort(self, b, ch):
-        return self._get("qshort", b, ch)
+    def qshort(self, b, ch, **classes):
+        return self._get("qshort", b, ch, **classes)
 
-    def qlong(self, b, ch):
-        return self._get("qlong", b, ch)
+    def qlong(self, b, ch, **classes):
+        return self._get("qlong", b, ch, **classes)
 
-    def psd(self, b, ch):
-        return self._get("psd", b, ch)
+    def psd(self, b, ch, **classes):
+        return self._get("psd", b, ch, **classes)
 
     def interval(self, b, ch):
         return self._get("interval", b, ch)

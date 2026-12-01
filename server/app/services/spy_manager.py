@@ -120,7 +120,8 @@ class SpyManager:
     
     def get_histogram(self, board_id: str, channel: int, boards: List[Dict[str, Any]], 
                      histogram_type: Optional[str] = None, rebin: int = 16,
-                     calibrate: bool = True, display_rebin: bool = True) -> Any:
+                     calibrate: bool = True, display_rebin: bool = True,
+                     pileup: bool = True, saturated: bool = True) -> Any:
         """
         Get histogram for a specific board and channel.
         
@@ -130,13 +131,21 @@ class SpyManager:
             boards: List of board configurations
             histogram_type: Specific histogram type or None for auto-detection
             rebin: Rebin factor for histogram
+            pileup, saturated: False leaves those events out of the spectrum,
+                where the board's backend keeps them apart; elsewhere the
+                spectrum of every event is returned.
             
         Returns:
             ROOT histogram object or None
         """
         try:
             from ..services.caen_acquisition import get_caen_acquisition
-            board_index = get_caen_acquisition().board_index(board_id)
+            acq = get_caen_acquisition()
+            board_index = acq.board_index(board_id)
+            if not (pileup and saturated):
+                board = next((b for b in boards if str(b.get('id')) == str(board_id)), None)
+                if board is None or not acq.splits_event_classes(board):
+                    pileup = saturated = True
 
             # Determine histogram type from the board's DPP if not specified.
             if histogram_type is None:
@@ -151,7 +160,8 @@ class SpyManager:
                         break
                 histogram_type = "energy" if dpp in ("DPP-PHA", "SIS3316") else "qlong"
 
-            histo = self.ru_spy.histogram(board_index, int(channel), histogram_type)
+            histo = self.ru_spy.histogram(board_index, int(channel), histogram_type,
+                                          pileup=pileup, saturated=saturated)
 
             # The time-between-hits histogram has its own (time) axis: neither
             # the energy calibration nor the energy rebinning applies to it.

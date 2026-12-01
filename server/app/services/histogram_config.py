@@ -173,6 +173,10 @@ class HistogramConfigStore:
             # 'zoomRange' was the browser's name for it; accept both so an
             # imported cache does not lose the operator's zooms.
             "zoom": self._normalise_zoom(raw.get("zoom", raw.get("zoomRange"))),
+            # Whether this view counts pile-up and saturated events. The
+            # backends keep them apart, so switching applies to the whole run.
+            "includePileup": _as_bool(raw.get("includePileup"), True),
+            "includeSaturated": _as_bool(raw.get("includeSaturated"), True),
             "rois": [
                 self._normalise_roi(entry)
                 for entry in (raw.get("rois") or [])
@@ -432,7 +436,9 @@ class HistogramConfigStore:
 
         Grouped rather than flat because reading a histogram is the expensive
         part: three ROIs on one channel are three spy reads if each is fetched
-        separately, and one if they share the histogram.
+        separately, and one if they share the histogram. Two views of a
+        channel that count different events are two groups: each ROI is
+        integrated over the spectrum its plot shows.
         """
         grouped: Dict[Any, Dict[str, Any]] = {}
         with self._lock:
@@ -443,10 +449,13 @@ class HistogramConfigStore:
                         if roi["enabled"] or not enabled_only]
                 if not rois:
                     continue
-                key = (entry["boardId"], entry["channel"])
+                key = (entry["boardId"], entry["channel"],
+                       entry["includePileup"], entry["includeSaturated"])
                 target = grouped.setdefault(key, {
                     "boardId": entry["boardId"],
                     "channel": entry["channel"],
+                    "includePileup": entry["includePileup"],
+                    "includeSaturated": entry["includeSaturated"],
                     "rois": [],
                 })
                 for roi in rois:

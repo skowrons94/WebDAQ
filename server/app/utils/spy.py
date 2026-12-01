@@ -120,13 +120,16 @@ class ReadoutUnitSpy:
         return hist
 
     def histogram(self, board_index: Optional[int], channel: int, htype: str,
-                  wave_kind: str = "any"):
+                  wave_kind: str = "any", pileup: bool = True, saturated: bool = True):
         """Return a histogram for (board_index, channel) of the given type.
 
         htype: 'energy' | 'qshort' | 'qlong' | 'wave1' | 'wave2' (TH1F),
                or 'psd' (TH2F).
         wave_kind (waveforms only): 'any' (the latest), or the latest of a
         'good' (no pile-up, not saturated), 'pileup' or 'saturated' event.
+        pileup / saturated (energy, charge, psd): False leaves the events with
+        that flag out. Only for a board whose backend can (the caller asks
+        CaenAcquisition.splits_event_classes); True, True is every event.
         """
         if not ROOT_AVAILABLE:
             return None
@@ -146,10 +149,13 @@ class ReadoutUnitSpy:
         if board_index is None:
             return self._empty("This board is not part of the current run")
 
+        # Passed only when something is left out, so a backend that cannot
+        # split its spectra is never called with arguments it does not take.
+        classes = {} if pileup and saturated else {"pileup": bool(pileup), "saturated": bool(saturated)}
         try:
             name = f"{htype}_b{board_index}_ch{channel}"
             if htype == "psd":
-                return self._build_psd(name, daq.psd(board_index, channel), acq._caendaq)
+                return self._build_psd(name, daq.psd(board_index, channel, **classes), acq._caendaq)
             if htype == "interval":
                 if not hasattr(daq, "interval"):
                     return self._empty("This caendaq build has no time-between-hits "
@@ -185,12 +191,14 @@ class ReadoutUnitSpy:
                     nbins=(len(arr) if arr is not None and len(arr) else 1),
                     empty_reason=reason)
             getter = getattr(daq, htype, None)   # daq.energy / qshort / qlong
-            arr = getter(board_index, channel) if getter else None
+            arr = getter(board_index, channel, **classes) if getter else None
             # caendaq's arrays are _BINS long; an SIS3316 spectrum has its own
             # configured length, so the array decides when it has one.
             nbins = len(arr) if arr is not None and len(arr) else _BINS.get(htype)
             reason = f"No counts yet on channel {channel}"
-            if htype in ("energy", "qlong") and (arr is None or not arr.sum()):
+            if classes and arr is not None and len(arr) and not arr.sum():
+                reason = f"No counts on channel {channel} with these events left out"
+            elif htype in ("energy", "qlong") and (arr is None or not arr.sum()):
                 # Events but an empty spectrum: every energy came out as 0.
                 try:
                     events = int(daq.channel_events(board_index, channel))
