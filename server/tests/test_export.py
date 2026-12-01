@@ -40,7 +40,9 @@ ORCID = '0000-0002-1825-0097'
 
 def write(path, content):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'wb' if isinstance(content, bytes) else 'w') as f:
+    if isinstance(content, str):
+        content = content.encode('utf-8')        # the same bytes on every system
+    with open(path, 'wb') as f:
         f.write(content)
 
 
@@ -126,8 +128,13 @@ class ExportCase(base.InItsOwnExperiment):
             return stream.read()
 
     def check(self, state, **options):
-        tree = self.tree(state)
-        return crate_check.check(tree, **options)
+        # Closed at once: an export that is being read cannot be removed on Windows.
+        with self.app.app_context():
+            tree = exports.open_tree(state)
+        try:
+            return crate_check.check(tree, **options)
+        finally:
+            tree.close()
 
     def trail(self):
         return [e['summary'] for e in sorted(audit.experiment_log.entries(), key=lambda e: e['ts'])]

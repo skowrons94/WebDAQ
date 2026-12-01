@@ -323,6 +323,10 @@ class FakeInvenio:
             return h._answer(411, {'status': 411, 'message': 'Length required.'})
         length = int(length)
         if self.max_file_bytes is not None and length > self.max_file_bytes:
+            # Read what was sent first, as a real server in front of the
+            # repository does: an answer written over an unread body reaches
+            # the sender as a broken connection on Windows.
+            h._drain()
             h.close_connection = True
             return h._answer(413, {'status': 413, 'message': 'The file is larger than the repository allows.'})
         digest = hashlib.md5()

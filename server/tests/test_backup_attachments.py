@@ -96,8 +96,9 @@ class WhereTheyAreKept(WithAttachments):
         real_open = open
 
         def counting(path, mode='r', *args, **kwargs):
-            if 'rb' in mode and os.sep + os.path.join('logbook', 'attachments') + os.sep in str(path) \
-                    and os.sep + 'backups' + os.sep not in str(path):
+            where = os.path.normpath(str(path))          # one kind of separator, on Windows too
+            if 'rb' in mode and os.sep + os.path.join('logbook', 'attachments') + os.sep in where \
+                    and os.sep + 'backups' + os.sep not in where:
                 copied.append(os.path.basename(str(path)))
             return real_open(path, mode, *args, **kwargs)
 

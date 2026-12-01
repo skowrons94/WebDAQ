@@ -49,6 +49,12 @@ class InItsOwnExperiment(base.FreshInstallation):
             raise
 
     def tearDown(self):
+        # What a test registered to close (a store, an archive, a stand-in
+        # server) is closed BEFORE the directories go: clean-ups otherwise run
+        # after tearDown, and Windows does not remove a file that is open.
+        self.doCleanups()
+        from app.services import metric_store
+        metric_store.close_store()
         try:
             super().tearDown()
         finally:

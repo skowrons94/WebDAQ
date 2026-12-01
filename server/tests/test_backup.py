@@ -71,6 +71,11 @@ class InItsOwnExperiment(unittest.TestCase):
         db.close()
 
     def tearDown(self):
+        # Closed before the directory goes: clean-ups otherwise run after
+        # tearDown, and Windows does not remove a file that is open.
+        self.doCleanups()
+        from app.services import metric_store
+        metric_store.close_store()
         self._env.stop()
         os.chdir(self._cwd)
         self._tmp.cleanup()
