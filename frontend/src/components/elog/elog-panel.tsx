@@ -9,7 +9,10 @@ import { Badge } from "@/components/ui/badge"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { useToast } from "@/components/ui/use-toast"
 import { BookOpen, MessageSquarePlus, Paperclip, RefreshCw, Reply, Search } from 'lucide-react'
-import { getElogEntries, type ElogEntry } from '@/lib/api'
+import { useQuery } from '@tanstack/react-query'
+import { getElogEntries, getElogSettings, type ElogEntry } from '@/lib/api'
+import { EmptyState } from '@/components/ui/empty-state'
+import { useAccount } from '@/hooks/use-account'
 import { ElogAttachment } from '@/components/elog/elog-attachment'
 import { ElogComposer } from '@/components/elog/elog-composer'
 import { formatDateTime } from '@/lib/datetime'
@@ -32,7 +35,39 @@ function formatWhen(entry: ElogEntry): string {
   return Number.isFinite(seconds) && seconds > 0 ? formatDateTime(seconds * 1000, { seconds: true }) : ''
 }
 
+/**
+ * Why ELOG cannot be read or posted to from here, in words, or null when it
+ * is set up. `settings` undefined: not known yet.
+ */
+function notReady(settings: { enabled: boolean; url: string; available: boolean } | undefined): string | null {
+  if (!settings) return null
+  if (!settings.available) return 'The ELOG client is not installed on the DAQ server.'
+  if (!settings.url) return 'No ELOG address is set.'
+  if (!settings.enabled) return 'Posting to ELOG is switched off.'
+  return null
+}
+
 export function ElogPanel() {
+  const { data: settings } = useQuery({ queryKey: ['elog-settings-panel'], queryFn: getElogSettings, staleTime: 30_000 })
+  const blocked = notReady(settings)
+  if (blocked) return <ElogNotSetUp reason={blocked} />
+  return <ElogEntries />
+}
+
+/** One empty state and one action, instead of a list that fails to load. */
+function ElogNotSetUp({ reason }: { reason: string }) {
+  const { isExperimentAdmin } = useAccount()
+  return (
+    <EmptyState icon={BookOpen} title="ELOG is not set up"
+      action={isExperimentAdmin
+        ? <Button asChild size="sm"><Link href="/settings?view=elog">Set up ELOG</Link></Button>
+        : undefined}>
+      {reason}{isExperimentAdmin ? '' : ' An administrator of this experiment sets it up in Settings.'}
+    </EmptyState>
+  )
+}
+
+function ElogEntries() {
   const { toast } = useToast()
   const [entries, setEntries] = useState<ElogEntry[]>([])
   const [selected, setSelected] = useState<ElogEntry | null>(null)
@@ -98,18 +133,22 @@ export function ElogPanel() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search entries…"
+                aria-label="Search the ELOG entries"
                 className="h-9 w-48"
               />
-              <Button type="submit" variant="outline" size="sm" className="h-9">
-                <Search className="h-4 w-4" />
+              <Button type="submit" variant="outline" size="sm" className="h-9" aria-label="Search" title="Search">
+                <Search className="h-4 w-4" aria-hidden="true" />
               </Button>
             </form>
-            <Button variant="outline" size="sm" className="h-9" onClick={() => load()} disabled={loading}>
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            <Button variant="outline" size="sm" className="h-9" onClick={() => load()} disabled={loading}
+                    aria-label="Read the ELOG entries again" title="Read again">
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
             </Button>
             <Button
               size="sm"
               className="h-9"
+              disabled={!!error}
+              title={error ? 'The ELOG server cannot be reached, so nothing can be posted.' : undefined}
               onClick={() => { setReplyTo(null); setComposerOpen(true) }}
             >
               <MessageSquarePlus className="mr-1.5 h-4 w-4" />
@@ -120,11 +159,11 @@ export function ElogPanel() {
 
         {error && (
           <CardContent>
-            <div className="rounded-lg border border-dashed p-6 text-center">
+            <div role="alert" className="rounded-lg border border-dashed p-6 text-center">
               <p className="text-sm text-destructive">{error}</p>
               <p className="mt-2 text-sm text-muted-foreground">
-                Check the logbook URL and account in{' '}
-                <Link href="/settings?view=elog" className="underline">Settings → ELOG</Link>.
+                Nothing can be read or posted until it answers. Check its address and account in{' '}
+                <Link href="/settings?view=elog" className="underline">Settings → External logbook (ELOG)</Link>.
               </p>
             </div>
           </CardContent>

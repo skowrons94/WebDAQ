@@ -357,11 +357,11 @@ function RunHistoryList({ runNumber }: { runNumber: number }) {
           <div>
             <CardTitle className="flex items-center gap-2 text-sm">
               <History className="h-4 w-4 text-primary" />
-              History of run {runNumber}
+              Operator actions on run {runNumber}
             </CardTitle>
             <CardDescription className="mt-1">
-              Who started and stopped it, and who has edited its notes, flag and parameters, newest first.
-              What the DAQ did by itself (an automatic restart, a size limit) is in the alert history.
+              What the DAQ did by itself is in the{" "}
+              <Link href="/troubleshoot" className="underline underline-offset-2">alert history</Link>.
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">

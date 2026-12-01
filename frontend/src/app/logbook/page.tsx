@@ -28,7 +28,7 @@ function LogbookPageContent() {
             <Layout>
                 <PageHeader
                     title="Logbook"
-                    description="What was written and what was run, in the order it happened. The Runs tab is the table of every run; Exports is where data leave from."
+                    description="What was written and what was run, in the order it happened."
                 />
                 {/* The timeline of entries and runs first; the table of runs
                     WebDAQ records itself; and the group's ELOG server, where

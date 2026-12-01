@@ -85,6 +85,22 @@ const globalFilter: FilterFn<any> = (row, _columnId, value) => {
     return haystack.includes(needle)
 }
 
+const KEPT_FILTERS = "logbook-runs-filters"
+
+/** The run table's filters this tab last used (storage may be unavailable). */
+function kept(): { columns: ColumnFiltersState; search: string } {
+    try {
+        const saved = JSON.parse(sessionStorage.getItem(KEPT_FILTERS) ?? "null")
+        if (saved && Array.isArray(saved.columns) && typeof saved.search === "string") {
+            return {
+                columns: saved.columns.filter((f: unknown) => !!f && typeof (f as { id?: unknown }).id === "string"),
+                search: saved.search,
+            }
+        }
+    } catch { /* none */ }
+    return { columns: [], search: "" }
+}
+
 export function DataTable<TData extends { [k: string]: any;[k: number]: any }, TValue>({
     columns: runColumns,
     data,
@@ -119,8 +135,15 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
     const [sorting, setSorting] = React.useState<SortingState>([
         { id: "run_number", desc: true },
     ])
-    const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([])
-    const [globalFilterValue, setGlobalFilterValue] = React.useState("")
+    // The search and filters survive a visit to a run's page and back (this
+    // tab only): the reader returns to the runs they were looking at.
+    const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(() => kept().columns)
+    const [globalFilterValue, setGlobalFilterValue] = React.useState(() => kept().search)
+    React.useEffect(() => {
+        try {
+            sessionStorage.setItem(KEPT_FILTERS, JSON.stringify({ columns: columnFilters, search: globalFilterValue }))
+        } catch { /* not kept */ }
+    }, [columnFilters, globalFilterValue])
 
     // Persist column visibility across sessions.
     // v2: terminal voltage joined the columns hidden by default, so that the
@@ -278,6 +301,7 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                     <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                     <Input
                         placeholder="Search runs, run names, notes…"
+                        aria-label="Search the runs"
                         value={globalFilterValue}
                         onChange={(e) => setGlobalFilterValue(e.target.value)}
                         className="pl-8 pr-8"
@@ -287,6 +311,7 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                             onClick={() => setGlobalFilterValue("")}
                             className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                             title="Clear search"
+                            aria-label="Clear the search"
                         >
                             <X className="h-3.5 w-3.5" />
                         </button>
@@ -399,17 +424,17 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                         onClick={() => exportExcel(table.getFilteredRowModel().rows)}
                     >
                         <FileDown className="h-3.5 w-3.5 mr-1.5" />
-                        Export CSV
+                        {filtersActive ? `Export run table, ${filteredRows} shown (CSV)` : "Export run table (CSV)"}
                     </Button>
                     {canOperate && (
                         <Button
                             variant={selectedRuns.length ? "default" : "outline"}
                             size="sm"
                             onClick={() => setExporting(true)}
-                            title="Export the data of runs as a dataset, or deposit them in a repository"
+                            title="The runs' data files as a dataset, or a deposit in a repository"
                         >
                             <FolderOutput className="h-3.5 w-3.5 mr-1.5" />
-                            {selectedRuns.length ? `Export data of ${selectedRuns.length} run${selectedRuns.length === 1 ? "" : "s"}…` : "Export data…"}
+                            {selectedRuns.length ? `Export data of ${selectedRuns.length} selected run${selectedRuns.length === 1 ? "" : "s"}…` : "Export run data…"}
                         </Button>
                     )}
                 </div>
