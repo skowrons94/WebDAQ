@@ -28,6 +28,7 @@ import {
 } from "@/lib/api"
 import { parameterText, runTypeLabel, useRunTypes } from "@/components/run-parameters"
 import { RunIdentity } from "@/components/run-identity"
+import { RunExportButton } from "@/components/export/run-export"
 import { RunHistory } from "@/components/audit-trail"
 import { alertCount, getAlertsByRun } from "@/lib/run-alerts"
 import { formatCharge } from "@/lib/format-charge"
@@ -1445,16 +1446,18 @@ export function RunDetailView({ runNumber }: { runNumber: number }) {
       variant="logbook"
       onNotesSaved={handleNotesSaved}
       headerAction={
-        <Button
-          variant="outline"
-          size="sm"
-          className="self-start"
-          onClick={loadDetail}
-          disabled={loading}
-        >
-          {loading && <ReloadIcon className="mr-2 h-4 w-4 animate-spin" />}
-          Refresh
-        </Button>
+        <div className="flex flex-wrap gap-2 self-start">
+          <RunExportButton runNumber={detail.run_number} />
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={loadDetail}
+            disabled={loading}
+          >
+            {loading && <ReloadIcon className="mr-2 h-4 w-4 animate-spin" />}
+            Refresh
+          </Button>
+        </div>
       }
     />
   )

@@ -9,6 +9,7 @@ import { InfoTooltip } from '@/components/ui/info-tooltip'
 import { useToast } from '@/components/ui/use-toast'
 import { useAccount } from '@/hooks/use-account'
 import { setRunDoi, type RunDetail } from '@/lib/api'
+import { RunCitation } from '@/components/export/run-export'
 
 const ROW = 'flex items-baseline justify-between gap-4 py-1 border-b border-border/40 last:border-0'
 const LABEL = 'text-xs text-muted-foreground shrink-0 inline-flex items-baseline gap-1.5'
@@ -113,6 +114,7 @@ export function RunIdentity({ detail }: { detail: RunDetail }) {
           </form>
         )}
       </div>
+      <RunCitation detail={detail} doi={doi} />
     </>
   )
 }

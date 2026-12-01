@@ -67,6 +67,7 @@ export const AUDIT_KINDS: { value: string; label: string }[] = [
   { value: 'histograms', label: 'Histograms' },
   { value: 'settings', label: 'Settings' },
   { value: 'analysis', label: 'Analysis' },
+  { value: 'export', label: 'Exports and deposits' },
   { value: 'server', label: 'Server' },
 ]
 
