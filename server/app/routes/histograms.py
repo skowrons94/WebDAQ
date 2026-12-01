@@ -11,6 +11,8 @@ from ..services.histogram_config import get_histogram_config
 
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
 
+from ..hardware.daq import registry as daq_drivers
+
 bp = Blueprint('histograms', __name__)
 
 # Initialize managers
@@ -657,6 +659,7 @@ def get_all_boards_summary():
                 'dpp_type': board.get('dpp'),
                 'link_type': board.get('link_type'),
                 'available_histograms': (['energy'] if board.get('dpp') in ('DPP-PHA', 'SIS3316')
+                                         or daq_drivers.is_plugin_board(board)
                                          else ['qlong', 'qshort', 'psd']),
                 'waveforms_available': True
             }

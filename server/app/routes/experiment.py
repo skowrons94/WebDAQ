@@ -23,6 +23,8 @@ from ..services import caen_acquisition
 from ..services import sync_chain
 from ..services import run_data
 from ..services import demo
+from ..services import driver_runs
+from ..hardware.daq import registry as daq_drivers
 
 # SQLite's INTEGER is 64 bits; nothing near it is a run number.
 MAX_RUN_NUMBER = 2**31 - 1
@@ -345,11 +347,13 @@ def _start_run():
     # Check if there are boards configured
     boards = daq_mgr.get_boards()
     if len(boards) == 0:
-        return jsonify({'message': 'No CAEN boards found!'}), 404
+        return jsonify({'message': 'No boards are configured. Add one on the Boards page.'}), 404
 
     # Real and simulated boards never take data together, and simulated ones
     # only in demo mode (services/demo.py).
-    refusal = demo.run_refusal(boards)
+    # Nor do boards of different drivers, unless each can run on its own
+    # clock; and a board whose driver is not installed cannot take data.
+    refusal = demo.run_refusal(boards) or driver_runs.run_refusal(boards)
     if refusal:
         return jsonify({'message': refusal}), 409
 
@@ -714,6 +718,8 @@ def get_all_run_metadata():
 @jwt_required_custom
 def add_caen():
     board_config = request.get_json()
+    if not isinstance(board_config, dict):
+        return jsonify({'message': 'The board to add is required.'}), 400
 
     try:
         added = daq_mgr.add_board(board_config)
@@ -724,6 +730,11 @@ def add_caen():
 
     if added:
         return jsonify(daq_mgr.get_boards()), 200
+    # A driver says why (no file at that path, nothing listening at that
+    # address); the CAEN library only that it could not connect.
+    reason = getattr(daq_mgr, 'last_add_error', None)
+    if isinstance(reason, str) and reason:
+        return jsonify({'message': f'The board did not answer: {reason}'}), 404
     return jsonify({'message': 'Failed to connect to the board!'}), 404
 
 # Route for removing a CAEN board
@@ -812,8 +823,13 @@ def get_sync_settings():
     explanation of how caendaq starts a synchronised run.
     """
     # The CAEN daisy chain: an SIS3316 is not part of it (it starts on its own).
-    from ..services.sis3316_acquisition import is_sis3316
-    return jsonify(sync_chain.chain_status([b for b in daq_mgr.get_boards() if not is_sis3316(b)]))
+    # Nor is a board of any other driver.
+    status = sync_chain.chain_status([b for b in daq_mgr.get_boards()
+                                      if daq_drivers.driver_key(b) == daq_drivers.CAEN])
+    # Boards of different drivers share no clock: said wherever the
+    # synchronisation is shown.
+    status['mixed_drivers_notice'] = driver_runs.mixed_notice(daq_mgr.get_boards())
+    return jsonify(status)
 
 
 @bp.route("/experiment/board_info", methods=['GET'])
@@ -828,6 +844,7 @@ def get_live_board_info():
         'software': caen_acq.software_versions(),
         'sync_mode': caen_acq.sync_mode(daq_mgr.get_boards()),
         'running': caen_acq.is_running(),
+        'mixed_drivers_notice': driver_runs.mixed_notice(daq_mgr.get_boards()),
     })
 
 
