@@ -264,14 +264,14 @@ export default function AnalysisWorkspace() {
   const running = !!jobId || batch.state === 'running'
   // Why "Convert selected runs" cannot be pressed, when it is something the
   // reader can change (or must know); null when it can.
-  const convertBlocker = !converter ? 'RUReader, the ROOT converter, is not installed.'
+  const convertBlocker = !converter ? 'RUReader is not installed.'
     : runActive ? 'Waits for the run to end.'
     : !selectedRuns.length ? 'Select runs to convert.' : null
   const useRuns = (query = false) => {
     const target = current?.data.kind === 'load_runs' ? current : nodes.find(n => n.data.kind === 'load_runs')
     if (!target) { setError('Add a Load Run(s) node first.'); return }
     setNodes(all => all.map(n => n.id === target.id ? { ...n, data: { ...n.data, params: { ...n.data.params, ...(query ? queryParams : { ...emptyQuery, runs: [...selectedRuns].sort((a,b) => a-b).join(', '), target: '', run_type: '' }) } } } : n))
-    setSelected(target.id); setNotice(query ? `Run query applied to ${target.id}. It refreshes when the workflow runs.` : `Selected runs applied to ${target.id}.`)
+    setSelected(target.id); setNotice(query ? `Run query applied to ${target.id}` : `Runs applied to ${target.id}`)
   }
   const inspect = async (run: number) => {
     const requestId = ++schemaRequest.current
@@ -296,7 +296,7 @@ export default function AnalysisWorkspace() {
   }
   const onROI = useCallback((id: string, min: number, max: number) => {
     setNodes(all => all.map(n => n.id === id ? {...n,data:{...n.data,params:{...n.data.params,min,max}}} : n))
-    setSelected(id); setNotice('ROI updated. Run the workflow to recalculate.')
+    setSelected(id); setNotice('ROI updated. Run the workflow again.')
   }, [setNodes])
   // The right-hand panel holds the inspector, a ROOT schema or the results:
   // with none of them yet, the canvas takes its width.
@@ -309,17 +309,17 @@ export default function AnalysisWorkspace() {
         <Button variant="outline" size="sm" disabled={busy} onClick={() => { setWorkflowName(activeWorkflow?.name || workflowName || 'Spectrum & yield'); setWorkflowDescription(activeWorkflow?.description || workflowDescription); setSaveOpen(true) }}><Save size={14} className="mr-2" />{dirty ? 'Save workflow •' : 'Save workflow'}</Button>
         <Button variant="outline" size="sm" onClick={() => download('webdaq-workflow.json', JSON.stringify(graph, null, 2))}><Download size={14} className="mr-2" />Export workflow</Button>
         <Button variant="outline" size="sm" onClick={() => fileInput.current?.click()}><Upload size={14} className="mr-2" />Import</Button>
-        <input ref={fileInput} className="hidden" type="file" accept=".json,application/json" aria-label="Import workflow" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (!file) return; action(async () => { if (file.size > 1_000_000) throw new Error('Workflow exceeds 1 MB.'); const next = readGraph(JSON.parse(await file.text()), context.catalog); applyGraph(next, context.catalog); setActiveWorkflow(null); setNotice('Workflow imported. Save to keep it in this experiment.') }) }} />
+        <input ref={fileInput} className="hidden" type="file" accept=".json,application/json" aria-label="Import workflow" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (!file) return; action(async () => { if (file.size > 1_000_000) throw new Error('Workflow exceeds 1 MB.'); const next = readGraph(JSON.parse(await file.text()), context.catalog); applyGraph(next, context.catalog); setActiveWorkflow(null); setNotice('Workflow imported, not saved yet.') }) }} />
         <Button size="sm" disabled={busy || running || runActive || !nodes.length || !!context.uproot_missing} title={runActive ? 'A run is in progress' : undefined} onClick={() => action(async () => { const job = await executeAnalysis(graph); store('session', `analysis-job-${context.project_id}`, job.id); setJobId(job.id); setProgress('Starting analysis…') })}>{jobId ? <Loader2 size={14} className="mr-2 animate-spin" /> : <Play size={14} className="mr-2" />}Run workflow</Button>
       </>} />
-    {runActive && <div role="status" className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning"><AlertTriangle size={16} className="mt-0.5 shrink-0" /><span>A run is in progress: workflows and conversion wait until it stops{jobId ? '; the running job stops at its next chunk of events' : ''}.</span></div>}
-    {context.uproot_missing && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{context.uproot_missing} Workflows can still be edited and saved.</div>}
+    {runActive && <div role="status" className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning"><AlertTriangle size={16} className="mt-0.5 shrink-0" /><span>A run is going. Workflows and conversion wait for it to stop{jobId ? ', and the current job stops' : ''}.</span></div>}
+    {context.uproot_missing && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{context.uproot_missing}</div>}
     {stopped && <div role="status" className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">{stopped}</div>}
     {error && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</div>}
     {(notice || progress) && <p role="status" className="text-sm text-success">{progress || notice}</p>}
-    <Dialog open={saveOpen} onOpenChange={setSaveOpen}><DialogContent><DialogHeader><DialogTitle>Save workflow</DialogTitle><DialogDescription>Keep a named workflow in {context.project_name}. Save a copy to create a separate variant.</DialogDescription></DialogHeader>
+    <Dialog open={saveOpen} onOpenChange={setSaveOpen}><DialogContent><DialogHeader><DialogTitle>Save workflow</DialogTitle><DialogDescription>In {context.project_name}</DialogDescription></DialogHeader>
       <label className="text-sm space-y-1">Name<Input aria-label="Workflow name" maxLength={100} value={workflowName} onChange={e => setWorkflowName(e.target.value)} /></label>
-      <label className="text-sm space-y-1">Description<Textarea aria-label="Workflow description" maxLength={2000} value={workflowDescription} onChange={e => setWorkflowDescription(e.target.value)} placeholder="What does this workflow analyse?" /></label>
+      <label className="text-sm space-y-1">Description<Textarea aria-label="Workflow description" maxLength={2000} value={workflowDescription} onChange={e => setWorkflowDescription(e.target.value)} placeholder="" /></label>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <DialogFooter>{activeWorkflow && <Button variant="outline" disabled={busy || !workflowName.trim()} onClick={() => saveNamed(true)}>Save a copy</Button>}<Button disabled={busy || !workflowName.trim()} onClick={() => saveNamed(false)}>{activeWorkflow ? 'Update workflow' : 'Save workflow'}</Button></DialogFooter>
     </DialogContent></Dialog>
@@ -336,14 +336,14 @@ export default function AnalysisWorkspace() {
           {leftTab === 'nodes' ? <>
             <Input placeholder="Search nodes…" aria-label="Search nodes" value={libraryFilter} onChange={e => setLibraryFilter(e.target.value)} />
             {Object.entries(context.catalog).filter(([, spec]) => `${spec.label} ${spec.group}`.toLowerCase().includes(libraryFilter.toLowerCase())).map(([kind, spec]) => <button key={kind} draggable aria-label={`Add ${spec.label}`} onDragStart={e => { e.dataTransfer.setData('application/lunadaq-node', kind); e.dataTransfer.effectAllowed = 'copy' }} onClick={() => addNode(kind)} className="w-full rounded-lg border px-3 py-2 text-left hover:border-primary hover:bg-primary/5 transition-colors"><div className="flex items-center justify-between"><span className="font-medium text-sm">{spec.label}</span><Plus size={14} className="text-primary shrink-0" aria-hidden="true" /></div><p className="mt-0.5 text-xs text-muted-foreground truncate" aria-hidden="true">{nodeSummary(spec.description)}</p></button>)}
-            <p className="text-xs text-muted-foreground">Drag a node onto the canvas.</p>
+            <p className="text-xs text-muted-foreground">Drag a node onto the canvas</p>
           </> : leftTab === 'workflows' ? <>
             <Input aria-label="Search workflows" placeholder="Search workflows…" value={workflowFilter} onChange={e => setWorkflowFilter(e.target.value)} />
 
-            {!workflows.length && <p className="text-sm text-muted-foreground py-4">No saved workflows.</p>}
+            {!workflows.length && <p className="text-sm text-muted-foreground py-4">No saved workflows</p>}
             {workflows.filter(w => `${w.name} ${w.description}`.toLowerCase().includes(workflowFilter.toLowerCase())).map(w => <article key={w.id} className={`rounded-lg border p-3 space-y-2 ${activeWorkflow?.id === w.id ? 'border-primary bg-primary/5' : ''}`}><h3 className="font-medium text-sm break-words">{w.name}{activeWorkflow?.id === w.id && <span className="ml-2 text-xs text-primary">Current</span>}</h3><p className="text-xs text-muted-foreground whitespace-pre-wrap break-words">{w.description}</p><Button variant="outline" size="sm" disabled={busy || running} onClick={() => loadNamed(w)}>Load workflow</Button></article>)}
             <h3 className="text-xs font-semibold pt-3">Examples</h3>
-            {(context.examples || []).filter(w => `${w.name} ${w.description}`.toLowerCase().includes(workflowFilter.toLowerCase())).map(w => <article key={w.id} className="rounded-lg border p-3 space-y-2"><div className="flex justify-between gap-2"><h4 className="text-sm font-medium">{w.name}</h4><HelpTooltip content={w.description}><button type="button" aria-label={`About ${w.name}`} className="text-muted-foreground hover:text-foreground"><Info size={14} /></button></HelpTooltip></div><Button size="sm" variant="outline" disabled={busy || running} onClick={() => { if (dirty && !window.confirm('Replace unsaved changes with this example?')) return; applyGraph(readGraph(w.graph,context.catalog),context.catalog); setActiveWorkflow(null); setResult(null); setWorkflowName(w.name); setWorkflowDescription([w.description, '', 'Setup:', ...(w.setup || []).map(step => `• ${step}`)].join('\n')); setNotice('Template loaded. Choose runs and configure the analysis settings.'); }}>Load template</Button><details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Setup requirements</summary><ul className="mt-2 list-disc space-y-2 pl-4">{(w.setup || []).map(step => <li key={step}>{step}</li>)}</ul></details></article>)}
+            {(context.examples || []).filter(w => `${w.name} ${w.description}`.toLowerCase().includes(workflowFilter.toLowerCase())).map(w => <article key={w.id} className="rounded-lg border p-3 space-y-2"><div className="flex justify-between gap-2"><h4 className="text-sm font-medium">{w.name}</h4><HelpTooltip content={w.description}><button type="button" aria-label={`About ${w.name}`} className="text-muted-foreground hover:text-foreground"><Info size={14} /></button></HelpTooltip></div><Button size="sm" variant="outline" disabled={busy || running} onClick={() => { if (dirty && !window.confirm('Replace unsaved changes with this example?')) return; applyGraph(readGraph(w.graph,context.catalog),context.catalog); setActiveWorkflow(null); setResult(null); setWorkflowName(w.name); setWorkflowDescription([w.description, '', 'Setup:', ...(w.setup || []).map(step => `• ${step}`)].join('\n')); setNotice('Template loaded. Choose runs.'); }}>Load template</Button><details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Setup requirements</summary><ul className="mt-2 list-disc space-y-2 pl-4">{(w.setup || []).map(step => <li key={step}>{step}</li>)}</ul></details></article>)}
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => action(async () => setWorkflows((await getAnalysisWorkflows()).workflows))}><RefreshCw size={14} className="mr-2" />Refresh workflows</Button>
           </> : <>
             <RunQuery target={targetFilter} runType={typeFilter} targets={targets} runTypes={runTypes} fields={extraQuery}
@@ -356,7 +356,7 @@ export default function AnalysisWorkspace() {
             <Button size="sm" variant="outline" className="w-full" disabled={!!convertBlocker || busy || running} onClick={() => action(async () => { await startAnalysisBatch(selectedRuns); setBatch(await getAnalysisBatch()) })}>Convert selected runs to ROOT</Button>
             {convertBlocker && <p className="text-xs text-muted-foreground" data-convert-blocker>{convertBlocker}</p>}
             {batch.state !== 'idle' && <details open={batch.state === 'running'} className="rounded border p-2 text-xs"><summary className="cursor-pointer">Batch: {batch.state}</summary>{batch.runs.map(row => <details key={row.run} className="mt-2"><summary>Run {row.run}: {row.state}</summary><pre className="whitespace-pre-wrap break-words max-h-48 overflow-auto mt-1">{row.message}</pre></details>)}</details>}
-            {!runs.length && <p className="text-sm text-muted-foreground py-6">No runs in this experiment yet.</p>}
+            {!runs.length && <p className="text-sm text-muted-foreground py-6">No runs yet</p>}
             {visibleRuns.map(run => { const kind = formats[String(run.run_number)]; const blocked = kind && !kind.analysable; return <div key={run.run_number} className="rounded-lg border p-3 space-y-2"><label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1 h-4 w-4 accent-primary" checked={selectedRuns.includes(run.run_number)} disabled={!run.complete || !!blocked} onChange={e => setSelectedRuns(all => e.target.checked ? [...all, run.run_number] : all.filter(n => n !== run.run_number))} /><span className="min-w-0"><strong>Run {run.run_number}</strong><span className="block text-xs text-muted-foreground break-words">{run.target_name || 'No target'} · {run.run_type || 'No type'} · {blocked ? <span className="text-warning">Not analysable: {kind.reason}</span> : run.complete ? run.converted ? 'ROOT ready' : run.has_data ? 'Needs conversion' : 'No raw data' : 'In progress'}</span></span></label><div className="flex justify-between text-xs"><Link href={runHref(run.run_number)} className="text-muted-foreground hover:underline">Logbook ↗</Link>{run.converted && run.complete && <button className="text-primary" onClick={() => inspect(run.run_number)}>Inspect ROOT</button>}</div></div> })}
           </>}
         </div>

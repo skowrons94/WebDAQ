@@ -50,7 +50,7 @@ export function RunCitation({ detail, doi }: { detail: RunDetail; doi: string })
       await navigator.clipboard.writeText(citation)
       toast({ title: 'Citation copied', description: citation })
     } catch {
-      toast({ title: 'Could not copy', description: 'Select the text and copy it by hand.', variant: 'destructive' })
+      toast({ title: 'Not copied', variant: 'destructive' })
     }
   }
 
@@ -66,14 +66,14 @@ export function RunCitation({ detail, doi }: { detail: RunDetail; doi: string })
             Cite this
             <span className="self-center">
               <InfoTooltip text={doi
-                ? 'How to cite the deposited dataset this run is part of.'
-                : 'This run has no DOI yet: the sentence ends with its permanent identifier. Once the run is deposited in a repository, cite the DOI instead.'} />
+                ? 'Cites the deposited dataset'
+                : 'No DOI yet. Cite the DOI once the run is deposited.'} />
             </span>
           </span>
           <span className="flex min-w-0 items-start gap-1">
             <span className="min-w-0 break-words text-right text-xs">{citation}</span>
             <Button variant="ghost" size="icon" className="-my-1 h-7 w-7 shrink-0" onClick={copy}
-              aria-label="Copy the citation" title="Copy the citation">
+              aria-label="Copy citation" title="Copy citation">
               <Copy className="h-3.5 w-3.5" />
             </Button>
           </span>
@@ -88,7 +88,7 @@ export function RunCitation({ detail, doi }: { detail: RunDetail; doi: string })
                 {published.html_url
                   ? <a href={published.html_url} target="_blank" rel="noreferrer" className="underline underline-offset-2">{repositoryName(published.base_url)}</a>
                   : repositoryName(published.base_url)}
-                {published.test ? ' (test repository: not a real DOI)' : ''}
+                {published.test ? ', test DOI' : ''}
               </span>
             )}
             {pending && (

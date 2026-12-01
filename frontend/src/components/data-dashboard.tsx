@@ -89,11 +89,11 @@ const FLAG_VARIANT: Record<string, "default" | "secondary" | "destructive" | "ou
 const SYNC_LABEL: Record<string, { label: string; title: string }> = {
   "daisy-chain": {
     label: "Sync: daisy-chain",
-    title: "The boards were armed and started together, so their timestamps share one time origin.",
+    title: "Boards started together. Timestamps share one origin.",
   },
   independent: {
     label: "Sync: independent boards",
-    title: "Each board ran on its own clock and start: timestamps of different boards are not comparable.",
+    title: "Each board started on its own. Timestamps of different boards do not compare.",
   },
 }
 
@@ -104,7 +104,7 @@ function RunBadges({ detail }: { detail: RunDetail }) {
   return (
     <>
       {flag && flag !== "unknown" && (
-        <Badge variant={FLAG_VARIANT[flag] ?? "secondary"} title="Data quality, set by the shift in the Logbook">
+        <Badge variant={FLAG_VARIANT[flag] ?? "secondary"} title="Data quality, set in the Logbook">
           Flag: {flag.charAt(0).toUpperCase() + flag.slice(1)}
         </Badge>
       )}
@@ -174,7 +174,7 @@ function CurrentTab({ runNumber }: { runNumber: number }) {
           return
         }
         toast({
-          title: "Error", description: "Could not read the current log for this run.",
+          title: "Current log not read",
           variant: "destructive",
         })
       })
@@ -202,7 +202,7 @@ function CurrentTab({ runNumber }: { runNumber: number }) {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12 text-muted-foreground">
-        <ReloadIcon className="mr-2 h-4 w-4 animate-spin" /> Reading current log…
+        <ReloadIcon className="mr-2 h-4 w-4 animate-spin" /> Loading…
       </div>
     )
   }
@@ -212,9 +212,7 @@ function CurrentTab({ runNumber }: { runNumber: number }) {
       <Alert>
         <AlertTitle>No beam current recorded</AlertTitle>
         <AlertDescription>
-          This run has no <span className="font-mono">current.txt</span>. The current is only
-          logged while the run is saved and a current module is reading — a TetrAMM, an
-          RBD 9103, or a monitored Graphite metric.
+          The current is logged only for a saved run with a current module reading.
         </AlertDescription>
       </Alert>
     )
@@ -228,15 +226,15 @@ function CurrentTab({ runNumber }: { runNumber: number }) {
       <div>
         <h4 className="text-sm font-semibold mb-1">Integrated charge</h4>
         <p className="text-xs text-muted-foreground mb-3">
-          The measured current integrated over{" "}
-          {data.integration?.span === "run" ? "the run, from its start to its stop" : "the recorded readings"}{" "}
+          Over{" "}
+          {data.integration?.span === "run" ? "the whole run" : "the recorded readings"}{" "}
           ({formatDuration(data.integration?.duration_s ?? null)})
-          {data.downsampled ? `, from all ${data.n_samples.toLocaleString()} samples` : ""}.
+          {data.downsampled ? `, all ${data.n_samples.toLocaleString()} samples` : ""}.
         </p>
         {(data.integration?.uncovered_s ?? 0) >= 1 && (
           <p className="mb-3 rounded-md border border-warning/40 bg-warning/5 p-2 text-xs text-warning">
-            The current monitor gave no reading for {formatDuration(data.integration!.uncovered_s!)} of
-            this run. That time is not in the charge below: the beam it saw is unknown, not zero.
+            No current reading for {formatDuration(data.integration!.uncovered_s!)} of this run.
+            The charge leaves that time out.
           </p>
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -314,7 +312,7 @@ function TimeBasis({ start, what, samples }: { start: string | null; what: strin
   return (
     <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-muted-foreground">
       <span>
-        Time in seconds from the start of {what}
+        Seconds from the start of {what}
         {start ? <>, <span className="tabular-nums text-foreground">{toSeconds(start)}</span></> : ""}
       </span>
       <span className="tabular-nums">{samples}</span>
@@ -360,7 +358,7 @@ function StatsTab({ runNumber }: { runNumber: number }) {
           return
         }
         toast({
-          title: "Error", description: "Could not read the statistics for this run.",
+          title: "Statistics not read",
           variant: "destructive",
         })
       })
@@ -383,7 +381,7 @@ function StatsTab({ runNumber }: { runNumber: number }) {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12 text-muted-foreground">
-        <ReloadIcon className="mr-2 h-4 w-4 animate-spin" /> Reading statistics…
+        <ReloadIcon className="mr-2 h-4 w-4 animate-spin" /> Loading…
       </div>
     )
   }
@@ -466,7 +464,7 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
       <Alert>
         <AlertTitle>No board record</AlertTitle>
         <AlertDescription>
-          This run predates board-provenance recording, or was taken without saving data.
+          The run was not saved, or is older than board records.
         </AlertDescription>
       </Alert>
     )
@@ -487,7 +485,7 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
                     <Badge
                       variant={b.sync_role === "master" ? "default" : b.sync_role === "slave" ? "outline" : "secondary"}
                       className="text-xs"
-                      title="This board's place in the synchronisation chain"
+                      title="Place in the sync chain"
                     >
                       Sync: {b.sync_role === "independent" ? "independent board" : b.sync_role}
                     </Badge>
@@ -502,7 +500,7 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
                 <Field label="AMC firmware" value={b.amc_firmware} />
                 <Field label="DPP licence" value={b.license || undefined} />
                 <Field label="Start mode" value={b.start_mode_name}
-                  hint="Acquisition Control 0x8100 bits [1:0] — how this board's run was started." />
+                  hint="Acquisition Control 0x8100, bits [1:0]" />
                 <Field label="Sampling" value={b.ns_per_sample ? `${b.ns_per_sample} ns/sample` : undefined} />
               </CardContent>
             </Card>
@@ -519,7 +517,7 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
               <Input
                 value={filter}
                 onChange={e => setFilter(e.target.value)}
-                placeholder="Filter registers…"
+                placeholder="Filter"
                 aria-label="Filter registers"
                 className="h-8 w-56 text-xs"
               />
@@ -664,13 +662,13 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
     try {
       const result = await startConversion(detail.run_number, buildOptions())
       setStatus(result as ConversionStatus)
-      toast({ title: "Conversion started", description: result?.message })
+      toast({ title: "Conversion started" })
     } catch (error) {
       const message = (error as { response?: { data?: { message?: string } } })
         ?.response?.data?.message
       toast({
-        title: "Cannot convert",
-        description: message ?? "Could not start the conversion.",
+        title: "Conversion not started",
+        description: message,
         variant: "destructive",
       })
       refresh()
@@ -698,11 +696,11 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
 
       {noConverter && support.supported !== false && detail.has_data && (
         <Alert variant="destructive">
-          <AlertTitle>RUReader is not installed</AlertTitle>
+          <AlertTitle>RUReader not installed</AlertTitle>
           <AlertDescription>
             Build it with <span className="font-mono">./install.sh</span>, or set{" "}
             <span className="font-mono">RUREADER_BIN</span> to its path.{" "}
-            <Link href={helpHref("run-data", "3-converting-to-root")} className="underline underline-offset-2">Help: converting to ROOT</Link>
+            <Link href={helpHref("run-data", "3-converting-to-root")} className="underline underline-offset-2">Help</Link>
           </AlertDescription>
         </Alert>
       )}
@@ -711,8 +709,7 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
         <Alert>
           <AlertTitle>Nothing to convert</AlertTitle>
           <AlertDescription>
-            This run has no <span className="font-mono">.caendat</span> files — it was taken
-            with data saving switched off.
+            The run was taken with saving off.
           </AlertDescription>
         </Alert>
       )}
@@ -722,7 +719,7 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
           <div className="space-y-1.5">
             <Label className="text-xs flex items-center gap-1.5">
               Timestamp unit
-              <InfoTooltip text="Unit of the Timestamp branch in the ROOT tree. 'raw' keeps the board's bare counter." />
+              <InfoTooltip text="'raw' keeps the board's counter." />
             </Label>
             <Select value={tsUnit} onValueChange={setTsUnit} disabled={running}>
               <SelectTrigger className="h-9 w-36"><SelectValue /></SelectTrigger>
@@ -739,7 +736,7 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
           <div className="space-y-1.5">
             <Label className="text-xs flex items-center gap-1.5">
               Compression
-              <InfoTooltip text="ROOT compression algorithm. zstd and lz4 are much faster to read back; lzma is the smallest but slow to write." />
+              <InfoTooltip text="zstd and lz4 read fastest. lzma is smallest and slow to write." />
             </Label>
             <Select value={algo} onValueChange={setAlgo} disabled={running}>
               <SelectTrigger className="h-9 w-36"><SelectValue /></SelectTrigger>
@@ -756,7 +753,7 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
           <div className="space-y-1.5">
             <Label className="text-xs flex items-center gap-1.5">
               Level
-              <InfoTooltip text="Compression level, 0 (none) to 9 (smallest). Left empty, ROOT's own default is used." />
+              <InfoTooltip text="0 (none) to 9 (smallest)" />
             </Label>
             <Input
               type="number" min={0} max={9} placeholder="default"
@@ -810,10 +807,7 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
                   />
                   <span>
                     Keep both traces
-                    <span className="block text-xs text-muted-foreground">
-                      Always create two trace branches. Without it a board that records
-                      two analog traces keeps only the one selected below.
-                    </span>
+
                   </span>
                 </label>
               )}
@@ -822,7 +816,7 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
                 <div className="space-y-2">
                   <Label className="text-xs flex items-center gap-1.5">
                     Trace to keep, per board
-                    <InfoTooltip text="Only matters for a board that records two analog traces while both are not being kept. Default is trace 1." />
+                    <InfoTooltip text="For boards that record two analog traces" />
                   </Label>
                   <div className="flex flex-wrap gap-3">
                     {boards.map(board => {
@@ -858,9 +852,7 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
                   />
                   <span>
                     Skip DPP-PSD boards
-                    <span className="block text-xs text-muted-foreground">
-                      Leaves the events of PSD firmware boards out of the tree.
-                    </span>
+
                   </span>
                 </label>
               )}
@@ -870,7 +862,7 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
                   <div className="space-y-1.5">
                     <Label className="text-xs flex items-center gap-1.5">
                       Read buffer (MB)
-                      <InfoTooltip text="How much of the .caendat file RUReader holds at a time, 1 to 1024. Default 64." />
+                      <InfoTooltip text="1 to 1024. Default 64." />
                     </Label>
                     <Input
                       type="number" min={1} max={1024} placeholder="64"
@@ -889,9 +881,7 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
                     />
                     <span>
                       Verbose log
-                      <span className="block text-xs text-muted-foreground">
-                        More detail in the converter output below.
-                      </span>
+
                     </span>
                   </label>
                 )}
@@ -957,7 +947,7 @@ function OverviewTab({ detail }: { detail: RunDetail }) {
           <Field
             label="Accumulated charge"
             value={detail.accumulated_charge !== null ? formatCharge(detail.accumulated_charge) : undefined}
-            hint="Recorded by the current module at run stop. The Beam Current tab re-integrates the logged series independently."
+            hint="From the current module at run stop"
           />
           <Field label="Quality flag" value={detail.flag && detail.flag !== "unknown"
             ? <Badge variant={FLAG_VARIANT[detail.flag] ?? "secondary"}>{detail.flag}</Badge>
@@ -972,14 +962,14 @@ function OverviewTab({ detail }: { detail: RunDetail }) {
         <CardContent>
           <Field
             label="Synchronisation" value={detail.sync_mode}
-            hint="'daisy-chain' means the boards were armed and started together, so their timestamps share one time origin."
+            hint="'daisy-chain': boards started together, timestamps share one origin"
           />
           <Field label="Boards" value={detail.board_info.length || undefined} />
           <Field label="WebDAQ" value={sw.webdaq} />
           <Field label="CaenDAQ" value={sw.caendaq ?? undefined} />
           <Field
             label="Acquisition mode" value={sw.acquisition_mode}
-            hint="'mock' means the data was generated in test mode, not read from real boards."
+            hint="'mock': simulated data, not from real boards"
           />
           <Field label="Python" value={sw.python} />
           <Field label="Platform" value={sw.platform} />
@@ -999,7 +989,7 @@ function OverviewTab({ detail }: { detail: RunDetail }) {
           {detail.notes ? (
             <p className="text-sm whitespace-pre-wrap">{detail.notes}</p>
           ) : (
-            <p className="text-sm text-muted-foreground">No notes recorded for this run.</p>
+            <p className="text-sm text-muted-foreground">No notes</p>
           )}
         </CardContent>
       </Card>
@@ -1038,7 +1028,7 @@ function LogbookRunHeader({
   action?: React.ReactNode
 }) {
   const runTypes = useRunTypes()
-  const runType = runTypeLabel(runTypes, detail.run_type) || "Unspecified run type"
+  const runType = runTypeLabel(runTypes, detail.run_type) || "No run type"
 
   const duration = useRunDuration(detail)
 
@@ -1169,7 +1159,7 @@ function RunFilesCard({ detail }: { detail: RunDetail }) {
       await navigator.clipboard.writeText(path)
       toast({ title: "Path copied", description: path })
     } catch {
-      toast({ title: "Could not copy", description: "Select the path and copy it by hand.", variant: "destructive" })
+      toast({ title: "Not copied", variant: "destructive" })
     }
   }
   return (
@@ -1185,7 +1175,7 @@ function RunFilesCard({ detail }: { detail: RunDetail }) {
           <code className="min-w-0 flex-1 truncate text-xs" title={path}>{folderName(path) || "—"}</code>
           {path && (
             <Button variant="ghost" size="icon" className="-my-1 h-7 w-7 shrink-0" onClick={copy}
-                    aria-label="Copy the run directory path" title="Copy path">
+                    aria-label="Copy path" title="Copy path">
               <Copy className="h-3.5 w-3.5" />
             </Button>
           )}
@@ -1205,7 +1195,7 @@ function RunFilesCard({ detail }: { detail: RunDetail }) {
             )}
           </ul>
         ) : (
-          <p className="mb-2 text-xs text-muted-foreground">No data files (saving was off, or nothing was written).</p>
+          <p className="mb-2 text-xs text-muted-foreground">No data files</p>
         )}
         {files.data.length > 1 && (
           <Field label="Data files" value={`${files.data.length} (${formatBytes(files.data.reduce((sum, file) => sum + file.bytes, 0))})`} />
@@ -1254,7 +1244,7 @@ function LogbookOverviewTab({ detail }: { detail: RunDetail }) {
                 <Field key={key} label={entry.label} value={parameterText(entry)} hint={entry.description} />
               ))}
               {Object.keys(detail.parameters ?? {}).length === 0 && (
-                <p className="py-1 text-sm text-muted-foreground">No run parameters were recorded.</p>
+                <p className="py-1 text-sm text-muted-foreground">No run parameters</p>
               )}
             </div>
             <div>
@@ -1288,7 +1278,7 @@ function LogbookOverviewTab({ detail }: { detail: RunDetail }) {
               pairs no longer lined up. */}
           <dl className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2 xl:grid-cols-5">
             {([
-              ["Mode", sw.acquisition_mode, "'mock' means the data was generated in test mode, not read from real boards."],
+              ["Mode", sw.acquisition_mode, "'mock': simulated data, not from real boards"],
               ["WebDAQ", sw.webdaq],
               ["CaenDAQ", sw.caendaq ?? undefined],
               ["Python", sw.python],
@@ -1437,8 +1427,8 @@ export function RunDetailView({ runNumber }: { runNumber: number }) {
       setDetail(null)
       setError(
         status === 404
-          ? `Run ${runNumber} was not found in the logbook.`
-          : `Could not load run ${runNumber}.`,
+          ? `Run ${runNumber} is not in the logbook.`
+          : `Run ${runNumber} did not load.`,
       )
     } finally {
       setLoading(false)
@@ -1458,8 +1448,8 @@ export function RunDetailView({ runNumber }: { runNumber: number }) {
   if (error || !detail) {
     return (
       <Alert variant="destructive">
-        <AlertTitle>Run unavailable</AlertTitle>
-        <AlertDescription>{error ?? `Could not load run ${runNumber}.`}</AlertDescription>
+        <AlertTitle>Run not found</AlertTitle>
+        <AlertDescription>{error ?? `Run ${runNumber} did not load.`}</AlertDescription>
       </Alert>
     )
   }
@@ -1513,7 +1503,7 @@ export default function DataDashboard() {
       // Land on the newest run that actually has something to look at.
       setSelected(prev => prev ?? (response.runs.find(r => r.has_data) ?? response.runs[0])?.run_number ?? null)
     } catch {
-      setError("Could not load the list of runs.")
+      setError("The runs did not load.")
     } finally {
       setLoadingRuns(false)
     }
@@ -1529,7 +1519,7 @@ export default function DataDashboard() {
       .then(d => { if (!cancelled) setDetail(d) })
       .catch(() => {
         if (!cancelled) toast({
-          title: "Error", description: `Could not load run ${selected}.`, variant: "destructive",
+          title: `Run ${selected} did not load`, variant: "destructive",
         })
       })
       .finally(() => { if (!cancelled) setLoadingDetail(false) })
@@ -1556,7 +1546,7 @@ export default function DataDashboard() {
   }
 
   if (error) {
-    return <Alert variant="destructive"><AlertTitle>Error</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>
+    return <Alert variant="destructive"><AlertTitle>{error}</AlertTitle></Alert>
   }
 
   return (
@@ -1564,10 +1554,7 @@ export default function DataDashboard() {
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold">Data</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Completed runs, the beam current they were taken with, the boards that took
-            them, and conversion to ROOT.
-          </p>
+
         </div>
         <Button variant="outline" onClick={loadRuns} disabled={loadingRuns}>
           {loadingRuns && <ReloadIcon className="mr-2 h-4 w-4 animate-spin" />} Refresh
@@ -1582,7 +1569,7 @@ export default function DataDashboard() {
             <Input
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Search run, target, type…"
+              placeholder="Search"
               className="h-8 text-xs mt-2"
             />
           </CardHeader>
@@ -1590,7 +1577,7 @@ export default function DataDashboard() {
             <div className="max-h-[32rem] overflow-auto">
               {visibleRuns.length === 0 ? (
                 <p className="text-sm text-muted-foreground px-6 pb-4">
-                  {runs.length === 0 ? "No runs recorded yet." : "No run matches that search."}
+                  {runs.length === 0 ? "No runs yet" : "No match"}
                 </p>
               ) : visibleRuns.map(run => (
                 <button
@@ -1629,7 +1616,6 @@ export default function DataDashboard() {
           ) : !detail ? (
             <Alert>
               <AlertTitle>Select a run</AlertTitle>
-              <AlertDescription>Pick a run on the left to explore it.</AlertDescription>
             </Alert>
           ) : (
             <RunDetailTabs detail={detail} onConverted={loadRuns} />

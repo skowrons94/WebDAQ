@@ -127,23 +127,17 @@ export function NamesStep({ bind }: StepProps) {
   return (
     <div className="grid gap-5">
       <div className="grid gap-1.5">
-        <Label htmlFor="guide-site-name">Name of this installation or laboratory</Label>
+        <Label htmlFor="guide-site-name">Laboratory or installation name</Label>
         <Input id="guide-site-name" value={name} maxLength={SITE_NAME_MAX} onChange={(e) => setName(e.target.value)} />
-        <p className="text-xs text-muted-foreground">
-          Shown in the header of every page, in the browser tab and on the login page.
-          {nameProblem && <span className="text-destructive"> {nameProblem}</span>}
-        </p>
+        {nameProblem && <p className="text-xs text-destructive">{nameProblem}</p>}
       </div>
       <div className="grid gap-1.5">
-        <Label htmlFor="guide-title">Title of the experiment</Label>
-        <Input id="guide-title" value={title} maxLength={200} placeholder="For example: Detector tests, spring campaign"
+        <Label htmlFor="guide-title">Experiment title</Label>
+        <Input id="guide-title" value={title} maxLength={200} placeholder="Detector tests, spring campaign"
           onChange={(e) => setTitle(e.target.value)} />
-        <p className="text-xs text-muted-foreground">
-          One experiment is one working directory on the DAQ computer. Its title is written into every run record.
-        </p>
       </div>
       <div className="grid gap-1.5">
-        <Label htmlFor="guide-description">What it is about (optional)</Label>
+        <Label htmlFor="guide-description">Description (optional)</Label>
         <Textarea id="guide-description" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
       </div>
       <div className="grid gap-1.5">
@@ -151,8 +145,7 @@ export function NamesStep({ bind }: StepProps) {
         <Textarea id="guide-people" rows={3} value={people} placeholder={'One name per line'}
           onChange={(e) => setPeople(e.target.value)} />
         <p className="text-xs text-muted-foreground">
-          Who takes the data. Their affiliation, ORCID and the licence of the data are added later under
-          Settings, Experiment description.
+          Affiliations, ORCID and the data licence go under Settings, Experiment description.
         </p>
       </div>
     </div>
@@ -209,9 +202,8 @@ export function ModulesStep({ bind }: StepProps) {
         })}
       </ul>
       <p className="text-xs text-muted-foreground">
-        Always there, whatever is chosen: run control, live spectra and waveforms, the logbook of runs,
-        the beam current and charge, alerts. Not sure about one? Leave it on: it can be switched off
-        later under Settings, Installation.
+        Run control, live spectra, the logbook, beam current and alerts are always on.
+        You can change modules later under Settings, Installation.
       </p>
     </div>
   )
@@ -220,12 +212,12 @@ export function ModulesStep({ bind }: StepProps) {
 // ── 3. Hardware ──────────────────────────────────────────────────────────────
 
 const CHOICES: { key: HardwareChoice; icon: React.ElementType; title: string; text: string }[] = [
-  { key: 'caen', icon: Cpu, title: 'I have a CAEN digitizer',
-    text: 'Connected to this computer by USB, an optical link or an A4818 adapter.' },
-  { key: 'other', icon: Puzzle, title: 'Another kind of hardware',
-    text: 'A different digitizer, or your own instrument for the beam current.' },
-  { key: 'demo', icon: FlaskConical, title: 'Just try it',
-    text: 'No hardware needed: a simulated board with two detectors and a simulated beam.' },
+  { key: 'caen', icon: Cpu, title: 'CAEN digitizer',
+    text: 'By USB, optical link or A4818 adapter.' },
+  { key: 'other', icon: Puzzle, title: 'Other hardware',
+    text: 'Another digitizer, or your own beam-current instrument.' },
+  { key: 'demo', icon: FlaskConical, title: 'No hardware',
+    text: 'A simulated board with two detectors and a simulated beam.' },
 ]
 
 export function HardwareStep({ bind }: StepProps) {
@@ -265,9 +257,9 @@ export function HardwareStep({ bind }: StepProps) {
       }
       await load()
       demo.reload()
-      toast({ title: 'Demo mode is on', description: 'A simulated board was added.' })
+      toast({ title: 'Demo mode on, simulated board added' })
     } catch (error) {
-      toast({ title: 'Demo mode could not be set up', description: serverSaid(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: 'Demo mode not set up', description: serverSaid(error, 'The server did not accept it.'), variant: 'destructive' })
       demo.reload()
     } finally {
       setBusy(false)
@@ -292,7 +284,7 @@ export function HardwareStep({ bind }: StepProps) {
       await load()
       toast({ title: `${board.model} added` })
     } catch (error) {
-      toast({ title: 'Cannot add this board', description: serverSaid(error, 'The board did not answer.'), variant: 'destructive' })
+      toast({ title: 'Board not added', description: serverSaid(error, 'The board did not answer.'), variant: 'destructive' })
     }
   }
 
@@ -317,7 +309,7 @@ export function HardwareStep({ bind }: StepProps) {
 
       {boards.length > 0 && (
         <div className="rounded-md border bg-muted/30 p-3 text-sm">
-          <p className="font-medium">Boards of this experiment</p>
+          <p className="font-medium">Boards</p>
           <ul className="mt-1 grid gap-0.5 text-muted-foreground">
             {boards.map((b) => (
               <li key={String(b.id)}>{boardLabel(b)} · {b.dpp}{b.simulated ? ' · Simulated' : ` · ${b.link_type ?? ''}`}</li>
@@ -336,9 +328,8 @@ export function HardwareStep({ bind }: StepProps) {
         ) : (
           <div className="grid gap-3">
             <p className="text-sm text-muted-foreground">
-              Switch the board on, connect it, then scan. Each board that answers can be added with one click.
-              A board that is not found can be entered by hand on the{' '}
-              <Link href="/board" className="underline underline-offset-2">Boards page</Link>; the guide keeps your place.
+              Switch the board on, connect it, then scan. Add a board that is not found on the{' '}
+              <Link href="/board" className="underline underline-offset-2">Boards page</Link>.
             </p>
             <BoardScan boards={boards as never[]} onUse={addDiscovered} onAdd={addDiscovered} />
           </div>
@@ -349,19 +340,17 @@ export function HardwareStep({ bind }: StepProps) {
         <div className="grid gap-2 text-sm">
           {sis3316 && (
             <p>
-              A <strong>Struck SIS3316</strong> is supported: add it by its network address on the{' '}
+              Add a <strong>Struck SIS3316</strong> by its network address on the{' '}
               <Link href="/board" className="underline underline-offset-2">Boards page</Link>.
             </p>
           )}
           <p>
-            An instrument that measures the <strong>beam current</strong> is added as a plug-in: one Python
-            file with three functions (open, read, close). The file <code>doc/hardware-plugins.md</code> in
-            the installation explains it step by step, and <code>doc/examples/current_module_example.py</code> is
-            a working example to copy.
+            A <strong>beam-current</strong> instrument needs a plug-in, one Python file with open, read and
+            close functions. See <code>doc/hardware-plugins.md</code> and the
+            example <code>doc/examples/current_module_example.py</code>.
           </p>
           <p className="text-muted-foreground">
-            Other digitizers need a readout written for them and are not a plug-in yet. Until yours is
-            supported, you can go on with the guide and try the program with a simulated board.
+            Other digitizers are not supported yet. Go on with a simulated board for now.
           </p>
         </div>
       )}
@@ -369,26 +358,24 @@ export function HardwareStep({ bind }: StepProps) {
       {choice === 'demo' && !advice && (
         <div className="grid gap-3 text-sm">
           <p>
-            Demo mode adds a simulated board with two detectors (a germanium detector on channel 0, a
-            scintillator on channel 1) and a simulated beam current. Runs start and stop, spectra fill,
-            statistics have values. Every page says &quot;simulated data&quot; while it is on, and every such run is
-            marked as simulated for good.
+            A simulated board with a germanium detector on channel 0, a scintillator on channel 1, and a
+            simulated beam current. Runs taken in demo mode stay marked as simulated.
           </p>
           {demo.enabled && simulated.length > 0 ? (
             <p className="flex items-center gap-2 font-medium text-success">
-              <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Demo mode is on and a simulated board is ready.
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Simulated board ready
             </p>
           ) : (
             <div>
               <Button disabled={busy} onClick={tryIt}>
                 {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <FlaskConical className="mr-1.5 h-4 w-4" />}
-                Switch demo mode on and add a simulated board
+                Add a simulated board
               </Button>
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Demo mode belongs to this experiment directory. For real data later, make another experiment
-            (Settings, Installation), or switch demo mode off under Settings and remove the simulated board.
+            For real data, make a new experiment under Settings, Installation, or switch demo mode off and
+            remove the simulated board.
           </p>
         </div>
       )}
@@ -430,7 +417,7 @@ export function RunFieldsStep({ guide, bind }: StepProps) {
   if (!fields) return <Loading what="the run parameters" />
 
   const options = [
-    { key: 'keep', label: 'Keep what is set now', description: fieldsInWords(fields), fields },
+    { key: 'keep', label: 'Keep current', description: fieldsInWords(fields), fields },
     ...sets.filter((s) => s.key !== now),
   ]
 
@@ -445,14 +432,13 @@ export function RunFieldsStep({ guide, bind }: StepProps) {
             <span className="text-sm font-semibold">{option.label}</span>
             <span className="text-sm text-muted-foreground">{option.description}</span>
             {option.key !== 'keep' && option.fields.length > 0 && (
-              <span className="text-xs text-muted-foreground">Recorded: {fieldsInWords(option.fields)}</span>
+              <span className="text-xs text-muted-foreground">{fieldsInWords(option.fields)}</span>
             )}
           </button>
         ))}
       </div>
       <p className="text-xs text-muted-foreground">
-        A starting point only: parameters are added, renamed and removed under Settings, Run types and
-        parameters. Runs already taken keep the values they were given.
+        Change them later under Settings, Run types and parameters. Past runs keep their values.
       </p>
     </div>
   )
@@ -512,18 +498,15 @@ export function StorageStep({ bind }: StepProps) {
         )}
         <p className={`text-sm ${disk.state === 'low' ? 'font-medium text-warning' : 'text-muted-foreground'}`}>{disk.text}</p>
         <p className="text-xs text-muted-foreground">
-          The directory is the one of this experiment. For another disk, make an experiment there (Settings,
-          Installation): each directory is an experiment of its own. Whether a run is saved at all is chosen with the
-          Save switch next to the Start button.
+          To use another disk, make an experiment there under Settings, Installation.
         </p>
       </div>
       <div className="flex items-start gap-3 rounded-md border p-3">
         <div className="min-w-0 flex-1 space-y-1">
-          <Label htmlFor="guide-backups" className="text-sm font-semibold">Back up the records every day</Label>
+          <Label htmlFor="guide-backups" className="text-sm font-semibold">Daily backup</Label>
           <p className="text-sm text-muted-foreground">
-            A small archive of the logbook, the settings, the calibrations and each run&apos;s record files,
-            once a day; the newest {storage.keep_automatic} are kept. The large data files of the runs are
-            not in it: copy those with whatever your laboratory uses for its data.
+            Logbook, settings, calibrations and run records. Keeps the last {storage.keep_automatic}.
+            Copy the run data files yourself.
           </p>
         </div>
         <Switch id="guide-backups" checked={storage.automatic_backups} disabled={busy} onCheckedChange={backups} />
@@ -539,9 +522,9 @@ export function PeopleStep({ bind }: StepProps) {
   return (
     <div className="grid gap-4">
       <ul className="grid gap-1 text-sm text-muted-foreground">
-        <li><strong className="text-foreground">Viewer</strong>: sees everything, changes nothing.</li>
-        <li><strong className="text-foreground">Operator</strong>: starts and stops runs, changes settings.</li>
-        <li><strong className="text-foreground">Administrator</strong>: also manages the accounts and the installation.</li>
+        <li><strong className="text-foreground">Viewer</strong> sees everything, changes nothing.</li>
+        <li><strong className="text-foreground">Operator</strong> starts and stops runs, changes settings.</li>
+        <li><strong className="text-foreground">Administrator</strong> also manages accounts and the installation.</li>
       </ul>
       {/* The card of Settings → Users, as it is. */}
       <UsersSettings />
@@ -610,7 +593,7 @@ export function TestStep({ bind, goTo }: StepProps) {
     setPicture({ bars: [], total: 0, max: 0 })
     try {
       if (await getRunStatus()) {
-        setState({ phase: 'failed', why: 'A run is going already. Stop it on the Dashboard, then try again.' })
+        setState({ phase: 'failed', why: 'A run is going. Stop it on the Dashboard first.' })
         return
       }
       // The test leaves no run behind: saving is switched off for it and put back after.
@@ -622,7 +605,7 @@ export function TestStep({ bind, goTo }: StepProps) {
       live.current.running = true
     } catch (error) {
       await finish()
-      setState({ phase: 'failed', why: serverSaid(error, 'The run did not start. The server log says why.') })
+      setState({ phase: 'failed', why: serverSaid(error, 'The run did not start. See the server log.') })
       return
     }
     const startedAt = Date.now()
@@ -647,8 +630,8 @@ export function TestStep({ bind, goTo }: StepProps) {
   if (!board) {
     return (
       <div className="grid gap-3">
-        <Note>There is no board yet, so there is nothing to take a run with.</Note>
-        <div><Button variant="outline" onClick={() => goTo('hardware')}>Go to the hardware step</Button></div>
+        <Note>No board yet.</Note>
+        <div><Button variant="outline" onClick={() => goTo('hardware')}>Add hardware</Button></div>
       </div>
     )
   }
@@ -660,24 +643,23 @@ export function TestStep({ bind, goTo }: StepProps) {
   return (
     <div className="grid gap-4">
       <p className="text-sm">
-        A {TEST_RUN_SECONDS}-second run with <strong>{boardLabel(board)}</strong>
-        {simulated ? ' (simulated)' : ''}, showing the spectrum of its channel 0 as it fills. Nothing is saved
-        and no run number is used.
+        {TEST_RUN_SECONDS} s on channel 0 of <strong>{boardLabel(board)}</strong>
+        {simulated ? ', simulated' : ''}. Not saved, uses no run number.
       </p>
       {demo.state?.problem && <Note>{demo.state.problem}</Note>}
       <div>
         <Button onClick={start} disabled={busy}>
           {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Play className="mr-1.5 h-4 w-4" />}
-          {state.phase === 'running' ? `Running: ${state.left} s left`
+          {state.phase === 'running' ? `${state.left} s left`
             : state.phase === 'stopping' ? 'Stopping'
-            : state.phase === 'idle' ? `Start a ${TEST_RUN_SECONDS}-second test run` : 'Run the test again'}
+            : state.phase === 'idle' ? 'Start test run' : 'Run again'}
         </Button>
       </div>
 
       {(busy || state.phase === 'done') && (
         <div className="rounded-md border p-3">
           <div className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
-            <span>Spectrum of channel 0{simulated ? ' (simulated data)' : ''}</span>
+            <span>Channel 0{simulated ? ', simulated' : ''}</span>
             <span className="tabular-nums">{picture.total.toLocaleString('en-US')} counts</span>
           </div>
           <Spectrum bars={picture.bars} max={picture.max} />
@@ -704,11 +686,11 @@ export function TestStep({ bind, goTo }: StepProps) {
 function Spectrum({ bars, max }: { bars: number[]; max: number }) {
   const height = 96
   if (bars.length === 0 || max <= 0) {
-    return <p className="flex items-center justify-center text-sm text-muted-foreground" style={{ height }}>Waiting for the first counts…</p>
+    return <p className="flex items-center justify-center text-sm text-muted-foreground" style={{ height }}>Waiting for counts…</p>
   }
   return (
     <svg viewBox={`0 0 ${bars.length} ${height}`} preserveAspectRatio="none" className="mt-2 block w-full text-primary"
-      style={{ height }} role="img" aria-label="Energy spectrum of the test run">
+      style={{ height }} role="img" aria-label="Test run spectrum">
       {bars.map((value, i) => {
         const h = value > 0 ? Math.max(1, Math.sqrt(value / max) * height) : 0
         return <rect key={i} x={i} y={height - h} width={0.9} height={h} fill="currentColor" />

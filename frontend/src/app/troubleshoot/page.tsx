@@ -40,7 +40,7 @@ function TroubleshootPageContent() {
   }
 
   const switcher = canOperate ? (
-    <div className="flex overflow-hidden rounded-lg border" role="group" aria-label="Which history">
+    <div className="flex overflow-hidden rounded-lg border" role="group" aria-label="View">
       {VIEWS.map((v) => (
         <button key={v.value} type="button" onClick={() => choose(v.value)} aria-pressed={view === v.value}
                 className={`px-3 py-1.5 text-xs font-medium transition-colors ${

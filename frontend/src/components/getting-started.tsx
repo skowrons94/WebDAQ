@@ -60,14 +60,14 @@ export function GettingStarted() {
       title="No board yet"
       action={account.canOperate ? (
         <>
-          {offerGuide && <Button asChild><Link href="/setup">Open the setup guide</Link></Button>}
+          {offerGuide && <Button asChild><Link href="/setup">Setup guide</Link></Button>}
           <Button asChild variant={offerGuide ? 'outline' : 'default'}><Link href="/board">Add a board</Link></Button>
         </>
       ) : undefined}
     >
       {demo.enabled
-        ? 'This experiment is in demo mode. Add a simulated board on the Boards page, then start a run here.'
-        : 'A run needs at least one digitizer. Add the boards that are connected to this computer; without hardware, the Boards page also offers a simulated one to try the program.'}
+        ? 'Add a simulated board on the Boards page.'
+        : 'A run needs at least one digitizer.'}
     </EmptyState>
   )
 }

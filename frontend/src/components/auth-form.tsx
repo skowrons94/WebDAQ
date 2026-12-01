@@ -114,9 +114,8 @@ export function AuthForm({ onSubmit, type, askSetupCode = false }: AuthFormProps
                                     <Input placeholder="XXXX-XXXX" autoComplete="off" autoCapitalize="characters" {...field} />
                                 </FormControl>
                                 <FormDescription>
-                                    You are not at the DAQ computer, so this proves you have access to it.
-                                    The code is on that computer: in <code>server.log</code> of the working
-                                    directory, and in the file <code>server/instance/setup.code</code>.
+                                    On the DAQ computer, in <code>server.log</code> and
+                                    in <code>server/instance/setup.code</code>.
                                 </FormDescription>
                                 <FormMessage />
                             </FormItem>

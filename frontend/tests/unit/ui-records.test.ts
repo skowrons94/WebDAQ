@@ -37,19 +37,19 @@ describe('completed run', () => {
   })
   it('tells a missing recording from metrics never chosen', () => {
     expect(statsAbsence({ available: false, columns: [], n_samples: 0 }).title).toBe('No statistics recorded')
-    expect(statsAbsence({ available: true, columns: ['Time [s]'], n_samples: 0 }).title).toBe('No metrics were chosen for recording')
+    expect(statsAbsence({ available: true, columns: ['Time [s]'], n_samples: 0 }).title).toBe('No metrics chosen')
     expect(statsAbsence({ available: true, columns: ['Time [s]', 'HV'], n_samples: 0 }).text).toContain('1 metric,')
   })
   it('says an empty register snapshot is empty', () => {
-    expect(registerNote(0, 0, '')).toBe('No register snapshot for this board.')
-    expect(registerNote(40, 0, ' gain ')).toBe('No register matches “gain”.')
+    expect(registerNote(0, 0, '')).toBe('No register snapshot')
+    expect(registerNote(40, 0, ' gain ')).toBe('No register matches "gain"')
     expect(registerNote(40, 40, '')).toBeNull()
   })
   it('says whether RUReader reads the format', () => {
     expect(formatSupport({ format: 'caendat', analysable: true, reason: null }).supported).toBe(true)
     expect(formatSupport({ format: 'hdf5', analysable: false, reason: 'SIS3316 runs are HDF5 files.' }))
       .toEqual({ supported: false, text: 'SIS3316 runs are HDF5 files.' })
-    expect(formatSupport({ format: 'hdf5', analysable: false, reason: null }).text).toBe('SIS3316 HDF5: RUReader converts .caendat files only.')
+    expect(formatSupport({ format: 'hdf5', analysable: false, reason: null }).text).toBe('SIS3316 HDF5 cannot be converted. RUReader reads .caendat only.')
     expect(formatSupport(undefined).supported).toBeNull()
   })
   it('keeps the recorded start time to the second', () => {

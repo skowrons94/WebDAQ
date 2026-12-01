@@ -100,7 +100,7 @@ function StatsPageContent() {
         setConnection(status)
         if (status.reachable) setReadProblem(null)
       } catch {
-        setConnection((previous) => ({ ...(previous ?? {}), reachable: false, error: 'The DAQ server did not answer.' }))
+        setConnection((previous) => ({ ...(previous ?? {}), reachable: false, error: 'No answer from the DAQ server' }))
       }
     }
     check()
@@ -129,7 +129,7 @@ function StatsPageContent() {
         await reloadPaths()
         setLocalError(null)
       } catch (err) {
-        setLocalError(err instanceof Error ? err.message : 'Failed to load paths')
+        setLocalError(err instanceof Error ? err.message : 'Metrics not loaded')
       } finally {
         setIsLoading(false)
       }
@@ -189,7 +189,7 @@ function StatsPageContent() {
       setLocalError(null)
       toast({ title: 'Metric added', description: unit ? `${alias} [${unit}]` : alias })
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Failed to add path')
+      setLocalError(err instanceof Error ? err.message : 'Metric not added')
     } finally {
       setIsLoading(false)
     }
@@ -202,7 +202,7 @@ function StatsPageContent() {
       await reloadPaths()
       setLocalError(null)
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Failed to update the metric')
+      setLocalError(err instanceof Error ? err.message : 'Metric not changed')
     } finally {
       setIsLoading(false)
     }
@@ -216,7 +216,7 @@ function StatsPageContent() {
       setPathToDelete(null)
       setLocalError(null)
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Failed to delete path')
+      setLocalError(err instanceof Error ? err.message : 'Metric not removed')
     } finally {
       setIsLoading(false)
     }
@@ -229,7 +229,7 @@ function StatsPageContent() {
       await reloadPaths()
       setLocalError(null)
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Failed to update path')
+      setLocalError(err instanceof Error ? err.message : 'Metric not changed')
     } finally {
       setIsLoading(false)
     }
@@ -242,7 +242,7 @@ function StatsPageContent() {
     } catch (err: any) {
       // The server's own sentence where it gave one (a metric removed meanwhile).
       setLocalError(err?.response?.data?.error
-        || (err instanceof Error ? err.message : 'Failed to save the pinned metrics'))
+        || (err instanceof Error ? err.message : 'Pins not saved'))
     }
   }
 
@@ -311,7 +311,7 @@ function StatsPageContent() {
               />
               {/* Where the metrics are kept, and the way to change it (this
                   used to be said again in a footer line). */}
-              <Link href="/settings?view=monitoring" className="hover:underline underline-offset-2" title="Change it in Settings, Monitoring">{light.text}</Link>
+              <Link href="/settings?view=monitoring" className="hover:underline underline-offset-2" title="Settings, Monitoring">{light.text}</Link>
               {paths.length > 0 && (
                 <span>
                   · {state === 'awaiting'
@@ -332,7 +332,7 @@ function StatsPageContent() {
 
         {error && (
           <ErrorState
-            title="Something went wrong"
+            title="Error"
             action={
               <Button onClick={() => setLocalError(null)} variant="ghost" size="sm">
                 Dismiss
@@ -350,7 +350,7 @@ function StatsPageContent() {
             {builtin
               ? (connection.error || 'The built-in store cannot be read.')
               : `The metric server (${source}) is not answering${readProblem && !/not answering/i.test(readProblem) ? `: ${readProblem}` : '.'}`}
-            {' '}The values below are the last ones read.{' '}
+            {' '}Showing the last values.{' '}
             <Link href="/settings?view=monitoring" className="underline underline-offset-2">Settings → Monitoring</Link>
           </p>
         )}
@@ -370,24 +370,19 @@ function StatsPageContent() {
             }
           >
             {builtin
-              ? (connection.error || 'WebDAQ keeps the metrics in a file of this experiment, and cannot read it.')
-              : <>No answer from the Graphite server at {source}
-                  {connection.error && !/^no answer/i.test(connection.error) ? ` (${connection.error})` : ''}. Check the
-                  address, or whether the server is up. If the laboratory has no Graphite server, choose
-                  &quot;Built-in&quot; there: WebDAQ then keeps the metrics itself.</>}
+              ? (connection.error || 'The metrics file of this experiment cannot be read.')
+              : <>No answer from {source}
+                  {connection.error && !/^no answer/i.test(connection.error) ? ` (${connection.error})` : ''}. Without
+                  a Graphite server, choose &quot;Built-in&quot;.</>}
           </EmptyState>
         ) : paths.length === 0 ? (
-          <EmptyState icon={Gauge} title="No metric configured" action={addButton}>
-            {builtin
-              ? <>Pick values to watch among those WebDAQ receives: run rates, beam current, values your scripts send.</>
-              : <>Pick values to watch among those Graphite collects.</>}
-          </EmptyState>
+          <EmptyState icon={Gauge} title="No metrics yet" action={addButton} />
         ) : (<>
           {/* Pinned — what this experiment wants to see first. Which metrics
               those are is its own choice; none are built in. */}
           {pinned.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              <Pin className="inline h-3.5 w-3.5 align-text-bottom" aria-label="pin" /> Pin a metric to show it larger here.
+              <Pin className="inline h-3.5 w-3.5 align-text-bottom" aria-label="pin" /> Pinned metrics show here.
             </p>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -475,7 +470,7 @@ function StatsPageContent() {
                         className="h-7 w-7 p-0"
                         onClick={() => handleTogglePin(path.path)}
                         disabled={isLoading}
-                        title={isPinned(pinned, path.path) ? 'Unpin from the top of the page' : 'Pin to the top of the page'}
+                        title={isPinned(pinned, path.path) ? 'Unpin' : 'Pin'}
                         aria-pressed={isPinned(pinned, path.path)}
                       >
                         <Pin className={`h-3.5 w-3.5 ${isPinned(pinned, path.path) ? 'text-primary' : 'text-muted-foreground'}`} />
@@ -491,7 +486,7 @@ function StatsPageContent() {
                           unit: path.unit ?? '',
                         })}
                         disabled={isLoading}
-                        title="Rename or set the unit"
+                        title="Rename"
                       >
                         <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
                       </Button>
@@ -501,7 +496,7 @@ function StatsPageContent() {
                         className="h-7 w-7 p-0"
                         onClick={() => handleTogglePath(path.path, path.enabled)}
                         disabled={isLoading}
-                        title={path.enabled ? 'Stop reading this metric' : 'Read this metric again'}
+                        title={path.enabled ? 'Pause' : 'Resume'}
                       >
                         {path.enabled
                           ? <Eye className="h-3.5 w-3.5 text-success" />
@@ -576,12 +571,7 @@ function StatsPageContent() {
           open={!!pathToDelete}
           onOpenChange={(open) => !open && setPathToDelete(null)}
           title="Remove this metric?"
-          description={
-            <p>
-              It disappears from this page. The data itself is kept, so you can add it
-              back at any time.
-            </p>
-          }
+          description={<p>Its data are kept.</p>}
           confirmLabel="Remove metric"
           onConfirm={() => { if (pathToDelete) void handleDeletePath(pathToDelete) }}
         />

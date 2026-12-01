@@ -90,8 +90,8 @@ function ServerAway() {
           </h1>
           <p className="text-sm">
             {restarting
-              ? 'It was asked to restart and is back in a few seconds. This page reconnects automatically; you stay logged in.'
-              : 'If it runs as a service it restarts by itself — this page reconnects automatically. You stay logged in.'}
+              ? 'Back in a few seconds. You stay logged in.'
+              : 'This page reconnects when it answers. You stay logged in.'}
           </p>
         </div>
 
@@ -118,8 +118,7 @@ function ServerAway() {
           <details className="rounded-lg border bg-muted/20 px-4 py-3 text-sm">
             <summary className="cursor-pointer font-medium">What to do on the DAQ computer</summary>
             <p className="mt-3 text-muted-foreground">
-              If this page stays like this for more than a minute, the server is stopped or this computer
-              cannot reach the DAQ computer (network, VPN). On the DAQ computer:
+              After a minute, check the network or VPN, then on the DAQ computer:
             </p>
             <div className="mt-3 grid gap-4">
               {SERVICE_HELP.map((help) => (
@@ -140,7 +139,7 @@ function ServerAway() {
               ))}
             </div>
             <p className="mt-3 text-xs text-muted-foreground">
-              A run that was going when the server stopped is closed properly when it starts again; its data are kept.
+              A run cut off by the stop is closed when the server starts again. Its data are kept.
             </p>
           </details>
         )}

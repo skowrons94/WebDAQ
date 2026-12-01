@@ -102,14 +102,14 @@ export function counts(report: DiagnosticReport): Record<DiagnosticStatus, numbe
 /** One sentence for the top of the page. */
 export function headline(report: DiagnosticReport): string {
   const n = counts(report)
-  const unknown = n.unknown ? ` ${n.unknown} could not be checked.` : ''
+  const unknown = n.unknown ? ` ${n.unknown} not checked.` : ''
   const advisories = `${n.warn} ${n.warn === 1 ? 'advisory' : 'advisories'}`
   if (n.bad) {
-    return `${n.bad} ${n.bad === 1 ? 'problem needs' : 'problems need'} attention`
-      + (n.warn ? `; ${advisories}.` : '.') + unknown
+    return `${n.bad} ${n.bad === 1 ? 'problem' : 'problems'}`
+      + (n.warn ? `, ${advisories}.` : '.') + unknown
   }
-  if (n.warn) return `No problem; ${advisories}.` + unknown
-  return 'Everything that could be checked is in order.' + unknown
+  if (n.warn) return `No problems, ${advisories}.` + unknown
+  return 'No problems found.' + unknown
 }
 
 /**
@@ -164,7 +164,7 @@ export function logTime(text: string | null | undefined, now: Date = new Date())
 /** The threshold as typed: a number of GB in range, or why not. */
 export function parseDiskWarning(text: string): { value: number } | { error: string } {
   const value = Number(text.trim().replace(',', '.'))
-  if (!text.trim() || !Number.isFinite(value)) return { error: 'Give a number of gigabytes.' }
+  if (!text.trim() || !Number.isFinite(value)) return { error: 'Enter a number of GB.' }
   if (value < 0.1 || value > 100000) return { error: 'Between 0.1 and 100000 GB.' }
   return { value }
 }

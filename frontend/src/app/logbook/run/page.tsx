@@ -32,7 +32,7 @@ function LogbookRunPageContent() {
           <Button asChild variant="ghost" size="sm" className="-ml-3 mb-2">
             <Link href="/logbook">
               <ArrowLeft className="mr-2 h-4 w-4" />
-              Back to logbook
+              Logbook
             </Link>
           </Button>
         </div>
@@ -42,9 +42,7 @@ function LogbookRunPageContent() {
         ) : (
           <Alert variant="destructive">
             <AlertTitle>Invalid run number</AlertTitle>
-            <AlertDescription>
-              This logbook address does not contain a valid run number.
-            </AlertDescription>
+
           </Alert>
         )}
       </div>

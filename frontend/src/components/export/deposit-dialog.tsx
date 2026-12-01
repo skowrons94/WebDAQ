@@ -78,7 +78,7 @@ export function DepositDialog({ open, onOpenChange, selection, contents, version
       setMade(deposit)
       onStarted?.(deposit)
     } catch (e) {
-      toast({ title: 'No draft was made', description: serverMessage(e, 'The repository did not make the draft.'), variant: 'destructive' })
+      toast({ title: 'Draft not made', description: serverMessage(e, ''), variant: 'destructive' })
     } finally {
       setBusy(false)
     }
@@ -90,16 +90,15 @@ export function DepositDialog({ open, onOpenChange, selection, contents, version
         {made ? (
           <>
             <DialogHeader>
-              <DialogTitle>The draft is made</DialogTitle>
+              <DialogTitle>Draft made</DialogTitle>
               <DialogDescription>
-                {where} reserved the DOI <span className="font-mono">{made.doi}</span> for it. Nothing is
-                public yet.
+                Reserved DOI <span className="font-mono">{made.doi}</span>. Nothing is public yet.
               </DialogDescription>
             </DialogHeader>
             <ol className="list-decimal space-y-1.5 pl-5 text-sm">
-              <li>The dataset is being written and sent now. This goes on if you close the page; how far it is shows under Logbook, Exports.</li>
-              <li>When everything has arrived, read the draft on the repository{made.html_url ? <> (<a className="underline underline-offset-2" href={made.html_url} target="_blank" rel="noreferrer">open it</a>)</> : ''}.</li>
-              <li>Publish it there, or with <strong>Publish</strong> under Logbook, Exports. Only then does the DOI work, and is written to the runs.</li>
+              <li>The files are being sent. Progress is under Logbook, Exports.</li>
+              <li>Then read the draft on {where}{made.html_url ? <> (<a className="underline underline-offset-2" href={made.html_url} target="_blank" rel="noreferrer">open it</a>)</> : ''}.</li>
+              <li>Publish it there, or with <strong>Publish</strong> under Logbook, Exports. The DOI works only after that.</li>
             </ol>
             <DialogFooter>
               <Button asChild variant="outline"><Link href="/logbook?tab=exports">Go to Exports</Link></Button>
@@ -112,36 +111,36 @@ export function DepositDialog({ open, onOpenChange, selection, contents, version
               <DialogTitle>{versionOf ? 'Deposit a new version' : 'Deposit in a repository'}</DialogTitle>
               <DialogDescription>
                 {prefill
-                  ? <>A draft record on <strong>{where}</strong> with {runCount(prefill.runs.length)} ({runListText(prefill.runs, 5)}), about {formatSize(prefill.total_bytes)}. A draft is not public: nothing is published until someone says so.</>
-                  : 'What the record will say. It is filled in from the experiment description.'}
+                  ? <>A private draft on <strong>{where}</strong> with {runCount(prefill.runs.length)} ({runListText(prefill.runs, 5)}), about {formatSize(prefill.total_bytes)}.</>
+                  : ''}
               </DialogDescription>
             </DialogHeader>
 
             {failed && <p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">{failed}</p>}
             {!failed && (!prefill || !form) && (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Reading the experiment description…</p>
+              <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</p>
             )}
 
             {prefill && form && (
               <>
                 {prefill.repository.test ? (
                   <p role="note" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-                    <strong>{where} is for trying out.</strong> A record there is not kept, and its DOI is not a real one.
-                    The repository is chosen under <Link className="underline underline-offset-2" href="/settings?view=repository">Settings, Data repository</Link>.
+                    <strong>Test repository.</strong> Records are not kept and DOIs are not real.
+                    Change it under <Link className="underline underline-offset-2" href="/settings?view=repository">Settings, Data repository</Link>.
                   </p>
                 ) : (
                   <p role="note" className="rounded-md border p-3 text-sm">
-                    This goes to <strong>{where}</strong>, which gives real DOIs. A draft can still be discarded; a published record cannot.
+                    <strong>{where}</strong> gives real DOIs. A published record cannot be removed.
                   </p>
                 )}
                 {noToken && (
                   <p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">
-                    No access token is set for {where}. Enter one under <Link className="underline underline-offset-2" href="/settings?view=repository">Settings, Data repository</Link> first.
+                    No access token for {where}. Set one under <Link className="underline underline-offset-2" href="/settings?view=repository">Settings, Data repository</Link> first.
                   </p>
                 )}
                 {prefill.version_of && (
                   <p className="text-sm text-muted-foreground">
-                    A new version of “{prefill.version_of.title}” ({prefill.version_of.doi}). The earlier version stays as it is.
+                    New version of "{prefill.version_of.title}" ({prefill.version_of.doi}). The earlier version stays.
                   </p>
                 )}
                 {prefill.warnings.map((warning) => (
@@ -154,23 +153,22 @@ export function DepositDialog({ open, onOpenChange, selection, contents, version
                   <div className="grid gap-1.5 sm:col-span-2">
                     <Label htmlFor="deposit-title">Title</Label>
                     <Input id="deposit-title" value={form.title} onChange={(e) => change({ title: e.target.value })}
-                      placeholder="What these data are, in one line" />
+                      />
                   </div>
                   <div className="grid gap-1.5 sm:col-span-2">
                     <Label htmlFor="deposit-description">Description</Label>
                     <Textarea id="deposit-description" rows={4} value={form.description}
-                      onChange={(e) => change({ description: e.target.value })}
-                      placeholder="What was measured and how, and what someone reading the data should know" />
+                      onChange={(e) => change({ description: e.target.value })} />
                   </div>
                 </div>
 
                 <fieldset className="grid gap-2">
-                  <legend className="mb-1 text-sm font-medium">Creators, in the order they are cited</legend>
+                  <legend className="mb-1 text-sm font-medium">Creators, in citation order</legend>
                   {form.creators.map((creator, index) => {
                     const wrong = orcidProblem(creator.orcid ?? '')
                     return (
                       <div key={index} className="grid gap-2 rounded-md border p-2 sm:grid-cols-[1fr_11rem_1fr_auto]">
-                        <Input aria-label={`Name of creator ${index + 1}`} value={creator.name} placeholder="Given and family name"
+                        <Input aria-label={`Name of creator ${index + 1}`} value={creator.name} placeholder="Name"
                           onChange={(e) => change({ creators: form.creators.map((c, i) => i === index ? { ...c, name: e.target.value } : c) })} />
                         <Input aria-label={`ORCID iD of creator ${index + 1}`} value={creator.orcid ?? ''} placeholder="ORCID iD"
                           className={`font-mono text-xs ${wrong ? 'border-destructive' : ''}`} title={wrong || undefined}
@@ -186,12 +184,11 @@ export function DepositDialog({ open, onOpenChange, selection, contents, version
                   })}
                   <div>
                     <Button type="button" variant="outline" size="sm" onClick={() => change({ creators: [...form.creators, { name: '' }] })}>
-                      <Plus className="mr-1.5 h-4 w-4" /> Add a creator
+                      <Plus className="mr-1.5 h-4 w-4" /> Add creator
                     </Button>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    The repository asks for family and given name apart: “Maria Rossi” is split at the last
-                    space. Write “Rossi Bianchi, Maria” where that would be wrong.
+                    Split at the last space. Write "Rossi Bianchi, Maria" for a two-part family name.
                   </p>
                 </fieldset>
 
@@ -204,17 +201,17 @@ export function DepositDialog({ open, onOpenChange, selection, contents, version
                     }}>
                       <SelectTrigger id="deposit-license"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value={NONE}>Not chosen</SelectItem>
+                        <SelectItem value={NONE}>None</SelectItem>
                         {prefill.licenses.map((l) => <SelectItem key={l.id} value={l.id}>{l.id}</SelectItem>)}
-                        <SelectItem value={OTHER}>Another licence…</SelectItem>
+                        <SelectItem value={OTHER}>Other…</SelectItem>
                       </SelectContent>
                     </Select>
                     <p className="text-xs text-muted-foreground">
                       {prefill.licenses.find((l) => l.id === licenseChoice)?.summary
-                        ?? (licenseChoice === NONE ? 'Without a licence nobody else may reuse the data.' : 'Its web address, or a sentence.')}
+                        ?? (licenseChoice === NONE ? 'Without a licence nobody else may reuse the data.' : '')}
                     </p>
                     {licenseChoice === OTHER && (
-                      <Input aria-label="The licence" value={form.license} onChange={(e) => change({ license: e.target.value })}
+                      <Input aria-label="Licence" value={form.license} onChange={(e) => change({ license: e.target.value })}
                         placeholder="https://… or a sentence" />
                     )}
                   </div>
@@ -240,7 +237,7 @@ export function DepositDialog({ open, onOpenChange, selection, contents, version
                       onChange={(e) => change({ collected_from: e.target.value })} />
                   </div>
                   <div className="grid gap-1.5">
-                    <Label htmlFor="deposit-to">to</Label>
+                    <Label htmlFor="deposit-to">To</Label>
                     <Input id="deposit-to" type="date" value={form.collected_to}
                       onChange={(e) => change({ collected_to: e.target.value })} />
                   </div>
@@ -260,7 +257,7 @@ export function DepositDialog({ open, onOpenChange, selection, contents, version
                       <Input aria-label={`DOI or address of work ${index + 1}`} value={item.identifier} className="font-mono text-xs"
                         placeholder="10.1103/PhysRevC… or https://…"
                         onChange={(e) => change({ related: form.related.map((r, i) => i === index ? { ...r, identifier: e.target.value } : r) })} />
-                      <Button type="button" variant="ghost" size="icon" aria-label="Remove this related work"
+                      <Button type="button" variant="ghost" size="icon" aria-label="Remove"
                         onClick={() => change({ related: form.related.filter((_, i) => i !== index) })}>
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -269,13 +266,13 @@ export function DepositDialog({ open, onOpenChange, selection, contents, version
                   <div>
                     <Button type="button" variant="outline" size="sm"
                       onClick={() => change({ related: [...form.related, { identifier: '', relation: 'issupplementto' }] })}>
-                      <Plus className="mr-1.5 h-4 w-4" /> Add a paper, a proposal or another dataset
+                      <Plus className="mr-1.5 h-4 w-4" /> Add related work
                     </Button>
                   </div>
                 </fieldset>
 
                 {form.funding.length > 0 && (
-                  <p className="text-xs text-muted-foreground">Funding, added to the description: {form.funding.join('; ')}</p>
+                  <p className="text-xs text-muted-foreground">Funding: {form.funding.join('; ')}</p>
                 )}
                 {problems.length > 0 && (
                   <ul role="alert" className="list-disc space-y-0.5 pl-5 text-sm text-destructive">
@@ -287,7 +284,7 @@ export function DepositDialog({ open, onOpenChange, selection, contents, version
 
             <DialogFooter className="gap-2 sm:justify-between">
               {onBack
-                ? <Button type="button" variant="ghost" onClick={onBack}><ArrowLeft className="mr-1.5 h-4 w-4" /> What goes in</Button>
+                ? <Button type="button" variant="ghost" onClick={onBack}><ArrowLeft className="mr-1.5 h-4 w-4" /> Back</Button>
                 : <span />}
               <div className="flex gap-2">
                 <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>

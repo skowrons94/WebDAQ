@@ -133,13 +133,13 @@ export function fitsOnDisk(bytes: number, estimate: Pick<ExportEstimate, 'free_b
 
 /** Why the export cannot be started as the dialog stands; '' when it can. */
 export function exportProblem(estimate: ExportEstimate | null, chosen: string[]): string {
-  if (!estimate) return 'Working out the size…'
-  if (chosen.length === 0) return 'Choose at least one thing to put in.'
+  if (!estimate) return 'Estimating size…'
+  if (chosen.length === 0) return 'Choose the contents.'
   if (estimate.n_runs === 0) return 'No run to export.'
   const bytes = chosenBytes(estimate, chosen)
   if (!fitsOnDisk(bytes, estimate)) {
-    return `Not enough room on the disk: ${formatSize(bytes)} to write, ${formatSize(estimate.free_bytes)} free, `
-      + `and ${formatSize(estimate.reserve_bytes)} are kept free for data taking.`
+    return `Not enough disk space: ${formatSize(bytes)} to write, ${formatSize(estimate.free_bytes)} free, `
+      + `${formatSize(estimate.reserve_bytes)} reserved for data taking.`
   }
   return ''
 }
@@ -336,9 +336,9 @@ function orcidCheck(digits: string): string {
 export function orcidProblem(text: string): string {
   const value = text.trim().replace(/^https?:\/\/(www\.)?orcid\.org\//i, '').toUpperCase()
   if (!value) return ''
-  if (!/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(value)) return 'An ORCID iD is sixteen digits in four groups, like 0000-0002-1825-0097.'
+  if (!/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(value)) return 'An ORCID iD looks like 0000-0002-1825-0097.'
   const digits = value.replace(/-/g, '')
-  if (orcidCheck(digits.slice(0, 15)) !== digits[15]) return 'One digit of this ORCID iD is mistyped (its check digit does not match).'
+  if (orcidCheck(digits.slice(0, 15)) !== digits[15]) return 'One digit of this ORCID iD is wrong.'
   return ''
 }
 
@@ -416,10 +416,10 @@ export function repositoryName(baseUrl: string): string {
 export function publishWarning(deposit: Pick<Deposit, 'test' | 'base_url' | 'community' | 'runs'>): string[] {
   const where = repositoryName(deposit.base_url)
   const lines = [
-    `The record and its files become public on ${where} and stay there: a published record cannot be removed, and its files cannot be changed. This cannot be undone.`,
-    `Its DOI is then written to ${runCount(deposit.runs.length)} here: into each run's record, its metadata.json and its RO-Crate.`,
+    `The record and its files become public on ${where} for good. This cannot be undone.`,
+    `Its DOI is written to ${runCount(deposit.runs.length)}.`,
   ]
-  if (deposit.community) lines.unshift(`The record goes to the curators of the community "${deposit.community}" first, and is published when they accept it.`)
-  if (deposit.test) lines.push('This is a repository for trying out: the DOI it gives is not a real one. Take the deposit off the list afterwards to remove it from the runs again.')
+  if (deposit.community) lines.unshift(`The curators of the community "${deposit.community}" publish it when they accept it.`)
+  if (deposit.test) lines.push('Test repository. The DOI is not a real one. Take the deposit off the list to remove it from the runs.')
   return lines
 }

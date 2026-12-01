@@ -24,7 +24,7 @@ function BoardSettingsPageContent() {
       <Button asChild variant="ghost" size="sm" className="-ml-3 mb-1">
         <Link href="/board">
           <ArrowLeft className="mr-2 h-4 w-4" />
-          Back to the boards
+          Boards
         </Link>
       </Button>
       <PageHeader title="Board settings" />
@@ -34,7 +34,7 @@ function BoardSettingsPageContent() {
         <Alert variant="destructive">
           <AlertTitle>No board chosen</AlertTitle>
           <AlertDescription>
-            This address does not name a board. Open the settings from the board&apos;s card on the Boards page.
+            Open the settings from a board&apos;s card on the Boards page.
           </AlertDescription>
         </Alert>
       )}

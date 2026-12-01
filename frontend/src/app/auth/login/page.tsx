@@ -81,7 +81,7 @@ export default function LoginPage() {
                     : status === 429 ? 'Too many attempts'
                     : status === 401 ? 'Wrong user name or password'
                     : 'Not logged in',
-                description: !status ? 'Your password was not checked. Try again when this page says it is connected.'
+                description: !status ? 'Try again once the server answers.'
                     : status === 401 ? undefined
                     : said(error),
                 variant: 'destructive',
@@ -98,8 +98,8 @@ export default function LoginPage() {
             // 409: someone else created it in the meantime — this is a login page again.
             if (status === 409) setSetup({ required: false, code: false });
             toast({
-                title: 'The administrator was not created',
-                description: said(error) ?? 'The DAQ server is not answering. Try again when this page says it is connected.',
+                title: 'Administrator not created',
+                description: said(error) ?? 'No answer from the DAQ server.',
                 variant: 'destructive',
             });
         }
@@ -125,15 +125,12 @@ export default function LoginPage() {
                 </h1>
                 {setup.required && (
                     <p className="mb-4 rounded-md border bg-muted/30 p-3 text-sm">
-                        This installation has no account yet. The one you create here is its
-                        administrator: it can do everything, and adds the accounts of everyone
-                        else. A short guide then helps you set the installation up.
+                        No accounts yet. This first account is the administrator.
                     </p>
                 )}
                 {expired && !setup.required && (
                     <p className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-center text-sm">
-                        Your session ended — log in again to carry on. The run is not
-                        affected: the DAQ server keeps taking data with nobody logged in.
+                        Your session ended. Runs keep going.
                     </p>
                 )}
                 {setup.required

@@ -24,18 +24,18 @@ export function statsAbsence(data: { available: boolean; columns: string[]; n_sa
   if (!data || !data.available) {
     return {
       title: 'No statistics recorded',
-      text: 'This run has no stats.csv: it was taken without saving data, or the recording did not start.',
+      text: 'The run was not saved, or recording did not start.',
     }
   }
   if (data.columns.length <= 1) {
     return {
-      title: 'No metrics were chosen for recording',
-      text: 'The run was saved, but no metric was selected on the Monitored trends page when it ran.',
+      title: 'No metrics chosen',
+      text: 'Choose metrics to record on the Monitored trends page.',
     }
   }
   return {
-    title: 'No sample was written',
-    text: `The run recorded ${data.columns.length - 1} metric${data.columns.length === 2 ? '' : 's'}, but no value arrived while it ran.`,
+    title: 'No samples',
+    text: `${data.columns.length - 1} metric${data.columns.length === 2 ? '' : 's'}, no value during the run.`,
   }
 }
 
@@ -44,23 +44,23 @@ export function statsAbsence(data: { available: boolean; columns: string[]; n_sa
  * register matches" a filter nobody typed.
  */
 export function registerNote(total: number, shown: number, filter: string): string | null {
-  if (total === 0) return 'No register snapshot for this board.'
-  if (shown === 0) return filter.trim() ? `No register matches “${filter.trim()}”.` : 'No register to show.'
+  if (total === 0) return 'No register snapshot'
+  if (shown === 0) return filter.trim() ? `No register matches "${filter.trim()}"` : 'No registers'
   return null
 }
 
 /** What the Convert tab says about the run's raw-data format. */
 export function formatSupport(format: { format: string | null; analysable: boolean; reason: string | null } | undefined):
   { supported: boolean | null; text: string } {
-  if (!format || format.format === null) return { supported: null, text: 'No raw data file to convert.' }
+  if (!format || format.format === null) return { supported: null, text: 'No raw data file' }
   const name = format.format === 'caendat' ? 'CAEN .caendat'
     : format.format === 'hdf5' ? 'SIS3316 HDF5'
     : format.format === 'listmode' ? 'Driver list-mode (.wdlm)'
     : format.format === 'mixed' ? '.caendat and HDF5' : format.format
-  if (format.format === 'caendat') return { supported: true, text: `${name}: converted by RUReader.` }
-  if (format.format === 'mixed') return { supported: true, text: `${name}: RUReader converts the .caendat files; the HDF5 files are left out.` }
+  if (format.format === 'caendat') return { supported: true, text: `${name}.` }
+  if (format.format === 'mixed') return { supported: true, text: `${name}. Only the .caendat files are converted.` }
   // The server's reason already names the format.
-  return { supported: false, text: format.reason || `${name}: RUReader converts .caendat files only.` }
+  return { supported: false, text: format.reason || `${name} cannot be converted. RUReader reads .caendat only.` }
 }
 
 /**

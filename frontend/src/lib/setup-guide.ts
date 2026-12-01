@@ -25,31 +25,31 @@ export interface StepInfo {
 export const STEP_INFO: Record<StepKey, StepInfo> = {
   names: {
     key: 'names', short: 'Names', title: 'Name the laboratory and the experiment',
-    about: 'The pages and every run record carry these names. All of it can be changed later.',
+    about: 'Every page and run record shows them. You can change them later.',
   },
   modules: {
     key: 'modules', short: 'Modules', title: 'Choose what this laboratory uses',
-    about: 'A part that is switched off is not shown anywhere. Nothing is lost by switching one off, and it comes back when switched on.',
+    about: 'A module you switch off is hidden. Its data stays.',
   },
   hardware: {
     key: 'hardware', short: 'Hardware', title: 'Connect the hardware',
-    about: 'The boards that record the detector signals. Without hardware at hand, the program can be tried with a simulated board.',
+    about: 'The boards that record the detector signals. No hardware yet? Use a simulated board.',
   },
   run_fields: {
     key: 'run_fields', short: 'Run record', title: 'Choose what is recorded with each run',
-    about: 'Every run has a number, its times, a type, a name and notes. These are the extra values the operator fills in when a run starts.',
+    about: 'Values the operator fills in at the start of each run, besides its number, times, type, name and notes.',
   },
   storage: {
     key: 'storage', short: 'Data', title: 'Where the data goes',
-    about: 'Each run is written to its own folder in the working directory of this experiment.',
+    about: 'Each run gets its own folder in this experiment\'s directory.',
   },
   people: {
     key: 'people', short: 'People', title: 'Add your colleagues',
-    about: 'Everyone gets their own account, so the logbook says who did what. This can wait.',
+    about: 'One account per person, so the logbook shows who did what. This can wait.',
   },
   test: {
     key: 'test', short: 'Test', title: 'Try a short run',
-    about: 'Ten seconds of data, to see that everything is connected. The test is not saved.',
+    about: 'Ten seconds of data to check the connections. Not saved.',
   },
 }
 
@@ -142,27 +142,27 @@ export function creatorsFromNames(names: readonly string[], existing: readonly E
 const MODULE_WORDS: Record<string, { label: string; what: string }> = {
   monitoring: {
     label: 'Monitoring over time',
-    what: 'Plots of count rates, beam current and other values against time, and alerts when one leaves its range. Needs a Graphite server (and Grafana for the alerts).',
+    what: 'Count rates, beam current and other values over time, with alerts. Needs a Graphite server, and Grafana for the alerts.',
   },
   elog: {
     label: 'ELOG logbook',
-    what: 'Sends an entry for each run to the ELOG logbook server of your group. Only useful if you already run ELOG.',
+    what: 'Sends an entry for each run to your ELOG server.',
   },
   sis3316: {
     label: 'Struck SIS3316 boards',
-    what: 'Lets you add Struck SIS3316 digitizers, connected by network cable, next to CAEN boards.',
+    what: 'Struck SIS3316 digitizers on the network, next to CAEN boards.',
   },
   coincidences: {
     label: 'Coincidences',
-    what: 'Spectra of events that arrive together in two detectors, built while the run is going.',
+    what: 'Live spectra of events seen by two detectors at once.',
   },
   analysis: {
     label: 'Analysis',
-    what: 'Peak fits, sums of runs and plots made from finished runs, without leaving the program.',
+    what: 'Peak fits, sums and plots of finished runs.',
   },
   tuner: {
     label: 'Tuner',
-    what: 'Step-by-step help for setting up a digitizer channel: threshold, shaping times, energy scale.',
+    what: 'Set a channel\'s threshold, shaping times and energy scale step by step.',
   },
 }
 
@@ -194,13 +194,13 @@ export function hardwareAdvice(choice: HardwareChoice, demoOn: boolean, boards: 
   const real = boards.length - simulated
   if (choice === 'demo') {
     if (real > 0) {
-      return 'This experiment already has real boards. Demo mode is for an experiment of its own: make a new one under Settings, Installation to try it.'
+      return 'This experiment has real boards. To try demo mode, make a new experiment under Settings, Installation.'
     }
     return null
   }
   if (choice === 'caen') {
-    if (simulated > 0) return 'This experiment has a simulated board. Remove it on the Boards page before adding a real one.'
-    if (demoOn) return 'This experiment is in demo mode. Switch demo mode off to add a real board.'
+    if (simulated > 0) return 'Remove the simulated board on the Boards page first.'
+    if (demoOn) return 'Switch demo mode off first.'
   }
   return null
 }
@@ -221,7 +221,7 @@ export function matchingFieldSet(fields: readonly RunField[] | undefined, sets: 
 
 /** "Beam energy (keV), Beam particle" — what a set records, in one line. */
 export function fieldsInWords(fields: readonly RunField[]): string {
-  if (fields.length === 0) return 'Nothing more than the run itself.'
+  if (fields.length === 0) return 'Nothing more.'
   return fields.map((f) => (f.unit ? `${f.label} (${f.unit})` : f.label)).join(', ')
 }
 
@@ -254,7 +254,7 @@ export function diskVerdict(free: number | null | undefined, total: number | nul
   const usedPercent = Math.min(100, Math.max(0, Math.round(((total - free) / total) * 100)))
   const said = `${formatBytes(free)} free of ${formatBytes(total)}`
   if (free < LOW_DISK_BYTES) {
-    return { state: 'low', usedPercent, text: `${said}. That is little: a long run with waveforms can fill it.` }
+    return { state: 'low', usedPercent, text: `${said}. A long run with waveforms can fill it.` }
   }
   return { state: 'ok', usedPercent, text: `${said}.` }
 }
@@ -304,9 +304,9 @@ export function testVerdict(counts: number, simulated: boolean, seconds: number 
   }
   return {
     ok: false,
-    title: 'The run worked, but nothing was counted',
-    text: 'The run started and stopped, and no signal passed the threshold of the first channel. '
-      + 'Check that a detector is connected and powered, then look at the channel settings under DAQ settings.',
+    title: 'No counts',
+    text: 'No signal passed the threshold of the first channel. '
+      + 'Check that the detector is connected and powered, then check the channel under DAQ settings.',
   }
 }
 

@@ -91,8 +91,8 @@ export function ExportDialog({ open, onOpenChange, selected = [], filtered = [],
   }, [open])
 
   const selection = useMemo<ExportSelection | string>(() => {
-    if (source === 'selected') return selected.length ? { runs: selected } : 'No run is ticked.'
-    if (source === 'filtered') return filtered.length ? { runs: filtered } : 'No run matches the filters of the table.'
+    if (source === 'selected') return selected.length ? { runs: selected } : 'No run ticked'
+    if (source === 'filtered') return filtered.length ? { runs: filtered } : 'No run matches the filters'
     return filterSelection(filter)
   }, [source, selected, filtered, filter])
   const selectionKey = JSON.stringify(selection)
@@ -107,7 +107,7 @@ export function ExportDialog({ open, onOpenChange, selected = [], filtered = [],
     const timer = setTimeout(() => {
       estimateExport(selection, location || null)
         .then((found) => { if (mine === asked.current) setEstimate(found) })
-        .catch((e) => { if (mine === asked.current) setEstimateProblem(serverMessage(e, 'The size could not be worked out.')) })
+        .catch((e) => { if (mine === asked.current) setEstimateProblem(serverMessage(e, 'Size not estimated')) })
     }, 250)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -137,7 +137,7 @@ export function ExportDialog({ open, onOpenChange, selected = [], filtered = [],
       const chosen: ExportSelection = estimate && estimate.runs.length ? { runs: estimate.runs } : selection
       setJob(await createExport({ selection: chosen, contents, format, compress, location: location || null }))
     } catch (e) {
-      toast({ title: 'Not started', description: serverMessage(e, 'The server did not start the export.'), variant: 'destructive' })
+      toast({ title: 'Export not started', description: serverMessage(e, ''), variant: 'destructive' })
     } finally {
       setBusy(false)
     }
@@ -148,7 +148,7 @@ export function ExportDialog({ open, onOpenChange, selected = [], filtered = [],
     try {
       setJob(await cancelExport(job.id))
     } catch (e) {
-      toast({ title: 'Not stopped', description: serverMessage(e, 'The server did not stop the export.'), variant: 'destructive' })
+      toast({ title: 'Export not stopped', description: serverMessage(e, ''), variant: 'destructive' })
     }
   }
 
@@ -157,7 +157,7 @@ export function ExportDialog({ open, onOpenChange, selected = [], filtered = [],
     try {
       saveBlob(await downloadExport(finished.id), finished.outputs[0].name)
     } catch (e) {
-      toast({ title: 'Not downloaded', description: serverMessage(e, 'The server did not send the file.'), variant: 'destructive' })
+      toast({ title: 'Not downloaded', description: serverMessage(e, ''), variant: 'destructive' })
     } finally {
       setBusy(false)
     }
@@ -167,13 +167,13 @@ export function ExportDialog({ open, onOpenChange, selected = [], filtered = [],
     try {
       saveBlob(await downloadRunTable(kind, estimate?.runs), `runs.${kind}`)
     } catch (e) {
-      toast({ title: 'Not downloaded', description: serverMessage(e, 'The server did not send the table.'), variant: 'destructive' })
+      toast({ title: 'Not downloaded', description: serverMessage(e, ''), variant: 'destructive' })
     }
   }
 
   const sources: { value: Source; label: string }[] = []
-  if (selected.length) sources.push({ value: 'selected', label: selected.length === 1 ? `Run ${selected[0]}` : `The ${runCount(selected.length)} ticked: ${runListText(selected, 4)}` })
-  if (filtered.length) sources.push({ value: 'filtered', label: `The ${runCount(filtered.length)} the table shows with its filters` })
+  if (selected.length) sources.push({ value: 'selected', label: selected.length === 1 ? `Run ${selected[0]}` : `${runCount(selected.length)} ticked: ${runListText(selected, 4)}` })
+  if (filtered.length) sources.push({ value: 'filtered', label: `${runCount(filtered.length)} shown in the table` })
   if (chooseByFilter) sources.push({ value: 'filter', label: 'Runs by date, type or flag' })
 
   return (
@@ -188,20 +188,19 @@ export function ExportDialog({ open, onOpenChange, selected = [], filtered = [],
               <DialogHeader>
                 <DialogTitle>Export data</DialogTitle>
                 <DialogDescription>
-                  A dataset that explains itself: the files you choose, a README with the table of runs,
-                  and a list of every file with its checksum. It is written on the acquisition computer.
+                  The chosen files with a README, a run table and checksums.
                 </DialogDescription>
               </DialogHeader>
 
               <fieldset className="grid gap-2">
-                <legend className="mb-1 text-sm font-medium">Which runs</legend>
+                <legend className="mb-1 text-sm font-medium">Runs</legend>
                 {sources.length > 1 ? sources.map((s) => (
                   <label key={s.value} className="flex items-start gap-2 text-sm">
                     <input type="radio" name="export-source" className="mt-1" checked={source === s.value}
                       onChange={() => setSource(s.value)} />
                     <span>{s.label}</span>
                   </label>
-                )) : <p className="text-sm">{sources[0]?.label ?? 'No run is chosen.'}</p>}
+                )) : <p className="text-sm">{sources[0]?.label ?? 'No run chosen'}</p>}
                 {source === 'filter' && chooseByFilter && (
                   <div className="grid gap-3 rounded-md border p-3 sm:grid-cols-2">
                     <div className="grid gap-1">
@@ -210,7 +209,7 @@ export function ExportDialog({ open, onOpenChange, selected = [], filtered = [],
                         onChange={(e) => setFilter({ ...filter, from: e.target.value })} />
                     </div>
                     <div className="grid gap-1">
-                      <Label htmlFor="export-to">to (that day included)</Label>
+                      <Label htmlFor="export-to">To, inclusive</Label>
                       <Input id="export-to" type="date" value={filter.to}
                         onChange={(e) => setFilter({ ...filter, to: e.target.value })} />
                     </div>
@@ -241,14 +240,14 @@ export function ExportDialog({ open, onOpenChange, selected = [], filtered = [],
                       </div>
                     </div>
                     <p className="text-xs text-muted-foreground sm:col-span-2">
-                      Nothing chosen means every run. {estimate ? `Matches ${runCount(estimate.n_runs)}${estimate.n_runs ? `: ${runListText(estimate.runs, 6)}` : ''}.` : ''}
+                      None ticked means all. {estimate ? `Matches ${runCount(estimate.n_runs)}${estimate.n_runs ? `: ${runListText(estimate.runs, 6)}` : ''}.` : ''}
                     </p>
                   </div>
                 )}
               </fieldset>
 
               <fieldset className="grid gap-2">
-                <legend className="mb-1 text-sm font-medium">What goes in</legend>
+                <legend className="mb-1 text-sm font-medium">Contents</legend>
                 <ul className="grid gap-2">
                   {(options?.contents ?? []).map((item) => {
                     const found = estimate?.by_content[item.key]
@@ -271,14 +270,13 @@ export function ExportDialog({ open, onOpenChange, selected = [], filtered = [],
                   })}
                 </ul>
                 <p className="text-xs text-muted-foreground">
-                  Always included: the README, the run table (runs.csv), the description for programs
-                  (RO-Crate) and a small program that checks the files.
+                  Always included: README, runs.csv, RO-Crate metadata and a checksum script.
                 </p>
               </fieldset>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="grid gap-1">
-                  <Label htmlFor="export-format">Written as</Label>
+                  <Label htmlFor="export-format">Format</Label>
                   <Select value={format} onValueChange={(v) => setFormat(v as ExportFormat)}>
                     <SelectTrigger id="export-format"><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -288,11 +286,11 @@ export function ExportDialog({ open, onOpenChange, selected = [], filtered = [],
                 </div>
                 {isExperimentAdmin && (options?.locations.length ?? 0) > 0 && (
                   <div className="grid gap-1">
-                    <Label htmlFor="export-location">Written to</Label>
+                    <Label htmlFor="export-location">Folder</Label>
                     <Select value={location || '-'} onValueChange={(v) => setLocation(v === '-' ? '' : v)}>
                       <SelectTrigger id="export-location"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="-">The exports folder of the experiment</SelectItem>
+                        <SelectItem value="-">Experiment exports folder</SelectItem>
                         {options!.locations.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}
                       </SelectContent>
                     </Select>
@@ -305,7 +303,7 @@ export function ExportDialog({ open, onOpenChange, selected = [], filtered = [],
                     <Label htmlFor="export-compress" className="grid gap-0.5 font-normal">
                       <span>Compress the data files</span>
                       <span className="text-xs text-muted-foreground">
-                        Smaller, and much slower. Not while a run is being taken: it takes the processor.
+                        Much slower. Avoid during a run.
                       </span>
                     </Label>
                   </div>
@@ -320,24 +318,24 @@ export function ExportDialog({ open, onOpenChange, selected = [], filtered = [],
                       {runCount(estimate.n_runs)}, about {chosenFiles(estimate, contents) + 6} files, {formatSize(bytes)}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {estimate.free_bytes !== null && <>{formatSize(estimate.free_bytes)} free on the disk it is written to; {formatSize(estimate.reserve_bytes)} are kept free for data taking. </>}
+                      {estimate.free_bytes !== null && <>{formatSize(estimate.free_bytes)} free, {formatSize(estimate.reserve_bytes)} reserved for data taking. </>}
                       {!location && options ? `Removed after ${options.keep_days} days.` : ''}
                     </p>
                     {estimate.skipped.map((s) => (
                       <p key={s.run_number} className="mt-1 text-xs text-amber-700 dark:text-amber-400">
-                        Run {s.run_number} is {s.reason} and is left out.
+                        Run {s.run_number} left out, {s.reason}.
                       </p>
                     ))}
                     {estimate.left_out > 0 && (
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {estimate.left_out} {estimate.left_out === 1 ? 'file' : 'files'} in the run directories that the acquisition did not write {estimate.left_out === 1 ? 'is' : 'are'} not exported.
+                        {estimate.left_out} {estimate.left_out === 1 ? 'file' : 'files'} not written by the acquisition left out.
                       </p>
                     )}
                   </>
                 ) : !estimateProblem && (
-                  <p className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Working out the size…</p>
+                  <p className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Estimating size…</p>
                 )}
-                {problem && problem !== 'Working out the size…' && (
+                {problem && problem !== 'Estimating size…' && (
                   <p role="alert" className="flex items-start gap-2 text-destructive">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {problem}
                   </p>
@@ -346,7 +344,7 @@ export function ExportDialog({ open, onOpenChange, selected = [], filtered = [],
 
               <DialogFooter className="gap-2 sm:items-center sm:justify-between">
                 <p className="min-w-0 text-xs text-muted-foreground">
-                  Only the table of these runs:{' '}
+                  Run table only:{' '}
                   <button type="button" className="underline underline-offset-2" disabled={!estimate} onClick={() => table('csv')}>runs.csv</button>
                   {' · '}
                   <button type="button" className="underline underline-offset-2" disabled={!estimate} onClick={() => table('json')}>runs.json</button>
@@ -354,12 +352,12 @@ export function ExportDialog({ open, onOpenChange, selected = [], filtered = [],
                 <div className="flex shrink-0 flex-wrap justify-end gap-2 sm:flex-nowrap">
                   {isExperimentAdmin && (
                     <Button type="button" variant="outline" disabled={!ready || busy} onClick={() => setDepositing(true)}>
-                      <Upload className="mr-1.5 h-4 w-4" /> Deposit in a repository…
+                      <Upload className="mr-1.5 h-4 w-4" /> Deposit…
                     </Button>
                   )}
                   <Button type="button" disabled={!ready || busy || !canOperate} onClick={start}>
                     {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <FolderOutput className="mr-1.5 h-4 w-4" />}
-                    Start the export
+                    Export
                   </Button>
                 </div>
               </DialogFooter>
@@ -383,16 +381,16 @@ function ExportProgress({ job, busy, onStop, onDownload, onClose }: {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{done ? 'The export is ready' : job.active ? 'Exporting…' : `Export: ${exportStateLabel(job).toLowerCase()}`}</DialogTitle>
+        <DialogTitle>{done ? 'Export ready' : job.active ? 'Exporting…' : `Export: ${exportStateLabel(job).toLowerCase()}`}</DialogTitle>
         <DialogDescription>
-          {job.description}. {job.active ? 'You can close this window: the export goes on, and is listed under Logbook, Exports.' : ''}
+          {job.description}. {job.active ? 'It goes on if you close this window.' : ''}
         </DialogDescription>
       </DialogHeader>
       {job.active && (
         <div className="grid gap-2">
-          <Progress value={percent(job.done_bytes, job.total_bytes)} aria-label="Progress of the export" />
+          <Progress value={percent(job.done_bytes, job.total_bytes)} aria-label="Export progress" />
           <p className="text-sm tabular-nums">
-            {job.status === 'waiting' ? 'Waiting for another export to finish.'
+            {job.status === 'waiting' ? 'Waiting for another export'
               : `${formatSize(job.done_bytes)} of ${formatSize(job.total_bytes)} (${percent(job.done_bytes, job.total_bytes)} %)`}
           </p>
           {job.current && <p className="truncate text-xs text-muted-foreground">{job.current}</p>}
@@ -402,20 +400,19 @@ function ExportProgress({ job, busy, onStop, onDownload, onClose }: {
         <div className="grid gap-2 text-sm">
           <p className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> {job.outputs.length === 1 ? job.outputs[0].name : `${job.outputs.length} files`}, {formatSize(job.bytes)}</p>
           <p className="text-muted-foreground">
-            On the acquisition computer in <code className="break-all">{job.directory}</code>
+            In <code className="break-all">{job.directory}</code>
             {job.expires ? `, until ${new Date(job.expires).toLocaleDateString()}.` : '.'}
           </p>
           {!job.browser_download && job.downloadable && (
             <p className="text-muted-foreground">
-              It is too large to download through this page. Copy it from that folder, or fetch it with
-              a script (Logbook, Exports shows the command).
+              Too large for the browser. Copy it from that folder, or use the command under Logbook, Exports.
             </p>
           )}
         </div>
       )}
       {job.error && <p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">{job.error}</p>}
       <DialogFooter className="gap-2">
-        {job.active && <Button type="button" variant="outline" onClick={onStop}>Stop the export</Button>}
+        {job.active && <Button type="button" variant="outline" onClick={onStop}>Stop export</Button>}
         {done && job.browser_download && (
           <Button type="button" onClick={onDownload} disabled={busy}>
             {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />} Download
