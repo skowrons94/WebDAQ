@@ -245,8 +245,7 @@ class DemoDriver(EventDriver):
 
     board_schema = (
         SettingField('rate_scale', 'Count rate', 'number', 1.0, minimum=0.01, maximum=20,
-                     help='Multiplies the count rates of both detectors (1 is about 600 and 900 '
-                          'events per second in the beam).'),
+                     help='1 is about 600 and 900 events/s.'),
     )
     channel_schema = (
         SettingField('threshold_kev', 'Threshold', 'number', 40.0, unit='keV', minimum=0, maximum=2000,

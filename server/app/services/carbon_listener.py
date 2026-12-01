@@ -81,9 +81,7 @@ def bind_error(host: str, port: int, error: OSError) -> str:
     """Why the port could not be opened, for the person at the settings page."""
     code = getattr(error, 'errno', None)
     if code in (errno.EADDRINUSE, 10048):
-        return (f'Port {port} on this computer is already used by another program, often a '
-                f'Graphite server. Rates sent to it do not reach WebDAQ. Choose another port '
-                f'here, or use that Graphite server instead.')
+        return f'Port {port} is already used by another program, often a Graphite server.'
     if code in (errno.EACCES, 10013):
         return (f'This account may not open port {port}. Choose a port above 1024.')
     if code in (errno.EADDRNOTAVAIL, 10049):

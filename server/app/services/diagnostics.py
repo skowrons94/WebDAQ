@@ -409,12 +409,10 @@ def check_start() -> Dict[str, Any]:
         except Exception as e:
             logger.debug(f'diagnostics: service command: {e}')
         status = WARN
-        risk = {'hand': 'It does not start with the computer and nothing restarts it if it stops.',
-                'terminal': 'It ends when its window is closed or the person who started it logs out, '
-                            'and it does not start with the computer.',
-                'background': 'It does not start with the computer: after a power cut or a restart of '
-                              'the computer it stays away until someone starts it.'}[start['kind']]
-        advice = (f'{risk} Between runs, stop it and install it as a service, on the DAQ computer:  {general}')
+        risk = {'hand': 'Nothing restarts it.',
+                'terminal': 'It stops when its window closes.',
+                'background': 'It does not come back after a restart of the computer.'}[start['kind']]
+        advice = f'{risk} Install it as a service between runs: {general}'
     if os.name == 'nt' and not sys.flags.utf8_mode:
         status = WARN
         advice = ('Start it with "webdaq serve" or as a service (or python -X utf8): without UTF-8 mode a note '
@@ -1082,13 +1080,11 @@ def check_metrics(recovery_entry: Optional[Dict[str, Any]]) -> Dict[str, Any]:
                     details, admin, action=action)
     if listener.get('enabled') and listener.get('running') and not listener.get('listening'):
         return item('metrics', 'acquisition', 'Rates and trends', WARN,
-                    'The store works, but its listener for values from other programs is not listening'
-                    + (f": {listener.get('error')}" if listener.get('error') else '.'),
-                    'Another program may hold its port. Choose another port under Settings, Monitoring, '
-                    'or stop that program.', details, admin)
+                    listener.get('error') or 'The port for values from other programs is not open.',
+                    'Choose another port in Settings, Monitoring.', details, admin)
     return item('metrics', 'acquisition', 'Rates and trends', OK,
-                'Kept by WebDAQ itself; the store can be read.'
-                + (f' Last value {human_age(age)} ago.' if age is not None else ''), '', details, admin)
+                'Built-in store.' + (f' Last value {human_age(age)} ago.' if age is not None else ''),
+                '', details, admin)
 
 
 # ── The whole report ─────────────────────────────────────────────────────────
