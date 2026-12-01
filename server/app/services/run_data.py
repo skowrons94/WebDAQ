@@ -7,6 +7,7 @@ Everything a finished run left on disk lives under ``data/run<N>/``:
     <board>_<id>.json       the register dump each board ran with
     current.txt             the beam current logged during the run
     stats.csv               the monitored metrics sampled during the run
+    roi_history.csv         the ROI counts against the charge (services/roi_history.py)
     metadata.json           the run record written at stop
 
 This module turns that directory into something the Data dashboard can show:
@@ -30,6 +31,7 @@ logger = logging.getLogger(__name__)
 DATA_DIR = "data"
 CURRENT_FILE = "current.txt"
 STATS_FILE = "stats.csv"
+ROI_HISTORY_FILE = "roi_history.csv"   # services/roi_history.py
 METADATA_FILE = "metadata.json"
 CRATE_FILE = "ro-crate-metadata.json"   # services/ro_crate.py
 
@@ -94,7 +96,7 @@ def list_files(run_number: int) -> Dict[str, Any]:
     directory = run_dir(run_number)
     out: Dict[str, Any] = {
         "data": [], "board_config": [], "root": [], "current": None,
-        "metadata": None, "total_bytes": 0,
+        "metadata": None, "roi_history": None, "total_bytes": 0,
     }
     if not os.path.isdir(directory):
         return out
@@ -114,6 +116,8 @@ def list_files(run_number: int) -> Dict[str, Any]:
             out["current"] = entry
         elif name == METADATA_FILE:
             out["metadata"] = entry
+        elif name == ROI_HISTORY_FILE:
+            out["roi_history"] = entry
         elif name == CRATE_FILE:
             pass                      # the run's description, not a board's registers
         elif name.endswith(".json"):

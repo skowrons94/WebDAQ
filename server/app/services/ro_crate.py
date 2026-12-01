@@ -67,6 +67,7 @@ _NAMED = {
     'coincidences.json': 'The coincidence gates and per-channel time offsets the online spectra used',
     'histograms.json': 'The histogram ranges, rebinning and regions of interest in force',
     'roi.json': 'The regions of interest defined when the run stopped, with their counts',
+    'roi_history.csv': 'The counts in each region of interest during the run, against time and beam charge',
     'calib_history.jsonl': 'Each energy calibration changed during the run, one per line',
     'register_history.jsonl': 'Each register written to a board during the run, one per line',
     'coincidences_history.jsonl': 'The coincidence gates and time offsets each time they were changed',
