@@ -75,7 +75,7 @@ export function UpdateInstall({ status, onStatus }: {
       if (follow) setFollowing(true)
       if (done) toast({ title: done })
     } catch (error) {
-      toast({ title: failed, description: said(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: failed, description: said(error, 'The server refused it.'), variant: 'destructive' })
     } finally {
       setBusy(false)
     }
@@ -89,29 +89,29 @@ export function UpdateInstall({ status, onStatus }: {
     <div className="space-y-4 border-t pt-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label htmlFor="update-channel">Which releases count</Label>
+          <Label htmlFor="update-channel">Channel</Label>
           <select id="update-channel" disabled={busy || !!settings.pinned}
             className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
             value={settings.channel}
             onChange={(e) => act(() => setUpdateSettings({ channel: e.target.value as 'stable' | 'prerelease' }),
-              'Not saved', 'Saved. Press "Check now" to look again.')}>
+              'Not saved', 'Saved')}>
             <option value="stable">Releases only</option>
-            <option value="prerelease">Releases and pre-releases (for testing)</option>
+            <option value="prerelease">Releases and pre-releases</option>
           </select>
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="update-pinned">Stay at one version (optional)</Label>
+          <Label htmlFor="update-pinned">Pin a version (optional)</Label>
           <div className="flex gap-2">
             <Input id="update-pinned" placeholder="v6.1.0" value={pinned} disabled={busy}
               onChange={(e) => setPinned(e.target.value)} />
             <Button variant="outline" disabled={busy || (pinned.trim() || null) === settings.pinned}
               onClick={() => act(() => setUpdateSettings({ pinned: pinned.trim() || null }), 'Not saved',
-                pinned.trim() ? `Only ${pinned.trim()} is offered from now on.` : 'Every new release is offered again.')}>
+                pinned.trim() ? `Pinned to ${pinned.trim()}` : 'Pin removed')}>
               Save
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            With a version written here, only that one is offered: newer releases are not.
+            Newer releases are then not offered.
           </p>
         </div>
       </div>
@@ -143,7 +143,7 @@ export function UpdateInstall({ status, onStatus }: {
       {install.trial && !job && (
         <p className="flex items-center gap-2 rounded-md border p-3 text-sm" aria-live="polite">
           <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-          Version {install.trial.to} is starting. If it does not come up, {install.trial.from} is started again.
+          Version {install.trial.to} is starting. If it fails, {install.trial.from} starts again.
         </p>
       )}
 
@@ -159,15 +159,15 @@ export function UpdateInstall({ status, onStatus }: {
       {offered.kind === 'install' && (
         <div className="space-y-3 rounded-md border p-3 text-sm">
           <p className="font-medium">
-            Version {offered.version} can be installed from here
-            {offered.download && install.target?.size ? ` (${sizeText(install.target.size)} to download)` : ''}.
+            Version {offered.version} is ready to install
+            {offered.download && install.target?.size ? `, ${sizeText(install.target.size)} download` : ''}.
           </p>
           <p className="text-muted-foreground">{trustText(install, status.repository)}</p>
           <div className="flex flex-wrap items-end gap-2">
             <ConfirmAction
               variant="default"
               title={`Install version ${offered.version}?`}
-              description="The DAQ server restarts. It is refused while a run is going."
+              description="The DAQ server restarts. Not possible while a run is going."
               confirmLabel={`Install ${offered.version}`}
               onConfirm={() => act(() => installUpdate(offered.version), 'Not installed', undefined, true)}
               trigger={<Button disabled={busy || working}><Download className="mr-1.5 h-4 w-4" />Install {offered.version}</Button>}>
@@ -179,13 +179,13 @@ export function UpdateInstall({ status, onStatus }: {
             </ConfirmAction>
             <div className="flex flex-wrap items-end gap-2">
               <div className="space-y-1">
-                <Label htmlFor="update-at" className="text-xs">or at a chosen time (the DAQ computer&apos;s clock)</Label>
+                <Label htmlFor="update-at" className="text-xs">Or later, DAQ computer time</Label>
                 <Input id="update-at" type="datetime-local" className="w-56" value={at} disabled={busy}
                   onChange={(e) => setAt(e.target.value.slice(0, 16))} />
               </div>
               <Button variant="outline" disabled={busy || working || !!problem}
                 onClick={() => act(() => planUpdate(offered.version, at), 'Not planned',
-                  `Version ${offered.version} is installed on ${planText(at)}, if no run is going then.`)}>
+                  `Planned for ${planText(at)}`)}>
                 <CalendarClock className="mr-1.5 h-4 w-4" />Plan it
               </Button>
             </div>
@@ -197,29 +197,28 @@ export function UpdateInstall({ status, onStatus }: {
       {settings.schedule && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm" data-update-plan>
           <p>
-            Planned: version {settings.schedule.version} is installed on {planText(settings.schedule.at)}
-            {settings.schedule.by ? ` (asked by ${settings.schedule.by})` : ''}, if no run is going at that time.
-            If one is, it is not installed and this plan ends.
+            Version {settings.schedule.version} installs on {planText(settings.schedule.at)}
+            {settings.schedule.by ? `, planned by ${settings.schedule.by}` : ''}. Skipped if a run is going then.
           </p>
           <Button variant="outline" size="sm" disabled={busy}
-            onClick={() => act(cancelPlannedUpdate, 'Not cancelled', 'The plan is cancelled.')}>Cancel the plan</Button>
+            onClick={() => act(cancelPlannedUpdate, 'Not cancelled', 'Plan cancelled')}>Cancel plan</Button>
         </div>
       )}
       {!settings.schedule && settings.schedule_result && (
         <p className="rounded-md border p-3 text-sm text-muted-foreground">
-          The installation of {settings.schedule_result.version} planned for {planText(settings.schedule_result.at ?? '')}: {settings.schedule_result.message}
+          Planned update to {settings.schedule_result.version} at {planText(settings.schedule_result.at ?? '')}. {settings.schedule_result.message}
         </p>
       )}
 
       {canChange && install.previous && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm">
-          <p>Version {install.previous}, in use before the last update, is still on this computer.</p>
+          <p>Previous version {install.previous} is still installed.</p>
           <ConfirmAction
             variant="default"
             title={`Go back to version ${install.previous}?`}
-            description={`The DAQ server restarts with ${install.previous}; it is refused while a run is going. ` +
-              `Records written since the update stay as they are. If ${install.previous} does not come up, ` +
-              `${install.current ?? 'the version that runs now'} is started again by itself.`}
+            description={`The DAQ server restarts with ${install.previous}. Not possible while a run is going. ` +
+              `Records written since the update stay. If ${install.previous} fails, ` +
+              `${install.current ?? 'the current version'} starts again.`}
             confirmLabel={`Go back to ${install.previous}`}
             onConfirm={() => act(goBackToPreviousVersion, 'Not changed', undefined, true)}
             trigger={<Button variant="outline" size="sm" disabled={busy || working}><Undo2 className="mr-1.5 h-4 w-4" />Go back to {install.previous}</Button>} />
@@ -228,17 +227,15 @@ export function UpdateInstall({ status, onStatus }: {
 
       {canChange && (
         <details className="rounded-md border p-3 text-sm">
-          <summary className="cursor-pointer font-medium">Install from a file (no internet on the DAQ computer)</summary>
+          <summary className="cursor-pointer font-medium">Install from a file</summary>
           <div className="mt-3 space-y-3">
             <p className="text-muted-foreground">
-              On a computer with internet, download two files from the release page: the release for this computer
-              (webdaq-&lt;version&gt;-{install.platform}{install.platform.startsWith('windows') ? '.zip' : '.tar.gz'}) and
-              SHA256SUMS{install.trust === 'signed' ? ', and SHA256SUMS.sig' : ''}. Bring them here. The file is compared with
-              the list before anything is unpacked; installing it is the step after.
+              From the release page, download webdaq-&lt;version&gt;-{install.platform}{install.platform.startsWith('windows') ? '.zip' : '.tar.gz'}{' '}
+              and SHA256SUMS{install.trust === 'signed' ? ' and SHA256SUMS.sig' : ''}.
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <Label htmlFor="update-file">The release file</Label>
+                <Label htmlFor="update-file">Release file</Label>
                 <Input id="update-file" type="file" accept=".zip,.gz" disabled={busy}
                   onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
               </div>
@@ -258,7 +255,7 @@ export function UpdateInstall({ status, onStatus }: {
             <Button variant="outline" disabled={busy || !file || !sums || !!fileProblem}
               onClick={() => act(async () => {
                 const answer = await uploadUpdate(file!, sums!, signature)
-                toast({ title: `Version ${answer.uploaded.version} is checked and unpacked`, description: 'It can now be installed above.' })
+                toast({ title: `Version ${answer.uploaded.version} ready to install` })
                 return answer
               }, 'Not accepted')}>
               {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Upload className="mr-1.5 h-4 w-4" />}

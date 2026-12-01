@@ -54,7 +54,7 @@ export function DriverSettings() {
   useEffect(() => {
     loadDrivers()
     getPlugins().then(setPlugins)
-      .catch((error) => setRefused(refusal(error, 'The plug-in files could not be listed.')))
+      .catch((error) => setRefused(refusal(error, 'Could not list the plug-in files.')))
   }, [loadDrivers])
 
   const choose = (chosen: File | null) => {
@@ -78,7 +78,7 @@ export function DriverSettings() {
       if (input.current) input.current.value = ''
       loadDrivers()
     } catch (error) {
-      const message = refusal(error, 'The file could not be installed.')
+      const message = refusal(error, 'Could not install the file.')
       setSaid(message)
       setExists(/already a plug-in file/i.test(message))
     } finally {
@@ -90,7 +90,7 @@ export function DriverSettings() {
     try {
       setPlugins(await removePlugin(which, name))
       loadDrivers()
-      toast({ title: `${name} removed`, description: 'What it provided stays loaded until the DAQ server is restarted.' })
+      toast({ title: `${name} removed`, description: 'It stays loaded until the DAQ server restarts.' })
     } catch (error) {
       toast({ title: 'Could not remove the file', description: refusal(error, 'The server did not remove it.'), variant: 'destructive' })
     }
@@ -102,7 +102,7 @@ export function DriverSettings() {
         <CardHeader>
           <CardTitle className="text-base">Installed drivers</CardTitle>
           <CardDescription>
-            Built in, or added as a plug-in file.{' '}
+
             <Link href={helpHref(GUIDE.doc, GUIDE.anchor)} className="underline underline-offset-2">
               How to write one
             </Link>
@@ -112,7 +112,7 @@ export function DriverSettings() {
           {drivers === null ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
           ) : drivers.length === 0 ? (
-            <p className="text-sm text-muted-foreground">The list of drivers could not be read.</p>
+            <p className="text-sm text-muted-foreground">Could not read the drivers.</p>
           ) : (
             <ul className="grid gap-3">
               {drivers.map((driver) => (
@@ -139,11 +139,11 @@ export function DriverSettings() {
                     </div>
                   ) : (
                     <p className="mt-1 break-words text-sm text-destructive" role="alert">
-                      {driver.error ?? 'It could not be loaded.'}
+                      {driver.error ?? 'Not loaded.'}
                       {' '}
                       <span className="text-muted-foreground">
                         {driver.builtin
-                          ? 'Boards of this kind cannot be used until the server can load it; the server log says why.'
+                          ? 'Boards of this kind cannot be used. See the server log.'
                           : 'Install a corrected file below, then restart the DAQ server.'}
                       </span>
                     </p>
@@ -188,10 +188,10 @@ export function DriverSettings() {
                             </p>
                           )}
                           {!entry.loaded && (
-                            <p className="mt-1 text-sm text-warning">Not loaded yet: restart the DAQ server to use it.</p>
+                            <p className="mt-1 text-sm text-warning">Restart the DAQ server to load it.</p>
                           )}
                           {entry.loaded && entry.provides.length === 0 && entry.errors.length === 0 && (
-                            <p className="mt-1 text-sm text-muted-foreground">It provides nothing.</p>
+                            <p className="mt-1 text-sm text-muted-foreground">Provides nothing.</p>
                           )}
                           {entry.errors.map((error, index) => (
                             <p key={index} className="mt-1 break-words text-sm text-destructive" role="alert">{error}</p>
@@ -207,9 +207,8 @@ export function DriverSettings() {
                           title={`Remove ${entry.name}?`}
                           description={
                             <p>
-                              The file is deleted from this installation. What it provided stays loaded, and usable,
-                              until the DAQ server is restarted; after that, boards or settings that need it stop
-                              working until it is installed again.
+                              It stays loaded until the DAQ server restarts. After that, boards and settings
+                              that need it stop working.
                             </p>
                           }
                           confirmLabel={`Remove ${entry.name}`}
@@ -228,13 +227,13 @@ export function DriverSettings() {
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
             <p className="min-w-0 break-words">
               {plugins?.warning
-                ?? 'A plug-in is a program that runs inside the DAQ server with all its rights. Install only a file you wrote or trust.'}
+                ?? 'A plug-in runs inside the DAQ server with all its rights. Install only a file you trust.'}
             </p>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="plugin-kind">What it adds</Label>
+              <Label htmlFor="plugin-kind">Type</Label>
               <Select value={kind} onValueChange={(v) => { setKind(v as PluginKind); setSaid(null); setExists(false) }}>
                 <SelectTrigger id="plugin-kind"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -252,7 +251,7 @@ export function DriverSettings() {
           <div className="flex items-start gap-2">
             <Checkbox id="plugin-trusted" className="mt-0.5" checked={trusted}
                       onCheckedChange={(on) => setTrusted(on === true)} />
-            <Label htmlFor="plugin-trusted" className="leading-snug">I wrote this file or trust where it comes from</Label>
+            <Label htmlFor="plugin-trusted" className="leading-snug">I trust this file</Label>
           </div>
 
           {said && <p className="break-words text-sm text-destructive" role="alert">{said}</p>}
@@ -264,7 +263,7 @@ export function DriverSettings() {
             </Button>
             {exists && (
               <Button variant="outline" onClick={() => install(true)} disabled={!file || !trusted || installing}>
-                Replace the existing file
+                Replace existing file
               </Button>
             )}
           </div>
@@ -272,7 +271,7 @@ export function DriverSettings() {
           {installed && (
             <div className="rounded-lg border bg-muted/30 p-3 text-sm" role="status">
               <p className="font-medium">
-                <span className="break-all font-mono">{installed.name}</span> {installed.replaced ? 'was replaced.' : 'is installed.'}
+                <span className="break-all font-mono">{installed.name}</span> {installed.replaced ? 'replaced.' : 'installed.'}
               </p>
               {installed.provides.length > 0 && (
                 <p className="mt-1 break-words">Provides: {installed.provides.map((p) => p.label || p.key).join(', ')}</p>
@@ -285,8 +284,8 @@ export function DriverSettings() {
               ) : installed.errors.length === 0 && installed.provides.length > 0 && (
                 <p className="mt-1 text-muted-foreground">
                   {installed.kind === 'daq'
-                    ? <>It can be used now: add a board on the <Link href="/board" className="underline underline-offset-2">Boards</Link> page.</>
-                    : <>It can be used now: choose it under <Link href="/settings?view=current" className="underline underline-offset-2">Current module</Link>.</>}
+                    ? <>Add a board on the <Link href="/board" className="underline underline-offset-2">Boards</Link> page.</>
+                    : <>Choose it under <Link href="/settings?view=current" className="underline underline-offset-2">Current module</Link>.</>}
                 </p>
               )}
             </div>

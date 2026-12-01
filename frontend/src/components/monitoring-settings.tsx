@@ -49,7 +49,7 @@ function grafanaBadge(g: MonitoringStatus['grafana'] | undefined) {
   if (!g.reachable) return <StatusBadge state="error" label="Grafana: no answer" />
   if (g.rules_status === 401 || g.rules_status === 403) {
     return <StatusBadge state="warning" label={g.has_token ? 'Grafana: token refused' : 'Grafana: needs a token'}
-                        title="Grafana answers, but will not list the alert rules without a valid service-account token" />
+                        title="Grafana needs a valid service-account token to list alert rules" />
   }
   return <StatusBadge state="ready" label="Grafana: reachable" />
 }
@@ -73,9 +73,9 @@ function listenerBadge(listener: MetricListenerStatus | undefined) {
 
 const BACKENDS: { id: MetricBackend; title: string; text: string; Icon: typeof Database }[] = [
   { id: 'builtin', title: 'Built-in', Icon: Database,
-    text: 'Kept by WebDAQ, in a file of this experiment. Nothing to install.' },
+    text: 'Kept by WebDAQ. Nothing to install.' },
   { id: 'graphite', title: 'Graphite server', Icon: Server,
-    text: 'Sent to and read from a Graphite server the laboratory runs.' },
+    text: 'The laboratory\'s own Graphite server.' },
 ]
 
 function reachBadge(reachable: boolean | undefined, what: string) {
@@ -186,12 +186,12 @@ export function MonitoringSettings() {
     setHost(g.host)
     if (g.web_port) setWebPort(String(g.web_port))
     if (g.carbon_port) setCarbonPort(String(g.carbon_port))
-    toast({ title: 'Filled in', description: `Graphite at ${g.host}. Press Save to use it.` })
+    toast({ title: `Graphite at ${g.host} filled in`, description: 'Press Save to use it.' })
   }
 
   const pickGrafana = (g: DetectedGrafana) => {
     setGrafanaUrl(g.url)
-    toast({ title: 'Filled in', description: `Grafana at ${g.url}. Press Save to use it.` })
+    toast({ title: `Grafana at ${g.url} filled in`, description: 'Press Save to use it.' })
   }
 
   const retentionDays: Retention = {
@@ -209,7 +209,7 @@ export function MonitoringSettings() {
       return
     }
     if (backend === 'builtin' && !(listener > 0 && listener < 65536)) {
-      toast({ title: 'Not saved', description: 'The port is a number from 1 to 65535.', variant: 'destructive' })
+      toast({ title: 'Not saved', description: 'Port must be 1 to 65535.', variant: 'destructive' })
       return
     }
     if (retentionWrong) {
@@ -238,16 +238,14 @@ export function MonitoringSettings() {
       const closed = backend === 'builtin' && saved?.listener?.enabled && !saved.listener.listening
         && saved.listener.error
       toast({
-        title: 'Saved',
+        title: 'Monitoring saved',
         description: closed
-          ? `Rates and trends are kept by WebDAQ, but its port is not open: ${saved.listener.error}`
-          : `${backend === 'builtin'
-              ? 'Rates and beam current are kept by WebDAQ'
-              : `Rates and beam current go to ${host.trim()}:${carbon}`}${grafanaUrl ? `; Grafana is ${grafanaUrl}` : ''}.`,
+          ? `Port not open. ${saved.listener.error}`
+          : backend === 'builtin' ? undefined : `Sending to ${host.trim()}:${carbon}`,
       })
       checkStatus()
     } catch (e: any) {
-      toast({ title: 'Not saved', description: e?.response?.data?.error ?? 'Could not save the monitoring settings', variant: 'destructive' })
+      toast({ title: 'Not saved', description: e?.response?.data?.error, variant: 'destructive' })
     } finally {
       setSaving(false)
     }
@@ -269,7 +267,7 @@ export function MonitoringSettings() {
     try {
       setTestResult(await testGrafanaConnection())
     } catch {
-      setTestResult({ success: false, message: 'The DAQ server could not be reached.' })
+      setTestResult({ success: false, message: 'DAQ server not reachable.' })
     } finally {
       setTesting(false)
     }
@@ -291,9 +289,9 @@ export function MonitoringSettings() {
             <div className="min-w-0 flex-1 basis-64">
               <CardTitle className="text-base">Rates and trends</CardTitle>
               <CardDescription>
-                {savedBackend === null ? 'Where counting rates, beam current and monitored values are kept.'
-                  : <>In use: <span className="font-medium text-foreground">
-                      {savedBackend === 'builtin' ? 'built-in store' : `Graphite server ${savedCfg?.host ?? ''}`}</span>.
+                {savedBackend === null ? null
+                  : <>In use <span className="font-medium text-foreground">
+                      {savedBackend === 'builtin' ? 'built-in store' : `Graphite server ${savedCfg?.host ?? ''}`}</span>
 </>}
               </CardDescription>
             </div>
@@ -331,8 +329,8 @@ export function MonitoringSettings() {
           {savedBackend !== null && backend !== savedBackend && (
             <p className="text-xs text-muted-foreground" role="note">
               {backend === 'builtin'
-                ? 'After Save, new values are kept by WebDAQ. What is on the Graphite server stays there, and is shown again if you switch back.'
-                : 'After Save, new values go to the Graphite server. What WebDAQ has kept stays in its file, and is shown again if you switch back.'}
+                ? 'Data on the Graphite server stay there.'
+                : 'Data kept by WebDAQ stay there.'}
             </p>
           )}
 
@@ -341,12 +339,11 @@ export function MonitoringSettings() {
               // Not a fault of the store: the pages work and the beam current
               // is kept. Only what arrives through this port does not.
               <p className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="note">
-                {listener.error} Until then the counting rates of the acquisition are not kept
-                (Channel rates still shows them live).
+                {listener.error} Counting rates are not kept until then. Channel rates still shows them live.
               </p>
             )}
             {builtinSaved && listener?.enabled && !listener.listening && !listener.error && listener.running === false && (
-              <p className="text-xs text-muted-foreground" role="note">The port opens when the DAQ server is started normally.</p>
+              <p className="text-xs text-muted-foreground" role="note">The port opens on a normal DAQ server start.</p>
             )}
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-2">
@@ -361,8 +358,7 @@ export function MonitoringSettings() {
                   <Label htmlFor="listener-on" className="grid gap-0.5 font-normal">
                     <span>Take values on this port</span>
                     <span className="text-xs text-muted-foreground">
-                      The acquisition sends its counting rates here. Anything else that can send to
-                      Graphite can too: point it at this computer and this port.
+                      The acquisition sends its counting rates here.
                     </span>
                   </Label>
                 </div>
@@ -372,15 +368,14 @@ export function MonitoringSettings() {
                   <Label htmlFor="listener-open" className="grid gap-0.5 font-normal">
                     <span>Also from other computers</span>
                     <span className="text-xs text-muted-foreground">
-                      This port asks for no password: only on a network you trust. A script on another
-                      computer can instead send its values with a login (see the manual, &quot;Sending your own values&quot;).
+                      No password. Only on a network you trust.
                     </span>
                   </Label>
                 </div>
               </div>
             </div>
             <div className="space-y-2">
-              <p className="text-sm font-medium">How long values are kept</p>
+              <p className="text-sm font-medium">Retention</p>
               <div className="grid gap-4 sm:grid-cols-3">
                 {([['raw_days', 'Every value'], ['minute_days', 'One-minute averages'],
                    ['ten_minute_days', 'Ten-minute averages']] as [keyof Retention, string][]).map(([key, label]) => (
@@ -394,11 +389,10 @@ export function MonitoringSettings() {
               {retentionWrong
                 ? <p className="text-xs text-destructive" role="alert">{retentionWrong}</p>
                 : <p className="text-xs text-muted-foreground">
-                    A plot of the last {daysText(retentionDays.raw_days)} shows every value; further back it
-                    shows averages, and after {daysText(retentionDays.ten_minute_days)} a value is removed.
-                    {' '}With {metricCount === 1 ? 'one metric' : `${metricCount} metrics`} written every second
-                    the file grows to about {formatBytes(estimateStoreBytes(retentionDays, metricCount))}
-                    {builtinSaved && store && !store.error && <> (now {formatBytes(store.size_bytes)}, {store.metrics ?? 0} metric{store.metrics === 1 ? '' : 's'})</>}.
+                    Values are deleted after {daysText(retentionDays.ten_minute_days)}.
+                    {' '}About {formatBytes(estimateStoreBytes(retentionDays, metricCount))} with{' '}
+                    {metricCount === 1 ? 'one metric' : `${metricCount} metrics`} at 1 Hz
+                    {builtinSaved && store && !store.error && <>, now {formatBytes(store.size_bytes)}</>}.
                   </p>}
             </div>
           </>}
@@ -409,9 +403,9 @@ export function MonitoringSettings() {
             // simply follows this one server now. Two plain choices end it.
             <div className="space-y-2 rounded-md border bg-muted/50 px-3 py-2" role="note">
               <p className="text-sm">
-                For information: the beam current now goes to the same server as the rates,{' '}
+                The beam current now goes to the same server as the rates,{' '}
                 <span className="font-mono">{status?.carbon.host || host}:{status?.carbon.port ?? carbonPort}</span>.
-                An older setting sent it to <span className="font-mono">{legacy.host}:{legacy.port}</span>.
+                It went to <span className="font-mono">{legacy.host}:{legacy.port}</span> before.
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="secondary" className="min-h-9" onClick={dismissLegacy}>Keep this server</Button>
@@ -419,15 +413,11 @@ export function MonitoringSettings() {
                   setHost(legacy.host)
                   setCarbonPort(String(legacy.port))
                   dismissLegacy()
-                  toast({ title: 'Filled in', description: `Graphite at ${legacy.host}:${legacy.port}. Check the web port, then press Save.` })
+                  toast({ title: `Graphite at ${legacy.host}:${legacy.port} filled in`, description: 'Check the web port, then press Save.' })
                 }}>Use {legacy.host} instead</Button>
               </div>
             </div>
           )}
-          <p className="text-xs text-muted-foreground">
-            The DAQ counting rates and the beam current are sent to the server&apos;s Carbon port; the
-            Monitored trends page and monitored values read from its web port.
-          </p>
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-2 sm:col-span-3 md:col-span-1">
               <Label htmlFor="graphite-host">Host</Label>
@@ -447,11 +437,11 @@ export function MonitoringSettings() {
             <Label htmlFor="graphite-prefix">Metric prefix (experiment)</Label>
             <Input id="graphite-prefix" value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="daq.rates.my_experiment" />
             <p className="text-xs text-muted-foreground">
-              One subtree per experiment, so campaigns never share a series: rates land under{' '}
+              Rates go to{' '}
               {/* Broken only after a dot (<wbr>), never inside a word. */}
               <code className="break-words font-mono">{withBreaks(`${prefix || 'daq.rates'}.bo_<board>.ch_<channel>.totalRate`)}</code>.
-              The beam current keeps its own names (<code className="font-mono">tetramm.*</code>,{' '}
-              <code className="font-mono">rbd9103.current</code>).
+              Beam current goes to <code className="font-mono">tetramm.*</code> or{' '}
+              <code className="font-mono">rbd9103.current</code>.
             </p>
           </div>
         </CardContent>
@@ -463,8 +453,7 @@ export function MonitoringSettings() {
             <div className="min-w-0 flex-1 basis-64">
               <CardTitle className="text-base">Grafana (optional)</CardTitle>
               <CardDescription>
-                Its alert rules are managed on the Alerts page and follow the run. It must be
-                reachable from the DAQ server.
+                For alert rules. Must be reachable from the DAQ server.
               </CardDescription>
             </div>
             {grafanaUrl
@@ -476,14 +465,14 @@ export function MonitoringSettings() {
           <div className="space-y-2">
             <Label htmlFor="grafana-url">Grafana URL</Label>
             <Input id="grafana-url" value={grafanaUrl} onChange={(e) => setGrafanaUrl(e.target.value)} placeholder="http://grafana.example.org:3000" />
-            <p className="text-xs text-muted-foreground">Usually port 3000 — not Graphite.</p>
+            <p className="text-xs text-muted-foreground">Usually port 3000.</p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="grafana-token">Service-account token</Label>
             <Input id="grafana-token" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)}
                    placeholder={hasToken ? 'Unchanged' : 'Not set'} autoComplete="off" />
             <p className="text-xs text-muted-foreground">
-              Needed when Grafana requires a login. The token must be allowed to read and edit alert rules.
+              Needs permission to read and edit alert rules.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -510,7 +499,7 @@ export function MonitoringSettings() {
             <div className="min-w-0 flex-1 basis-64">
               <CardTitle className="text-base">Find Graphite or Grafana</CardTitle>
               <CardDescription>
-                Looks on this PC and the hosts named here. Nothing changes until you press Save.
+                Searches this PC and the hosts above.
               </CardDescription>
             </div>
             <Button variant="outline" onClick={detect} disabled={detecting}>
@@ -552,8 +541,7 @@ export function MonitoringSettings() {
             ))}
             {nothingFound && (
               <p className="text-sm text-muted-foreground">
-                No Graphite or Grafana answered on {detection.hosts.join(', ')}. That is fine: the
-                built-in store below needs neither.
+                Nothing found on {detection.hosts.join(', ')}. The built-in store needs neither.
               </p>
             )}
             {!nothingFound && detection.graphite.length === 0 && (
@@ -574,8 +562,7 @@ export function MonitoringSettings() {
           at once: say so before it is changed mid-run. */}
       {isRunning && (
         <p className="text-xs text-warning" role="note">
-          A run is going: this applies now. The run&apos;s rates move to the new place from its next
-          statistics interval, the beam current from its next sample.
+          Applies to the running acquisition from its next statistics interval.
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
@@ -592,7 +579,7 @@ export function MonitoringSettings() {
         open={confirmSave !== null}
         onOpenChange={(o) => { if (!o) setConfirmSave(null) }}
         title="Save during the run?"
-        description={<p>A run is going: this applies now. Its rates move to the new place from the next statistics interval, the beam current from its next sample.</p>}
+        description={<p>Rates move from the next statistics interval, the beam current from its next sample.</p>}
         confirmLabel="Save now"
         variant="default"
         onConfirm={() => { const extra = confirmSave ?? {}; setConfirmSave(null); void save(extra) }}

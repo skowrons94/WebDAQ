@@ -31,13 +31,11 @@ export function DemoSettings() {
       setBusy(true)
       store(await setDemo(on))
       toast({
-        title: on ? 'Demo mode is on' : 'Demo mode is off',
-        description: on
-          ? 'Add a simulated board on the Boards page, then start a run.'
-          : 'Nothing was deleted. Runs taken in demo mode stay marked as simulated.',
+        title: on ? 'Demo mode on' : 'Demo mode off',
+        description: on ? 'Add a simulated board on the Boards page.' : undefined,
       })
     } catch (error) {
-      toast({ title: 'Not changed', description: serverSaid(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: 'Not changed', description: serverSaid(error, 'The server refused it.'), variant: 'destructive' })
     } finally {
       setBusy(false)
     }
@@ -52,11 +50,10 @@ export function DemoSettings() {
           <FlaskConical className={`mt-0.5 h-5 w-5 shrink-0 ${demo.enabled ? 'text-warning' : 'text-muted-foreground'}`} aria-hidden="true" />
           <div className="min-w-0 flex-1 space-y-1">
             <Label htmlFor="demo-mode" className="text-sm font-semibold">
-              {demo.enabled ? 'On: this experiment takes simulated data' : 'Off: real hardware only'}
+              {demo.enabled ? 'Simulated data' : 'Real hardware only'}
             </Label>
             <p className="text-sm text-muted-foreground">
-              A simulated board and beam current, without hardware. Every page says so while it is
-              on, and runs taken are marked as simulated for good. Switching it off deletes nothing.
+              Simulated board and beam current. Runs taken now stay marked as simulated.
             </p>
           </div>
           <Switch id="demo-mode" aria-label="Demo mode" checked={demo.enabled}
@@ -65,7 +62,7 @@ export function DemoSettings() {
         {running && <p className="text-xs text-muted-foreground">Stop the run to switch it.</p>}
         {state?.test_mode && (
           <p className="rounded-md border bg-muted/30 p-3 text-sm">
-            This server was started in test mode: every board is simulated, whatever this switch says.
+            The server runs in test mode. Every board is simulated, whatever this switch says.
           </p>
         )}
         {state?.problem && (
@@ -75,7 +72,7 @@ export function DemoSettings() {
           </p>
         )}
         <p className="text-xs text-muted-foreground">
-          Real and simulated boards never take data together. Simulated values are not sent to the monitoring server.
+          Simulated values are not sent to the monitoring server.
         </p>
       </CardContent>
     </Card>

@@ -129,7 +129,7 @@ export function NotificationSettings() {
       setStatus(ruleData.status)
     } catch (error) {
       console.error('Failed to load notification settings:', error)
-      toast({ title: 'Notification settings not loaded', description: 'The DAQ server did not answer.',
+      toast({ title: 'Could not load the notification settings', description: 'The DAQ server did not answer.',
               variant: 'destructive' })
     } finally {
       setLoading(false)
@@ -148,7 +148,7 @@ export function NotificationSettings() {
     } catch (error: unknown) {
       const message = (error as { response?: { data?: { error?: string } } })
         ?.response?.data?.error
-      toast({ title: 'Not saved', description: message ?? 'The server did not accept the change.',
+      toast({ title: 'Not saved', description: message ?? 'The server refused it.',
               variant: 'destructive' })
     } finally {
       setBusy(null)
@@ -163,7 +163,7 @@ export function NotificationSettings() {
     } catch {
       setTestResult((r) => ({
         ...r,
-        [transport]: { success: false, message: 'The DAQ server could not be reached.' },
+        [transport]: { success: false, message: 'DAQ server not reachable.' },
       }))
     } finally {
       setBusy(null)
@@ -195,9 +195,9 @@ export function NotificationSettings() {
         const on = Object.keys(delivery.labels).filter((name) => delivery.ready[name])
         return (
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm" data-testid="destinations-summary">
-            <span className="font-medium">Sending to:</span>
+            <span className="font-medium">Sending to</span>
             {on.length === 0
-              ? <StatusBadge state="warning" label="No destination is on; alerts reach nobody" />
+              ? <StatusBadge state="warning" label="No destination on" />
               : on.map((name) => {
                   const failing = transportState(delivery.health[name], true) === 'failing'
                   return <StatusBadge key={name} state={failing ? 'error' : 'ready'}
@@ -208,7 +208,7 @@ export function NotificationSettings() {
         )
       })()}
       {role !== undefined && !canEdit && (
-        <p className="text-sm text-muted-foreground">Alarms are acknowledged and muted on the Alerts page.</p>
+        <p className="text-sm text-muted-foreground">Acknowledge and mute alarms on the Alerts page.</p>
       )}
       {/* ── Where messages go ─────────────────────────────────────────────── */}
       <DestinationCard title="Telegram" configured={!!telegram?.configured} enabled={!!telegram?.enabled} canEdit={canEdit}>
@@ -221,7 +221,7 @@ export function NotificationSettings() {
                 () => setTelegramTransport({ enabled: checked }))}
             />
             {/* Tapping the words toggles the switch too. */}
-            <Label htmlFor="telegram-enabled" className="min-w-0 flex-1">Send messages to Telegram</Label>
+            <Label htmlFor="telegram-enabled" className="min-w-0 flex-1">Send to Telegram</Label>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
@@ -235,7 +235,7 @@ export function NotificationSettings() {
               <Input id="tg-chat" value={chatId} onChange={(e) => setChatId(e.target.value)}
                      placeholder="-1001234567890" aria-describedby="tg-chat-hint" />
               <p id="tg-chat-hint" className="text-xs text-muted-foreground">
-                Of the group the bot (made with @BotFather) was added to.
+                Of the group the bot is in.
               </p>
             </div>
           </div>
@@ -267,7 +267,7 @@ export function NotificationSettings() {
                 () => setZulipTransport({ enabled: checked }))}
             />
             {/* Tapping the words toggles the switch too. */}
-            <Label htmlFor="zulip-enabled" className="min-w-0 flex-1">Send messages to Zulip</Label>
+            <Label htmlFor="zulip-enabled" className="min-w-0 flex-1">Send to Zulip</Label>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
@@ -347,7 +347,7 @@ export function NotificationSettings() {
             <Switch id="notify-recovery" checked={status?.notify_recovery ?? true} disabled={locked}
                     onCheckedChange={(checked) => act('recovery',
                       () => setNotificationSettings({ notify_recovery: checked }))} />
-            <Label htmlFor="notify-recovery">Also send a message when a condition clears</Label>
+            <Label htmlFor="notify-recovery">Also send when a condition clears</Label>
           </div>
 
           {status?.load_error && (
@@ -360,8 +360,7 @@ export function NotificationSettings() {
             <div className="rounded-md border border-warning/60 bg-warning/5 p-3 text-sm">
               <p className="font-medium">
                 {status!.rejected_rules!.length} saved alert
-                {status!.rejected_rules!.length === 1 ? '' : 's'} could not be read, and
-                {status!.rejected_rules!.length === 1 ? ' is' : ' are'} not being watched:
+                {status!.rejected_rules!.length === 1 ? '' : 's'} unreadable, not watched
               </p>
               <ul className="mt-1 list-inside list-disc text-xs text-muted-foreground">
                 {status!.rejected_rules!.map((rejected, i) => (
@@ -369,22 +368,20 @@ export function NotificationSettings() {
                 ))}
               </ul>
               <p className="mt-1 text-xs text-muted-foreground">
-                They are still in conf/alerts.json — fix them there, or add them again here.
+                Fix them in conf/alerts.json, or add them again here.
               </p>
             </div>
           )}
 
           {!status?.watching && (
             <p className="rounded-md border border-destructive/50 bg-destructive/5 p-3 text-sm">
-              Nothing is being watched, so no alert can be raised — whatever the rules
-              below say. This normally means the server was started without its
-              watcher; press <span className="font-medium">Start watching</span> above.
+              No alert can be raised. Press <span className="font-medium">Start watching</span>.
             </p>
           )}
 
           {rules.length === 0 && (
             <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-              No alerts yet. Nothing will be sent, whatever happens during a run.
+              No alerts yet. Nothing will be sent.
             </p>
           )}
 
@@ -412,7 +409,7 @@ export function NotificationSettings() {
                 </Button>
                 <Select value={newRuleType}
                         onValueChange={(value) => setNewRuleType(value as AlertRule['type'])}>
-                  <SelectTrigger className="w-full sm:w-56" aria-label="Type of the built-in alert"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="w-full sm:w-56" aria-label="Built-in alert type"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {types.filter((type) => type.type !== 'measurement').map((type) => (
                       <SelectItem key={type.type} value={type.type}>{type.name}</SelectItem>
@@ -426,7 +423,7 @@ export function NotificationSettings() {
                             ? { metric: 'ancillary.rates.bo_0.writeRate' } : {},
                         }), 'Alert added')}>
                   <Plus className="mr-1.5 h-4 w-4" />
-                  Add a built-in alert
+                  Add built-in alert
                 </Button>
             </div>
           )}
@@ -542,13 +539,13 @@ function RuleCard({ rule, alerting, notReady, unmeasured, unmeasuredFor, busy, o
                   onCheckedChange={(checked) => onChange({ enabled: checked })} />
           <div>
             <p className="font-medium">{rule.name}</p>
-            <p className="text-xs text-muted-foreground">{built ? 'made with the rule builder' : rule.type}</p>
+            <p className="text-xs text-muted-foreground">{built ? 'custom rule' : rule.type}</p>
           </div>
           <SeverityBadge severity={severity} quiet={!rule.enabled} />
           {alerting && <Badge variant="destructive">Alerting now</Badge>}
           {rule.enabled && unmeasured && !alerting && (
             <Badge className="whitespace-nowrap bg-warning/10 text-warning"
-                   title="This alert is watching, but it has had nothing to read — an unreachable Graphite server, a monitor that stopped, or a counter this CaenDAQ build does not report. That is not the same as everything being fine.">
+                   title="No data to read. Check the Graphite server and the monitor.">
               nothing to measure{unmeasuredFor ? ` for ${unmeasuredFor} s` : ''}
             </Badge>
           )}
@@ -556,7 +553,7 @@ function RuleCard({ rule, alerting, notReady, unmeasured, unmeasuredFor, busy, o
             <Badge className="whitespace-nowrap bg-warning/10 text-warning"
                    title={rule.transports.length
                      ? `${notReady.join(' and ')} ${notReady.length === 1 ? 'is' : 'are'} off or not configured`
-                     : 'This alert has no destination'}>
+                     : 'No destination'}>
               reaches nobody
             </Badge>
           )}
@@ -564,22 +561,21 @@ function RuleCard({ rule, alerting, notReady, unmeasured, unmeasuredFor, busy, o
         <div className="flex shrink-0 items-center">
         {built && (
           <Button variant="ghost" size="icon" disabled={busy} onClick={onEdit}
-                  aria-label={`Change the rule "${rule.name}"`} title="Change this rule">
+                  aria-label={`Edit rule "${rule.name}"`} title="Edit">
             <Pencil className="h-4 w-4" />
           </Button>
         )}
         <ConfirmAction
           trigger={
             <Button variant="ghost" size="icon" className="shrink-0 text-destructive" disabled={busy}
-                    aria-label={`Delete the alert "${rule.name}"`} title="Delete this alert">
+                    aria-label={`Delete alert "${rule.name}"`} title="Delete">
               <Trash2 className="h-4 w-4" />
             </Button>
           }
-          title={`Delete the alert "${rule.name}"?`}
+          title={`Delete alert "${rule.name}"?`}
           description={
             <p>
-              Nobody is notified for this condition ({rule.type}) any more, and its
-              settings are lost. To pause it instead, switch it off.
+              Its settings are lost. Switch it off to pause it instead.
             </p>
           }
           confirmLabel="Delete alert"
@@ -667,14 +663,14 @@ function RuleCard({ rule, alerting, notReady, unmeasured, unmeasuredFor, busy, o
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Say it again</Label>
+            <Label className="text-xs">Repeat</Label>
             <Select value={String(repeat)} disabled={busy}
                     onValueChange={(value) => onChange({ repeat_seconds: Number(value) })}>
-              <SelectTrigger aria-label="Say it again"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Repeat"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {Array.from(new Set([...REPEATS, repeat])).sort((a, b) => a - b).map((seconds) => (
                   <SelectItem key={seconds} value={String(seconds)}>
-                    {seconds === 0 ? 'Never: it is said once' : `Every ${durationWords(seconds)} until acknowledged`}
+                    {seconds === 0 ? 'Never' : `Every ${durationWords(seconds)} until acknowledged`}
                   </SelectItem>
                 ))}
               </SelectContent>

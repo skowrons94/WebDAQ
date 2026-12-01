@@ -59,7 +59,7 @@ describe('what is said about it', () => {
     const said = trustText({ trust: 'checksum' }, 'skowrons94/WebDAQ')
     expect(said).toContain('SHA256SUMS')
     expect(said).toContain('github.com/skowrons94/WebDAQ')
-    expect(said).toContain('does not prove who published')
+    expect(said).toContain('not who published')
     expect(trustText({ trust: 'signed' }, 'x/y')).toContain('must be signed')
   })
   it('says what will happen, including the restart and the way back', () => {
@@ -115,7 +115,7 @@ describe('a planned time', () => {
     expect(planProblem('2026-12-02T03:00', now)).toBeNull()
     expect(planProblem('2026-12-01T16:00', now)).toBe('That time has passed.')
     expect(planProblem('', now)).toBe('Choose a day and a time.')
-    expect(planProblem('2026-02-31T03:00', now)).toBe('That is not a day of the calendar.')
+    expect(planProblem('2026-02-31T03:00', now)).toBe('No such date.')
     expect(planText('2026-12-02T03:00')).toBe('2026-12-02 at 03:00')
   })
 })
@@ -124,7 +124,7 @@ describe('a release brought as a file', () => {
   it('must be the file for this kind of computer, under its own name', () => {
     expect(uploadProblem('webdaq-v6.1.0-linux-x86_64.tar.gz', 'linux-x86_64')).toBeNull()
     expect(uploadProblem('webdaq-v6.1.0-rc1-windows-x64.zip', 'windows-x64')).toBeNull()
-    expect(uploadProblem('webdaq-v6.1.0-windows-x64.zip', 'linux-x86_64')).toContain('another kind of computer')
+    expect(uploadProblem('webdaq-v6.1.0-windows-x64.zip', 'linux-x86_64')).toContain('This computer needs')
     expect(uploadProblem('webdaq-pages-v6.1.0.zip', 'linux-x86_64')).toContain('webdaq-<version>-linux-x86_64.tar.gz')
     expect(uploadProblem('download (1).zip', 'windows-x64')).toContain('webdaq-<version>-windows-x64.zip')
   })

@@ -65,16 +65,16 @@ export function UpdateCheckSettings({ enabled, repository, busy, onEnabled, chil
           <Checkbox id="update-check" className="mt-0.5" disabled={busy} checked={enabled}
             onCheckedChange={(checked) => onEnabled(checked === true)} />
           <Label htmlFor="update-check" className="font-normal"
-            title={`Once a day the server asks api.github.com for the latest release of ${repository}`}>
+            title={`Asks api.github.com once a day for the latest release of ${repository}`}>
             Check for new versions
           </Label>
         </div>
         <div className="rounded-md border bg-muted/30 p-3 text-sm" aria-live="polite">
           {failed && !status ? (
-            <p className="text-muted-foreground">The server did not say which version it runs.</p>
+            <p className="text-muted-foreground">Running version unknown.</p>
           ) : !status || !summary ? (
             <p className="flex items-center gap-2 text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" /> Asking the server…
+              <Loader2 className="h-4 w-4 animate-spin" /> Checking…
             </p>
           ) : (
             <>
@@ -88,7 +88,7 @@ export function UpdateCheckSettings({ enabled, repository, busy, onEnabled, chil
                   </a>
                 )}
               </p>
-              {checkedAt && <p className="text-xs text-muted-foreground">Last asked {checkedAt}.</p>}
+              {checkedAt && <p className="text-xs text-muted-foreground">Checked {checkedAt}.</p>}
             </>
           )}
         </div>

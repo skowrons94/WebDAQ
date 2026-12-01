@@ -57,7 +57,7 @@ export function ExperimentsSettings() {
       setBase(data.base)
       setFailed(null)
     } catch (error) {
-      setFailed(said(error, 'The experiments could not be loaded.'))
+      setFailed(said(error, 'Could not load the experiments.'))
     }
     try {
       setRunGoing(Boolean(await getRunStatus()))
@@ -76,7 +76,7 @@ export function ExperimentsSettings() {
       toast({ title: done })
       return true
     } catch (error) {
-      toast({ title: notDone, description: said(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: notDone, description: said(error, 'The server refused it.'), variant: 'destructive' })
       return false
     } finally {
       setBusy(null)
@@ -89,7 +89,7 @@ export function ExperimentsSettings() {
     if (!list || newNameProblem(name, list.experiments)) return
     setCreating(true)
     const made = await change('new', () => createExperiment(name.trim()),
-      `Experiment ${name.trim()} made`, 'The experiment was not made')
+      `Experiment ${name.trim()} made`, 'Experiment not made')
     if (made) setName('')
     setCreating(false)
   }
@@ -99,7 +99,7 @@ export function ExperimentsSettings() {
       setBusy(experiment.id)
       await openExperiment(experiment.id)
     } catch (error) {
-      toast({ title: 'The experiment was not opened', description: said(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: 'Experiment not opened', description: said(error, 'The server refused it.'), variant: 'destructive' })
       setBusy(null)
       await load()
       return
@@ -124,7 +124,7 @@ export function ExperimentsSettings() {
   if (!list) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" /> Loading the experiments…
+        <Loader2 className="h-4 w-4 animate-spin" /> Loading…
       </p>
     )
   }
@@ -138,13 +138,12 @@ export function ExperimentsSettings() {
       <Card>
         <CardContent className="space-y-4 pt-6">
           <p className="text-sm text-muted-foreground">
-            Each is a folder with its own runs, settings and data. The DAQ server works in one at a
-            time: opening another restarts it there.
+            Opening another experiment restarts the DAQ server.
           </p>
 
           {!list.switching.possible && (
             <p className="rounded-md border bg-muted/30 p-3 text-sm">
-              <span className="font-medium">Another experiment cannot be opened from here. </span>
+              <span className="font-medium">Cannot open another experiment here. </span>
               {list.switching.message}
             </p>
           )}
@@ -188,8 +187,8 @@ export function ExperimentsSettings() {
                           }
                           variant="default"
                           title={`Open ${label}?`}
-                          description={`The DAQ server stops and starts again in ${experiment.directory}. This takes about half a minute, and for that time the pages of everyone who is connected stop updating. Nobody is logged out. ${experimentLabel(list.current)} is left as it is and can be opened again from here.`}
-                          confirmLabel="Restart the server in this experiment"
+                          description={`The DAQ server restarts in ${experiment.directory}. Pages stop updating for everyone for about half a minute.`}
+                          confirmLabel="Restart and open"
                           onConfirm={() => open(experiment)}
                         />
                       )}
@@ -210,7 +209,7 @@ export function ExperimentsSettings() {
                           }
                           variant="default"
                           title={`Archive ${label}?`}
-                          description="It is hidden from this list and cannot be opened until it is taken out of the archive. Nothing is deleted: its folder, runs and data stay exactly as they are."
+                          description="It cannot be opened until unarchived. Nothing is deleted."
                           confirmLabel="Archive"
                           onConfirm={() => { change(experiment.id, () => setExperimentArchived(experiment.id, true),
                             `${label} archived`, 'Not archived') }}
@@ -236,7 +235,7 @@ export function ExperimentsSettings() {
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            An experiment is never deleted from here. To remove one for good, delete its folder on the DAQ computer.
+            To delete an experiment, delete its folder on the DAQ computer.
           </p>
         </CardContent>
       </Card>
@@ -259,24 +258,24 @@ export function ExperimentsSettings() {
               </div>
               <Button type="submit" disabled={creating || busy !== null || !name.trim() || !!nameProblem}>
                 {creating ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plus className="mr-1.5 h-4 w-4" />}
-                Make the experiment
+                Make experiment
               </Button>
             </div>
             <p id="experiment-name-hint" className={`text-xs ${nameProblem ? 'text-destructive' : 'text-muted-foreground'}`}>
-              {nameProblem ?? 'The folder is called after it, with dashes for spaces. A folder that already exists is never used.'}
+              {nameProblem ?? 'Also the folder name, with dashes for spaces.'}
             </p>
           </form>
 
           <form className="space-y-1.5 border-t pt-4"
             onSubmit={(e) => { e.preventDefault(); change('base', () => setExperimentsBase(base.trim()), 'Folder for new experiments changed', 'Not changed') }}>
-            <Label htmlFor="experiments-base">Folder new experiments are made in</Label>
+            <Label htmlFor="experiments-base">Folder for new experiments</Label>
             <div className="flex flex-wrap gap-3">
               <Input id="experiments-base" className="min-w-0 flex-1 basis-60 font-mono text-xs" value={base}
                 onChange={(e) => setBase(e.target.value)} />
               <Button type="submit" variant="outline" disabled={busy !== null || !base.trim() || base.trim() === list.base}>Save</Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              A folder on the DAQ computer, with its whole path. It is made if it is not there.
+              Full path on the DAQ computer.
               {list.base_is_default && ' Not set yet: the folder next to the open experiment is used.'}
             </p>
           </form>
@@ -284,7 +283,7 @@ export function ExperimentsSettings() {
           <form className="space-y-1.5 border-t pt-4"
             onSubmit={async (e) => {
               e.preventDefault()
-              if (await change('existing', () => addExistingExperiment(existing.trim()), 'Folder put on the list', 'Not added')) setExisting('')
+              if (await change('existing', () => addExistingExperiment(existing.trim()), 'Folder added', 'Not added')) setExisting('')
             }}>
             <Label htmlFor="experiments-existing">Add an existing folder</Label>
             <div className="flex flex-wrap gap-3">
@@ -292,11 +291,11 @@ export function ExperimentsSettings() {
                 placeholder="/data/experiments/2025-neon" onChange={(e) => setExisting(e.target.value)} />
               <Button type="submit" variant="outline" disabled={busy !== null || !existing.trim()}>
                 <FolderPlus className="mr-1.5 h-4 w-4" />
-                Add to the list
+                Add
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              For an experiment that was taken before, or restored from a backup. The folder is not changed.
+              An earlier or restored experiment. The folder is not changed.
             </p>
           </form>
         </CardContent>
@@ -306,11 +305,11 @@ export function ExperimentsSettings() {
       <Dialog open={!!opening} onOpenChange={(isOpen) => { if (!isOpen && late) setOpening(null) }}>
         <DialogContent onInteractOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => { if (!late) e.preventDefault() }}>
           <DialogHeader>
-            <DialogTitle>{late ? 'The DAQ server has not come back' : `Opening ${opening ? experimentLabel(opening) : ''}…`}</DialogTitle>
+            <DialogTitle>{late ? 'The DAQ server is not back' : `Opening ${opening ? experimentLabel(opening) : ''}…`}</DialogTitle>
             <DialogDescription>
               {late
-                ? 'It was told to restart in the other experiment two minutes ago and does not answer yet. Look at the DAQ computer: its log is server.log in the folder of the experiment. This page will work again when the server is running.'
-                : 'The DAQ server is stopping and starting again in the other experiment. This page reloads by itself when it is back; you stay logged in.'}
+                ? 'No answer for two minutes. See server.log in the experiment folder on the DAQ computer.'
+                : 'The DAQ server is restarting. This page reloads when it is back.'}
             </DialogDescription>
           </DialogHeader>
           {late ? (

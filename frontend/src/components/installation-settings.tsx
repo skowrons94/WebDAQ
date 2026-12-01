@@ -41,7 +41,7 @@ const TEMPLATE_FILE_MEANS: Record<string, string> = {
 
 // How each date format writes one moment, shown next to its name.
 const DATE_FORMAT_NAMES: Record<DateFormat, string> = {
-  browser: "Each person's own (the browser's)",
+  browser: "Each browser's own",
   iso: 'Year-month-day, 24 hours',
   dmy: 'Day/month/year, 24 hours',
   mdy: 'Month/day/year, AM and PM',
@@ -82,7 +82,7 @@ export function InstallationSettings() {
   useEffect(() => {
     getSiteSettings()
       .then(show)
-      .catch((error) => setFailed(said(error, 'The installation settings could not be loaded.')))
+      .catch((error) => setFailed(said(error, 'Could not load the installation settings.')))
   }, [])
 
   /** One change, saved at once; every page then follows it. */
@@ -93,7 +93,7 @@ export function InstallationSettings() {
       await reloadSite(true)
       toast({ title: done })
     } catch (error) {
-      toast({ title: 'Not saved', description: said(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: 'Not saved', description: said(error, 'The server refused it.'), variant: 'destructive' })
     } finally {
       setBusy(false)
     }
@@ -106,7 +106,7 @@ export function InstallationSettings() {
       await reloadSite(true)
       toast({ title: done })
     } catch (error) {
-      toast({ title: 'The logo was not changed', description: said(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: 'Logo not changed', description: said(error, 'The server refused it.'), variant: 'destructive' })
     } finally {
       setBusy(false)
       if (logoInput.current) logoInput.current.value = ''
@@ -117,8 +117,8 @@ export function InstallationSettings() {
     if (!file || !settings) return
     if (file.size > settings.logo_max_bytes) {
       toast({
-        title: 'The logo was not changed',
-        description: `The file is ${Math.round(file.size / 1024)} kB; a logo is at most ${Math.round(settings.logo_max_bytes / 1024)} kB.`,
+        title: 'Logo not changed',
+        description: `${Math.round(file.size / 1024)} kB is over the ${Math.round(settings.logo_max_bytes / 1024)} kB limit.`,
         variant: 'destructive',
       })
       if (logoInput.current) logoInput.current.value = ''
@@ -134,7 +134,7 @@ export function InstallationSettings() {
       setSettings((s) => (s ? { ...s, template: result.template } : s))
       toast({ title: done })
     } catch (error) {
-      toast({ title: 'The template was not changed', description: said(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: 'Template not changed', description: said(error, 'The server refused it.'), variant: 'destructive' })
     } finally {
       setBusy(false)
     }
@@ -147,7 +147,7 @@ export function InstallationSettings() {
       await setSetupGuide({ status: 'pending', restart: true })
       router.push('/setup')
     } catch (error) {
-      toast({ title: 'The guide could not be opened', description: said(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: 'Could not open the guide', description: said(error, 'The server refused it.'), variant: 'destructive' })
       setBusy(false)
     }
   }
@@ -158,7 +158,7 @@ export function InstallationSettings() {
   if (!settings) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" /> Loading the installation settings…
+        <Loader2 className="h-4 w-4 animate-spin" /> Loading…
       </p>
     )
   }
@@ -177,13 +177,12 @@ export function InstallationSettings() {
               change({ name: name.trim(), organisation, accent }, 'Identity saved')
             }}>
             <div className="space-y-1.5">
-              <Label htmlFor="site-name">Name of this program</Label>
+              <Label htmlFor="site-name">Program name</Label>
               <Input id="site-name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="site-organisation">Laboratory or institute (optional)</Label>
               <Input id="site-organisation" value={organisation} maxLength={100}
-                placeholder="Publisher of a deposited run"
                 onChange={(e) => setOrganisation(e.target.value)} />
             </div>
             <div className="space-y-1.5">
@@ -191,14 +190,14 @@ export function InstallationSettings() {
               <div className="flex flex-wrap items-center gap-2">
                 <input id="site-accent" type="color" className="h-9 w-12 cursor-pointer rounded border bg-background p-1"
                   value={isAccent(accent) ? accent : '#be185d'} onChange={(e) => setAccent(e.target.value)} />
-                <Input aria-label="Accent colour as #rrggbb" className="w-28 font-mono" value={accent} maxLength={7}
+                <Input aria-label="Accent colour" className="w-28 font-mono" value={accent} maxLength={7}
                   placeholder="built-in" onChange={(e) => setAccent(e.target.value.trim())} />
                 {accent && (
                   <Button type="button" variant="ghost" size="sm" onClick={() => setAccent('')}>Built-in</Button>
                 )}
               </div>
               {accent !== '' && !isAccent(accent) && (
-                <p role="alert" className="text-xs text-destructive">Write the colour as #rrggbb, for example #1d4ed8.</p>
+                <p role="alert" className="text-xs text-destructive">Use #rrggbb.</p>
               )}
             </div>
             <div className="sm:col-span-2">
@@ -221,7 +220,7 @@ export function InstallationSettings() {
                 onChange={(e) => chooseLogo(e.target.files?.[0])} />
               <Button type="button" variant="outline" disabled={busy} onClick={() => logoInput.current?.click()}>
                 <Upload className="mr-1.5 h-4 w-4" />
-                {settings.logo ? 'Replace the logo' : 'Choose a logo'}
+                {settings.logo ? 'Replace logo' : 'Choose logo'}
               </Button>
               {settings.logo && (
                 <Button type="button" variant="ghost" disabled={busy}
@@ -232,8 +231,7 @@ export function InstallationSettings() {
               )}
             </div>
             <p className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground">
-              PNG, JPEG, GIF, WebP or plain SVG, at most {Math.round(settings.logo_max_bytes / 1024)} kB.
-              Visible on the login page.
+              PNG, JPEG, GIF, WebP or SVG, at most {Math.round(settings.logo_max_bytes / 1024)} kB.
             </p>
           </div>
         </CardContent>
@@ -244,7 +242,7 @@ export function InstallationSettings() {
           <div>
             <h3 className="text-sm font-semibold">Modules</h3>
             <p className="text-sm text-muted-foreground">
-              A module switched off is hidden everywhere; nothing it stored is removed.
+              Switching a module off hides it. Its data stay.
             </p>
           </div>
           <ul className="space-y-3">
@@ -253,7 +251,7 @@ export function InstallationSettings() {
                 <Checkbox id={`module-${module.key}`} className="mt-0.5" disabled={busy}
                   checked={settings.modules[module.key] !== false}
                   onCheckedChange={(checked) => change({ modules: { [module.key]: checked === true } },
-                    `${module.label} ${checked === true ? 'switched on' : 'switched off'}`)} />
+                    `${module.label} ${checked === true ? 'on' : 'off'}`)} />
                 <Label htmlFor={`module-${module.key}`} className="grid gap-0.5 font-normal">
                   <span className="font-medium">{module.label}</span>
                   <span className="text-xs text-muted-foreground">{module.description}</span>
@@ -270,7 +268,7 @@ export function InstallationSettings() {
           <div>
             <h3 className="text-sm font-semibold">Defaults</h3>
             <p className="text-sm text-muted-foreground">
-              For dates and times on the pages; stored and exported times keep their UTC offset.
+              Display only. Stored times keep their UTC offset.
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -284,9 +282,9 @@ export function InstallationSettings() {
                 }}>
                 <SelectTrigger id="site-time-zone"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="browser">Each person&apos;s own (the browser&apos;s)</SelectItem>
-                  <SelectItem value="UTC">UTC for everybody</SelectItem>
-                  <SelectItem value="zone">One time zone for everybody…</SelectItem>
+                  <SelectItem value="browser">Each browser&apos;s own</SelectItem>
+                  <SelectItem value="UTC">UTC</SelectItem>
+                  <SelectItem value="zone">Fixed time zone…</SelectItem>
                 </SelectContent>
               </Select>
               {zoneChoice === 'zone' && (
@@ -302,7 +300,7 @@ export function InstallationSettings() {
               )}
               {zoneChoice === 'zone' && zone.trim() !== '' && !knownTimeZone(zone.trim()) && (
                 <p role="alert" className="text-xs text-destructive">
-                  Not a time zone this browser knows. Write it as Region/City, for example Europe/Rome.
+                  Unknown time zone. Use Region/City.
                 </p>
               )}
             </div>
@@ -332,8 +330,8 @@ export function InstallationSettings() {
               <h4 className="text-sm font-medium">Template for new experiments</h4>
               <p className="text-sm text-muted-foreground">
                 {settings.template.length === 0
-                  ? 'None saved: a new experiment starts unconfigured.'
-                  : `A new experiment starts with this laboratory's ${settings.template.map((file) => TEMPLATE_FILE_MEANS[file] ?? file).join(', ')}.`}
+                  ? 'None. New experiments start unconfigured.'
+                  : `Holds the ${settings.template.map((file) => TEMPLATE_FILE_MEANS[file] ?? file).join(', ')}.`}
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
@@ -341,13 +339,13 @@ export function InstallationSettings() {
                 trigger={
                   <Button variant="outline" disabled={busy}>
                     <Save className="mr-1.5 h-4 w-4" />
-                    Save this experiment as the template
+                    Save this experiment as template
                   </Button>
                 }
                 variant="default"
                 title="Make this experiment the template?"
-                description="The settings of the experiment the DAQ server is running now replace the saved template, for every experiment made from now on. The boards, the run number, the calibrations, the dashboard layout and the accumulated charge are not part of it."
-                confirmLabel="Save as the template"
+                description="Replaces the saved template for every new experiment. Boards, run number, calibrations, dashboard layout and charge are not included."
+                confirmLabel="Save as template"
                 onConfirm={() => template(saveExperimentTemplate, 'Template saved')}
               />
               {settings.template.length > 0 && (
@@ -355,12 +353,12 @@ export function InstallationSettings() {
                   trigger={
                     <Button variant="ghost" disabled={busy}>
                       <Trash2 className="mr-1.5 h-4 w-4" />
-                      Remove the template
+                      Remove template
                     </Button>
                   }
                   title="Remove the template?"
-                  description="New experiments will start unconfigured again. Experiments that already exist keep their settings."
-                  confirmLabel="Remove the template"
+                  description="New experiments start unconfigured. Existing ones keep their settings."
+                  confirmLabel="Remove"
                   onConfirm={() => template(clearExperimentTemplate, 'Template removed')}
                 />
               )}
@@ -370,7 +368,7 @@ export function InstallationSettings() {
       </Card>
 
       <UpdateCheckSettings enabled={settings.update_check} repository={settings.update_repository} busy={busy}
-        onEnabled={(on) => change({ update_check: on }, on ? 'Update check switched on' : 'Update check switched off')}>
+        onEnabled={(on) => change({ update_check: on }, on ? 'Update check on' : 'Update check off')}>
         <Button variant="outline" className="w-fit" disabled={busy} onClick={runGuideAgain}>
           <ListChecks className="mr-1.5 h-4 w-4" />
           Review setup guide

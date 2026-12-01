@@ -8,23 +8,23 @@ import type { UpdateStatus } from '@/lib/api'
  */
 export function updateSummary(status: UpdateStatus): { text: string; tone: 'plain' | 'newer' | 'muted' } {
   if (!status.enabled) {
-    return { text: 'Switched off: this installation asks nobody about new versions.', tone: 'muted' }
+    return { text: 'Switched off.', tone: 'muted' }
   }
   if (status.ok === null) {
-    return { text: 'Not checked yet since the server started.', tone: 'muted' }
+    return { text: 'Not checked yet.', tone: 'muted' }
   }
   if (!status.ok || !status.latest) {
     return { text: status.message || 'Could not check.', tone: 'muted' }
   }
   if (status.comparison === 'newer') {
-    return { text: `A newer version is released: ${status.latest}.`, tone: 'newer' }
+    return { text: `Version ${status.latest} is available.`, tone: 'newer' }
   }
   if (status.comparison === 'current') {
-    return { text: `Up to date: the latest release is ${status.latest}.`, tone: 'plain' }
+    return { text: `Up to date with ${status.latest}.`, tone: 'plain' }
   }
   // The running version is not one that can be ordered (not a git checkout,
   // or one without tags): say what exists and leave the verdict to the reader.
-  return { text: `The latest release is ${status.latest}; the running version cannot be compared with it.`, tone: 'plain' }
+  return { text: `Latest release ${status.latest}. Cannot compare it with the running version.`, tone: 'plain' }
 }
 
 /** "2026-11-30 14:05 UTC" from the server's timestamp; '' when there is none. */

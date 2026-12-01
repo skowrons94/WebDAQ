@@ -33,8 +33,7 @@ export function offer(status: UpdateStatus): Offer {
   if (staged) return { kind: 'install', version: staged, download: false }
   return {
     kind: 'blocked',
-    text: `The release ${target!.version} has no file for this kind of computer (${install.platform}). ` +
-      'It can be installed from a file below once one is published.',
+    text: `Release ${target!.version} has no file for ${install.platform}.`,
   }
 }
 
@@ -62,24 +61,21 @@ export function newest(versions: string[]): string | null {
 /** What is checked before a version is installed — said as it is. */
 export function trustText(install: Pick<UpdateInstall, 'trust'>, repository: string): string {
   if (install.trust === 'signed') {
-    return 'The download is compared with the checksum its release lists, and that list must be signed with the ' +
-      'key this installation carries. A release that is not is refused.'
+    return 'The download is checked against its release checksums, which must be signed with this ' +
+      'installation\'s key. Unsigned releases are refused.'
   }
-  return 'The download is compared with the checksum its release lists (SHA256SUMS), fetched over HTTPS from ' +
-    `github.com/${repository}. That shows the file arrived whole and is the one the release page lists; it does ` +
-    'not prove who published the release. The project does not sign its releases yet.'
+  return `The download is checked against SHA256SUMS from github.com/${repository} over HTTPS. ` +
+    'That proves the file is complete, not who published it. Releases are not signed yet.'
 }
 
 /** What pressing Install does, in order. */
 export function whatWillHappen(version: string, download: boolean, minutes: number, previous: string | null): string[] {
   return [
     download ? `Version ${version} is downloaded and checked.` : `Version ${version} is already on this computer, checked.`,
-    'Backups are made: the records of this experiment, the accounts, the settings of the installation.',
-    'The DAQ server restarts with the new version. The pages are away for about a minute; nobody is logged out.',
-    `If the new version does not come up within ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}, the version ` +
-      'that runs now is started again by itself.',
-    'The version that runs now stays on this computer: "Go back" returns to it.' +
-      (previous ? ` (${previous}, kept until now, is removed once the new one is up.)` : ''),
+    'Backups are made of this experiment, the accounts and the installation settings.',
+    'The DAQ server restarts. Pages are down for about a minute.',
+    `If it does not come up within ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}, the current version starts again.`,
+    'The current version stays for "Go back".' + (previous ? ` ${previous} is removed.` : ''),
   ]
 }
 
@@ -87,9 +83,9 @@ const STEPS: Record<NonNullable<UpdateJob['step']>, string> = {
   starting: 'Starting…',
   downloading: 'Downloading',
   checking: 'Checking the download…',
-  unpacking: 'Unpacking next to the version in use…',
+  unpacking: 'Unpacking…',
   backing_up: 'Making backups…',
-  restarting: 'Restarting the DAQ server with the new version…',
+  restarting: 'Restarting the DAQ server…',
 }
 
 export function sizeText(bytes: number | null | undefined): string {
@@ -127,7 +123,7 @@ export function lastChangeText(last: VersionChange | null | undefined): { text: 
   if (last.result === 'rolled_back') {
     return {
       text: `Version ${last.to} did not come up${reason}. The DAQ server went back to ${last.from ?? 'the version before'} ` +
-        'by itself; nothing was lost. The server log of that minute says why it did not start.',
+        'by itself. See the server log.',
       tone: 'warning',
     }
   }
@@ -135,7 +131,7 @@ export function lastChangeText(last: VersionChange | null | undefined): { text: 
     return { text: `The switch to ${last.to} was not made${reason}.`, tone: 'warning' }
   }
   return {
-    text: `Version ${last.to} did not come up, and going back was not possible${reason}. ` +
+    text: `Version ${last.to} did not come up and going back failed${reason}. ` +
       'Run the installer of the version you want on the DAQ computer.',
     tone: 'warning',
   }
@@ -155,7 +151,7 @@ export function planProblem(at: string, now: Date): string | null {
   if (!found) return 'Choose a day and a time.'
   const [year, month, day, hour, minute] = found.slice(1).map(Number)
   const when = new Date(year, month - 1, day, hour, minute)
-  if (Number.isNaN(when.getTime()) || when.getMonth() !== month - 1) return 'That is not a day of the calendar.'
+  if (Number.isNaN(when.getTime()) || when.getMonth() !== month - 1) return 'No such date.'
   if (when.getTime() <= now.getTime()) return 'That time has passed.'
   return null
 }
@@ -169,9 +165,9 @@ export function planText(at: string): string {
 export function uploadProblem(fileName: string, platform: string): string | null {
   const found = /^webdaq-(.+)-((?:windows|linux|macos)-[a-z0-9_]+)\.(zip|tar\.gz)$/.exec(fileName)
   if (!found) {
-    return 'This is not a release file of WebDAQ. It is called webdaq-<version>-' + platform +
-      (platform.startsWith('windows') ? '.zip' : '.tar.gz') + ' and must keep that name.'
+    return 'Not a WebDAQ release file. Expected webdaq-<version>-' + platform +
+      (platform.startsWith('windows') ? '.zip' : '.tar.gz') + '.'
   }
-  if (found[2] !== platform) return `This file is for another kind of computer (${found[2]}); this one needs ${platform}.`
+  if (found[2] !== platform) return `This file is for ${found[2]}. This computer needs ${platform}.`
   return null
 }

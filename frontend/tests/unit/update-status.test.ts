@@ -10,15 +10,15 @@ const base: UpdateStatus = {
 
 describe('what the Settings page says about releases', () => {
   it('a newer release is said, and stands out', () => {
-    expect(updateSummary(base)).toEqual({ text: 'A newer version is released: v6.1.', tone: 'newer' })
+    expect(updateSummary(base)).toEqual({ text: 'Version v6.1 is available.', tone: 'newer' })
   })
   it('an installation that is current is told so', () => {
-    expect(updateSummary({ ...base, comparison: 'current' }).text).toBe('Up to date: the latest release is v6.1.')
+    expect(updateSummary({ ...base, comparison: 'current' }).text).toBe('Up to date with v6.1.')
   })
   it('a version that cannot be compared is never called up to date', () => {
     const said = updateSummary({ ...base, running: 'unknown', comparison: 'unknown' }).text
     expect(said).toContain('v6.1')
-    expect(said).toContain('cannot be compared')
+    expect(said).toContain('Cannot compare')
     expect(said).not.toContain('Up to date')
   })
   it('an offline laboratory reads "could not check", quietly', () => {

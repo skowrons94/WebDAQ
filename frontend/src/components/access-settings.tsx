@@ -26,9 +26,9 @@ import {
 const ROLE_LABEL: Record<Role, string> = { viewer: 'Viewer', operator: 'Operator', admin: 'Administrator' }
 // Each role by what it can do here, so the choice is made on capabilities.
 const ROLE_MEANS: Record<Role, string> = {
-  viewer: 'Can see runs, spectra, logbook and settings; changes nothing',
-  operator: 'Can also start and stop runs, write in the logbook and change settings',
-  admin: 'Can also choose the members of this experiment and their roles',
+  viewer: 'Sees runs, spectra, logbook and settings. Changes nothing',
+  operator: 'Also starts and stops runs, writes in the logbook, changes settings',
+  admin: 'Also chooses the members and their roles',
 }
 /** The choice in the "add" select that stands for a name typed by hand. */
 const TYPED = ' typed'
@@ -64,7 +64,7 @@ export function AccessSettings() {
       setAccess(await getExperimentAccess())
       setFailed(null)
     } catch (error) {
-      setFailed(said(error, 'The access list could not be loaded.'))
+      setFailed(said(error, 'Could not load the access list.'))
     }
   }, [])
 
@@ -86,7 +86,7 @@ export function AccessSettings() {
       queryClient.invalidateQueries({ queryKey: ['me'] })
       return true
     } catch (error) {
-      toast({ title: 'Access was not changed', description: said(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: 'Access not changed', description: said(error, 'The server refused it.'), variant: 'destructive' })
       await load()
       return false
     } finally {
@@ -100,7 +100,7 @@ export function AccessSettings() {
   if (access === null) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" /> Loading the access list…
+        <Loader2 className="h-4 w-4 animate-spin" /> Loading…
       </p>
     )
   }
@@ -128,9 +128,9 @@ export function AccessSettings() {
     <>
       {access.problem && (
         <p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">
-          The stored access list could not be used ({access.problem}). Until it is saved again, only
-          administrators of the installation can open this experiment.
-          {canEdit && ' Saving any change below writes a good list; the damaged file is kept beside it.'}
+          The access list is damaged ({access.problem}). Only installation administrators can open this
+          experiment until it is saved again.
+          {canEdit && ' Any change below saves a new list.'}
         </p>
       )}
 
@@ -141,17 +141,17 @@ export function AccessSettings() {
               <Label htmlFor="access-restricted" className="text-sm font-semibold">Only members can open this experiment</Label>
               <p className="text-sm text-muted-foreground">
                 {access.restricted
-                  ? 'On: only the members below get in, with the role given here.'
-                  : 'Off: every account can open it, with its own role. The list is kept for later.'}
+                  ? 'Only the members below get in, with the role given here.'
+                  : 'Every account can open it, with its own role.'}
               </p>
               {canEdit && !installationAdmin && (
                 <p className="text-xs text-muted-foreground">
-                  Switching it off would also end your own role here, so that is for an administrator of the installation.
+                  Only an installation administrator can switch this off.
                 </p>
               )}
               {!canEdit && !access.restricted && (
                 <p className="text-xs text-muted-foreground">
-                  Only an administrator of the installation can switch this on.
+                  Only an installation administrator can switch this on.
                 </p>
               )}
             </div>
@@ -170,8 +170,8 @@ export function AccessSettings() {
             onOpenChange={setConfirmRestrict}
             title="Keep this experiment to its members?"
             description={members.length === 0
-              ? 'Nobody is in the list yet: only administrators of the installation will be able to open this experiment until members are added. Everyone else who has it open loses access at once, a shift in progress included.'
-              : `Only the ${members.length} listed below, and administrators of the installation, will be able to open this experiment. Everyone else who has it open loses access at once, a shift in progress included.`}
+              ? 'The list is empty. Only installation administrators will get in. Everyone else loses access at once, a shift in progress included.'
+              : `Only the ${members.length} listed and installation administrators will get in. Everyone else loses access at once, a shift in progress included.`}
             confirmLabel="Only members"
             onConfirm={() => { change('Only members can open this experiment now', { restricted: true }) }}
           />
@@ -181,9 +181,9 @@ export function AccessSettings() {
       <Card>
         <CardContent className="space-y-4 pt-6">
           <div>
-            <h3 className="text-sm font-semibold">Members of {experimentName} and their roles</h3>
+            <h3 className="text-sm font-semibold">Members of {experimentName}</h3>
             <p className="text-xs text-muted-foreground">
-              A name can be listed before its account exists.
+              A name can be added before its account exists.
             </p>
           </div>
           {members.length === 0 ? (
@@ -205,17 +205,17 @@ export function AccessSettings() {
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {member.installation_admin
-                          ? 'Administrator of the installation: has full access whatever is chosen here'
+                          ? 'Installation administrator. Full access whatever the role here'
                           : ROLE_MEANS[member.role]}
                       </p>
                     </div>
                     <Select
                       value={member.role}
                       disabled={locked}
-                      onValueChange={(value) => change(`${member.username}: now ${ROLE_LABEL[value as Role].toLowerCase()} here`,
+                      onValueChange={(value) => change(`${member.username} is now ${ROLE_LABEL[value as Role].toLowerCase()}`,
                         { members: { ...membersBody(members), [member.username]: value as Role } })}
                     >
-                      <SelectTrigger className="h-9 w-40" aria-label={`Role of ${member.username} in this experiment`}>
+                      <SelectTrigger className="h-9 w-40" aria-label={`Role of ${member.username}`}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -234,8 +234,8 @@ export function AccessSettings() {
                         }
                         title={`Remove ${member.username} from this experiment?`}
                         description={access.restricted
-                          ? 'They can no longer open this experiment; a page they have open stops working at once. Their account, and the runs they started, stay.'
-                          : 'They are taken off the list. While the experiment is open to every account this changes nothing for them.'}
+                          ? 'They lose access at once. Their account and their runs stay.'
+                          : 'The experiment is open to every account, so this changes nothing for them now.'}
                         confirmLabel={`Remove ${member.username}`}
                         onConfirm={() => { change(`${member.username} removed from this experiment`,
                           { members: membersBody(members.filter((m) => m.username !== member.username)) }) }}
@@ -248,11 +248,11 @@ export function AccessSettings() {
           )}
           {access.restricted && experimentAdmins === 0 && (
             <p className="text-xs text-muted-foreground">
-              No member is an administrator of this experiment: only administrators of the installation can change this list.
+              No member is an administrator. Only installation administrators can change this list.
             </p>
           )}
           <p className="border-t pt-3 text-xs text-muted-foreground">
-            Administrators of the installation (full access to every experiment):{' '}
+            Installation administrators, full access everywhere:{' '}
             <span className="font-medium text-foreground">{access.installation_admins.join(', ') || 'nobody'}</span>.
           </p>
         </CardContent>
@@ -262,7 +262,7 @@ export function AccessSettings() {
         <Card>
           <CardContent className="pt-6">
             <form onSubmit={handleAdd} className="grid gap-4 sm:grid-cols-2">
-              <h3 className="text-sm font-semibold sm:col-span-2">Add a member to {experimentName}</h3>
+              <h3 className="text-sm font-semibold sm:col-span-2">Add a member</h3>
               <div className="space-y-2">
                 <Label htmlFor="access-new-name">{choosing ? 'Account' : 'Username'}</Label>
                 {choosing && (
@@ -272,23 +272,23 @@ export function AccessSettings() {
                       {candidates.map((a) => (
                         <SelectItem key={a.id} value={a.username}>{a.username}{a.active ? '' : ' (deactivated)'}</SelectItem>
                       ))}
-                      <SelectItem value={TYPED}>Someone without an account yet…</SelectItem>
+                      <SelectItem value={TYPED}>No account yet…</SelectItem>
                     </SelectContent>
                   </Select>
                 )}
                 {(!choosing || picked === TYPED) && (
                   <>
                     <Input id={choosing ? 'access-new-typed' : 'access-new-name'} autoComplete="off" value={typed}
-                      aria-label={choosing ? 'Username of the account to come' : undefined}
+                      aria-label={choosing ? 'Username' : undefined}
                       onChange={(e) => setTyped(e.target.value)} aria-describedby="access-new-name-hint" />
                     <p id="access-new-name-hint" className="text-xs text-muted-foreground">
-                      The username exactly as the account has, or will have, it: 3 to 64 letters, digits, dots, dashes or underscores.
+                      3 to 64 letters, digits, dots, dashes or underscores.
                     </p>
                   </>
                 )}
               </div>
               <div className="space-y-2">
-                <Label htmlFor="access-new-role">Role in this experiment</Label>
+                <Label htmlFor="access-new-role">Role</Label>
                 <Select value={role} onValueChange={(value) => setRole(value as Role)}>
                   <SelectTrigger id="access-new-role"><SelectValue /></SelectTrigger>
                   <SelectContent>

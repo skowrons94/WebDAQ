@@ -83,7 +83,7 @@ function day(text: string | null): string | null {
 
 /** "3 runs, 1 Mar 2026 to 9 Mar 2026" / "No runs yet". */
 export function runsText(e: Pick<Experiment, 'runs' | 'first_run' | 'last_run' | 'missing'>): string {
-  if (e.missing) return 'Its folder is not there'
+  if (e.missing) return 'Folder not there'
   if (!e.runs) return 'No runs yet'
   const count = `${e.runs} run${e.runs === 1 ? '' : 's'}`
   const first = day(e.first_run)
@@ -95,11 +95,11 @@ export function runsText(e: Pick<Experiment, 'runs' | 'first_run' | 'last_run' |
 /** Why "Open" is not offered for this one, or null when it is. */
 export function cannotOpen(e: Pick<Experiment, 'current' | 'archived' | 'missing'>, switching: Switching,
                            runGoing: boolean): string | null {
-  if (e.current) return 'This is the experiment that is open.'
-  if (e.missing) return 'Its folder is not there (a disk that is not mounted?).'
-  if (e.archived) return 'Take it out of the archive first.'
+  if (e.current) return 'Already open.'
+  if (e.missing) return 'Folder not there. Is the disk mounted?'
+  if (e.archived) return 'Unarchive it first.'
   if (!switching.possible) return switching.message || 'This server cannot open another experiment.'
-  if (runGoing) return 'A run is going. Stop it first: opening another experiment restarts the DAQ server.'
+  if (runGoing) return 'A run is going. Stop it first.'
   return null
 }
 
@@ -114,7 +114,7 @@ export function newNameProblem(name: string, existing: Pick<Experiment, 'name' |
   if (!tidy) return 'Give the experiment a name.'
   if (tidy.length > 80) return 'At most 80 characters.'
   if (!/[A-Za-z0-9]/.test(tidy.normalize('NFKD').replace(/[^\x00-\x7f]/g, ''))) {
-    return 'Use some letters or digits: the name becomes a folder name.'
+    return 'Use some letters or digits.'
   }
   if (existing.some((e) => !e.archived && e.name.toLowerCase() === tidy.toLowerCase())) {
     return `There is already an experiment called ${tidy}.`
