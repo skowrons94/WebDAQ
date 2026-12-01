@@ -139,15 +139,32 @@ Every counter belongs to the run. They start at zero when a run starts and are
 gone when it ends, which is why the tab says so plainly between runs instead of
 showing zeros.
 
-### 2.3 Data Rates — counts per second, per channel
+### 2.3 Channel rates — counts per second, per channel
 
-A tile per board with its total event rate, then four tiles for the selected
-board — **Events**, **Pile-ups**, **Lost events**, **Saturations** — and the
-write rate for the board and for all boards together. Pile-up, lost and
-saturation turn amber when they are not zero.
+One line at the top says whether the acquisition is fine: *All 2 channels OK ·
+1.55 kHz · writing 24 kB/s*, or the problems first, the worst first: *ch 1: no
+events for 40 s · ch 0: 12 % pile-up*. It is green, amber or red by the worst
+channel.
 
-Each board's tile also shows its average rate over the run and a trend line of
-the whole run, so a detector that slowly faded is visible at a glance.
+Below it, one row per channel of every board: rate, pile-up (% of the events),
+lost events, saturated (% of the events) and the run average. With more than one
+board, each board has a header row with its total rate and how much it has
+written in this run. A cell that is not normal is coloured, and the row says why
+in one word:
+
+| Word | When |
+|------|------|
+| **dead** | No events for 10 s while the run is going and another channel counts. |
+| **falling** | The last 10 s average is below half the run average (after the first minute, for a channel above 1 Hz). |
+| **lost** | Any lost events: the board's buffer filled faster than it was read. |
+| **pile-up** | Pile-ups above 10 % of the events. |
+| **saturated** | Saturations above 1 % of the events. |
+
+Between runs the table shows the last run's averages, and the top line names the
+run (*Run 7, completed*).
+
+Clicking a row adds its channel to the plot (or takes it away); a row of another
+board starts a new plot for that board.
 
 The plot shows one metric for up to six channels of one board, over the whole
 run: the server keeps the rates from the start (and after the run stops, until
@@ -155,16 +172,15 @@ the next one starts), so a reload or a late arrival loses nothing. A long run is
 thinned by averaging neighbouring points, which keeps it light without
 changing the mean. Three controls sit above it:
 
-* **Plot** — the sampling cadence, from 0.5 s to 60 s. This is not a display
+* **Sampling** — the sampling cadence, from 0.5 s to 60 s. This is not a display
   setting: one CaenDAQ tick samples the counters, differences them and publishes
   them, so the same number sets the refresh rate, the averaging window and the
-  resolution of what reaches Graphite.
+  resolution of what reaches the metric store.
 * **Show** — the whole run, the last 10 minutes or the last minute.
-* **Rate shown** — which of the four rates is drawn. All four are recorded, so
+* **Rate** — which of the four rates is drawn. All four are recorded, so
   switching keeps the history you already have.
 
-A badge reads *Running*, *Stopped* or *No answer*. A run that stops leaves its
-trace on screen; a run that starts begins a new one.
+A run that stops leaves its trace on screen; a run that starts begins a new one.
 
 ### 2.4 Histograms, Waveforms and PSD
 
