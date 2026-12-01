@@ -96,7 +96,7 @@ export function DAQState({
     console.error('Setting refused:', error)
     toast({
       title: runGoingRefusal(error) ? 'A run is going' : 'Not saved',
-      description: runGoingRefusal(error) ?? 'The server did not take the change.',
+      description: runGoingRefusal(error) ?? undefined,
       variant: 'destructive',
     })
   }
@@ -149,18 +149,11 @@ export function DAQState({
       await setAutoRestart(checked, autoRestartDelay)
       setAutoRestartEnabled(checked)
       toast({
-        title: checked ? 'Auto-Restart Enabled' : 'Auto-Restart Disabled',
-        description: checked
-          ? `Runs will automatically restart ${autoRestartDelay}s after board failure`
-          : 'Runs will not automatically restart on board failure',
+        title: checked ? `Auto-restart on, after ${autoRestartDelay} s` : 'Auto-restart off',
       })
     } catch (error) {
       console.error('Failed to change auto-restart setting:', error)
-      toast({
-        title: "Error",
-        description: "Failed to change auto-restart setting. Please try again.",
-        variant: "destructive",
-      })
+      toast({ title: "Auto-restart not changed", variant: "destructive" })
     }
   }
 
@@ -235,7 +228,7 @@ export function DAQState({
                 
                 {/* TetrAMM Port Input */}
                 <div className="flex flex-col gap-4">
-                  <Label htmlFor="portCurrent">TetrAMM Port</Label>
+                  <Label htmlFor="portCurrent">TetrAMM port</Label>
                   <Input
                     id="portCurrent"
                     type="text"
@@ -247,9 +240,9 @@ export function DAQState({
             )}
             {currentEnabled && currentModuleType === 'rbd9103' && (
               <div className="flex flex-col gap-4">
-                <Label>Current Device: RBD 9103</Label>
+                <Label>Current device: RBD 9103</Label>
                 <p className="text-sm text-muted-foreground">
-                  RBD 9103 settings are configured in the device settings page.
+                  Set it under Settings, Current module.
                 </p>
               </div>
             )}
@@ -265,8 +258,7 @@ export function DAQState({
                 <Label htmlFor="autoRestart">Auto-restart on board failure</Label>
               </div>
               <p className="text-sm text-muted-foreground mb-4">
-                When enabled, if a board sets its FAIL flag during a run (for example a full buffer or a lost link),
-                the run will automatically stop and restart with the next run number.
+                When a board sets its FAIL flag, the run stops and a new one starts with the next number.
               </p>
 
               {autoRestartEnabled && (
@@ -280,7 +272,7 @@ export function DAQState({
                     onChange={handleAutoRestartDelayChange}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Time to wait before stopping and restarting the run (minimum 5 seconds)
+                    At least 5 s
                   </p>
                 </div>
               )}

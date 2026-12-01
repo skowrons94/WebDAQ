@@ -95,14 +95,12 @@ import { recordingState } from '@/lib/measurement'
 function startFailedToast(error: unknown) {
   const refusal = runGoingRefusal(error)
   if (refusal) {
-    return { title: 'A run is going', description: `${refusal} Nothing was started.`, variant: 'destructive' as const }
+    return { title: 'A run is going', description: refusal, variant: 'destructive' as const }
   }
   const serverMessage = (error as { response?: { data?: { message?: string } } })?.response?.data?.message
   return {
-    title: 'Error',
-    description: serverMessage
-      ? `Failed to start the run: ${serverMessage}`
-      : 'Failed to start the run. Please check all parameters and try again.',
+    title: 'Run not started',
+    description: serverMessage,
     variant: 'destructive' as const,
   }
 }
@@ -278,7 +276,7 @@ export function RunControlButtons({
       onSaveDataChange?.(previous)
       useRunControlStore.getState().update({ saving: previous })
       const refusal = runGoingRefusal(error)
-      toast({ title: refusal ? 'A run is going' : 'Error', description: refusal ?? 'Could not change data saving.', variant: 'destructive' })
+      toast({ title: refusal ? 'A run is going' : 'Saving not changed', description: refusal, variant: 'destructive' })
     }
   }
 
@@ -317,11 +315,11 @@ export function RunControlButtons({
       await setRunNumber(target)
       onRunNumberChange(target)
       setRunEditorOpen(false)
-      toast({ title: 'Run number set', description: `The next run will be run ${target}.` })
+      toast({ title: `Next run is ${target}` })
     } catch (error) {
       console.error('Failed to set the run number:', error)
       const refusal = runGoingRefusal(error)
-      toast({ title: refusal ? 'A run is going' : 'Error', description: refusal ?? 'Could not set the run number.', variant: 'destructive' })
+      toast({ title: refusal ? 'A run is going' : 'Run number not set', description: refusal, variant: 'destructive' })
     } finally {
       setSavingRunNumber(false)
     }
@@ -428,11 +426,7 @@ export function RunControlButtons({
     // Until the server has said whether a run is going, Start is not offered.
     if (checking) return
     if (runNumber === null) {
-      toast({
-        title: 'Error',
-        description: 'Run number is not set. Please set a run number before starting.',
-        variant: 'destructive',
-      })
+      toast({ title: 'Set a run number first', variant: 'destructive' })
       return
     }
     setStartBusy(true)
@@ -477,7 +471,7 @@ export function RunControlButtons({
       console.error('Failed to start under the next free number:', error)
       toast(runGoingRefusal(error)
         ? startFailedToast(error)
-        : { title: 'Error', description: `Could not set the run number to ${next}.`, variant: 'destructive' })
+        : { title: `Run number ${next} not set`, variant: 'destructive' })
     } finally {
       setStartBusy(false)
     }
@@ -496,7 +490,7 @@ export function RunControlButtons({
         setIsRunningStore(true)
         toast({
           title: 'A run is going',
-          description: 'A run was started from somewhere else: this page was out of date and has changed nothing. Stop that run first.',
+          description: 'Started elsewhere. Nothing was changed.',
           variant: 'destructive',
         })
         return
@@ -539,11 +533,7 @@ export function RunControlButtons({
    */
   const startRunProcess = async (n: number | null = runNumber) => {
     if (n === null) {
-      toast({
-        title: 'Error',
-        description: 'Run number is not set. Please set a run number before starting.',
-        variant: 'destructive',
-      })
+      toast({ title: 'Set a run number first', variant: 'destructive' })
       return
     }
 
@@ -554,10 +544,7 @@ export function RunControlButtons({
     let statsStarted = false
     let daqStarted = false
     try {
-      toast({
-        title: 'Starting run…',
-        description: `Please wait while run ${n} is being started.`,
-      })
+      toast({ title: `Starting run ${n}…` })
 
       // Configure acquisition parameters
       await setSaveData(saveData)
@@ -585,7 +572,7 @@ export function RunControlButtons({
             currentStarted = true
           } catch (error) {
             console.error('Current recording did not start:', error)
-            sideEffects.push('beam current is not being recorded')
+            sideEffects.push('beam current is not recorded')
           }
         }
         try {
@@ -593,7 +580,7 @@ export function RunControlButtons({
           statsStarted = true
         } catch (error) {
           console.error('stats.csv did not start:', error)
-          sideEffects.push('stats.csv is not being written')
+          sideEffects.push('metrics are not recorded')
         }
       }
 
@@ -618,7 +605,7 @@ export function RunControlButtons({
       // entry could not be completed).
       sideEffects.push(...await runSideEffects([
         {
-          warning: 'the run start time could not be read',
+          warning: 'start time not read',
           run: async () => {
             const newStartTime = await getStartTime()
             if (typeof newStartTime === 'string') {
@@ -628,12 +615,12 @@ export function RunControlButtons({
           },
         },
         saveData && {
-          warning: 'the run name and type were not saved to the Logbook',
+          warning: 'run name and type not saved to the Logbook',
           run: () => addRunMetadata(n, targetName, runType, parameterPayload(runFields, parameters)),
         },
         {
           // Activate (unpause) Grafana alerts selected for auto-management
-          warning: 'the auto-managed Grafana alerts were not unpaused',
+          warning: 'Grafana alerts still paused',
           run: () => autoManageUids.forEach((uid) => unpauseAlertNonBlocking(uid)),
         },
       ]))
@@ -642,10 +629,10 @@ export function RunControlButtons({
       notifyRunsChanged()
 
       toast({
-        title: sideEffects.length ? 'Run started (with warnings)' : 'Run started',
+        title: sideEffects.length ? `Run ${n} started with warnings` : `Run ${n} started`,
         description: sideEffects.length
-          ? `Run ${n} is acquiring, but ${sideEffects.join(' and ')}.`
-          : `Run ${n} started successfully with all parameters set.`,
+          ? `${sideEffects.join(' and ')}.`.replace(/^./, (c) => c.toUpperCase())
+          : undefined,
         variant: sideEffects.length ? 'destructive' : undefined,
       })
     } catch (error) {
@@ -669,10 +656,7 @@ export function RunControlButtons({
     if (stopping) return
     setStopping(true)
     try {
-      toast({
-        title: 'Stopping run…',
-        description: 'Please wait while the run is being stopped.',
-      })
+      toast({ title: 'Stopping run…' })
 
       // Stop DAQ, then current measurement and stats.csv (lib/run-actions.ts,
       // shared with the phone run bar). The displayed state is cleared only
@@ -685,10 +669,10 @@ export function RunControlButtons({
       setStartTimeStore(null)
 
       toast({
-        title: warnings.length ? 'Run stopped (with warnings)' : 'Run stopped',
+        title: warnings.length ? 'Run stopped with warnings' : 'Run stopped',
         description: warnings.length
-          ? `The DAQ is stopped, but ${warnings.join(' and ')}.`
-          : 'The run has been stopped.',
+          ? `${warnings.join(' and ')}.`.replace(/^./, (c) => c.toUpperCase())
+          : undefined,
         variant: warnings.length ? 'destructive' : undefined,
       })
 
@@ -704,8 +688,8 @@ export function RunControlButtons({
       // not during a run.
       setStopFailed(true)
       toast({
-        title: 'The run is still going',
-        description: 'Failed to stop the run. Try again; if it keeps failing, use "Force reset acquisition".',
+        title: 'Run did not stop',
+        description: 'Try again. If it keeps failing, use Force reset.',
         variant: 'destructive',
       })
     } finally {
@@ -727,15 +711,15 @@ export function RunControlButtons({
       toast({
         title: 'Acquisition reset',
         description: [
-          `The DAQ is stopped. Run ${runNumber ?? ''} may be incomplete: check it in the Logbook.`,
-          nextRun !== null ? `The next run is ${nextRun}.` : '',
+          `Run ${runNumber ?? ''} may be incomplete. Check it in the Logbook.`,
+          nextRun !== null ? `Next run is ${nextRun}.` : '',
           warnings.length ? `Also: ${warnings.join('; ')}.` : '',
         ].filter(Boolean).join(' '),
         variant: warnings.length ? 'destructive' : undefined,
       })
     } catch (error) {
       console.error('Force reset failed:', (error as Error)?.message ?? error)
-      toast({ title: 'Reset failed', description: 'The acquisition could not be reset. See Troubleshoot, or stop the server.', variant: 'destructive' })
+      toast({ title: 'Reset failed', description: 'See Troubleshoot, or stop the server.', variant: 'destructive' })
     }
   }
 
@@ -745,10 +729,7 @@ export function RunControlButtons({
    */
   const handleReset = async () => {
     try {
-      toast({
-        title: 'Resetting acquisition…',
-        description: 'Please wait while the acquisition is reset.',
-      })
+      toast({ title: 'Resetting acquisition…' })
 
       // reset() resolves to 0 on success and -1 on failure. The current
       // device is reset only after the DAQ reset succeeded. The button is
@@ -756,28 +737,17 @@ export function RunControlButtons({
       // the acquisition down without closing the run's current log or stats.
       const result = await reset()
       if (result === -1) {
-        toast({
-          title: 'Error',
-          description: 'Failed to reset the acquisition.',
-          variant: 'destructive',
-        })
+        toast({ title: 'Reset failed', variant: 'destructive' })
         return
       }
       if (currentEnabled) {
         await resetDeviceCurrent()
       }
 
-      toast({
-        title: 'Acquisition reset',
-        description: 'The acquisition has been reset.',
-      })
+      toast({ title: 'Acquisition reset' })
     } catch (error) {
       console.error('Failed to reset parameters:', error)
-      toast({
-        title: 'Error',
-        description: 'Failed to reset the acquisition. Please try again.',
-        variant: 'destructive',
-      })
+      toast({ title: 'Reset failed', variant: 'destructive' })
     }
   }
 
@@ -788,15 +758,11 @@ export function RunControlButtons({
         await setIpPortCurrent(ipCurrent, portCurrent)
       }
       await connectCurrent()
-      toast({
-        title: 'Current module connected',
-        description: 'The current module is ready for beam monitoring.',
-      })
+      toast({ title: 'Current module connected' })
     } catch (error) {
       console.error('Failed to connect current module:', error)
       toast({
-        title: 'Connection failed',
-        description: 'Could not connect the current module.',
+        title: 'Current module not connected',
         variant: 'destructive',
       })
     }
@@ -813,7 +779,7 @@ export function RunControlButtons({
       console.error('Failed to refresh board connections:', error)
       toast({
         title: 'Refresh failed',
-        description: error.response?.data?.message || 'Could not refresh board connections.',
+        description: error.response?.data?.message,
         variant: 'destructive',
       })
     }
@@ -848,7 +814,7 @@ export function RunControlButtons({
   // Nothing is written with saving off, so nothing is listed then.
   const alsoWritten = !saveData ? ''
     : isRunning
-      ? [details.currentLog && 'beam current', details.statsLog && `stats.csv (${details.statsCount})`, waveformText].filter(Boolean).join(', ')
+      ? [details.currentLog && 'beam current', details.statsLog && `metrics (${details.statsCount})`, waveformText].filter(Boolean).join(', ')
       : waveformText
 
   const recordingTone = {
@@ -866,12 +832,12 @@ export function RunControlButtons({
               : runNumber === null ? 'Run'
               : isRunning ? (
                 <Link href={runHref(runNumber)} className="rounded-sm underline-offset-4 hover:underline"
-                      title={`Open run ${runNumber} in the Logbook`}>
+                      title="Open in the Logbook">
                   Run {runNumber}
                 </Link>
               ) : (
                 <button type="button" onClick={openRunEditor} disabled={checking}
-                        title="Change the number of the next run"
+                        title="Change run number"
                         className="group inline-flex items-baseline gap-1.5 rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:hover:text-foreground">
                   Next: run {runNumber}
                   <Pencil className="h-3.5 w-3.5 self-center opacity-50 group-hover:opacity-100" aria-hidden="true" />
@@ -880,11 +846,11 @@ export function RunControlButtons({
           </h2>
           <StatusBadge
             state={checking && !unreachable ? 'unknown' : runBadge.state}
-            label={checking && !unreachable ? 'Checking run state' : runBadge.label}
+            label={checking && !unreachable ? 'Checking' : runBadge.label}
             title={runBadge.title}
           />
           {isRunning && !checking && (
-            <time className="text-sm tabular-nums text-muted-foreground" title="Time since the run started">{formatElapsed(elapsed)}</time>
+            <time className="text-sm tabular-nums text-muted-foreground" title="Run time">{formatElapsed(elapsed)}</time>
           )}
           {isRunning && !runBadge.tuning && saveData && (
             <QuickNoteButton runNumber={runNumber} className="ml-auto h-8 px-2 text-xs" />
@@ -895,12 +861,12 @@ export function RunControlButtons({
         ) : (reusedUnsaved || leftoverUnfinished || lastRun) && (
           <p className="-mt-2 truncate text-sm text-muted-foreground">
             {reusedUnsaved ? (
-              <span className="text-destructive" title={`Run ${runNumber} was taken with saving off: nothing was written, so its number is used again`}>
-                Run {runNumber} was not saved; its number is used again.
+              <span className="text-destructive">
+                Run {runNumber} was not saved. Its number is used again.
               </span>
             ) : leftoverUnfinished ? (
               <Link href={runHref(runNumber!)} className="font-medium text-warning underline underline-offset-2"
-                    title="It started but never stopped properly (the server went down?): Start asks before overwriting it">
+                    title="Start asks before overwriting it">
                 Run {runNumber} never stopped properly
               </Link>
             ) : lastRun && (
@@ -943,7 +909,7 @@ export function RunControlButtons({
           <div className="rounded-md border border-destructive bg-destructive/10 p-3" role="alert">
             <p className="mb-2 text-sm font-semibold text-destructive">The run did not stop.</p>
             <p className="mb-3 text-xs text-muted-foreground">
-              Try Stop run again first. If the DAQ is stuck, force a reset.
+              Try Stop run again first.
             </p>
             <ConfirmAction
               trigger={
@@ -952,19 +918,15 @@ export function RunControlButtons({
                   Force reset acquisition
                 </Button>
               }
-              title="Force a reset of the acquisition?"
+              title="Force reset the acquisition?"
               description={
                 <>
-                  <p className="font-semibold text-destructive">
-                    Use this only when Stop run keeps failing.
+                  <p>
+                    Run{runNumber !== null ? ` ${runNumber}` : ''} may lose its last data and stay open
+                    in the Logbook. Grafana alerts are paused.
                   </p>
                   <p>
-                    The CAEN acquisition is torn down and the server&apos;s running flag is
-                    cleared, whatever state they are in; the current log and stats.csv are
-                    closed. Run{runNumber !== null ? ` ${runNumber}` : ''} may be incomplete: its last
-                    data may be missing, and it may not be closed in the Logbook. The
-                    auto-managed Grafana alerts are paused, and with saving on the run number
-                    moves on{runNumber !== null ? ` to ${runNumber + 1}` : ''}, so the next Start does not overwrite it.
+                    With saving on, the next run is{runNumber !== null ? ` ${runNumber + 1}` : ' the next number'}.
                   </p>
                 </>
               }
@@ -1006,7 +968,7 @@ export function RunControlButtons({
         )}
         {!isRunning && parametersProblem && (
           <p role="alert" className="text-sm text-destructive">
-            {parametersProblem} It would not be saved to the Logbook.
+            {parametersProblem} It would not be saved.
           </p>
         )}
 
@@ -1042,7 +1004,7 @@ export function RunControlButtons({
               <ConfirmAction
                 trigger={
                   <Button type="button" className="sm:col-span-2" variant="destructiveOutline" disabled={isRunning}
-                          title={isRunning ? 'Stop the run first: the acquisition cannot be reset while a run is going' : undefined}>
+                          title={isRunning ? 'Stop the run first' : undefined}>
                     <AlertTriangle className="mr-2 h-4 w-4" />
                     Reset acquisition
                   </Button>
@@ -1050,10 +1012,9 @@ export function RunControlButtons({
                 title="Reset the acquisition?"
                 description={
                   <p>
-                    The CAEN acquisition and board monitoring are torn down and the boards
-                    are handed back to the probe layer, ready to start again
-                    {currentEnabled ? '; the current module is reset and stops logging' : ''}.
-                    Use it only to recover from a stuck acquisition. Saved runs are not touched.
+                    For a stuck acquisition. The boards reconnect
+                    {currentEnabled ? ' and the current module stops logging' : ''}.
+                    Saved runs are kept.
                   </p>
                 }
                 confirmLabel="Reset acquisition"
@@ -1070,8 +1031,8 @@ export function RunControlButtons({
             <DialogTitle>Next run</DialogTitle>
             <DialogDescription>
               {saveData
-                ? 'The number the next run gets. It advances after each saved run.'
-                : 'The number the next run gets. With saving off it stays where it is.'}
+                ? 'Goes up by one after each saved run.'
+                : 'Stays the same while saving is off.'}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2 py-2">
@@ -1114,8 +1075,7 @@ export function RunControlButtons({
             <AlertDialogDescription asChild>
               <div className="space-y-2 text-sm text-muted-foreground">
                 <p>
-                  Run {runNumber} already has a data directory. Starting it again writes into it
-                  and overwrites the files of the earlier run {runNumber}.
+                  Its data files will be overwritten.
                 </p>
                 {overwriteInfo?.known && (
                   <p className="rounded-md border bg-muted/40 px-3 py-2 text-foreground">
@@ -1123,7 +1083,7 @@ export function RunControlButtons({
                     {overwriteInfo.start && <>, started {formatRunDate(overwriteInfo.start)}</>}
                     {overwriteInfo.end
                       ? <>, ended {formatRunDate(overwriteInfo.end)}.</>
-                      : <>: <span className="font-semibold text-warning">never stopped properly</span> (the server went down during it?).</>}
+                      : <>, <span className="font-semibold text-warning">never stopped properly</span>.</>}
                   </p>
                 )}
               </div>

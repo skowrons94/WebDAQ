@@ -112,7 +112,7 @@ interface CurrentGraphProps {
 }
 
 export default function CurrentGraph({
-  title = "Current on Target",
+  title = "Current on target",
   description,
   summary,
   headerActions,
@@ -301,7 +301,7 @@ export default function CurrentGraph({
             {description !== null && (
               <p className="mt-1 text-xs text-muted-foreground">
                 {description ?? (
-                  isRunning ? "Live history from the start of this run" : "Live rolling history"
+                  isRunning ? "Since the run started" : "Rolling history"
                 )}
               </p>
             )}

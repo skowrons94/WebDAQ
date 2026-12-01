@@ -30,13 +30,13 @@ function BuiltInNotificationsCard() {
       <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">Rules and delivery: Settings → Notifications</span>
+          <span className="font-medium">Alarm rules and delivery</span>
           <StatusBadge state={state} label={label} />
         </div>
         {known && (
           <p className="mt-0.5 text-sm text-muted-foreground">
             {enabledRules} rule{enabledRules === 1 ? '' : 's'} on, {destinations.length
-              ? `sent to ${destinations.join(' and ')}` : 'no destination set up'}.
+              ? `sent to ${destinations.join(' and ')}` : 'no destination'}.
           </p>
         )}
       </div>

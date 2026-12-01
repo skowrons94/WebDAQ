@@ -58,7 +58,7 @@ import { useAccount } from "@/hooks/use-account"
 const NO_RUNS_YET = (
     <>
         No runs yet. Start one on the <Link href="/dashboard" className="font-medium underline underline-offset-2">Dashboard</Link> with
-        Save switched on, and it is listed here with its notes.
+        saving on.
     </>
 )
 
@@ -117,14 +117,14 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
             enableHiding: false,
             header: ({ table }) => (
                 <Checkbox
-                    aria-label="Tick every run the table shows with its filters"
+                    aria-label="Tick all shown runs"
                     checked={table.getIsAllRowsSelected() ? true : table.getIsSomeRowsSelected() ? "indeterminate" : false}
                     onCheckedChange={(on) => table.toggleAllRowsSelected(on === true)}
                 />
             ),
             cell: ({ row }) => (
                 <Checkbox
-                    aria-label={`Tick run ${row.original.run_number} for export`}
+                    aria-label={`Tick run ${row.original.run_number}`}
                     checked={row.getIsSelected()}
                     onCheckedChange={(on) => row.toggleSelected(on === true)}
                 />
@@ -300,8 +300,8 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                 <div className="relative flex-1 min-w-[14rem] max-w-md">
                     <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                     <Input
-                        placeholder="Search runs, run names, notes…"
-                        aria-label="Search the runs"
+                        placeholder="Search runs and notes"
+                        aria-label="Search runs"
                         value={globalFilterValue}
                         onChange={(e) => setGlobalFilterValue(e.target.value)}
                         className="pl-8 pr-8"
@@ -311,7 +311,7 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                             onClick={() => setGlobalFilterValue("")}
                             className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                             title="Clear search"
-                            aria-label="Clear the search"
+                            aria-label="Clear search"
                         >
                             <X className="h-3.5 w-3.5" />
                         </button>
@@ -431,10 +431,10 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                             variant={selectedRuns.length ? "default" : "outline"}
                             size="sm"
                             onClick={() => setExporting(true)}
-                            title="The runs' data files as a dataset, or a deposit in a repository"
+                            title="As a dataset or a repository deposit"
                         >
                             <FolderOutput className="h-3.5 w-3.5 mr-1.5" />
-                            {selectedRuns.length ? `Export data of ${selectedRuns.length} selected run${selectedRuns.length === 1 ? "" : "s"}…` : "Export run data…"}
+                            {selectedRuns.length ? `Export ${selectedRuns.length} run${selectedRuns.length === 1 ? "" : "s"}…` : "Export data…"}
                         </Button>
                     )}
                 </div>
@@ -482,7 +482,7 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                     })
                 ) : (
                     <li className="rounded-lg border bg-background p-6 text-center text-sm text-muted-foreground">
-                        {data.length === 0 ? NO_RUNS_YET : 'No runs match the current filters.'}
+                        {data.length === 0 ? NO_RUNS_YET : 'No match'}
                     </li>
                 )}
             </ul>
@@ -545,7 +545,7 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                                     colSpan={columns.length}
                                     className="h-24 text-center text-muted-foreground"
                                 >
-                                    {data.length === 0 ? NO_RUNS_YET : 'No runs match the current filters.'}
+                                    {data.length === 0 ? NO_RUNS_YET : 'No match'}
                                 </TableCell>
                             </TableRow>
                         )}

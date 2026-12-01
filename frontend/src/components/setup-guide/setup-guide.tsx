@@ -63,7 +63,7 @@ export function SetupGuide() {
       // never started, is taken up where it was.
       .then((g) => (g.status === 'never' || g.status === 'dismissed' ? setSetupGuide({ status: 'pending' }) : g))
       .then((g) => { if (active) setGuide(g) })
-      .catch((error) => { if (active) setFailed(serverSaid(error, 'The setup guide could not be loaded. Is the DAQ server running?')) })
+      .catch((error) => { if (active) setFailed(serverSaid(error, 'The setup guide did not load. Is the DAQ server running?')) })
     return () => { active = false }
   }, [account.isInstallationAdmin])
 
@@ -76,7 +76,7 @@ export function SetupGuide() {
       setGuide(saved)
       return saved
     } catch (error) {
-      toast({ title: 'The guide could not go on', description: serverSaid(error, 'The server did not answer.'), variant: 'destructive' })
+      toast({ title: 'Step not saved', description: serverSaid(error, 'The server did not answer.'), variant: 'destructive' })
       return null
     }
   }
@@ -126,8 +126,7 @@ export function SetupGuide() {
     return (
       <Frame name={site.name}>
         <Card><CardContent className="space-y-3 pt-6">
-          <p className="font-semibold">The setup guide is for the administrator of the installation.</p>
-          <p className="text-sm text-muted-foreground">Nothing needs to be set up from your account.</p>
+          <p className="font-semibold">Only an installation administrator can use the setup guide.</p>
           <Button asChild><Link href="/dashboard">Go to the dashboard</Link></Button>
         </CardContent></Card>
       </Frame>
@@ -145,7 +144,7 @@ export function SetupGuide() {
     return (
       <Frame name={site.name}>
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading the setup guide…
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading…
         </p>
       </Frame>
     )
@@ -168,7 +167,7 @@ export function SetupGuide() {
     <Frame name={site.name} demo={demo.simulated}
       action={<Button variant="ghost" size="sm" disabled={busy} onClick={notNow}>Not now</Button>}>
       {/* Progress: a line that always fits, and the steps by name where there is room. */}
-      <nav aria-label="Steps of the setup guide" className="grid gap-2">
+      <nav aria-label="Setup steps" className="grid gap-2">
         <div className="flex items-baseline justify-between gap-2 text-sm">
           <span className="font-medium">Step {current + 1} of {steps.length}</span>
           <span className="text-xs text-muted-foreground">{done.text}</span>
@@ -216,7 +215,7 @@ export function SetupGuide() {
           <ArrowLeft className="mr-1.5 h-4 w-4" /> Back
         </Button>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Button variant="ghost" disabled={busy} onClick={skip}>{last ? 'Skip the test' : 'Skip this step'}</Button>
+          <Button variant="ghost" disabled={busy} onClick={skip}>{last ? 'Skip test' : 'Skip'}</Button>
           <Button disabled={busy} onClick={next}>
             {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
             {last ? 'Finish' : 'Save and continue'}
@@ -236,7 +235,7 @@ function Frame({ name, action, demo = false, children }: {
     <div className="min-h-screen">
       {demo && (
         <p role="status" className="border-b border-warning/40 bg-warning/10 px-4 py-1.5 text-center text-xs">
-          <span className="font-semibold">Demo mode</span> {'—'} simulated data. Nothing here is measured.
+          <span className="font-semibold">Demo mode.</span> Simulated data.
         </p>
       )}
       <main className="mx-auto grid w-full max-w-3xl gap-5 px-4 py-6 sm:py-10">
@@ -266,7 +265,7 @@ function Finished({ guide, onAgain }: { guide: Guide; onAgain: () => Promise<voi
       setTemplate('saved')
     } catch (error) {
       setTemplate('idle')
-      toast({ title: 'The template was not saved', description: serverSaid(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: 'Template not saved', description: serverSaid(error, 'The server did not accept it.'), variant: 'destructive' })
     }
   }
 
@@ -277,9 +276,9 @@ function Finished({ guide, onAgain }: { guide: Guide; onAgain: () => Promise<voi
           <div className="flex items-start gap-3">
             <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-success" aria-hidden="true" />
             <div>
-              <h2 className="text-lg font-semibold">The installation is set up</h2>
+              <h2 className="text-lg font-semibold">Setup done</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Runs are started on the Dashboard. Everything chosen here can be changed under Settings.
+                Start runs on the Dashboard. Change these choices under Settings.
               </p>
             </div>
           </div>
@@ -290,29 +289,27 @@ function Finished({ guide, onAgain }: { guide: Guide; onAgain: () => Promise<voi
           )}
           <div className="flex flex-wrap gap-2">
             <Button asChild><Link href="/dashboard">Go to the dashboard</Link></Button>
-            <Button variant="ghost" onClick={onAgain}>Review setup guide</Button>
+            <Button variant="ghost" onClick={onAgain}>Run the guide again</Button>
           </div>
         </CardContent>
       </Card>
       <Card>
         <CardContent className="grid gap-3 pt-6">
           <div>
-            <h2 className="text-sm font-semibold">Start new experiments the same way</h2>
+            <h2 className="text-sm font-semibold">Template for new experiments</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Save these choices as the template for new experiments: the run types and parameters, the
-              current module, the monitoring and notification settings. An experiment started later in a
-              new directory then begins with them. Boards, runs and demo mode are not part of it.
+              Run types and parameters, current module, monitoring and notifications. Not boards, runs or demo mode.
             </p>
           </div>
           {template === 'saved' ? (
             <p className="flex items-center gap-2 text-sm font-medium text-success">
-              <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Saved as the template for new experiments.
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Template saved
             </p>
           ) : (
             <div>
               <Button variant="outline" disabled={template === 'saving'} onClick={saveTemplate}>
                 {template === 'saving' ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Save className="mr-1.5 h-4 w-4" />}
-                Save these choices as the template for new experiments
+                Save as template
               </Button>
             </div>
           )}

@@ -62,7 +62,7 @@ function ElogNotSetUp({ reason }: { reason: string }) {
       action={isExperimentAdmin
         ? <Button asChild size="sm"><Link href="/settings?view=elog">Set up ELOG</Link></Button>
         : undefined}>
-      {reason}{isExperimentAdmin ? '' : ' An administrator of this experiment sets it up in Settings.'}
+      {reason}{isExperimentAdmin ? '' : ' An experiment administrator sets it up.'}
     </EmptyState>
   )
 }
@@ -111,7 +111,7 @@ function ElogEntries() {
   }
 
   function handlePosted(id: number) {
-    toast({ title: `Entry #${id} posted`, description: "Refreshing the logbook." })
+    toast({ title: `Entry #${id} posted` })
     setActiveSearch('')
     setSearch('')
     load({ search: '' })
@@ -123,17 +123,15 @@ function ElogEntries() {
         <CardHeader className="flex flex-col gap-4 space-y-0 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <CardTitle>ELOG</CardTitle>
-            <CardDescription>
-              Posting signs your DAQ user as the author.
-            </CardDescription>
+
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             <form onSubmit={handleSearch} className="flex gap-2">
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search entries…"
-                aria-label="Search the ELOG entries"
+                placeholder="Search"
+                aria-label="Search ELOG"
                 className="h-9 w-48"
               />
               <Button type="submit" variant="outline" size="sm" className="h-9" aria-label="Search" title="Search">
@@ -141,14 +139,14 @@ function ElogEntries() {
               </Button>
             </form>
             <Button variant="outline" size="sm" className="h-9" onClick={() => load()} disabled={loading}
-                    aria-label="Read the ELOG entries again" title="Read again">
+                    aria-label="Reload" title="Reload">
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
             </Button>
             <Button
               size="sm"
               className="h-9"
               disabled={!!error}
-              title={error ? 'The ELOG server cannot be reached, so nothing can be posted.' : undefined}
+              title={error ? 'ELOG server not reachable' : undefined}
               onClick={() => { setReplyTo(null); setComposerOpen(true) }}
             >
               <MessageSquarePlus className="mr-1.5 h-4 w-4" />
@@ -162,8 +160,8 @@ function ElogEntries() {
             <div role="alert" className="rounded-lg border border-dashed p-6 text-center">
               <p className="text-sm text-destructive">{error}</p>
               <p className="mt-2 text-sm text-muted-foreground">
-                Nothing can be read or posted until it answers. Check its address and account in{' '}
-                <Link href="/settings?view=elog" className="underline">Settings → External logbook (ELOG)</Link>.
+                Check its address and account in{' '}
+                <Link href="/settings?view=elog" className="underline">Settings, External logbook</Link>.
               </p>
             </div>
           </CardContent>

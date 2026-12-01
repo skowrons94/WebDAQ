@@ -157,21 +157,21 @@ export function recordingState(s: {
   writeRate: number | null
   elapsedS: number
 }): Recording {
-  if (!s.known || s.saveRequested === null) return { kind: 'checking', text: 'Checking run state', tone: 'muted' }
-  if (s.running && s.tuning) return { kind: 'tuning', text: 'Tuner session: nothing saved', tone: 'warning' }
+  if (!s.known || s.saveRequested === null) return { kind: 'checking', text: 'Checking', tone: 'muted' }
+  if (s.running && s.tuning) return { kind: 'tuning', text: 'Tuner session, not saved', tone: 'warning' }
   if (!s.running) {
     return s.saveRequested
       ? { kind: 'will-save', text: 'On', tone: 'ok' }
-      : { kind: 'will-not-save', text: 'Off: the next run is not recorded', tone: 'danger' }
+      : { kind: 'will-not-save', text: 'Off. The next run is not saved.', tone: 'danger' }
   }
-  if (!s.saveRequested) return { kind: 'not-saving', text: 'Off: this run is not recorded', tone: 'danger' }
+  if (!s.saveRequested) return { kind: 'not-saving', text: 'Off. This run is not saved.', tone: 'danger' }
   if (s.writeRate !== null && s.writeRate > 0) {
     return { kind: 'writing', text: `Writing ${formatBytesPerSecond(s.writeRate)}`, tone: 'ok' }
   }
   if (s.elapsedS < FIRST_WRITE_GRACE_S || s.writeRate === null) {
     return { kind: 'writing', text: 'On', tone: 'ok' }
   }
-  return { kind: 'not-writing', text: 'On, but nothing is being written', tone: 'warning' }
+  return { kind: 'not-writing', text: 'On, but nothing is written', tone: 'warning' }
 }
 
 /** 23.0 kB/s, 1.24 MB/s. */

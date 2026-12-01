@@ -588,7 +588,7 @@ export default function RunStats() {
             <CardContent className="flex flex-col items-center gap-2 py-8 text-center">
               <Cpu className="h-7 w-7 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">
-                No boards yet.
+                No board yet
               </p>
               <Button asChild size="sm" variant="outline"><Link href="/board">Add a board</Link></Button>
             </CardContent>
@@ -680,7 +680,7 @@ export default function RunStats() {
                 </span>
               </div>
             ) : (
-              <p className="text-xs text-muted-foreground">No run yet.</p>
+              <p className="text-xs text-muted-foreground">No run yet</p>
             )}
           </div>
           {/* Filters in one row above the plot, each saying what it changes. */}
@@ -792,14 +792,14 @@ export default function RunStats() {
               <Activity className="h-7 w-7 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">
                 {!isRunning && !points.length
-                  ? "No run."
+                  ? "No run yet"
                   : selected.length === 0
-                    ? "No channel selected."
-                    : "Waiting for data…"}
+                    ? "Select a channel"
+                    : "Waiting for samples…"}
               </p>
               {!isRunning && activeBoard && (
                 <p className="text-xs text-muted-foreground">
-                  {activeBoard.name}: {activeBoard.channelCount} channels
+                  {activeBoard.name}, {activeBoard.channelCount} channels
                 </p>
               )}
             </div>

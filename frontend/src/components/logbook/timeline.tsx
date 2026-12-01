@@ -114,7 +114,7 @@ export function LogbookTimeline() {
       setError(null)
     } catch (e) {
       if (mine !== request.current) return
-      if (!quiet) setError(serverMessage(e, "The server did not answer."))
+      if (!quiet) setError(serverMessage(e, "No answer from the server"))
     } finally {
       if (mine === request.current) setLoading(false)
     }
@@ -150,7 +150,7 @@ export function LogbookTimeline() {
       setItems((shown) => appendOlder(shown, page.items))
       setNext(page.next)
     } catch (e) {
-      toast({ title: "Older entries not loaded", description: serverMessage(e, "The server did not answer."), variant: "destructive" })
+      toast({ title: "Older entries not loaded", description: serverMessage(e, ""), variant: "destructive" })
     } finally {
       setLoadingOlder(false)
     }
@@ -186,7 +186,7 @@ export function LogbookTimeline() {
       link.remove()
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
     } catch (e) {
-      toast({ title: "Not exported", description: serverMessage(e, "The server did not send the file."), variant: "destructive" })
+      toast({ title: "Not exported", description: serverMessage(e, ""), variant: "destructive" })
     } finally {
       setExporting(false)
     }
@@ -217,7 +217,7 @@ export function LogbookTimeline() {
                 <Plus className="mr-1.5 h-4 w-4" />New entry
               </Button>
               {currentRun !== null && (
-                <p className="min-w-0 flex-1 text-sm text-muted-foreground">About run {currentRun} unless you say otherwise.</p>
+                <p className="min-w-0 flex-1 text-sm text-muted-foreground">Linked to run {currentRun} by default</p>
               )}
             </CardContent>
           )}
@@ -230,7 +230,7 @@ export function LogbookTimeline() {
           <CardHeader className="p-3 pb-2">
             <button type="button" onClick={() => setOpenShown(!openShown)} aria-expanded={openShown}
                     className="flex w-full items-center gap-2 text-left">
-              <CardTitle className="text-sm">Open: {open.length} {open.length === 1 ? "item" : "items"} not marked done</CardTitle>
+              <CardTitle className="text-sm">{open.length} open {open.length === 1 ? "item" : "items"}</CardTitle>
               {openShown ? <ChevronUp className="ml-auto h-4 w-4" /> : <ChevronDown className="ml-auto h-4 w-4" />}
             </button>
           </CardHeader>
@@ -239,7 +239,7 @@ export function LogbookTimeline() {
               {open.map((entry) => (
                 <button key={entry.id} type="button"
                         onClick={() => apply({ ...NO_LOGBOOK_FILTERS, show: "entries", types: [entry.type], q: entry.subject })}
-                        title="Show this entry in the timeline"
+                        title="Show in the timeline"
                         className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border px-2 py-1.5 text-left text-sm hover:bg-muted pointer-coarse:min-h-11">
                   <TypeBadge label={entry.type_label} color={entry.color} />
                   <OpenBadge entry={entry} />
@@ -261,7 +261,7 @@ export function LogbookTimeline() {
           <div className="relative min-w-[12rem] flex-1">
             <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} aria-label="Search the logbook"
-                   placeholder="Search subjects, texts and run notes" className="h-9 pl-8 pointer-coarse:min-h-11" />
+                   placeholder="Search entries and run notes" className="h-9 pl-8 pointer-coarse:min-h-11" />
           </div>
           <Button type="submit" size="sm" className="h-9 pointer-coarse:min-h-11" disabled={!!problem}>Search</Button>
           <Button type="button" variant="outline" size="sm" className="h-9 pointer-coarse:min-h-11"
@@ -274,7 +274,7 @@ export function LogbookTimeline() {
             </Button>
           )}
           <Button type="button" variant="outline" size="icon" className="h-9 w-9 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-                  onClick={() => void load()} disabled={loading} aria-label="Read the logbook again" title="Read again">
+                  onClick={() => void load()} disabled={loading} aria-label="Reload" title="Reload">
             <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
           </Button>
           <DropdownMenu>
@@ -290,8 +290,8 @@ export function LogbookTimeline() {
                 {scope.note && <span className="text-xs font-normal text-muted-foreground">{scope.note}</span>}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => void download("text")}>Text to read (.md)</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void download("json")}>JSON, for a program</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void download("text")}>Text (.md)</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void download("json")}>JSON</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void download("zip")}>Both, with attachments (.zip)</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -340,7 +340,7 @@ export function LogbookTimeline() {
                      onChange={(e) => apply({ ...draft, to: e.target.value })} />
             </div>
             <fieldset className="space-y-1 sm:col-span-2">
-              <legend className="text-xs font-medium">Kind of entry (choosing one leaves the runs out)</legend>
+              <legend className="text-xs font-medium">Entry type, hides runs</legend>
               <div className="flex flex-wrap gap-1.5">
                 {types.map((t) => {
                   const on = draft.types.includes(t.value)
@@ -362,19 +362,16 @@ export function LogbookTimeline() {
       {/* ── The days ────────────────────────────────────────────────────── */}
       {loading ? (
         <div className="flex items-center justify-center gap-2 py-16 text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" />Reading the logbook…
+          <Loader2 className="h-4 w-4 animate-spin" />Loading…
         </div>
       ) : error ? (
-        <ErrorState title="The logbook could not be read"
+        <ErrorState title="The logbook did not load"
                     action={<Button variant="outline" size="sm" onClick={() => void load()}>Try again</Button>}>
           {error}
         </ErrorState>
       ) : items.length === 0 ? (
-        <EmptyState icon={NotebookPen} title={filterCount ? "Nothing matches these filters" : "The logbook is empty"}
-                    action={filterCount ? <Button variant="outline" size="sm" onClick={() => apply(NO_LOGBOOK_FILTERS)}>Clear the filters</Button> : undefined}>
-          {filterCount ? "Try fewer words, or a wider range of days."
-                       : "Entries written here and the runs taken appear in the order they happened."}
-        </EmptyState>
+        <EmptyState icon={NotebookPen} title={filterCount ? "No match" : "The logbook is empty"}
+                    action={filterCount ? <Button variant="outline" size="sm" onClick={() => apply(NO_LOGBOOK_FILTERS)}>Clear filters</Button> : undefined} />
       ) : (
         <div className="grid gap-5">
           {groupByDay(items).map((group) => (
@@ -397,7 +394,7 @@ export function LogbookTimeline() {
             </Button>
           ) : (
             <p className="text-center text-xs text-muted-foreground">
-              {filterCount ? "Nothing older matches." : "This is where the logbook begins."}
+              {filterCount ? "No older match" : "Start of the logbook"}
             </p>
           )}
         </div>

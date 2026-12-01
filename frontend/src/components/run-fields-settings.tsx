@@ -64,7 +64,7 @@ export function RunFieldsSettings() {
         setTypes(data.run_types.map((t) => ({ ...t, saved: true, valueTouched: true })))
         setRows(data.fields.map(toRow))
       })
-      .catch(() => setFailed('Could not load the run parameters.'))
+      .catch(() => setFailed('The run parameters did not load.'))
   }, [])
 
   const change = (index: number, patch: Partial<Row>) => {
@@ -110,10 +110,10 @@ export function RunFieldsSettings() {
       setDirty(false)
       // The run panel and the Logbook read the list through this query.
       queryClient.invalidateQueries({ queryKey: ['run-fields'] })
-      toast({ title: 'Run types and parameters saved', description: 'Applies from the next run.' })
+      toast({ title: 'Saved', description: 'Applies from the next run.' })
     } catch (error) {
       const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message
-      toast({ title: 'Not saved', description: message || 'The server refused it.', variant: 'destructive' })
+      toast({ title: 'Not saved', description: message, variant: 'destructive' })
     } finally {
       setSaving(false)
     }
@@ -146,9 +146,7 @@ export function RunFieldsSettings() {
       <CardContent className="space-y-4 pt-6">
         <div>
           <h3 className="text-sm font-semibold">Run types</h3>
-          <p className="text-sm text-muted-foreground">
-            Chosen at run start.
-          </p>
+
         </div>
         <ul className="space-y-2">
           {types.map((type, index) => (
@@ -190,7 +188,7 @@ export function RunFieldsSettings() {
           </Button>
         )}
         <p className="text-xs text-muted-foreground">
-          &ldquo;Beam on target&rdquo; off marks runs without beam, such as a background.
+          Turn &ldquo;Beam on target&rdquo; off for runs without beam, such as a background.
         </p>
       </CardContent>
     </Card>
@@ -199,12 +197,12 @@ export function RunFieldsSettings() {
       <CardContent className="space-y-4 pt-6">
         <h3 className="text-sm font-semibold">Run parameters</h3>
         <p className="text-sm text-muted-foreground">
-          Asked for at run start.
+          Filled in at the start of each run.
         </p>
 
         {rows.length === 0 && (
           <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">
-            This experiment records no run parameters.
+            No run parameters
           </p>
         )}
 
@@ -251,7 +249,7 @@ export function RunFieldsSettings() {
                       onChange={(e) => change(index, { key: e.target.value, keyTouched: true })}
                       aria-describedby={`${id}-key-hint`} />
                     <p id={`${id}-key-hint`} className="text-xs text-muted-foreground">
-                      {row.saved ? 'Fixed. Runs may already use it.' : 'Name in files and scripts.'}
+                      {row.saved ? 'Fixed. Runs may already use it.' : 'Name in files and programs'}
                     </p>
                   </div>
                   <div className="space-y-1.5 sm:col-span-2">

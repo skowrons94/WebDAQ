@@ -51,7 +51,7 @@ export async function stopRunSequence(saveData?: boolean): Promise<StopRunResult
   noteRunAction()
   // A run the Tuner started had saving switched off: switch it back.
   if ((await restoreTunerSaveFlag()) === null && tunerRunRecordStarted()) {
-    warnings.push('data saving was not switched back on after the Tuner run')
+    warnings.push('saving still off after the Tuner run')
   }
 
   if (saving) {
@@ -60,14 +60,14 @@ export async function stopRunSequence(saveData?: boolean): Promise<StopRunResult
         await stopAcquisitionCurrent()
       } catch (error) {
         console.error('Current recording did not stop:', error)
-        warnings.push('the beam current log did not stop')
+        warnings.push('beam current log did not stop')
       }
     }
     try {
       await stopStatsRun()
     } catch (error) {
       console.error('stats.csv did not stop:', error)
-      warnings.push('stats.csv did not stop')
+      warnings.push('metrics log did not stop')
     }
   }
 
@@ -99,8 +99,8 @@ export async function forceResetSequence(runNumber: number | null, saveData?: bo
   if (result === -1) throw new Error('reset refused')
   useRunControlStore.getState().update({ isRunning: false, startTime: null, known: true, stopFailed: false })
   noteRunAction()
-  try { await stopAcquisitionCurrent() } catch { warnings.push('the beam current log did not stop') }
-  try { await stopStatsRun() } catch { warnings.push('stats.csv did not stop') }
+  try { await stopAcquisitionCurrent() } catch { warnings.push('beam current log did not stop') }
+  try { await stopStatsRun() } catch { warnings.push('metrics log did not stop') }
   useGrafanaAlertsStore.getState().autoManageUids.forEach((uid) => pauseAlertNonBlocking(uid))
   await restoreTunerSaveFlag()
   let nextRun: number | null = null

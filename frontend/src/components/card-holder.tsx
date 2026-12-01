@@ -484,11 +484,7 @@ export function CardHolder({
     } catch (error) {
       console.error(`Failed to toggle waveforms for board ${boardId}:`, error)
       setBoardWaveforms(prev => ({ ...prev, [boardId]: !enabled }))
-      toast({
-        title: "Error",
-        description: `Failed to change waveform status for board ${boardId}.`,
-        variant: "destructive",
-      })
+      toast({ title: `Waveforms not changed for board ${boardId}`, variant: "destructive" })
     }
   }
 
@@ -591,7 +587,7 @@ export function CardHolder({
           <StatusBadge state={badge.state} label={badge.label} />
         </div>
         {isRunning && boardRates[board.id] !== undefined && (
-          <p className="text-lg font-semibold tabular-nums" title="Events per second, all channels, last second">
+          <p className="text-lg font-semibold tabular-nums" title="All channels, last second">
             {formatHz(boardRates[board.id])}
           </p>
         )}
@@ -829,13 +825,13 @@ export function CardHolder({
               type="button"
               role="separator"
               aria-label={hiddenStatusCards > 0
-                ? `Resize the boards and readings panel (${hiddenStatusCards} more below)`
-                : 'Resize the boards and readings panel'}
+                ? `Resize panel, ${hiddenStatusCards} more below`
+                : 'Resize panel'}
               aria-orientation="horizontal"
               aria-valuemin={minimumStatusPanelRows}
               aria-valuemax={MAX_STATUS_PANEL_ROWS}
               aria-valuenow={displayedStatusPanelRows}
-              title="Drag to show one card row less or more. Use ↑ and ↓ with the keyboard."
+              title="Drag, or use ↑ and ↓"
               onPointerDown={handleStatusResizeStart}
               onPointerMove={handleStatusResizeMove}
               onPointerUp={handleStatusResizeEnd}

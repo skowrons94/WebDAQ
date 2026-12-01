@@ -114,11 +114,7 @@ export function RunControl() {
       setPortCurrent(portCurrentData)
     } catch (error) {
       console.error('Failed to fetch initial data:', error)
-      toast({
-        title: "Error",
-        description: "Failed to fetch initial data. Please try again.",
-        variant: "destructive",
-      })
+      toast({ title: "Run state not loaded", variant: "destructive" })
     }
   }
 

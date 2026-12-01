@@ -35,7 +35,7 @@ export function RunIdentity({ detail }: { detail: RunDetail }) {
       await navigator.clipboard.writeText(identifier)
       toast({ title: 'Identifier copied', description: identifier })
     } catch {
-      toast({ title: 'Could not copy', description: 'Select the identifier and copy it by hand.', variant: 'destructive' })
+      toast({ title: 'Not copied', variant: 'destructive' })
     }
   }
 
@@ -47,10 +47,10 @@ export function RunIdentity({ detail }: { detail: RunDetail }) {
       // As the server keeps it: without the address in front.
       setDoi(draft.trim().replace(/^(https?:\/\/(dx\.)?doi\.org\/|doi:\s*)/i, ''))
       setDraft(null)
-      toast({ title: draft.trim() ? 'DOI recorded' : 'DOI removed', description: `Run ${detail.run_number}` })
+      toast({ title: draft.trim() ? 'DOI recorded' : 'DOI removed' })
     } catch (error) {
       const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message
-      toast({ title: 'Not saved', description: message || 'The server did not accept the DOI.', variant: 'destructive' })
+      toast({ title: 'Not saved', description: message, variant: 'destructive' })
     } finally {
       setSaving(false)
     }
@@ -62,14 +62,14 @@ export function RunIdentity({ detail }: { detail: RunDetail }) {
         <span className={LABEL}>
           Identifier
           <span className="self-center">
-            <InfoTooltip text="What this run is called outside this directory. It never changes, and is written into the run's metadata.json and ro-crate-metadata.json." />
+            <InfoTooltip text="Permanent name of this run outside this directory" />
           </span>
         </span>
         {identifier ? (
           <span className="flex min-w-0 items-center gap-1">
             <code className="min-w-0 break-all text-right text-xs">{identifier}</code>
             <Button variant="ghost" size="icon" className="-my-1 h-7 w-7 shrink-0" onClick={copy}
-              aria-label="Copy the run identifier" title="Copy">
+              aria-label="Copy identifier" title="Copy">
               <Copy className="h-3.5 w-3.5" />
             </Button>
           </span>
@@ -79,7 +79,7 @@ export function RunIdentity({ detail }: { detail: RunDetail }) {
         <span className={LABEL}>
           DOI
           <span className="self-center">
-            <InfoTooltip text="Given by the repository the run was deposited in (Zenodo, for instance). WebDAQ records it; it does not make DOIs or publish anything." />
+            <InfoTooltip text="From the repository the run was deposited in" />
           </span>
         </span>
         {draft === null ? (
@@ -90,7 +90,7 @@ export function RunIdentity({ detail }: { detail: RunDetail }) {
               : <span className="text-xs text-muted-foreground">—</span>}
             {canOperate && (
               <Button variant="ghost" size="icon" className="-my-1 h-7 w-7 shrink-0" onClick={() => setDraft(doi)}
-                aria-label={doi ? 'Change the DOI of this run' : 'Record the DOI of this run'}
+                aria-label={doi ? 'Change DOI' : 'Record DOI'}
                 title={doi ? 'Change' : 'Record a DOI'}>
                 <Pencil className="h-3.5 w-3.5" />
               </Button>
@@ -100,11 +100,11 @@ export function RunIdentity({ detail }: { detail: RunDetail }) {
           <form className="flex min-w-0 flex-1 items-center justify-end gap-1"
             onSubmit={(e) => { e.preventDefault(); save() }}>
             <Input value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus disabled={saving}
-              aria-label="DOI of this run" placeholder="10.5281/zenodo.1234567"
+              aria-label="DOI" placeholder="10.5281/zenodo.1234567"
               className="h-7 max-w-64 text-xs"
               onKeyDown={(e) => { if (e.key === 'Escape') setDraft(null) }} />
             <Button type="submit" variant="ghost" size="icon" className="h-7 w-7 shrink-0" disabled={saving}
-              aria-label="Save the DOI" title="Save">
+              aria-label="Save DOI" title="Save">
               <Check className="h-3.5 w-3.5" />
             </Button>
             <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" disabled={saving}

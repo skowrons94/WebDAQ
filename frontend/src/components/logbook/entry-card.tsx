@@ -75,7 +75,7 @@ export function EntryCard({
     try {
       await what()
     } catch (error) {
-      toast({ title: failure, description: serverMessage(error, "The server refused."), variant: "destructive" })
+      toast({ title: failure, description: serverMessage(error, ""), variant: "destructive" })
     } finally {
       setBusy(false)
     }
@@ -91,13 +91,13 @@ export function EntryCard({
     await deleteLogEntry(entry.id)
     notifyLogbookChanged()
     onChanged(null)
-    toast({ title: "Entry deleted", description: "The audit trail keeps what it said." })
+    toast({ title: "Entry deleted" })
   }, "Not deleted")
 
   const toElog = () => act(async () => {
     const posted = await postLogEntryToElog(entry.id)
     onChanged({ ...entry, elog_id: posted.elog_id })
-    toast({ title: "Posted to the ELOG", description: `As entry #${posted.elog_id}.` })
+    toast({ title: `Posted to the ELOG as #${posted.elog_id}` })
   }, "Not posted to the ELOG")
 
   const openHistory = () => {
@@ -110,7 +110,7 @@ export function EntryCard({
     return (
       <div className={cn("rounded-lg border bg-card p-3", !nested && "border-l-4", !nested && stripeClass(entry.color))}>
         <p className="mb-2 text-xs text-muted-foreground">
-          Editing the entry of {localDateTime(entry.created)}. What it says now stays readable under History.
+          Editing the entry of {localDateTime(entry.created)}. The current text stays under History.
         </p>
         <EntryComposer types={types} maxAttachmentMb={maxAttachmentMb} editing={entry} idPrefix={`edit-${entry.id}`}
                        onCancel={() => setMode("read")}
@@ -218,10 +218,10 @@ export function EntryCard({
             }
             title="Delete this logbook entry?"
             description={<>
-              <p>&ldquo;{entryTitle(entry)}&rdquo; by {entryAuthor(entry)} and its attachments are removed from the logbook.</p>
-              <p>The audit trail records that you deleted it, and what it said.</p>
+              <p>&ldquo;{entryTitle(entry)}&rdquo; by {entryAuthor(entry)}, with its attachments.</p>
+              <p>The audit trail keeps its text.</p>
             </>}
-            confirmLabel="Delete the entry"
+            confirmLabel="Delete entry"
             onConfirm={remove}
           />
         )}
@@ -245,7 +245,7 @@ export function EntryCard({
           <DialogHeader>
             <DialogTitle className="pr-8">Earlier versions</DialogTitle>
             <DialogDescription>
-              What this entry said before each edit, oldest first. Nothing that was written is lost.
+              Oldest first
             </DialogDescription>
           </DialogHeader>
           {!history ? (
@@ -306,10 +306,10 @@ function ThreadDialog({ entryId, types, maxAttachmentMb, onClose, onChanged }: {
       <DialogContent className="max-h-[92vh] w-[calc(100%-1rem)] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="pr-8">{first ? entryTitle(first) || "Thread" : "Thread"}</DialogTitle>
-          <DialogDescription>The entry and what was answered to it, oldest first.</DialogDescription>
+          <DialogDescription>Oldest first</DialogDescription>
         </DialogHeader>
         {failed ? (
-          <p role="alert" className="text-sm text-destructive">The thread could not be read.</p>
+          <p role="alert" className="text-sm text-destructive">The thread did not load.</p>
         ) : !thread ? (
           <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Reading…</p>
         ) : (

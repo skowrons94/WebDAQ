@@ -42,7 +42,7 @@ export function LogbookTypesSettings() {
     setDirty(false)
   }
   useEffect(() => {
-    getLogbookTypes().then(take).catch(() => setFailed('Could not load the entry types.'))
+    getLogbookTypes().then(take).catch(() => setFailed('The entry types did not load.'))
   }, [])
 
   if (failed) {
@@ -86,7 +86,7 @@ export function LogbookTypesSettings() {
       queryClient.invalidateQueries({ queryKey: ['logbook-types'] })
       toast({ title: 'Entry types saved' })
     } catch (error) {
-      toast({ title: 'Not saved', description: serverMessage(error, 'The server refused it.'), variant: 'destructive' })
+      toast({ title: 'Not saved', description: serverMessage(error, ''), variant: 'destructive' })
     } finally {
       setSaving(false)
     }
@@ -96,7 +96,7 @@ export function LogbookTypesSettings() {
     <Card>
       <CardContent className="space-y-4 pt-6">
         <p className="text-sm text-muted-foreground">
-          The first is the default. Renaming a type renames it on existing entries.
+          The first is the default. Renaming renames past entries too. Removing a type keeps its entries.
         </p>
         <ul className="space-y-2">
           {rows.map((row, index) => (
@@ -147,7 +147,7 @@ export function LogbookTypesSettings() {
           </Button>
         )}
         <p className="text-xs text-muted-foreground">
-          Entries that can be marked done stay at the top of the Logbook until done.
+          Such entries stay at the top of the Logbook until done.
         </p>
 
         <div className="space-y-1.5 border-t pt-4">
@@ -168,7 +168,7 @@ export function LogbookTypesSettings() {
               {saving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}Save
             </Button>
             {nameless && <span className="text-xs text-destructive">Every type needs a name.</span>}
-            {mbProblem && <span className="text-xs text-destructive">Use a whole number in that range.</span>}
+            {mbProblem && <span className="text-xs text-destructive">Enter a whole number in that range.</span>}
           </div>
         )}
       </CardContent>

@@ -49,14 +49,14 @@ export function RepositorySettings() {
 
   useEffect(() => {
     if (!isExperimentAdmin) return
-    getRepository().then(show).catch((e) => setFailed(serverMessage(e, 'Could not read the settings.')))
+    getRepository().then(show).catch((e) => setFailed(serverMessage(e, 'The settings did not load.')))
     getExportOptions().then((o) => setKeepDays(String(o.keep_days))).catch(() => { /* shown as 14 */ })
   }, [isExperimentAdmin, show])
 
   if (role !== undefined && !isExperimentAdmin) {
     return (
       <p className="rounded-md border p-3 text-sm text-muted-foreground">
-        An administrator of this experiment sets the repository and its token.
+        An experiment administrator sets the repository.
       </p>
     )
   }
@@ -81,7 +81,7 @@ export function RepositorySettings() {
       show(await setRepository(change))
       toast({ title: 'Repository settings saved' })
     } catch (e) {
-      toast({ title: 'Not saved', description: serverMessage(e, 'The server refused it.'), variant: 'destructive' })
+      toast({ title: 'Not saved', description: serverMessage(e, ''), variant: 'destructive' })
     } finally {
       setBusy(false)
     }
@@ -93,7 +93,7 @@ export function RepositorySettings() {
       show(await setRepository({ token: '' }))
       toast({ title: 'Access token removed' })
     } catch (e) {
-      toast({ title: 'Not removed', description: serverMessage(e, 'The server refused.'), variant: 'destructive' })
+      toast({ title: 'Not removed', description: serverMessage(e, ''), variant: 'destructive' })
     } finally {
       setBusy(false)
     }
@@ -113,14 +113,14 @@ export function RepositorySettings() {
   async function saveKeepDays() {
     const days = Number(keepDays)
     if (!Number.isInteger(days) || days < 1) {
-      toast({ title: 'Not saved', description: 'Use a whole number of days, at least 1.', variant: 'destructive' })
+      toast({ title: 'Enter a whole number of days, at least 1', variant: 'destructive' })
       return
     }
     try {
       await setExportKeepDays(days)
-      toast({ title: `Exports are kept for ${days} days` })
+      toast({ title: `Exports kept ${days} days` })
     } catch (e) {
-      toast({ title: 'Not saved', description: serverMessage(e, 'The server refused.'), variant: 'destructive' })
+      toast({ title: 'Not saved', description: serverMessage(e, ''), variant: 'destructive' })
     }
   }
 
@@ -131,21 +131,21 @@ export function RepositorySettings() {
           <div>
             <h3 className="text-sm font-semibold">Repository</h3>
             <p className="text-sm text-muted-foreground">
-              WebDAQ uploads a draft. Someone publishes it on the repository, which makes the DOI public.
+              WebDAQ uploads a private draft. A person publishes it.
             </p>
           </div>
           <fieldset className="grid gap-2">
             <legend className="sr-only">Repository</legend>
             {([
-              ['sandbox', 'Zenodo sandbox', `${settings.sandbox}. For trying out. Records are not kept and DOIs are not real.`],
-              ['production', 'Zenodo', `${settings.production}. Real DOIs. Published records stay public for good.`],
-              ['other', 'Another repository', 'Any InvenioRDM repository.'],
+              ['sandbox', 'Zenodo sandbox', `${settings.sandbox}. For testing. DOIs are not real.`],
+              ['production', 'Zenodo', `${settings.production}. Real DOIs. Published records stay public.`],
+              ['other', 'Other InvenioRDM repository', ''],
             ] as [RepositoryChoice, string, string][]).map(([value, label, hint]) => (
               <label key={value} className="flex items-start gap-2">
                 <input type="radio" name="repository-choice" className="mt-1" checked={choice === value} onChange={() => setChoice(value)} />
                 <span className="grid gap-0.5 text-sm">
                   <span className="font-medium">{label}</span>
-                  <span className="text-xs text-muted-foreground">{hint}</span>
+                  {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
                 </span>
               </label>
             ))}
@@ -161,7 +161,7 @@ export function RepositorySettings() {
                 <Checkbox id="repository-test" className="mt-0.5" checked={isTest} onCheckedChange={(on) => setIsTest(on === true)} />
                 <Label htmlFor="repository-test" className="grid gap-0.5 font-normal">
                   <span>Test repository</span>
-                  <span className="text-xs text-muted-foreground">DOIs are not real. Simulated runs may be sent.</span>
+                  <span className="text-xs text-muted-foreground">Accepts simulated runs.</span>
                 </Label>
               </div>
             </div>
@@ -171,28 +171,28 @@ export function RepositorySettings() {
             <div className="grid gap-1.5 sm:col-span-2">
               <Label htmlFor="repository-token">Access token</Label>
               <Input id="repository-token" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)}
-                placeholder={settings.has_token && !moved ? `Set, ${settings.token_hint}. Leave empty to keep.` : ''}
+                placeholder={settings.has_token && !moved ? `Set (${settings.token_hint}). Leave empty to keep it.` : ''}
                 className="font-mono" />
               <p className="text-xs text-muted-foreground">
-                Scopes deposit:write and deposit:actions. Drafts are made in its account&apos;s name.
-                {moved && settings.has_token ? ' The current token is not carried over to the new address.' : ''}
+                On Zenodo, Applications, Personal access tokens, with scopes deposit:write and deposit:actions.
+                {moved && settings.has_token ? ' The current token stays with the old address.' : ''}
               </p>
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="repository-community">Community (optional)</Label>
               <Input id="repository-community" value={community} onChange={(e) => setCommunity(e.target.value)} placeholder="Short name" />
-              <p className="text-xs text-muted-foreground">Published when its curators accept the deposit.</p>
+              <p className="text-xs text-muted-foreground">Its curators publish the deposits.</p>
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="repository-license">Licence if the experiment has none</Label>
+              <Label htmlFor="repository-license">Default licence</Label>
               <Select value={license} onValueChange={setLicense}>
                 <SelectTrigger id="repository-license"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NONE}>Not chosen</SelectItem>
+                  <SelectItem value={NONE}>None</SelectItem>
                   {settings.licenses.map((l) => <SelectItem key={l.id} value={l.id}>{l.id}</SelectItem>)}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">Creators come from the experiment description.</p>
+              <p className="text-xs text-muted-foreground">Used when the experiment has none.</p>
             </div>
           </div>
 
@@ -202,7 +202,7 @@ export function RepositorySettings() {
             </Button>
             <Button variant="outline" onClick={test} disabled={busy || moved || !settings.has_token}
               title={moved ? 'Save first' : undefined}>
-              <PlugZap className="mr-1.5 h-4 w-4" /> Try the token
+              <PlugZap className="mr-1.5 h-4 w-4" /> Test token
             </Button>
             {settings.has_token && <Button variant="ghost" onClick={forgetToken} disabled={busy}>Remove token</Button>}
           </div>
@@ -212,17 +212,17 @@ export function RepositorySettings() {
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            Now {repositoryName(settings.base_url)}{settings.test ? ', test' : ''}, {settings.has_token ? 'with a token' : 'no token yet'}.
+            Now: {repositoryName(settings.base_url)}{settings.test ? ', test' : ''}, {settings.has_token ? 'token set' : 'no token'}.
           </p>
         </CardContent>
       </Card>
 
       <Card>
         <CardContent className="space-y-3 pt-6">
-          <h3 className="text-sm font-semibold">Exports on the DAQ computer</h3>
+          <h3 className="text-sm font-semibold">Exports</h3>
           <div className="flex flex-wrap items-end gap-2">
             <div className="grid gap-1.5">
-              <Label htmlFor="export-keep-days">Delete exports after (days)</Label>
+              <Label htmlFor="export-keep-days">Remove after (days)</Label>
               <Input id="export-keep-days" type="number" min={1} className="w-32" value={keepDays} onChange={(e) => setKeepDays(e.target.value)} />
             </div>
             <Button variant="outline" onClick={saveKeepDays}>Save</Button>

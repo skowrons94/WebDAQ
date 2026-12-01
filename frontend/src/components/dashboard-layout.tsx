@@ -248,7 +248,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                 )}
                 {demo.simulated && demoBanner.dismissed && (
                     <span className="shrink-0 rounded-sm border border-warning/50 bg-warning/10 px-1.5 text-xs font-medium"
-                          title="Simulated data, nothing is measured">Simulated</span>
+                          title="Simulated data">Simulated</span>
                 )}
                 <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
                     <Button
@@ -271,9 +271,9 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                         <kbd className="pointer-events-none ml-3 rounded border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground">Ctrl K</kbd>
                     </Button>
                     <CommandDialog open={open} onOpenChange={setOpen}>
-                        <CommandInput placeholder="Type a command or search..." />
+                        <CommandInput placeholder="Search" />
                         <CommandList>
-                            <CommandEmpty>No results found.</CommandEmpty>
+                            <CommandEmpty>No results</CommandEmpty>
                             <CommandGroup heading="Pages">
                                 <CommandItem onSelect={() => go('/dashboard')}>
                                     <BarChart3 className="mr-2 h-4 w-4" />
@@ -291,7 +291,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                 )}
                                 <CommandItem onSelect={() => go('/board')}>
                                     <Cpu className="mr-2 h-4 w-4" />
-                                    <span>Boards: discover and add</span>
+                                    <span>Boards</span>
                                 </CommandItem>
                                 {site.has('monitoring') && (
                                 <CommandItem onSelect={() => go('/stats')}>
@@ -301,7 +301,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                 )}
                                 <CommandItem onSelect={() => go('/troubleshoot')}>
                                     <BellRing className="mr-2 h-4 w-4" />
-                                    <span>Troubleshoot &amp; recovery</span>
+                                    <span>Troubleshoot</span>
                                 </CommandItem>
                                 <CommandItem onSelect={() => go('/alerts')}>
                                     <AlertTriangle className="mr-2 h-4 w-4" />
@@ -309,11 +309,11 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                 </CommandItem>
                                 <CommandItem onSelect={() => go('/system')}>
                                     <HeartPulse className="mr-2 h-4 w-4" />
-                                    <span>System status: checks and support bundle</span>
+                                    <span>System status</span>
                                 </CommandItem>
                                 <CommandItem onSelect={() => go('/help')}>
                                     <Search className="mr-2 h-4 w-4" />
-                                    <span>Help: the manual</span>
+                                    <span>Help</span>
                                 </CommandItem>
                             </CommandGroup>
                             <CommandSeparator />
@@ -383,7 +383,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                             data-system-problems-link
                             className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-destructive px-1.5 text-xs font-semibold text-destructive-foreground lg:hidden pointer-coarse:h-8 pointer-coarse:min-w-8"
                         >
-                            !<span className="sr-only"> {systemProblem.text} on the System page</span>
+                            !<span className="sr-only"> {systemProblem.text}</span>
                         </Link>
                     )}
                     <div className="hidden lg:block">
@@ -411,7 +411,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                 {account.username ?? 'My account'}
                                 {account.role && (
                                     <span className="block text-xs font-normal text-muted-foreground">
-                                        {account.isInstallationAdmin ? 'Administrator' : account.role === 'admin' ? 'Administrator of this experiment' : account.role === 'viewer' ? 'Viewer (read-only)' : 'Operator'}
+                                        {account.isInstallationAdmin ? 'Administrator' : account.role === 'admin' ? 'Experiment administrator' : account.role === 'viewer' ? 'Viewer' : 'Operator'}
                                     </span>
                                 )}
                             </DropdownMenuLabel>
@@ -434,7 +434,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                         here is a measurement. Quiet, but never hidden. */}
                     {demo.simulated && !demoBanner.dismissed && (
                         <p role="status" className="border-b border-warning/40 bg-warning/10 px-4 py-1 text-xs md:px-8">
-                            <span className="font-semibold">{demo.enabled ? 'Demo mode' : 'Test mode'}: simulated data, nothing is measured.</span>
+                            <span className="font-semibold">{demo.enabled ? 'Demo mode' : 'Test mode'}. Simulated data.</span>
                             {demo.enabled && account.isExperimentAdmin && (
                                 <>{' '}<Link href="/settings?view=demo" className="underline underline-offset-2">Settings</Link></>
                             )}
@@ -446,13 +446,13 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                     )}
                     {defaultPassword && (
                         <p role="alert" className="border-b border-warning/40 bg-warning/10 px-4 py-2 text-sm md:px-8">
-                            This account still has the password it was installed with, which is published with the source code.{' '}
+                            This account has the default password, which is public.{' '}
                             <Link href="/settings?view=account" className="font-medium underline underline-offset-2">Change it</Link>.
                         </p>
                     )}
                     {account.role === 'viewer' && (
                         <p className="border-b bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground md:px-8">
-                            Read-only account: you can follow the experiment, not change it.
+                            Read-only account
                         </p>
                     )}
                     <main id="main" tabIndex={-1} className={`flex-1 px-4 pt-4 outline-none md:px-8 md:pt-6 ${fullHeight ? 'xl:flex xl:min-h-0 xl:flex-col xl:pb-4' : ''}`}>

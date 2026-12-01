@@ -68,7 +68,7 @@ export function SystemStatus() {
       })
       await refresh(true)
     } catch {
-      toast({ title: 'Error', description: 'The server could not be reached.', variant: 'destructive' })
+      toast({ title: 'No answer from the server', variant: 'destructive' })
     } finally {
       setActing(null)
     }
@@ -92,9 +92,8 @@ export function SystemStatus() {
         {header}
         {failed
           ? <ErrorState title="The DAQ server did not answer">
-              If the page stays like this, the server is stopped or cannot be reached. On the DAQ computer,
-              the command <code className="font-mono">standalone.py support-bundle</code> collects the same
-              checks without it.
+              On the DAQ computer, <code className="font-mono">standalone.py support-bundle</code> runs the
+              same checks.
             </ErrorState>
           : <EmptyState icon={Loader2} title="Checking…" />}
       </div>
@@ -127,7 +126,7 @@ export function SystemStatus() {
           )}
         </p>
         <p className="text-xs text-muted-foreground">
-          {failed ? 'The server stopped answering; this is the last answer.' : `Checked at ${clock(report.generated_at)}`}
+          {failed ? `Server not answering. Last checked at ${clock(report.generated_at)}` : `Checked at ${clock(report.generated_at)}`}
         </p>
       </div>
 
@@ -199,7 +198,7 @@ function Line({ item, canOperate, canSet, busy, onRecover, onChanged }: {
         <div className="min-w-0 flex-1 basis-56">
           {more ? (
             <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
-                    title={open ? 'Hide the details' : 'Show the details'}
+                    title={open ? 'Hide details' : 'Show details'}
                     className="group w-full rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <span className={attention ? 'block' : 'flex flex-nowrap items-baseline gap-x-2'}>
                 <span className="shrink-0 text-sm font-medium group-hover:underline">
@@ -283,8 +282,8 @@ function Line({ item, canOperate, canSet, busy, onRecover, onChanged }: {
               </ul>
             ) : (
               <p className="text-sm text-muted-foreground">
-                {canOperate ? 'No warning or error in the part of the log that was read.'
-                  : 'The lines of the log are shown to operators and administrators.'}
+                {canOperate ? 'No warnings or errors'
+                  : 'Operators and administrators see the log lines.'}
               </p>
             )
           )}
@@ -310,17 +309,17 @@ function DiskWarning({ value, canSet, onSaved }: { value: number; canSet: boolea
       setSaving(true)
       setError('')
       await setDiskWarning(parsed.value)
-      toast({ title: 'Saved', description: `The disk is a warning below ${parsed.value} GB free, and a problem below a quarter of that.` })
+      toast({ title: `Disk warning at ${parsed.value} GB` })
       onSaved()
     } catch (e: any) {
-      setError(e?.response?.data?.message ?? 'The server did not save it.')
+      setError(e?.response?.data?.message ?? 'Not saved')
     } finally {
       setSaving(false)
     }
   }
   return (
     <div className="max-w-md space-y-1">
-      <Label htmlFor="disk-warning">Warn when less than this is free (GB)</Label>
+      <Label htmlFor="disk-warning">Warn below (GB free)</Label>
       <div className="flex gap-2">
         <Input id="disk-warning" inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)}
                aria-invalid={!!error} className="max-w-[8rem]" />
@@ -328,7 +327,7 @@ function DiskWarning({ value, canSet, onSaved }: { value: number; canSet: boolea
       </div>
       {error
         ? <p className="text-xs text-destructive">{error}</p>
-        : <p className="text-xs text-muted-foreground">Below a quarter of it, or when the disk fills within a day, the line turns red.</p>}
+        : <p className="text-xs text-muted-foreground">Red below a quarter of this, or when the disk fills within a day.</p>}
     </div>
   )
 }
@@ -354,7 +353,7 @@ function DatabaseCheckButton({ canRun, onDone }: { canRun: boolean; onDone: () =
       setResults((await checkDatabases()).databases)
       onDone()
     } catch (e: any) {
-      setError(e?.response?.data?.message ?? 'The server did not answer.')
+      setError(e?.response?.data?.message ?? 'No answer from the server')
     } finally {
       setRunning(false)
     }
@@ -364,10 +363,10 @@ function DatabaseCheckButton({ canRun, onDone }: { canRun: boolean; onDone: () =
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="sm" onClick={run} disabled={running}>
           {running && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-          Check the databases for damage
+          Check databases
         </Button>
         <span className="text-xs text-muted-foreground" role={running ? 'status' : undefined}>
-          {running ? `Checking… ${elapsed} s` : 'Read-only check of all databases.'}
+          {running ? `Checking… ${elapsed} s` : 'Read-only'}
         </span>
       </div>
       {error && <p className="text-xs text-destructive">{error}</p>}
@@ -401,7 +400,7 @@ function LogTail() {
       setText(data.log ?? '')
       setTruncated(Boolean(data.truncated))
     } catch {
-      setError('The log could not be read.')
+      setError('The log did not load.')
     } finally {
       setLoading(false)
     }
@@ -411,7 +410,7 @@ function LogTail() {
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="sm" onClick={load} disabled={loading}>
           {loading && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-          {text === null ? 'Show the end of the server log' : 'Read it again'}
+          {text === null ? 'Show server log' : 'Reload'}
         </Button>
         {text !== null && (
           <Button variant="ghost" size="sm" onClick={() => setText(null)}>Hide</Button>
@@ -421,10 +420,10 @@ function LogTail() {
       {text !== null && (
         <>
           <p className="text-xs text-muted-foreground">
-            {truncated ? 'The last part of server.log, every line as it was written.' : 'server.log, every line as it was written.'}
+            {truncated ? 'End of server.log' : 'server.log'}
           </p>
           <pre tabIndex={0} className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded border bg-muted/40 p-2 font-mono text-xs leading-tight [overflow-wrap:anywhere]">
-            {text || 'The log is empty.'}
+            {text || 'Empty'}
           </pre>
         </>
       )}
@@ -480,8 +479,8 @@ function RestartServer() {
         return
       }
       toast({
-        title: 'The server was not restarted',
-        description: data?.message ?? 'The server did not answer.',
+        title: 'Server not restarted',
+        description: data?.message,
         variant: 'destructive',
       })
       load()
@@ -491,10 +490,10 @@ function RestartServer() {
   return (
     <Card id="restart-server" data-restart={state ? (state.possible ? 'possible' : 'not-possible') : 'unknown'}>
       <CardHeader className="pb-2">
-        <CardTitle className="text-base">Restart the DAQ server</CardTitle>
+        <CardTitle className="text-base">Restart DAQ server</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        {failed && !state && <p className="text-muted-foreground">The server did not say whether it can be restarted from here.</p>}
+        {failed && !state && <p className="text-muted-foreground">Unknown whether a restart is possible.</p>}
         {state?.possible && (
           <>
             <div className="flex flex-wrap items-center gap-3">
@@ -503,40 +502,38 @@ function RestartServer() {
                 Restart server
               </Button>
               <span className="text-xs text-muted-foreground">
-                It is away for about ten seconds. Every page waits and carries on; nobody is logged out.
+                About ten seconds. Nobody is logged out.
               </span>
             </div>
             {state.run_going && (
               <p className="text-sm">
-                <span className="font-medium">A run is going.</span> Restarting closes it first; you are asked to confirm.
+                <span className="font-medium">A run is going.</span> Restarting stops it.
               </p>
             )}
           </>
         )}
         {state && !state.possible && (
-          <p className="text-muted-foreground">Restart is available when the server runs as a service.</p>
+          <p className="text-muted-foreground">Only possible when the server runs as a service.</p>
         )}
       </CardContent>
       {confirm && (
         <ConfirmAction
           open
           onOpenChange={(open) => { if (!open) setConfirm(null) }}
-          title={confirm.run_going ? 'Restart the DAQ server during the run?' : 'Restart the DAQ server?'}
+          title={confirm.run_going ? 'Stop the run and restart?' : 'Restart the DAQ server?'}
           description={
             <>
               {confirm.run_going && (
                 <span className="mb-2 block font-semibold text-destructive">
-                  A run is going. It is closed properly first — its data are kept and its end time recorded — but
-                  nothing is acquired until someone starts the next run.
+                  Stops the run. Its data are kept. Nothing is acquired until the next run starts.
                 </span>
               )}
               <span className="block">
-                The server stops cleanly and is started again by its service. For about ten seconds nothing is
-                acquired, monitored or alerted, and every open page waits. Nobody is logged out.
+                For about ten seconds nothing is acquired, monitored or alerted.
               </span>
             </>
           }
-          confirmLabel={confirm.run_going ? 'Close the run and restart' : 'Restart server'}
+          confirmLabel={confirm.run_going ? 'Stop run and restart' : 'Restart server'}
           onConfirm={() => restart(confirm.run_going)}
         />
       )}
@@ -574,7 +571,7 @@ function SupportBundle() {
       link.remove()
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
     } catch {
-      toast({ title: 'The support bundle was not made', description: 'The server did not answer. On the DAQ computer, standalone.py support-bundle makes the same file.', variant: 'destructive' })
+      toast({ title: 'Support bundle not made', description: 'On the DAQ computer, run standalone.py support-bundle.', variant: 'destructive' })
     } finally {
       setDownloading(false)
     }
@@ -587,12 +584,12 @@ function SupportBundle() {
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <p className="text-muted-foreground">
-          One zip file to send to whoever is helping you; the program sends nothing anywhere.
+          A zip file to send to whoever helps you. Nothing is sent automatically.
         </p>
-        {failed && <p className="text-muted-foreground">The server did not say what the bundle holds.</p>}
+        {failed && <p className="text-muted-foreground">Contents unknown</p>}
         {plan && (
           <details>
-          <summary className="cursor-pointer select-none font-medium">What is in it, and what never is</summary>
+          <summary className="cursor-pointer select-none font-medium">Contents</summary>
           <div className="mt-2 grid gap-4 md:grid-cols-2">
             <div>
               <p className="font-medium">In it</p>
@@ -612,7 +609,7 @@ function SupportBundle() {
               </ul>
               <button type="button" className="mt-3 inline-flex items-center gap-1 text-sm underline underline-offset-2"
                       aria-expanded={showFiles} onClick={() => setShowFiles((s) => !s)}>
-                {showFiles ? 'Hide' : 'Show'} the settings files ({plan.settings_files.length} included, {plan.left_out.length} left out)
+                {showFiles ? 'Hide' : 'Show'} settings files ({plan.settings_files.length} in, {plan.left_out.length} left out)
               </button>
               {showFiles && (
                 <div className="mt-2 space-y-2 text-xs">
@@ -635,7 +632,7 @@ function SupportBundle() {
         <div className="flex flex-wrap items-center gap-3">
           <Button onClick={download} disabled={downloading || !plan}>
             {downloading ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />}
-            Download the support bundle
+            Download support bundle
           </Button>
         </div>
       </CardContent>

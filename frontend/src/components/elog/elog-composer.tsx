@@ -77,8 +77,8 @@ export function ElogComposer({ open, onOpenChange, replyTo, onPosted }: Props) {
     } catch {
       setFields([])
       toast({
-        title: "Could not read the logbook's form",
-        description: "Check the ELOG settings — the entry fields are unknown.",
+        title: "ELOG entry fields unknown",
+        description: "Check the ELOG settings.",
         variant: "destructive",
       })
     } finally {
@@ -143,15 +143,15 @@ export function ElogComposer({ open, onOpenChange, replyTo, onPosted }: Props) {
       toast({
         title: `Draft written from run ${draft.run_number}`,
         description: missing.length
-          ? `No ${missing.join(', ')} for this run — check the entry before posting.`
-          : "Review and edit it before posting.",
+          ? `No ${missing.join(', ')} for this run.`
+          : undefined,
       })
     } catch (error) {
       const serverMessage =
         (error as { response?: { data?: { message?: string } } })?.response?.data?.message
       toast({
-        title: "Could not draft the entry",
-        description: serverMessage ?? `Run ${runNumber} could not be read.`,
+        title: "Draft not written",
+        description: serverMessage ?? `Run ${runNumber} did not load.`,
         variant: "destructive",
       })
     } finally {
@@ -189,15 +189,15 @@ export function ElogComposer({ open, onOpenChange, replyTo, onPosted }: Props) {
         },
         files,
       )
-      toast({ title: "Entry posted", description: `ELOG entry #${id} was created.` })
+      toast({ title: `ELOG entry #${id} posted` })
       onOpenChange(false)
       onPosted(id)
     } catch (error) {
       const serverMessage =
         (error as { response?: { data?: { message?: string } } })?.response?.data?.message
       toast({
-        title: "Could not post the entry",
-        description: serverMessage ?? "The ELOG server did not accept the entry.",
+        title: "Entry not posted",
+        description: serverMessage,
         variant: "destructive",
       })
     } finally {
@@ -267,8 +267,7 @@ export function ElogComposer({ open, onOpenChange, replyTo, onPosted }: Props) {
         <DialogHeader>
           <DialogTitle>{replyTo ? `Reply to entry #${replyTo.id}` : 'New ELOG entry'}</DialogTitle>
           <DialogDescription>
-            Posted to the configured logbook. The Author field signs the entry with your
-            DAQ user — the connection itself uses the shared account.
+            Signed with your DAQ user name.
           </DialogDescription>
         </DialogHeader>
 
@@ -298,8 +297,7 @@ export function ElogComposer({ open, onOpenChange, replyTo, onPosted }: Props) {
                 {drafting && <Loader2 className="h-4 w-4 animate-spin self-center" />}
               </div>
               <p className="text-xs text-muted-foreground">
-                Fills the entry from the run&apos;s own record — timing, beam current, ROIs and
-                board configuration. Everything stays editable.
+                Fills in timing, beam current, ROIs and board configuration.
               </p>
             </div>
           )}
@@ -321,7 +319,7 @@ export function ElogComposer({ open, onOpenChange, replyTo, onPosted }: Props) {
               </div>
             ))}
             {loadingFields && !fields.length && (
-              <p className="text-xs text-muted-foreground sm:col-span-2">Reading the logbook&apos;s form…</p>
+              <p className="text-xs text-muted-foreground sm:col-span-2">Loading…</p>
             )}
           </div>
 
@@ -332,7 +330,7 @@ export function ElogComposer({ open, onOpenChange, replyTo, onPosted }: Props) {
               rows={14}
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="What happened?"
+              placeholder=""
               className="font-mono text-xs"
             />
           </div>
@@ -357,7 +355,7 @@ export function ElogComposer({ open, onOpenChange, replyTo, onPosted }: Props) {
 
           <label className="flex items-center gap-2 text-sm">
             <Switch checked={suppressEmail} onCheckedChange={setSuppressEmail} />
-            Do not send the logbook&apos;s email notification
+            No email notification
           </label>
 
           {missingRequired.length > 0 && (

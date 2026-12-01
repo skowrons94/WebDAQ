@@ -69,15 +69,11 @@ function NotMemberScreen() {
     <main className="mx-auto grid min-h-screen w-full max-w-2xl content-center gap-6 px-4 py-10">
       <div className="grid gap-3">
         <Lock className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
-        <h1 className="text-xl font-semibold">This experiment is open to its members only</h1>
+        <h1 className="text-xl font-semibold">Members only</h1>
         <p role="alert" className="text-sm">
-          You have an account on this installation{account.username ? <> (<span className="font-medium">{account.username}</span>)</> : null},
-          but not access to the experiment{name ? <> <span className="font-medium">{name}</span></> : null}.
+          Your account{account.username ? <> <span className="font-medium">{account.username}</span></> : null} has
+          no access to the experiment{name ? <> <span className="font-medium">{name}</span></> : null}.
           Ask {whomToAsk(account.ask)}.
-        </p>
-        <p className="text-sm text-muted-foreground">
-          Nothing is wrong with your account or your password. Once you are on the
-          experiment&apos;s list, this page opens without logging in again.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">

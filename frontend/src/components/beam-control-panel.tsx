@@ -79,10 +79,10 @@ export function BeamControlPanel({
     try {
       await resetTotalAccumulatedCharge()
       setTotalCharge(0)
-      toast({ title: 'Total charge reset', description: 'The lifetime accumulated charge has been reset.' })
+      toast({ title: 'Lifetime charge reset' })
     } catch (error) {
       console.error('Failed to reset total accumulated charge:', error)
-      toast({ title: 'Error', description: 'Failed to reset total accumulated charge.', variant: 'destructive' })
+      toast({ title: 'Lifetime charge not reset', variant: 'destructive' })
     }
   }
 
@@ -242,11 +242,10 @@ export function BeamControlPanel({
         title="Reset the lifetime charge total?"
         description={
           <p>
-            The lifetime accumulated charge is set to zero and cannot be recovered.
-            The charge of the current run is not affected.
+            It cannot be recovered. The run charge stays.
           </p>
         }
-        confirmLabel="Reset total charge"
+        confirmLabel="Reset"
         onConfirm={resetTotal}
       >
         <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">

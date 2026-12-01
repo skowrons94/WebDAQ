@@ -136,8 +136,8 @@ export function EntryComposer({
           }
         } catch (error) {
           // The entry is written; say that only the files are missing.
-          toast({ title: "The entry is saved, without its files",
-                  description: serverMessage(error, "The server did not accept the attachments."), variant: "destructive" })
+          toast({ title: "Entry saved without its files",
+                  description: serverMessage(error, ""), variant: "destructive" })
         }
       }
       if (toElog && !editing) {
@@ -146,7 +146,7 @@ export function EntryComposer({
           entry = { ...entry, elog_id: posted.elog_id }
         } catch (error) {
           toast({ title: "Saved here, but not posted to the ELOG",
-                  description: serverMessage(error, "The ELOG server did not accept the entry."), variant: "destructive" })
+                  description: serverMessage(error, ""), variant: "destructive" })
         }
       }
       notifyLogbookChanged()
@@ -156,7 +156,7 @@ export function EntryComposer({
       onDone(entry)
     } catch (error) {
       toast({ title: editing ? "Not saved" : "Entry not written",
-              description: serverMessage(error, "The server did not accept the entry."), variant: "destructive" })
+              description: serverMessage(error, ""), variant: "destructive" })
     } finally {
       setSaving(false)
     }
@@ -202,7 +202,7 @@ export function EntryComposer({
         <div className="grid gap-1">
           <Label htmlFor={`${idPrefix}-subject`} className="text-xs">Subject</Label>
           <Input id={`${idPrefix}-subject`} value={subject} maxLength={200} autoComplete="off" autoFocus={autoFocus}
-                 placeholder={replyTo ? "Optional for an answer" : "In a few words, e.g. Chiller alarm"}
+                 placeholder={replyTo ? "Optional" : "Chiller alarm"}
                  className="h-9 pointer-coarse:min-h-11" onChange={(e) => setSubject(e.target.value)} />
         </div>
       </div>
@@ -211,10 +211,10 @@ export function EntryComposer({
         <Label htmlFor={`${idPrefix}-text`} className="text-xs">Text</Label>
         <Textarea id={`${idPrefix}-text`} value={text} rows={replyTo ? 3 : 5} onChange={(e) => setText(e.target.value)}
                   onPaste={onPaste} className="min-h-24 text-sm"
-                  placeholder="What happened, what was done. A screenshot can be pasted here."
+                  placeholder="Paste a screenshot here if needed"
                   onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void submit() } }} />
         <p className="text-xs text-muted-foreground">
-          Plain text. Lists (- item), **bold**, `code` and links are shown as such.
+          - item, **bold**, `code` and links are formatted.
         </p>
       </div>
 
@@ -234,7 +234,7 @@ export function EntryComposer({
           <div className="grid gap-1">
             <Label htmlFor={`${idPrefix}-signed`} className="text-xs">Your name</Label>
             <Input id={`${idPrefix}-signed`} value={signed} maxLength={40} autoComplete="name"
-                   placeholder={username || "e.g. Anna"} className="h-9 pointer-coarse:min-h-11"
+                   placeholder={username || "Anna"} className="h-9 pointer-coarse:min-h-11"
                    onChange={(e) => setSigned(e.target.value)} />
           </div>
         )}
@@ -264,7 +264,7 @@ export function EntryComposer({
         <input ref={fileInput} type="file" multiple className="hidden"
                onChange={(e) => { addFiles(Array.from(e.target.files ?? [])); e.target.value = "" }} />
         <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11"
-                onClick={() => fileInput.current?.click()} title={`Pictures or files, up to ${maxAttachmentMb} MB each`}>
+                onClick={() => fileInput.current?.click()} title={`Up to ${maxAttachmentMb} MB each`}>
           <Paperclip className="mr-1.5 h-3.5 w-3.5" />Attach files
         </Button>
         {elogOn && !editing && (
