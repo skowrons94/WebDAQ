@@ -164,21 +164,22 @@ export function BeamControlPanel({
   const beamCurrentChange = startCurrent === null ? null : beamCurrent - startCurrent
 
   const summary = (
-    <div className="grid gap-3 rounded-md bg-muted/35 p-3 sm:grid-cols-4">
-      <div className="sm:col-span-2">
+    // Flowing, not four fixed columns: in a narrow slot a quarter of the card
+    // broke "Run 11 charge, completed" and "3.281 mC" over two lines; now a
+    // block that does not fit moves under the others whole.
+    <div className="flex flex-wrap gap-x-8 gap-y-3 rounded-md bg-muted/35 p-3 [&>div]:whitespace-nowrap">
+      <div>
         <p className="text-xs font-medium text-muted-foreground">
           Beam current, live
         </p>
-        <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span className="text-3xl font-bold tabular-nums">{signed(beamCurrent, 2, false)} µA</span>
-          {isRunning && (
-            <span className="text-xs text-muted-foreground">
-              {beamCurrentChange !== null
-                ? `${signed(beamCurrentChange, 2)} µA since the run started`
-                : 'Current at the run start not known yet'}
-            </span>
-          )}
-        </div>
+        <p className="mt-1 text-3xl font-bold tabular-nums">{signed(beamCurrent, 2, false)} µA</p>
+        {isRunning && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {beamCurrentChange !== null
+              ? `${signed(beamCurrentChange, 2)} µA since the run started`
+              : 'Current at the run start not known yet'}
+          </p>
+        )}
       </div>
       <div>
         <p className="flex items-center gap-1 text-xs text-muted-foreground">

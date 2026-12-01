@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo, type ReactNode } from "react"
+import { useState, useEffect, useMemo, useRef, type ReactNode } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -50,6 +50,9 @@ const STOPPED_WINDOWS = [
  * second.
  */
 const TARGET_BINS = 600
+// The least room worth a plot in a stretched slot: its heading and about
+// 80 px of chart. Less, and the card keeps only its numbers.
+const MIN_SLOT_PX = 132
 
 /** Poll bounds. See `refreshDelay`. */
 const MIN_REFRESH_MS = 1000
@@ -246,6 +249,22 @@ export default function CurrentGraph({
     [data],
   )
 
+  // The height a stretched slot leaves for the plot (xl only; null: not measured).
+  const slotRef = useRef<HTMLDivElement>(null)
+  const [slotHeight, setSlotHeight] = useState<number | null>(null)
+  useEffect(() => {
+    const el = slotRef.current
+    if (!fillHeight || !el || typeof ResizeObserver === 'undefined') return
+    const wide = window.matchMedia('(min-width: 1280px)')
+    const measure = () => setSlotHeight(wide.matches ? el.clientHeight : null)
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    wide.addEventListener('change', measure)
+    measure()
+    return () => { observer.disconnect(); wide.removeEventListener('change', measure) }
+  }, [fillHeight])
+  const showPlot = !fillHeight || slotHeight === null || slotHeight >= MIN_SLOT_PX
+
   const resolutionNote = binWidth && binWidth >= 2
     ? `${describeResolution(binWidth)} average`
     : null
@@ -285,9 +304,19 @@ export default function CurrentGraph({
     </div>
   )
 
+  const plotHeading = (
+    <div className="flex flex-col gap-2 border-t pt-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-baseline gap-2">
+        <span className="text-sm font-medium">Current on target</span>
+        <span className="text-xs text-muted-foreground">({unit})</span>
+      </div>
+      {historyControl}
+    </div>
+  )
+
   return (
-    <Card className={cn(fillHeight && 'flex min-h-0 flex-col overflow-hidden', grow && 'flex flex-col', className)}>
-      <CardHeader className="space-y-4 pb-2">
+    <Card className={cn((fillHeight || grow) && 'flex flex-col', className)}>
+      <CardHeader className={cn('pb-2', fillHeight ? 'space-y-3 p-4' : 'space-y-4')}>
         {/* Title and actions share a line and wrap only when they must: a
             stacked layout left the "…" menu alone on its own line on a phone. */}
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -309,23 +338,23 @@ export default function CurrentGraph({
           {headerActions ?? (!summary ? historyControl : null)}
         </div>
         {summary}
-        {summary && (
-          <div className="flex flex-col gap-2 border-t pt-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-baseline gap-2">
-              <span className="text-sm font-medium">Current on target</span>
-              <span className="text-xs text-muted-foreground">({unit})</span>
-            </div>
-            {historyControl}
-          </div>
-        )}
+        {summary && !fillHeight && plotHeading}
       </CardHeader>
-      <CardContent className={cn(fillHeight && 'flex min-h-0 flex-1 flex-col overflow-hidden', grow && 'flex flex-1 flex-col')}>
-        <div className={fillHeight
-          ? "min-h-0 flex-1"
-          : grow ? (compact ? "min-h-52 flex-1 sm:min-h-56" : "min-h-64 flex-1")
+      {/* Stretched by its row, the chart takes the height the row has and
+          asks for no more than its minimum (flex-basis 0): the row's height
+          is set by the taller neighbour, and the chart fills the rest. In a
+          slot too short for a readable plot only the numbers stay. */}
+      <CardContent ref={slotRef}
+                   className={cn((fillHeight || grow) && 'flex flex-1 flex-col', fillHeight && 'px-4 pb-4 xl:min-h-0 xl:basis-0')}>
+        {summary && fillHeight && showPlot && <div className="mb-2">{plotHeading}</div>}
+        {showPlot && <div className={fillHeight
+          ? "h-52 xl:h-auto xl:min-h-0 xl:flex-1"
+          : grow ? (compact ? "min-h-52 flex-1 basis-0 xl:min-h-36" : "min-h-64 flex-1 basis-0")
           : compact ? "h-52 sm:h-56" : "h-64"}>
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={scaled} margin={CHART_MARGIN}>
+            {/* No room under the clock ticks: this axis has no title, and the
+                shared margin's 28 px for one left a blank band in the card. */}
+            <ComposedChart data={scaled} margin={{ ...CHART_MARGIN, bottom: 4 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={themeColors.gridLines} />
               <XAxis
                 dataKey="timestamp"
@@ -393,7 +422,7 @@ export default function CurrentGraph({
               />
             </ComposedChart>
           </ResponsiveContainer>
-        </div>
+        </div>}
       </CardContent>
     </Card>
   )
