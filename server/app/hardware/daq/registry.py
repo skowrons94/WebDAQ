@@ -198,7 +198,7 @@ def _load_file(path: str) -> None:
 
 
 def _load_entry_points() -> None:
-    for point in plugin_files.entry_points(ENTRY_POINT_GROUP):
+    for point in plugin_files.entry_points(ENTRY_POINT_GROUP, logger):
         source = f'the installed package entry point "{point.name}"'
         try:
             found = point.load()

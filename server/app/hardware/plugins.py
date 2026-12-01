@@ -101,15 +101,16 @@ def load_file(path: str, kind: str, timeout_s: float, hint: str = '') -> Any:
     return module
 
 
-def entry_points(group: str) -> List[Any]:
-    """The installed entry points of a group, by name."""
+def entry_points(group: str, log: Any = None) -> List[Any]:
+    """The installed entry points of a group, by name. A listing that fails
+    is said in the asking registry's log, and is nobody's end."""
     try:
         from importlib import metadata
         found = metadata.entry_points()
         # Python 3.10 and later select by group; before that it is a dict.
         points = (found.select(group=group) if hasattr(found, 'select') else found.get(group, []))
     except Exception as e:
-        logger.warning(f'Installed plug-ins ({group}) could not be listed: {e}')
+        (log or logger).warning(f'Installed plug-ins ({group}) could not be listed: {e}')
         return []
     return sorted(points, key=lambda p: p.name)
 

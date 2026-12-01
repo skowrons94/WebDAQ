@@ -134,6 +134,8 @@ def run_formats():
         reason = None
         if kind == 'hdf5' and not converted:
             reason = analysis.SIS3316_REASON
+        elif kind == 'listmode' and not converted:
+            reason = analysis.LISTMODE_REASON
         out[record.run_number] = {'format': kind, 'converted': converted, 'analysable': reason is None, 'reason': reason}
     return jsonify({'runs': out})
 
@@ -268,6 +270,9 @@ def convert_batch():
             raise analysis.AnalysisError(f'Run {run}: conversion requires a completed run with raw data.')
         if analysis.run_format(run) == 'hdf5':
             rows.append({'run': run, 'state': 'skipped', 'message': analysis.SIS3316_REASON})
+            continue
+        if analysis.run_format(run) == 'listmode':
+            rows.append({'run': run, 'state': 'skipped', 'message': analysis.LISTMODE_REASON})
             continue
         state = manager.status(run)['state']
         if state in ('running', 'failed'):

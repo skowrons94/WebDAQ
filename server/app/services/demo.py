@@ -9,10 +9,11 @@ from the command line (`main.py --demo`, `standalone.py serve <dir> --demo`).
 What it changes:
 
 * a **simulated board** can be added like a real one. It is an entry of the
-  board list marked ``"simulated": true``; the acquisition backend reads its
-  built-in test source instead of a digitizer, and the online spectra and
-  rates come from services/demo_source.py (peaks on a background, following
-  a simulated beam);
+  board list marked ``"simulated": true``, read by the demo driver
+  (hardware/daq/builtin.py) instead of a digitizer: its events are drawn
+  from services/demo_source.py (peaks on a background, following a
+  simulated beam), and the spectra, the rates and the saved event file all
+  come from those same events;
 * the **simulated current module** (hardware/current/simulated.py) can be
   chosen, and is chosen when demo mode is switched on in an experiment that
   measures no current.

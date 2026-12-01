@@ -1,12 +1,9 @@
 """
 What a simulated board shows in demo mode: a beam, two detectors, a spectrum.
 
-The acquisition backend's own test source (caendaq's mock digitizer) keeps
-everything behind the pages working without hardware — the data file, the
-waveforms, the counters — but its events are one soft bump at a constant
-rate, which teaches a newcomer nothing about what the pages are for. So for
-a simulated board (services/demo.py) the *online* energy spectra and the
-rates are drawn from the model here instead:
+The simulated board is a driver of its own (hardware/daq/builtin.py,
+DemoDriver), like a laboratory's digitizer would be. It draws its events from
+the model here:
 
 * a **beam** whose current drifts a little and trips now and then
   (`beam_current`), read by the simulated current module too, so the current
@@ -17,9 +14,11 @@ rates are drawn from the model here instead:
   the beam) on top of the room background (40K, the 238U and 232Th chains;
   constant), each with its continuum.
 
-The event file of a simulated run still holds the backend's own test events,
-not these: it is there so that saving, file sizes and conversion can be
-tried, and the run is marked simulated wherever it is recorded.
+Those events are what the spectra show, what the rates count and what the
+event file of a saved demo run holds (the list-mode file of
+hardware/daq/listmode.py) — and the run is marked simulated wherever it is
+recorded. `SimulatedBoard` below is the same model as spectra without events:
+what a demo spectrum is expected to look like.
 
 Nothing here is used for a real board.
 """
@@ -27,7 +26,7 @@ Nothing here is used for a real board.
 import math
 import threading
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -226,66 +225,3 @@ class SimulatedBoard:
             # Two events within about 2 µs of each other.
             out[d['channel']] = (rate, rate * rate * 2e-6)
         return out
-
-
-class DemoDaq:
-    """The acquisition of a run with simulated boards, as the rest of the
-    server sees it: the backend's own object, except that the energy spectra,
-    the event counts and the rates of the simulated boards come from the
-    model. Everything else (files, waveforms, registers, counters) is the
-    backend's, unchanged.
-    """
-
-    def __init__(self, daq: Any, boards: Dict[int, Tuple[SimulatedBoard, str]]):
-        # {backend board index: (model, 'energy' or 'qlong')}: a DPP-PSD board
-        # has its spectrum in the long-gate charge.
-        self._daq = daq
-        self._boards = boards
-
-    def __getattr__(self, name: str) -> Any:
-        # Only reached for what is not defined here.
-        return getattr(self._daq, name)
-
-    def start(self) -> bool:
-        started = self._daq.start()
-        if started:
-            note_run_start()
-            for model, _ in self._boards.values():
-                model.start()
-        return started
-
-    def stop(self) -> Any:
-        for model, _ in self._boards.values():
-            model.stop()
-        return self._daq.stop()
-
-    def _modelled(self, board: int, kind: str) -> Optional[SimulatedBoard]:
-        entry = self._boards.get(int(board))
-        return entry[0] if entry is not None and entry[1] == kind else None
-
-    def energy(self, board: int, channel: int):
-        model = self._modelled(board, 'energy')
-        return model.spectrum(channel) if model is not None else self._daq.energy(board, channel)
-
-    def qlong(self, board: int, channel: int):
-        model = self._modelled(board, 'qlong')
-        return model.spectrum(channel) if model is not None else self._daq.qlong(board, channel)
-
-    def channel_events(self, board: int, channel: int) -> int:
-        entry = self._boards.get(int(board))
-        if entry is None:
-            return self._daq.channel_events(board, channel)
-        return entry[0].events(channel)
-
-    def stats(self) -> List[Dict[str, Any]]:
-        boards = self._daq.stats()
-        for index, board in enumerate(boards):
-            entry = self._boards.get(index)
-            if entry is None:
-                continue
-            rates = entry[0].rates()
-            for channel in board.get('channels', []):
-                rate = rates.get(int(channel.get('channel', -1)))
-                if rate is not None:
-                    channel['event_rate'], channel['pileup_rate'] = rate
-        return boards

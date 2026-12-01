@@ -404,6 +404,8 @@ class ClosedToTokens(WithTokens):
             # the installation: settings, template, updates, backups
             'site.get_settings', 'site.set_settings', 'site.save_template', 'site.clear_template',
             'site.set_logo', 'site.delete_logo',
+            # plug-ins are code: installing one is a person's decision
+            'site.list_plugins', 'site.install_plugin', 'site.remove_plugin',
             'updates.get_updates', 'updates.check_updates',
             'backup.list_backups', 'backup.set_backup_settings', 'backup.create_backup', 'backup.download_backup', 'backup.delete_backup',
             # who may open this experiment

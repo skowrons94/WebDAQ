@@ -39,8 +39,9 @@ class _CoreDriver(DaqDriver):
         self._run: Optional[RunContext] = None
 
     def _acq(self):
+        from ...services import demo
         from ...services.caen_acquisition import get_caen_acquisition
-        return get_caen_acquisition()
+        return get_caen_acquisition(demo.test_flag())
 
     def open(self, boards: List[Dict[str, Any]], run: RunContext) -> None:
         acq = self._acq()
@@ -68,14 +69,22 @@ class _CoreDriver(DaqDriver):
     def is_running(self) -> bool:
         return bool(self._boards) and self._acq().is_running()
 
-    def _mine(self, board_id: Any) -> bool:
-        return any(str(b['id']) == str(board_id) for b in self._boards)
+    def _mine(self, board_id: Any, channel: int = 0) -> bool:
+        return any(str(b['id']) == str(board_id) and 0 <= int(channel) < int(b.get('chan', 16))
+                   for b in self._boards)
 
     def health(self) -> Dict[str, Dict[str, Any]]:
         return {bid: h for bid, h in self._acq().board_health().items() if self._mine(bid)}
 
     def stats(self) -> List[Dict[str, Any]]:
-        return [b for b in self._acq().stats() if self._mine(b.get('webdaq_id', b.get('board_id')))]
+        out = []
+        for entry in self._acq().stats():
+            board_id = entry.get('webdaq_id', entry.get('board_id'))
+            if self._mine(board_id):
+                # For a CAEN board 'board_id' is the id in its register; the
+                # interface speaks of the board as the list knows it.
+                out.append(dict(entry, board_id=board_id))
+        return out
 
     def counters(self) -> Dict[str, Dict[str, Any]]:
         return {bid: c for bid, c in self._acq().board_diagnostics().items() if self._mine(bid)}
@@ -83,7 +92,7 @@ class _CoreDriver(DaqDriver):
     def spectrum(self, board_id: str, channel: int, kind: str = 'energy') -> Optional[np.ndarray]:
         acq = self._acq()
         daq, index = acq.get_daq(), acq.board_index(str(board_id))
-        if daq is None or index is None or not self._mine(board_id):
+        if daq is None or index is None or not self._mine(board_id, channel):
             return None
         getter = getattr(daq, kind, None)
         return getter(index, int(channel)) if getter is not None else None
@@ -91,7 +100,7 @@ class _CoreDriver(DaqDriver):
     def waveform(self, board_id: str, channel: int, kind: str = 'any') -> Optional[np.ndarray]:
         acq = self._acq()
         daq, index = acq.get_daq(), acq.board_index(str(board_id))
-        if daq is None or index is None or not self._mine(board_id):
+        if daq is None or index is None or not self._mine(board_id, channel):
             return None
         if kind and kind != 'any' and hasattr(daq, 'waveform_of'):
             return daq.waveform_of(index, int(channel), kind)
@@ -100,7 +109,7 @@ class _CoreDriver(DaqDriver):
     def events(self, board_id: str, channel: int) -> int:
         acq = self._acq()
         daq, index = acq.get_daq(), acq.board_index(str(board_id))
-        if daq is None or index is None or not self._mine(board_id):
+        if daq is None or index is None or not self._mine(board_id, channel):
             return 0
         return int(daq.channel_events(index, int(channel)))
 
@@ -158,8 +167,9 @@ class CaenDriver(_CoreDriver):
         return self._acq().board_fail_meaning()
 
     def probe(self, board: Dict[str, Any]) -> Dict[str, Any]:
+        from ...services import demo
         from ...services.daq_manager import get_daq_manager
-        manager = get_daq_manager()
+        manager = get_daq_manager(demo.test_flag())
         if manager.test_flag:
             return {'model': board.get('name', 'V1730'), 'channels': int(board.get('chan', 16))}
         if not manager.digitizer_container.is_connected(str(board.get('id'))):
@@ -202,6 +212,11 @@ class Sis3316Driver(_CoreDriver):
     def software_versions(self) -> Dict[str, Any]:
         return {'sis3316daq': self.version}
 
+    def events(self, board_id: str, channel: int) -> int:
+        # The SIS3316 backend keeps no count apart from its spectra.
+        spectrum = self.spectrum(board_id, channel, 'energy')
+        return int(spectrum.sum()) if spectrum is not None and len(spectrum) else 0
+
     def probe(self, board: Dict[str, Any]) -> Dict[str, Any]:
         info = self._sis().identify(board)
         return {'model': 'SIS3316', 'serial': info.get('serial'), 'channels': 16,
@@ -223,7 +238,9 @@ class DemoDriver(EventDriver):
     description = 'Simulated board (demo mode): two detectors in a simulated beam'
     version = '2'
     default_channels = 2
-    energy_bins = 16384
+    # The axis the simulated boards always had (15 bits over 8 MeV): energy
+    # calibrations saved in a demo experiment stay right.
+    energy_bins = 32768
     capabilities = Capabilities(waveforms=True, simulated=True)
 
     board_schema = (

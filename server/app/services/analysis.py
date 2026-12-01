@@ -506,10 +506,14 @@ def run_format(run):
     run directory holds."""
     names = [f['name'] for f in run_data.list_files(run)['data']]
     caen = any(n.endswith('.caendat') for n in names); h5 = any(n.endswith('.h5') for n in names)
+    if not caen and not h5 and names:
+        return 'listmode'            # a driver board's files (hardware/daq)
     return 'mixed' if caen and h5 else 'caendat' if caen else 'hdf5' if h5 else None
 
 
 SIS3316_REASON = 'SIS3316 runs are HDF5 files; RUReader converts .caendat only.'
+LISTMODE_REASON = ('This run holds list-mode files of a driver board (.wdlm); RUReader converts '
+                   '.caendat only. They are read directly: see "Adding your own hardware".')
 
 
 # A Poisson count n = 0 still says something: the 84.13 % one-sided upper
@@ -548,8 +552,9 @@ def execute(graph, metadata, progress=lambda _: None, should_stop=None):
                     state = run_data.get_conversion_manager().status(run)['state']
                     if state in ('running', 'failed'):
                         raise AnalysisError(f'Run {run}: conversion is {state}; finish a successful conversion first.')
-                    if not run_data.list_files(run)['root'] and run_format(run) == 'hdf5':
-                        raise AnalysisError(f'Run {run} is not analysable here: {SIS3316_REASON}')
+                    if not run_data.list_files(run)['root'] and run_format(run) in ('hdf5', 'listmode'):
+                        reason = SIS3316_REASON if run_format(run) == 'hdf5' else LISTMODE_REASON
+                        raise AnalysisError(f'Run {run} is not analysable here: {reason}')
                     paths = tuple(root_paths(run, p['file']))
                     files.append((run, paths))
                     source = provenance.setdefault(str(run), {'metadata': metadata[run], 'files': []})

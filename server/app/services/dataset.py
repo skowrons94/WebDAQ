@@ -76,7 +76,7 @@ CHUNK = 1024 * 1024
 # What can be chosen, in the order the dialog shows it.
 CONTENTS: List[Dict[str, Any]] = [
     {'key': 'raw', 'label': 'Raw data files', 'default': True,
-     'description': 'The data as the acquisition wrote them (.caendat, .h5). Most of the size.'},
+     'description': 'The data as the acquisition wrote them (.caendat, .h5, .wdlm). Most of the size.'},
     {'key': 'converted', 'label': 'Converted files', 'default': False,
      'description': 'The ROOT file of each run that has been converted.'},
     {'key': 'metadata', 'label': 'Run records', 'default': True,
@@ -99,7 +99,7 @@ DEFAULT_CONTENTS = tuple(item['key'] for item in CONTENTS if item['default'])
 
 # Already dense, and the bulk of the bytes: stored as they are unless asked
 # otherwise, so that an export does not take the processor from a run.
-_STORED_SUFFIXES = ('.caendat', '.h5', '.root', '.zip', '.gz', '.png', '.jpg', '.jpeg', '.pdf')
+_STORED_SUFFIXES = ('.caendat', '.h5', '.wdlm', '.root', '.zip', '.gz', '.png', '.jpg', '.jpeg', '.pdf')
 
 MAX_RUNS = 100000
 
@@ -135,7 +135,7 @@ def classify(name: str) -> Optional[str]:
         return None
     if name in (run_data.METADATA_FILE, run_data.CRATE_FILE):
         return None
-    if lower.endswith(('.caendat', '.h5')):
+    if run_data.is_raw_data(name):
         return 'raw'
     if lower.endswith('.root'):
         return 'converted'
@@ -848,6 +848,13 @@ _HOW_TO_READ = (
      'documentation under "Run data and conversion".'),
     ('raw', '.h5',
      '`*.h5` — the data of Struck SIS3316 boards, in HDF5: open with h5py, HDFView or any HDF5 library.'),
+    ('raw', '.wdlm',
+     '`run_<N>_<board>_<id>.wdlm` — list-mode events of a board read through a WebDAQ driver '
+     '(also the simulated board of demo mode): the text line `WDLM1`, one line of JSON describing '
+     'the records, then 16-byte little-endian records until the end of the file — uint64 time '
+     'stamp in ns, uint16 channel, uint16 flags (bit 0 pile-up, bit 1 saturated), uint32 energy '
+     'in ADC channels. With numpy: skip the two lines, then `numpy.fromfile(f, dtype=[("timestamp", '
+     '"<u8"), ("channel", "<u2"), ("flags", "<u2"), ("energy", "<u4")])`.'),
     ('converted', '.root',
      '`run<N>.root` — the run converted to ROOT (open with ROOT or uproot). Besides the events it '
      'holds the run record, the configuration files, the beam current and the monitored quantities.'),
@@ -1042,6 +1049,11 @@ def _instruments(graph, snapshot: Dict[str, Any]) -> List[Dict[str, str]]:
             'serialNumber': str(serial) if serial is not None else None,
             'manufacturer': board.get('vendor'),
         }
+        if board.get('driver'):
+            # Which driver read it, and its version: part of what the instrument was.
+            entity['description'] = (f"Read through the WebDAQ driver "
+                                     f"{board.get('driver_label') or board['driver']} "
+                                     f"(\"{board['driver']}\", version {board.get('driver_version') or 'unknown'})")
         references.append(graph.add(entity))
     software = acquisition.get('Software') or {}
     for key, name in ro_crate._SOFTWARE_NAMES.items():

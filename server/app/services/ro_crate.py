@@ -79,6 +79,10 @@ def _file_description(name: str, role: Optional[str]) -> str:
         return _NAMED[name]
     if name.endswith('.cal'):
         return 'Energy calibration of a board: offset and slope per channel'
+    if name.endswith('.wdlm'):
+        # Said in full: with this sentence the file can be read without WebDAQ.
+        from ..hardware.daq import listmode
+        return listmode.DESCRIPTION
     if name.startswith('stats.csv.part'):
         return 'Earlier rows of the monitored quantities, from before the statistics were restarted'
     return ROLE_DESCRIPTIONS.get(role, ROLE_DESCRIPTIONS['other'])
@@ -91,6 +95,7 @@ _FORMATS = {
     '.root': 'application/x-root', '.h5': 'application/x-hdf5', '.png': 'image/png',
     '.pdf': 'application/pdf', '.caendat': 'application/octet-stream',
     '.jsonl': 'application/jsonl', '.cal': 'text/plain',
+    '.wdlm': 'application/x-webdaq-listmode',
 }
 
 # What a board's snapshot calls its firmware and the like, and how it is said.
@@ -98,6 +103,8 @@ _BOARD_PROPERTIES = (
     ('roc_firmware', 'ROC firmware'), ('amc_firmware', 'AMC firmware'), ('firmware', 'Firmware'),
     ('license', 'DPP licence'), ('configured_dpp', 'DPP firmware type'), ('link_type', 'Link'),
     ('channels', 'Channels'), ('adc_bits', 'ADC bits'),
+    # Which driver read the board (hardware/daq), and its version.
+    ('driver_label', 'WebDAQ driver'), ('driver', 'WebDAQ driver key'), ('driver_version', 'WebDAQ driver version'),
 )
 
 _SOFTWARE_NAMES = {'webdaq': 'WebDAQ', 'caendaq': 'CaenDAQ', 'sis3316daq': 'SIS3316DAQ', 'python': 'Python'}
@@ -275,6 +282,11 @@ def _boards(graph: _Graph, boards: List[Dict[str, Any]]) -> List[Dict[str, str]]
             'serialNumber': str(board['serial_number']) if board.get('serial_number') is not None else None,
             'manufacturer': board.get('vendor'),
         }
+        formats = [f for f in (board.get('data_formats') or []) if isinstance(f, dict)]
+        if formats:
+            # What this board's driver wrote into the run directory, in words.
+            entity['description'] = ' '.join(
+                f"Writes {f.get('pattern')}: {f.get('description')}" for f in formats)[:2000]
         properties = []
         for source, label in _BOARD_PROPERTIES:
             if board.get(source) not in (None, ''):

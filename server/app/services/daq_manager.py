@@ -798,6 +798,12 @@ class DAQManager:
                             driver.board_removed(dict(board))
                         except Exception as e:
                             self.logger.warning(f"{driver.key}.board_removed({board_id}): {e}")
+                    # Its settings go with it, like its calibration below: a
+                    # board added later under this id may be another device,
+                    # and must not inherit them unseen.
+                    settings_file = self.board_config_path(board)
+                    if os.path.exists(settings_file):
+                        os.remove(settings_file)
                 elif is_sis3316(board):
                     get_sis3316_acquisition(self.test_flag).forget(board_id)
                 else:
