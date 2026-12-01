@@ -38,19 +38,21 @@ function headingAnchors() {
  * pictures are shown only when they come with the manual — nothing is
  * fetched from outside, so the page works without the internet.
  */
-export function HelpMarkdown({ doc, markdown, onNavigate, className, compact = false }: {
+export function HelpMarkdown({ doc, markdown, onNavigate, className, compact = false, shift = 0 }: {
   doc: string
   markdown: string
   onNavigate: (doc: string, anchor: string) => void
   className?: string
   /** In the side panel: smaller headings. */
   compact?: boolean
+  /** Heading levels added below the page's own (the Help page's h1 is "Help"): looks unchanged. */
+  shift?: number
 }) {
   const h = (level: 1 | 2 | 3 | 4) => {
     const sizes = compact
       ? ['text-lg', 'text-base', 'text-sm', 'text-sm']
       : ['text-2xl', 'text-lg', 'text-base', 'text-sm']
-    const Tag = `h${level}` as 'h1'
+    const Tag = `h${Math.min(6, level + shift)}` as 'h1'
     const Heading = ({ id, children }: { id?: string; children?: React.ReactNode }) => (
       <Tag id={id} className={cn('scroll-mt-20 font-semibold tracking-tight first:mt-0',
         sizes[level - 1], level === 1 ? 'mb-3 mt-0' : level === 2 ? 'mb-2 mt-8 border-b pb-1' : 'mb-1.5 mt-5')}>

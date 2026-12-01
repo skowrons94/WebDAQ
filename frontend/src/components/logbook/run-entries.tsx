@@ -53,7 +53,7 @@ export function RunLogEntries({ runNumber }: { runNumber: number }) {
         </CardTitle>
         {canOperate && settings && !composing && (
           <Button size="sm" variant="outline" className="ml-auto pointer-coarse:min-h-11" onClick={() => setComposing(true)}>
-            <Plus className="mr-1.5 h-3.5 w-3.5" />Add an entry
+            <Plus className="mr-1.5 h-3.5 w-3.5" />Add entry
           </Button>
         )}
       </CardHeader>
@@ -70,10 +70,7 @@ export function RunLogEntries({ runNumber }: { runNumber: number }) {
         ) : entries === null ? (
           <p className="text-sm text-muted-foreground">Reading…</p>
         ) : entries.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No logbook entry refers to this run. A problem, a change or a remark about it can be added here
-            and appears in the Logbook timeline.
-          </p>
+          <p className="text-sm text-muted-foreground">No logbook entry about this run yet.</p>
         ) : entries.map((entry) => (
           <EntryCard key={entry.id} entry={entry} types={types} maxAttachmentMb={maxMb} showDate elogOn={elogOn}
                      onChanged={() => load()} />

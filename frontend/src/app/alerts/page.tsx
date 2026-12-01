@@ -30,18 +30,15 @@ function BuiltInNotificationsCard() {
       <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">Rules and delivery</span>
+          <span className="font-medium">Rules and delivery: Settings → Notifications</span>
           <StatusBadge state={state} label={label} />
         </div>
-        <p className="mt-0.5 text-sm text-muted-foreground">
-          The rules WebDAQ watches itself, and where their messages go: Telegram, Zulip, e-mail
-          or a webhook.
-          {known && (
-            <> {enabledRules} rule{enabledRules === 1 ? '' : 's'} on, {destinations.length
-              ? `sent to ${destinations.join(' and ')}` : 'no destination set up'}.</>
-          )}
-        </p>
-        <p className="mt-1 text-sm font-medium">Settings → Notifications</p>
+        {known && (
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            {enabledRules} rule{enabledRules === 1 ? '' : 's'} on, {destinations.length
+              ? `sent to ${destinations.join(' and ')}` : 'no destination set up'}.
+          </p>
+        )}
       </div>
       <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
     </Link>
@@ -54,19 +51,14 @@ function AlertsPageContent() {
   return (
     <Layout>
       <div className="max-w-4xl mx-auto">
-        <PageHeader
-          title="Alerts"
-          description="What is wrong now, who is looking after it, and what was wrong before."
-        />
+        <PageHeader title="Alerts" />
         <AlarmCenter />
         <BuiltInNotificationsCard />
         {/* Grafana is part of the monitoring module: an installation without it has no such rules. */}
         {site.has('monitoring') && (
           <>
             <h2 className="mb-2 mt-8 text-lg font-semibold">Grafana alert rules</h2>
-            <p className="mb-3 text-sm text-muted-foreground">
-              For a laboratory that also keeps alert rules in Grafana. They are separate from the alarms above.
-            </p>
+            <p className="mb-3 text-sm text-muted-foreground">Separate from the alarms above.</p>
             <GrafanaAlertManager />
           </>
         )}

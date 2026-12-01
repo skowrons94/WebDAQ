@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  badgeOf, bundleFileName, counts, headerProblem, headline, itemsOf, logTime, parseDiskWarning,
+  badgeOf, bundleFileName, counts, firstSentence, flagged, headerProblem, headline, itemsOf, logTime, parseDiskWarning,
   type DiagnosticItem, type DiagnosticReport, type DiagnosticStatus,
 } from '@/lib/diagnostics'
 
@@ -30,11 +30,13 @@ describe('the System page', () => {
     expect(headline(report(line('a', 'ok')))).toBe('Everything that could be checked is in order.')
     expect(headline(report(line('a', 'ok'), line('b', 'unknown'))))
       .toBe('Everything that could be checked is in order. 1 could not be checked.')
-    expect(headline(report(line('a', 'warn')))).toBe('Nothing is broken; 1 thing is worth a look.')
+    expect(headline(report(line('a', 'warn')))).toBe('No problem; 1 advisory.')
+    expect(headline(report(line('a', 'warn'), line('b', 'warn')))).toBe('No problem; 2 advisories.')
     expect(headline(report(line('a', 'bad'), line('b', 'warn'), line('c', 'warn'))))
-      .toBe('1 problem needs attention, and 2 more things are worth a look.')
+      .toBe('1 problem needs attention; 2 advisories.')
     expect(headline(report(line('a', 'bad'), line('b', 'bad')))).toBe('2 problems need attention.')
     expect(counts(report(line('a', 'bad'), line('b', 'ok')))).toEqual({ ok: 1, warn: 0, bad: 1, unknown: 0 })
+    expect(flagged(report(line('a', 'warn'), line('b', 'ok'), line('c', 'bad'))).map((i) => i.id)).toEqual(['c', 'a'])
   })
 })
 
@@ -80,5 +82,11 @@ describe('small things the page works out', () => {
     const now = new Date(2026, 10, 30)
     expect(bundleFileName(null, now)).toBe('webdaq-support-20261130.zip')
     expect(bundleFileName('attachment; filename="../../evil.exe"', now)).toBe('webdaq-support-20261130.zip')
+  })
+  it('keeps the first sentence of a summary', () => {
+    expect(firstSentence('Port 2003 is used by another program, e.g. Graphite. Choose another port.'))
+      .toBe('Port 2003 is used by another program, e.g. Graphite.')
+    expect(firstSentence('WebDAQ v6.0.2, Python 3.12.6, Linux.')).toBe('WebDAQ v6.0.2, Python 3.12.6, Linux.')
+    expect(firstSentence('Started by hand; running for 4 minutes. Demo mode: simulated.')).toBe('Started by hand; running for 4 minutes.')
   })
 })

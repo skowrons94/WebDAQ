@@ -155,6 +155,56 @@ export function filterProblem(f: LogbookFilters): string | null {
   return null
 }
 
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+function dayParts(day: string): { y: number; m: number; d: number } | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day.trim())
+  return m ? { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) } : null
+}
+
+/**
+ * "1–7 Dec 2026", "28 Nov – 3 Dec 2026", "30 Dec 2025 – 2 Jan 2026" or one
+ * day: the range of whole days From and To (YYYY-MM-DD) name. '' without both.
+ */
+export function dayRangeText(from: string, to: string): string {
+  const a = dayParts(from)
+  const b = dayParts(to)
+  if (!a || !b) return ''
+  const one = (p: { y: number; m: number; d: number }, year = true) =>
+    `${p.d} ${SHORT_MONTHS[p.m - 1]}${year ? ` ${p.y}` : ''}`
+  if (a.y === b.y && a.m === b.m && a.d === b.d) return one(a)
+  if (a.y === b.y && a.m === b.m) return `${a.d}–${b.d} ${SHORT_MONTHS[a.m - 1]} ${a.y}`
+  if (a.y === b.y) return `${one(a, false)} – ${one(b)}`
+  return `${one(a)} – ${one(b)}`
+}
+
+export interface ExportScope {
+  /** The menu's heading: what the file holds, with the actual dates. */
+  label: string
+  /** Set when the timeline is narrowed by more than the dates: the file is not. */
+  note: string | null
+}
+
+/**
+ * What a logbook export holds, said where it is chosen. The export takes only
+ * the date range; a search or another filter narrows the timeline on the
+ * page but not the file, and a reader of a filtered page must not think so.
+ */
+export function exportScope(f: LogbookFilters): ExportScope {
+  const from = dayParts(f.from) ? f.from.trim() : ''
+  const to = dayParts(f.to) ? f.to.trim() : ''
+  const one = (day: string) => dayRangeText(day, day)
+  const label = from && to ? `Export ${dayRangeText(from, to)}`
+    : from ? `Export from ${one(from)} to today`
+    : to ? `Export up to ${one(to)}`
+    : 'Export entire logbook'
+  const narrowed = activeFilterCount({ ...f, from: '', to: '' }) > 0
+  const note = narrowed
+    ? `The search and other filters are not applied: every entry and run ${from || to ? 'of these days' : 'in the logbook'} is in the file.`
+    : null
+  return { label, note }
+}
+
 /** One name for an item, stable across pages (React keys, de-duplication). */
 export function itemKey(item: TimelineItem): string {
   return item.kind === 'entry' ? `entry:${item.entry.id}` : `${item.kind}:${item.run.run_number}`

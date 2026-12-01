@@ -239,9 +239,6 @@ export function RunNotesEditor({ runNumber, notes, onSaved }: RunNotesEditorProp
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <CardTitle>Run notes</CardTitle>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Markdown is stored directly in the run&apos;s database record.
-            </p>
           </div>
           <div className="flex items-center rounded-lg border bg-background p-1">
             {([

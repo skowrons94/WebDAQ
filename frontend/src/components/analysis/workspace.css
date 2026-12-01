@@ -3,13 +3,16 @@
 .analysis-grid > aside, .analysis-grid > section { min-width: 0; min-height: 0; }
 .analysis-results-panel { overscroll-behavior: contain; scrollbar-gutter: stable; overflow-anchor: none; }
 .analysis-grid { display: grid; grid-template-columns: minmax(0, min(var(--analysis-panel-width, 300px), 36%)) 12px minmax(0, 1fr) 12px minmax(0, min(var(--analysis-results-width, 340px), 36%)); gap: 8px; min-height: 0; flex: 1; grid-template-rows: minmax(0, 1fr); }
+/* Before the first calculation, with no node selected, the canvas has the results' width. */
+.analysis-grid.results-collapsed { grid-template-columns: minmax(0, min(var(--analysis-panel-width, 300px), 36%)) 12px minmax(0, 1fr); }
+.analysis-grid > [hidden] { display: none !important; }
 .analysis-workspace .react-flow__controls-button { background: hsl(var(--card)); color: hsl(var(--foreground)); border-color: hsl(var(--border)); }
 .analysis-workspace .react-flow__controls-button svg { fill: currentColor; }
 .analysis-workspace .react-flow__minimap { background: hsl(var(--card)); box-shadow: 0 0 0 1px hsl(var(--border)); border-radius: 8px; overflow: hidden; }
 .analysis-workspace .react-flow__edge.selected .react-flow__edge-path { stroke: hsl(var(--warning)) !important; stroke-width: 3 !important; }
 @media (max-width: 1279px) {
   .analysis-workspace { flex: none; }
-  .analysis-grid { grid-template-columns: minmax(0, min(var(--analysis-panel-width, 300px), 44%)) 12px minmax(0, 1fr); grid-template-rows: auto; flex: none; height: auto; }
+  .analysis-grid, .analysis-grid.results-collapsed { grid-template-columns: minmax(0, min(var(--analysis-panel-width, 300px), 44%)) 12px minmax(0, 1fr); grid-template-rows: auto; flex: none; height: auto; }
   .analysis-grid > aside:first-child, .analysis-grid > section { height: 640px; }
   .analysis-grid > aside:last-child { grid-column: 1 / -1; height: var(--analysis-results-height, 650px); min-height: 260px; }
 }

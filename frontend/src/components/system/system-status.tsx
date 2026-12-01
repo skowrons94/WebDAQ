@@ -1,7 +1,6 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import Link from 'next/link'
 import { ChevronDown, Download, ExternalLink, Loader2, RefreshCw, RotateCw } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -19,7 +18,7 @@ import {
   restartServer, runRecoveryAction, setDiskWarning, type RestartState,
 } from '@/lib/api'
 import {
-  badgeOf, bundleFileName, headline, itemsOf, logTime, parseDiskWarning,
+  badgeOf, bundleFileName, firstSentence, flagged, headline, itemsOf, logTime, parseDiskWarning,
   type BundlePlan, type DatabaseCheck, type DiagnosticItem, type DiagnosticReport,
 } from '@/lib/diagnostics'
 
@@ -77,8 +76,7 @@ export function SystemStatus() {
 
   const header = (
     <PageHeader
-      title="System"
-      description="What the DAQ server checks about itself: each line says what was found and what to do."
+      title="System status"
       actions={
         <Button variant="outline" size="sm" onClick={() => refresh(true)} disabled={loading}>
           {loading ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-1.5 h-4 w-4" />}
@@ -115,7 +113,19 @@ export function SystemStatus() {
             : report.overall === 'warn' ? 'border-warning/60 bg-warning/5' : ''}`}
       >
         <StatusBadge state={overall.state} label={overall.label} size="md" />
-        <p className="min-w-0 flex-1 basis-48 text-sm font-medium">{headline(report)}</p>
+        <p className="min-w-0 flex-1 basis-48 text-sm font-medium">
+          {headline(report)}
+          {flagged(report).length > 0 && (
+            <span className="block text-xs font-normal">
+              {flagged(report).map((item, index) => (
+                <span key={item.id}>
+                  {index > 0 && ' · '}
+                  <a href={`#check-${item.id}`} className="underline underline-offset-2">{item.title}</a>
+                </span>
+              ))}
+            </span>
+          )}
+        </p>
         <p className="text-xs text-muted-foreground">
           {failed ? 'The server stopped answering; this is the last answer.' : `Checked at ${clock(report.generated_at)}`}
         </p>
@@ -146,13 +156,13 @@ export function SystemStatus() {
         )
       })}
 
-      {isInstallationAdmin && <RestartServer />}
-      {isInstallationAdmin && <SupportBundle />}
-      {!isInstallationAdmin && (
-        <p className="text-sm text-muted-foreground">
-          An administrator of the installation can download a support bundle from this page: one file with these
-          checks, the end of the server log and the settings without passwords, to send when asking for help.
-        </p>
+      {/* What changes the server, away from what only reports on it. */}
+      {isInstallationAdmin && (
+        <section aria-labelledby="maintenance" className="space-y-4 border-t pt-4">
+          <h2 id="maintenance" className="text-base font-semibold">Maintenance</h2>
+          <RestartServer />
+          <SupportBundle />
+        </section>
       )}
     </div>
   )
@@ -177,15 +187,36 @@ function Line({ item, canOperate, canSet, busy, onRecover, onChanged }: {
   const entries = item.entries ?? []
   const more = details.length > 0 || entries.length > 0 || item.id === 'disk' || item.id === 'database'
 
+  // A line that is in order is one row: badge, name, what was found. Its
+  // details open from the row itself; only a line that needs attention keeps
+  // its advice on the page, said once.
+  const attention = item.status !== 'ok'
+  const found = attention && item.advice ? firstSentence(item.summary) : item.summary
   return (
-    <div className="px-4 py-3 sm:px-6" data-item={item.id} data-status={item.status}>
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-        <StatusBadge state={badge.state} label={badge.label} className="mt-0.5 w-[5.5rem] justify-center" />
+    <div id={`check-${item.id}`} className="scroll-mt-20 px-4 py-2 sm:px-6" data-item={item.id} data-status={item.status}>
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+        <StatusBadge state={badge.state} label={badge.label} className="w-[5.5rem] justify-center" />
         <div className="min-w-0 flex-1 basis-56">
-          <p className="text-sm font-medium">{item.title}</p>
-          <p className="break-words text-sm text-muted-foreground">{item.summary}</p>
-          {item.advice && (
-            <p className="mt-1 break-words text-sm">
+          {more ? (
+            <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+                    title={open ? 'Hide the details' : 'Show the details'}
+                    className="group w-full rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <span className={attention ? 'block' : 'flex flex-wrap items-baseline gap-x-2 sm:flex-nowrap'}>
+                <span className="shrink-0 text-sm font-medium group-hover:underline">
+                  {item.title}
+                  <ChevronDown className={`ml-1 inline h-3.5 w-3.5 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+                </span>
+                <span className={`min-w-0 break-words text-sm text-muted-foreground ${attention ? 'block' : 'sm:truncate'}`}>{found}</span>
+              </span>
+            </button>
+          ) : (
+            <p className={attention ? '' : 'flex flex-wrap items-baseline gap-x-2 sm:flex-nowrap'}>
+              <span className="block shrink-0 text-sm font-medium">{item.title}</span>
+              <span className={`block min-w-0 break-words text-sm text-muted-foreground ${attention ? '' : 'sm:truncate'}`}>{found}</span>
+            </p>
+          )}
+          {attention && item.advice && (
+            <p className="mt-0.5 break-words text-sm">
               <span className="font-medium">What to do: </span>{item.advice}
             </p>
           )}
@@ -196,26 +227,18 @@ function Line({ item, canOperate, canSet, busy, onRecover, onChanged }: {
             </a>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {item.action && canOperate && (
-            <Button
-              size="sm"
-              variant={item.status === 'bad' ? 'default' : 'outline'}
-              disabled={busy || !item.action.enabled}
-              title={item.action.enabled ? item.action.description : item.action.blocked_reason}
-              onClick={onRecover}
-            >
-              {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-              {item.action.label}
-            </Button>
-          )}
-          {more && (
-            <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-              Details
-              <ChevronDown className={`ml-1 h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
-            </Button>
-          )}
-        </div>
+        {item.action && canOperate && (
+          <Button
+            size="sm"
+            variant={item.status === 'bad' ? 'default' : 'outline'}
+            disabled={busy || !item.action.enabled}
+            title={item.action.enabled ? item.action.description : item.action.blocked_reason}
+            onClick={onRecover}
+          >
+            {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+            {item.action.label}
+          </Button>
+        )}
       </div>
       {item.action && canOperate && !item.action.enabled && item.action.blocked_reason && (
         <p className="mt-1 text-xs text-muted-foreground sm:pl-[6.25rem]">
@@ -312,6 +335,15 @@ function DiskWarning({ value, canSet, onSaved }: { value: number; canSet: boolea
 
 function DatabaseCheckButton({ canRun, onDone }: { canRun: boolean; onDone: () => void }) {
   const [running, setRunning] = useState(false)
+  // Seconds since the check started, beside the button while it runs.
+  const [elapsed, setElapsed] = useState(0)
+  useEffect(() => {
+    if (!running) return
+    const started = Date.now()
+    setElapsed(0)
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000)
+    return () => clearInterval(timer)
+  }, [running])
   const [results, setResults] = useState<DatabaseCheck[] | null>(null)
   const [error, setError] = useState('')
   if (!canRun) return null
@@ -334,7 +366,9 @@ function DatabaseCheckButton({ canRun, onDone }: { canRun: boolean; onDone: () =
           {running && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
           Check the databases for damage
         </Button>
-        <span className="text-xs text-muted-foreground">Reads every database once; a few seconds for a large one. Changes nothing.</span>
+        <span className="text-xs text-muted-foreground" role={running ? 'status' : undefined}>
+          {running ? `Checking… ${elapsed} s` : 'Read-only check of all databases.'}
+        </span>
       </div>
       {error && <p className="text-xs text-destructive">{error}</p>}
       {results && (
@@ -460,11 +494,6 @@ function RestartServer() {
         <CardTitle className="text-base">Restart the DAQ server</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        <p className="text-muted-foreground">
-          The DAQ server runs as a service on the DAQ computer: it starts with the computer and is started again
-          if it fails. It is not started or stopped from these pages. An administrator can restart it here, for
-          example after a change on the DAQ computer.
-        </p>
         {failed && !state && <p className="text-muted-foreground">The server did not say whether it can be restarted from here.</p>}
         {state?.possible && (
           <>
@@ -485,22 +514,8 @@ function RestartServer() {
           </>
         )}
         {state && !state.possible && (
-          <div className="space-y-2 rounded-md border border-warning/50 bg-warning/5 p-3">
-            <p className="font-medium">It cannot be restarted from here</p>
-            <p>{state.message}</p>
-            {state.command && (
-              <>
-                <p className="text-muted-foreground">Between runs, stop it where it was started and, on the DAQ computer, run:</p>
-                <code className="block break-words rounded border bg-background px-2 py-1 font-mono text-xs [overflow-wrap:anywhere]">
-                  {state.command}
-                </code>
-              </>
-            )}
-          </div>
+          <p className="text-muted-foreground">Restart is available when the server runs as a service.</p>
         )}
-        <p className="text-xs text-muted-foreground">
-          A restart is noted in <Link href="/troubleshoot?view=audit" className="underline underline-offset-2">Who did what</Link>.
-        </p>
       </CardContent>
       {confirm && (
         <ConfirmAction
@@ -572,12 +587,13 @@ function SupportBundle() {
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <p className="text-muted-foreground">
-          One zip file to send to whoever is helping you. It is made on the DAQ computer and downloaded to this one;
-          nothing is sent anywhere by the program. You can open it and read it first.
+          One zip file to send to whoever is helping you; the program sends nothing anywhere.
         </p>
         {failed && <p className="text-muted-foreground">The server did not say what the bundle holds.</p>}
         {plan && (
-          <div className="grid gap-4 md:grid-cols-2">
+          <details>
+          <summary className="cursor-pointer select-none font-medium">What is in it, and what never is</summary>
+          <div className="mt-2 grid gap-4 md:grid-cols-2">
             <div>
               <p className="font-medium">In it</p>
               <ul className="mt-1 space-y-1.5">
@@ -614,20 +630,14 @@ function SupportBundle() {
               )}
             </div>
           </div>
+          </details>
         )}
         <div className="flex flex-wrap items-center gap-3">
           <Button onClick={download} disabled={downloading || !plan}>
             {downloading ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />}
             Download the support bundle
           </Button>
-          <span className="text-xs text-muted-foreground">
-            The download is noted in <Link href="/troubleshoot?view=audit" className="underline underline-offset-2">Who did what</Link>.
-          </span>
         </div>
-        <p className="text-xs text-muted-foreground">
-          If the server does not start, make the same file on the DAQ computer:{' '}
-          <code className="font-mono">python scripts/standalone.py support-bundle --dir &lt;experiment directory&gt;</code>
-        </p>
       </CardContent>
     </Card>
   )

@@ -18,6 +18,7 @@ import { Results } from './results'
 import { RunQuery, emptyQuery } from './run-query'
 import { HelpTooltip, TooltipProvider } from '@/components/ui/tooltip'
 import { runHref } from '@/lib/run-rows'
+import { nodeSummary } from '@/lib/analysis-text'
 import './workspace.css'
 
 // Browser storage can be unavailable (private window, blocked site data): the
@@ -261,11 +262,16 @@ export default function AnalysisWorkspace() {
   const targets = Array.from(new Set(runs.map(r => r.target_name).filter((v): v is string => !!v))).sort()
   const runTypes = Array.from(new Set(runs.map(r => r.run_type).filter((v): v is string => !!v))).sort()
   const running = !!jobId || batch.state === 'running'
+  // Why "Convert selected runs" cannot be pressed, when it is something the
+  // reader can change (or must know); null when it can.
+  const convertBlocker = !converter ? 'RUReader, the ROOT converter, is not installed.'
+    : runActive ? 'Waits for the run to end.'
+    : !selectedRuns.length ? 'Select runs to convert.' : null
   const useRuns = (query = false) => {
     const target = current?.data.kind === 'load_runs' ? current : nodes.find(n => n.data.kind === 'load_runs')
     if (!target) { setError('Add a Load Run(s) node first.'); return }
     setNodes(all => all.map(n => n.id === target.id ? { ...n, data: { ...n.data, params: { ...n.data.params, ...(query ? queryParams : { ...emptyQuery, runs: [...selectedRuns].sort((a,b) => a-b).join(', '), target: '', run_type: '' }) } } } : n))
-    setSelected(target.id); setNotice(query ? `Run query applied to ${target.id}. It refreshes when the pipeline runs.` : `Selected runs applied to ${target.id}.`)
+    setSelected(target.id); setNotice(query ? `Run query applied to ${target.id}. It refreshes when the workflow runs.` : `Selected runs applied to ${target.id}.`)
   }
   const inspect = async (run: number) => {
     const requestId = ++schemaRequest.current
@@ -290,20 +296,23 @@ export default function AnalysisWorkspace() {
   }
   const onROI = useCallback((id: string, min: number, max: number) => {
     setNodes(all => all.map(n => n.id === id ? {...n,data:{...n.data,params:{...n.data.params,min,max}}} : n))
-    setSelected(id); setNotice('ROI updated. Run pipeline to recalculate.')
+    setSelected(id); setNotice('ROI updated. Run the workflow to recalculate.')
   }, [setNodes])
+  // The right-hand panel holds the inspector, a ROOT schema or the results:
+  // with none of them yet, the canvas takes its width.
+  const resultsShown = !!result || !!current || schemaRun !== null
   if (!context) return <div className="p-8">{error ? <p role="alert" className="text-destructive">{error}</p> : 'Connecting to the experiment…'}</div>
   return <TooltipProvider delayDuration={150} skipDelayDuration={300}><div className="analysis-workspace">
     <PageHeader className="mb-0" title="Analysis"
-      description={<>{activeWorkflow?.name || workflowName || 'Workflows over the converted runs'} · <span className="break-all">{context.project_name}</span></>}
+      description={<>{activeWorkflow?.name || workflowName || 'Unsaved workflow'} · <span className="break-all">{context.project_name}</span></>}
       actions={<>
         <Button variant="outline" size="sm" disabled={busy} onClick={() => { setWorkflowName(activeWorkflow?.name || workflowName || 'Spectrum & yield'); setWorkflowDescription(activeWorkflow?.description || workflowDescription); setSaveOpen(true) }}><Save size={14} className="mr-2" />{dirty ? 'Save workflow •' : 'Save workflow'}</Button>
-        <Button variant="outline" size="sm" onClick={() => download('webdaq-workflow.json', JSON.stringify(graph, null, 2))}><Download size={14} className="mr-2" />Export</Button>
+        <Button variant="outline" size="sm" onClick={() => download('webdaq-workflow.json', JSON.stringify(graph, null, 2))}><Download size={14} className="mr-2" />Export workflow</Button>
         <Button variant="outline" size="sm" onClick={() => fileInput.current?.click()}><Upload size={14} className="mr-2" />Import</Button>
         <input ref={fileInput} className="hidden" type="file" accept=".json,application/json" aria-label="Import workflow" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (!file) return; action(async () => { if (file.size > 1_000_000) throw new Error('Workflow exceeds 1 MB.'); const next = readGraph(JSON.parse(await file.text()), context.catalog); applyGraph(next, context.catalog); setActiveWorkflow(null); setNotice('Workflow imported. Save to keep it in this experiment.') }) }} />
-        <Button size="sm" disabled={busy || running || runActive || !nodes.length || !!context.uproot_missing} title={runActive ? 'A run is in progress' : undefined} onClick={() => action(async () => { const job = await executeAnalysis(graph); store('session', `analysis-job-${context.project_id}`, job.id); setJobId(job.id); setProgress('Starting analysis…') })}>{jobId ? <Loader2 size={14} className="mr-2 animate-spin" /> : <Play size={14} className="mr-2" />}Run pipeline</Button>
+        <Button size="sm" disabled={busy || running || runActive || !nodes.length || !!context.uproot_missing} title={runActive ? 'A run is in progress' : undefined} onClick={() => action(async () => { const job = await executeAnalysis(graph); store('session', `analysis-job-${context.project_id}`, job.id); setJobId(job.id); setProgress('Starting analysis…') })}>{jobId ? <Loader2 size={14} className="mr-2 animate-spin" /> : <Play size={14} className="mr-2" />}Run workflow</Button>
       </>} />
-    {runActive && <div role="status" className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning"><AlertTriangle size={16} className="mt-0.5 shrink-0" /><span>A run is in progress. Analysis and batch conversion wait until it stops, so they never compete with the acquisition{jobId ? '; the running job stops at its next chunk of events' : ''}.</span></div>}
+    {runActive && <div role="status" className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning"><AlertTriangle size={16} className="mt-0.5 shrink-0" /><span>A run is in progress: workflows and conversion wait until it stops{jobId ? '; the running job stops at its next chunk of events' : ''}.</span></div>}
     {context.uproot_missing && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{context.uproot_missing} Workflows can still be edited and saved.</div>}
     {stopped && <div role="status" className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">{stopped}</div>}
     {error && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</div>}
@@ -314,7 +323,7 @@ export default function AnalysisWorkspace() {
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <DialogFooter>{activeWorkflow && <Button variant="outline" disabled={busy || !workflowName.trim()} onClick={() => saveNamed(true)}>Save a copy</Button>}<Button disabled={busy || !workflowName.trim()} onClick={() => saveNamed(false)}>{activeWorkflow ? 'Update workflow' : 'Save workflow'}</Button></DialogFooter>
     </DialogContent></Dialog>
-    <div className="analysis-grid" ref={gridElement} style={{ '--analysis-panel-width': `${panelWidth}px`, '--analysis-results-width': `${resultsWidth}px`, '--analysis-results-height': `${resultsHeight}px` } as CSSProperties}>
+    <div className={`analysis-grid${resultsShown ? '' : ' results-collapsed'}`} ref={gridElement} style={{ '--analysis-panel-width': `${panelWidth}px`, '--analysis-results-width': `${resultsWidth}px`, '--analysis-results-height': `${resultsHeight}px` } as CSSProperties}>
       <aside className="rounded-xl border bg-card overflow-hidden flex flex-col min-h-0">
         <div className="flex border-b p-2 gap-1 flex-wrap" role="tablist" aria-label="Analysis library">{[['nodes', 'Node library'], ['runs', `Runs (${runs.length})`], ['workflows', 'Workflows']].map(([tab, label]) => <Button key={tab} size="sm" className="px-2 text-xs" role="tab" aria-selected={leftTab === tab} tabIndex={leftTab === tab ? 0 : -1} onKeyDown={e => {
           const tabs = ['nodes', 'runs', 'workflows']; const index = tabs.indexOf(tab)
@@ -326,7 +335,7 @@ export default function AnalysisWorkspace() {
         <div className="overflow-auto p-3 space-y-3 flex-1">
           {leftTab === 'nodes' ? <>
             <Input placeholder="Search nodes…" aria-label="Search nodes" value={libraryFilter} onChange={e => setLibraryFilter(e.target.value)} />
-            {Object.entries(context.catalog).filter(([, spec]) => `${spec.label} ${spec.group}`.toLowerCase().includes(libraryFilter.toLowerCase())).map(([kind, spec]) => <HelpTooltip key={kind} content={spec.description}><button draggable onDragStart={e => { e.dataTransfer.setData('application/lunadaq-node', kind); e.dataTransfer.effectAllowed = 'copy' }} onClick={() => addNode(kind)} className="w-full rounded-lg border p-3 text-left hover:border-primary hover:bg-primary/5 transition-colors"><div className="flex items-center justify-between"><span className="font-medium text-sm">{spec.label}</span><Plus size={14} className="text-primary shrink-0" /></div><p className="mt-1 text-xs leading-relaxed text-muted-foreground line-clamp-2">{spec.description}</p></button></HelpTooltip>)}
+            {Object.entries(context.catalog).filter(([, spec]) => `${spec.label} ${spec.group}`.toLowerCase().includes(libraryFilter.toLowerCase())).map(([kind, spec]) => <button key={kind} draggable aria-label={`Add ${spec.label}`} onDragStart={e => { e.dataTransfer.setData('application/lunadaq-node', kind); e.dataTransfer.effectAllowed = 'copy' }} onClick={() => addNode(kind)} className="w-full rounded-lg border px-3 py-2 text-left hover:border-primary hover:bg-primary/5 transition-colors"><div className="flex items-center justify-between"><span className="font-medium text-sm">{spec.label}</span><Plus size={14} className="text-primary shrink-0" aria-hidden="true" /></div><p className="mt-0.5 text-xs text-muted-foreground truncate" aria-hidden="true">{nodeSummary(spec.description)}</p></button>)}
             <p className="text-xs text-muted-foreground">Drag a node onto the canvas.</p>
           </> : leftTab === 'workflows' ? <>
             <Input aria-label="Search workflows" placeholder="Search workflows…" value={workflowFilter} onChange={e => setWorkflowFilter(e.target.value)} />
@@ -343,9 +352,9 @@ export default function AnalysisWorkspace() {
               count={queryRuns.length} pending={queryPending} error={queryError} active={!!hasQuery} parameters={context.run_parameters || []} />
             <div className="flex gap-2"><Input placeholder="Run, target or type…" aria-label="Filter runs" value={filter} onChange={e => setFilter(e.target.value)} /><Button variant="ghost" size="icon" aria-label="Refresh runs" onClick={() => action(refreshRuns)}><RefreshCw size={15} /></Button></div>
             <div className="flex justify-between text-xs"><button className="text-primary pointer-coarse:min-h-11" onClick={() => setSelectedRuns(visibleRuns.filter(r => r.complete).slice(0, 100).map(r => r.run_number))}>Select visible (up to 100)</button><button className="pointer-coarse:min-h-11" onClick={() => setSelectedRuns([])}>Clear</button></div>
-            <Button size="sm" className="w-full" disabled={!selectedRuns.length} onClick={() => useRuns()}>Use {selectedRuns.length} selected runs</Button>
-            <Button size="sm" variant="outline" className="w-full" disabled={busy || running || runActive || !converter || !selectedRuns.length} onClick={() => action(async () => { await startAnalysisBatch(selectedRuns); setBatch(await getAnalysisBatch()) })}>Batch convert to ROOT</Button>
-            <p className="text-xs text-muted-foreground">{!converter ? 'ROOT converter unavailable.' : runActive ? 'Batch conversion waits for the run to end.' : 'SIS3316 runs (HDF5) are skipped: RUReader converts .caendat only.'}</p>
+            <Button size="sm" className="w-full" disabled={!selectedRuns.length} onClick={() => useRuns()}>Use selected runs ({selectedRuns.length})</Button>
+            <Button size="sm" variant="outline" className="w-full" disabled={!!convertBlocker || busy || running} onClick={() => action(async () => { await startAnalysisBatch(selectedRuns); setBatch(await getAnalysisBatch()) })}>Convert selected runs to ROOT</Button>
+            {convertBlocker && <p className="text-xs text-muted-foreground" data-convert-blocker>{convertBlocker}</p>}
             {batch.state !== 'idle' && <details open={batch.state === 'running'} className="rounded border p-2 text-xs"><summary className="cursor-pointer">Batch: {batch.state}</summary>{batch.runs.map(row => <details key={row.run} className="mt-2"><summary>Run {row.run}: {row.state}</summary><pre className="whitespace-pre-wrap break-words max-h-48 overflow-auto mt-1">{row.message}</pre></details>)}</details>}
             {!runs.length && <p className="text-sm text-muted-foreground py-6">No runs in this experiment yet.</p>}
             {visibleRuns.map(run => { const kind = formats[String(run.run_number)]; const blocked = kind && !kind.analysable; return <div key={run.run_number} className="rounded-lg border p-3 space-y-2"><label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1 h-4 w-4 accent-primary" checked={selectedRuns.includes(run.run_number)} disabled={!run.complete || !!blocked} onChange={e => setSelectedRuns(all => e.target.checked ? [...all, run.run_number] : all.filter(n => n !== run.run_number))} /><span className="min-w-0"><strong>Run {run.run_number}</strong><span className="block text-xs text-muted-foreground break-words">{run.target_name || 'No target'} · {run.run_type || 'No type'} · {blocked ? <span className="text-warning">Not analysable: {kind.reason}</span> : run.complete ? run.converted ? 'ROOT ready' : run.has_data ? 'Needs conversion' : 'No raw data' : 'In progress'}</span></span></label><div className="flex justify-between text-xs"><Link href={runHref(run.run_number)} className="text-muted-foreground hover:underline">Logbook ↗</Link>{run.converted && run.complete && <button className="text-primary" onClick={() => inspect(run.run_number)}>Inspect ROOT</button>}</div></div> })}
@@ -366,13 +375,13 @@ export default function AnalysisWorkspace() {
         </div>
 
       </section>
-      <div className="analysis-resize-handle analysis-results-resize" role="separator" aria-label="Resize analysis results" aria-orientation={stackedResults ? 'horizontal' : 'vertical'} aria-valuemin={stackedResults ? 260 : 280} aria-valuemax={stackedResults ? 1200 : 640} aria-valuenow={stackedResults ? resultsHeight : resultsWidth} tabIndex={0}
+      <div hidden={!resultsShown} className="analysis-resize-handle analysis-results-resize" role="separator" aria-label="Resize analysis results" aria-orientation={stackedResults ? 'horizontal' : 'vertical'} aria-valuemin={stackedResults ? 260 : 280} aria-valuemax={stackedResults ? 1200 : 640} aria-valuenow={stackedResults ? resultsHeight : resultsWidth} tabIndex={0}
         onPointerDown={e => { const rect = resultsElement.current?.getBoundingClientRect(); resultsResizeStart.current = { coordinate: stackedResults ? e.clientY : e.clientX, size: (stackedResults ? rect?.height : rect?.width) || (stackedResults ? resultsHeight : resultsWidth) }; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault() }}
         onPointerMove={e => { const start = resultsResizeStart.current; if (start) setResultsSize(start.size + (stackedResults ? e.clientY - start.coordinate : start.coordinate - e.clientX)) }}
         onPointerUp={e => { resultsResizeStart.current = null; e.currentTarget.releasePointerCapture(e.pointerId) }} onPointerCancel={() => { resultsResizeStart.current = null }}
         onKeyDown={e => { const decrease = stackedResults ? 'ArrowUp' : 'ArrowRight'; const increase = stackedResults ? 'ArrowDown' : 'ArrowLeft'; if ([decrease, increase, 'Home', 'End'].includes(e.key)) { e.preventDefault(); setResultsSize(e.key === 'Home' ? (stackedResults ? 260 : 280) : e.key === 'End' ? (stackedResults ? 1200 : 640) : (stackedResults ? resultsHeight : resultsWidth) + (e.key === increase ? 20 : -20)) } }}>{stackedResults ? <GripHorizontal size={16} /> : <GripVertical size={16} />}</div>
-      <aside ref={resultsElement} className="analysis-results-panel rounded-xl border bg-card p-4 overflow-auto space-y-5">
-        {current && <section className="space-y-3 border-b pb-5"><div className="flex items-center justify-between"><h2 className="font-semibold">{current.data.spec.label}</h2><div className="flex"><Button size="icon" variant="ghost" aria-label="Delete selected node" onClick={() => { setNodes(all => all.filter(n => n.id !== current.id)); setEdges(all => all.filter(e => e.source !== current.id && e.target !== current.id)); setSelected(null) }}><Trash2 size={15} /></Button><Button size="icon" variant="ghost" aria-label="Close inspector" onClick={() => setSelected(null)}><X size={15} /></Button></div></div><HelpTooltip content={current.data.spec.description}><button type="button" aria-label="About this node" className="text-muted-foreground hover:text-foreground"><Info size={14} /></button></HelpTooltip>
+      <aside ref={resultsElement} hidden={!resultsShown} className="analysis-results-panel rounded-xl border bg-card p-4 overflow-auto space-y-5">
+        {current && <section className="space-y-3 border-b pb-5"><div className="flex items-center justify-between"><h2 className="font-semibold">{current.data.spec.label}</h2><div className="flex"><Button size="icon" variant="ghost" aria-label="Delete selected node" onClick={() => { setNodes(all => all.filter(n => n.id !== current.id)); setEdges(all => all.filter(e => e.source !== current.id && e.target !== current.id)); setSelected(null) }}><Trash2 size={15} /></Button><Button size="icon" variant="ghost" aria-label="Close inspector" onClick={() => setSelected(null)}><X size={15} /></Button></div></div><p className="text-xs leading-relaxed text-muted-foreground" data-node-method>{current.data.spec.description}</p>
           {Object.entries(current.data.spec.params).map(([key, spec]) => <label key={`${current.id}-${key}`} className="block text-xs space-y-1"><span>{spec.label}</span>{spec.options ? <select className="w-full rounded border bg-background p-2" value={current.data.params[key] ?? spec.default} onChange={e => updateParam(key,e.target.value)}>{spec.options.map(o => <option key={o} value={o}>{o || 'Any'}</option>)}</select> : <Input type={spec.type === 'number' ? 'number' : 'text'} step="any" value={current.data.params[key] ?? spec.default} onChange={e => updateParam(key, spec.type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)} />}</label>)}
           {current.data.kind === 'load_runs' && <Button variant="outline" size="sm" onClick={() => setLeftTab('runs')}>Choose runs & convert</Button>}
           <p className="text-[10px] text-muted-foreground">Node: {current.id}</p>

@@ -103,12 +103,36 @@ export function counts(report: DiagnosticReport): Record<DiagnosticStatus, numbe
 export function headline(report: DiagnosticReport): string {
   const n = counts(report)
   const unknown = n.unknown ? ` ${n.unknown} could not be checked.` : ''
+  const advisories = `${n.warn} ${n.warn === 1 ? 'advisory' : 'advisories'}`
   if (n.bad) {
     return `${n.bad} ${n.bad === 1 ? 'problem needs' : 'problems need'} attention`
-      + (n.warn ? `, and ${n.warn} more ${n.warn === 1 ? 'thing is' : 'things are'} worth a look.` : '.') + unknown
+      + (n.warn ? `; ${advisories}.` : '.') + unknown
   }
-  if (n.warn) return `Nothing is broken; ${n.warn} ${n.warn === 1 ? 'thing is' : 'things are'} worth a look.` + unknown
+  if (n.warn) return `No problem; ${advisories}.` + unknown
   return 'Everything that could be checked is in order.' + unknown
+}
+
+/**
+ * The first sentence of a check's summary: what was found. The rest of a
+ * long summary usually says what to do, which the advice says again.
+ */
+export function firstSentence(text: string): string {
+  const t = (text || '').trim()
+  // A full stop, then a space and a capital or a digit; "e.g." and the like
+  // do not end a sentence, and "v6.0.2" has no space after its dots.
+  const end = /[.!?]\s+(?=[A-Z0-9])/g
+  for (let m = end.exec(t); m; m = end.exec(t)) {
+    if (/\b(e\.g|i\.e|etc|cf|vs|approx)\.$/i.test(t.slice(0, m.index + 1))) continue
+    return t.slice(0, m.index + 1)
+  }
+  return t
+}
+
+/** The lines the headline counts (problems first), for links to their rows. */
+export function flagged(report: DiagnosticReport): DiagnosticItem[] {
+  const rank: Record<string, number> = { bad: 0, warn: 1 }
+  return report.items.filter((i) => i.status === 'bad' || i.status === 'warn')
+    .sort((a, b) => rank[a.status] - rank[b.status])
 }
 
 /**

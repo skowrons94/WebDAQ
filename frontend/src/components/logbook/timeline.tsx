@@ -22,7 +22,7 @@ import {
 } from "@/lib/api"
 import {
   LOGBOOK_CHANGED, NO_LOGBOOK_FILTERS, activeFilterCount, appendOlder, dayHeading, entryAuthor,
-  entryTitle, filterProblem, filtersToQuery, groupByDay, itemKey, localDateTime, serverMessage,
+  entryTitle, exportScope, filterProblem, filtersToQuery, groupByDay, itemKey, localDateTime, serverMessage,
   type LogEntry, type LogbookFilters, type TimelineItem,
 } from "@/lib/logbook"
 import { RUNS_CHANGED } from "@/components/recent-runs"
@@ -37,6 +37,19 @@ import { TypeBadge } from "./type-badge"
 
 const SELECT = "flex h-9 w-full rounded-md border border-input bg-background px-2 text-sm pointer-coarse:min-h-11"
 const PAGE = 50
+const KEPT_FILTERS = "logbook-timeline-filters"
+
+/** The filters this tab last used, or none (storage may be unavailable). */
+function keptFilters(): LogbookFilters {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(KEPT_FILTERS) ?? "null")
+    if (saved && typeof saved === "object") {
+      const merged = { ...NO_LOGBOOK_FILTERS, ...saved }
+      if (Array.isArray(merged.types) && ["all", "entries", "runs"].includes(merged.show)) return merged
+    }
+  } catch { /* none */ }
+  return NO_LOGBOOK_FILTERS
+}
 
 /** The experiment's entry types and attachment limit, shared by every composer on the page. */
 export function useLogbookTypes() {
@@ -68,9 +81,13 @@ export function LogbookTimeline() {
   // An unsaved run has no record an entry could refer to.
   const currentRun = isRunning && saving !== false ? runNumber : null
 
-  const [filters, setFilters] = useState<LogbookFilters>(NO_LOGBOOK_FILTERS)
-  const [draft, setDraft] = useState<LogbookFilters>(NO_LOGBOOK_FILTERS)
+  // The filters survive a visit to a run's page and back (this tab only).
+  const [filters, setFilters] = useState<LogbookFilters>(() => keptFilters())
+  const [draft, setDraft] = useState<LogbookFilters>(filters)
   const [showFilters, setShowFilters] = useState(false)
+  useEffect(() => {
+    try { sessionStorage.setItem(KEPT_FILTERS, JSON.stringify(filters)) } catch { /* not kept */ }
+  }, [filters])
   const [items, setItems] = useState<TimelineItem[]>([])
   const [next, setNext] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -174,7 +191,7 @@ export function LogbookTimeline() {
       setExporting(false)
     }
   }
-  const ranged = !!(filters.from || filters.to)
+  const scope = exportScope(filters)
 
   return (
     <div className="mx-auto grid w-full max-w-4xl gap-4">
@@ -199,10 +216,9 @@ export function LogbookTimeline() {
               <Button onClick={() => setComposing(true)} className="pointer-coarse:min-h-11">
                 <Plus className="mr-1.5 h-4 w-4" />New entry
               </Button>
-              <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-                A note, a problem, a change to the set-up, the summary of a shift
-                {currentRun !== null ? ` — about run ${currentRun} unless you say otherwise.` : "."}
-              </p>
+              {currentRun !== null && (
+                <p className="min-w-0 flex-1 text-sm text-muted-foreground">About run {currentRun} unless you say otherwise.</p>
+              )}
             </CardContent>
           )}
         </Card>
@@ -269,14 +285,14 @@ export function LogbookTimeline() {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-72">
-              <DropdownMenuLabel>
-                {ranged ? `Entries and runs from ${filters.from || "the beginning"} to ${filters.to || "today"}`
-                        : "The whole logbook (set From and To under Filters for a range)"}
+              <DropdownMenuLabel className="grid gap-1">
+                <span data-export-scope>{scope.label}</span>
+                {scope.note && <span className="text-xs font-normal text-muted-foreground">{scope.note}</span>}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => void download("text")}>A text file to read (.md)</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void download("text")}>Text to read (.md)</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void download("json")}>JSON, for a program</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void download("zip")}>Both, with the attachments (.zip)</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void download("zip")}>Both, with attachments (.zip)</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </form>

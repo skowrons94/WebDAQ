@@ -1,7 +1,6 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import Link from 'next/link'
 import {
   CheckCircle2, Copy, Download, ExternalLink, FolderOutput, Loader2, RefreshCw, ShieldCheck, Trash2, Upload, XCircle,
 } from 'lucide-react'
@@ -129,11 +128,11 @@ export function ExportsPanel() {
               <h3 className="text-sm font-semibold">Exports</h3>
               <p className="text-sm text-muted-foreground">
                 Datasets of chosen runs, written on the acquisition computer in <code className="break-all">{folder}</code> and
-                removed after {keepDays} days. Tick runs in the Runs tab to export those, or start here to choose by date, type or flag.
+                removed after {keepDays} days.
               </p>
             </div>
             {canOperate && (
-              <Button onClick={() => setExporting(true)}><FolderOutput className="mr-1.5 h-4 w-4" /> Export data…</Button>
+              <Button onClick={() => setExporting(true)}><FolderOutput className="mr-1.5 h-4 w-4" /> Export run data…</Button>
             )}
           </div>
           {failed && <p role="alert" className="text-sm text-destructive">{failed}</p>}
@@ -244,14 +243,19 @@ export function ExportsPanel() {
           <div>
             <h3 className="text-sm font-semibold">Deposits in a repository</h3>
             <p className="text-sm text-muted-foreground">
-              Runs sent to a data repository, which gives them a DOI. A draft is not public; it is published by a person,
-              there or here. {isExperimentAdmin
-                ? <>To deposit, choose runs, press Export data and then “Deposit in a repository”. The repository is set under <Link className="underline underline-offset-2" href="/settings?view=repository">Settings, Data repository</Link>.</>
-                : 'Depositing is done by an administrator of this experiment.'}
+              Runs sent to a data repository get a DOI. A draft stays private until someone publishes it.
+              {!isExperimentAdmin && ' Depositing is done by an administrator of this experiment.'}
             </p>
           </div>
           {deposits.length === 0 ? (
-            <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">Nothing has been deposited.</p>
+            <div className="grid justify-items-center gap-2 rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">
+              <p>Nothing has been deposited.</p>
+              {isExperimentAdmin && (
+                <Button variant="outline" size="sm" onClick={() => setExporting(true)}>
+                  <Upload className="mr-1.5 h-4 w-4" /> Deposit runs…
+                </Button>
+              )}
+            </div>
           ) : (
             <ul className="divide-y rounded-md border">
               {deposits.map((deposit) => {

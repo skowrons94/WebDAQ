@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
-  BellOff, BellRing, Check, ChevronRight, Loader2, Mail, MessageSquare, Send, Volume2, Webhook,
+  BellOff, BellRing, Check, Loader2, Mail, MessageSquare, Send, Volume2, Webhook,
 } from 'lucide-react'
 
 import { SeverityBadge } from '@/components/alarms/severity-badge'
@@ -112,10 +112,6 @@ export function AlarmCenter() {
             <BellRing className="h-4 w-4" aria-hidden="true" />
             Active alarms
           </CardTitle>
-          <CardDescription>
-            An alarm stays here until its condition is gone. Acknowledging it says that someone is
-            looking after it: its repeats stop, the alarm itself stays.
-          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {data.active.length === 0 ? (
@@ -133,11 +129,7 @@ export function AlarmCenter() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Where the messages go</CardTitle>
-          <CardDescription>
-            Whether each way of sending is working. A way that keeps failing turns amber here; the
-            alarms are raised and listed on this page all the same.
-          </CardDescription>
+          <CardTitle className="text-lg">Delivery health</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <ul className="grid gap-2 sm:grid-cols-2">
@@ -165,11 +157,6 @@ export function AlarmCenter() {
               )
             })}
           </ul>
-          <Link href="/settings?view=notifications"
-                className="inline-flex items-center gap-1 text-sm font-medium underline-offset-2 hover:underline">
-            Rules, recipients and routing: Settings → Notifications
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
         </CardContent>
       </Card>
 
@@ -179,8 +166,8 @@ export function AlarmCenter() {
         <CardHeader>
           <CardTitle className="text-lg">Past alarms</CardTitle>
           <CardDescription>
-            The alarms that are over, newest first. Every message that was sent is in the history on
-            the <Link href="/troubleshoot" className="underline underline-offset-2">Troubleshoot</Link> page.
+            Newest first. Every message sent is in the{' '}
+            <Link href="/troubleshoot" className="underline underline-offset-2">Troubleshoot</Link> history.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -245,10 +232,13 @@ function ActiveAlarm({ alarm, now, canOperate, busy, onAcknowledge }: {
           {alarm.action && <p className="text-xs font-medium">{alarm.action}</p>}
         </div>
         {canOperate && !taken && !asking && (
-          <Button size="sm" disabled={busy} onClick={() => setAsking(true)}>
-            <Check className="mr-1.5 h-4 w-4" aria-hidden="true" />
-            Acknowledge
-          </Button>
+          <div className="flex flex-col items-start gap-1 sm:items-end">
+            <Button size="sm" disabled={busy} onClick={() => setAsking(true)} aria-describedby={`ack-note-${alarm.id}`}>
+              <Check className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Acknowledge
+            </Button>
+            <span id={`ack-note-${alarm.id}`} className="text-xs text-muted-foreground">Acknowledging stops reminders</span>
+          </div>
         )}
       </div>
       {asking && (
@@ -304,8 +294,7 @@ function MuteCard({ data, now, canOperate, busy, act }: {
         <div className="min-w-0 flex-1 basis-64 space-y-1.5">
           <Label htmlFor="mute-reason" className="text-sm font-medium">Mute the messages</Label>
           <p className="text-xs text-muted-foreground">
-            For work that would set the alarms off. Alarms are still raised and listed; only the
-            messages wait. Your name is shown with the mute.
+            Alarms are still raised and listed; only the messages wait.
           </p>
           <Input id="mute-reason" value={reason} maxLength={200} placeholder="Why (optional), e.g. changing the target"
                  onChange={(e) => setReason(e.target.value)} />
@@ -347,11 +336,8 @@ function ThisBrowserCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-lg">In this browser</CardTitle>
-        <CardDescription>
-          For critical alarms, while a WebDAQ page is open on this computer. The choice is kept in
-          this browser only.
-        </CardDescription>
+        <CardTitle className="text-lg">Browser notifications</CardTitle>
+        <CardDescription>For critical alarms, while a WebDAQ page is open here.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex items-start gap-3">

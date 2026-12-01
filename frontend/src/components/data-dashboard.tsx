@@ -24,8 +24,8 @@ import { RunLogEntries } from "@/components/logbook/run-entries"
 import {
   getRuns, getRunDetail, getRunCurrent, getRunStats, getConversionStatus, startConversion,
   type RunSummary, type RunDetail, type CurrentData, type RunStatsData,
-  type ConversionStatus, type ConversionOptions, type AlertEvent,
-  serverAddress,
+  type ConversionStatus, type ConversionOptions, type AlertEvent, type AnalysisRunFormat,
+  serverAddress, getAnalysisRunFormats,
 } from "@/lib/api"
 import { parameterText, runTypeLabel, useRunTypes } from "@/components/run-parameters"
 import { RunIdentity } from "@/components/run-identity"
@@ -41,6 +41,8 @@ import {
   CHART_MARGIN, LEGEND_PROPS, yAxisLabel, xAxisLabel,
 } from "@/lib/chart-format"
 import { formatDateTime, formatTime as formatClockTime } from '@/lib/datetime'
+import { helpHref } from '@/lib/help'
+import { formatSupport, registerNote, sampleText, statsAbsence, toSeconds } from '@/lib/run-detail'
 
 /**
  * Run details — everything a finished run left behind, in one place.
@@ -97,7 +99,8 @@ const SYNC_LABEL: Record<string, { label: string; title: string }> = {
 
 function RunBadges({ detail }: { detail: RunDetail }) {
   const flag = (detail.flag || "").toLowerCase()
-  const sync = detail.sync_mode && detail.sync_mode !== "unknown" ? detail.sync_mode : null
+  // How boards were synchronised says nothing for a run with one board.
+  const sync = detail.sync_mode && detail.sync_mode !== "unknown" && detail.board_info.length > 1 ? detail.sync_mode : null
   return (
     <>
       {flag && flag !== "unknown" && (
@@ -227,8 +230,8 @@ function CurrentTab({ runNumber }: { runNumber: number }) {
         <p className="text-xs text-muted-foreground mb-3">
           The measured current integrated over{" "}
           {data.integration?.span === "run" ? "the run, from its start to its stop" : "the recorded readings"}{" "}
-          ({formatDuration(data.integration?.duration_s ?? null)}), from all{" "}
-          {data.n_samples.toLocaleString()} samples.
+          ({formatDuration(data.integration?.duration_s ?? null)})
+          {data.downsampled ? `, from all ${data.n_samples.toLocaleString()} samples` : ""}.
         </p>
         {(data.integration?.uncovered_s ?? 0) >= 1 && (
           <p className="mb-3 rounded-md border border-warning/40 bg-warning/5 p-2 text-xs text-warning">
@@ -261,14 +264,7 @@ function CurrentTab({ runNumber }: { runNumber: number }) {
 
       {/* The current itself */}
       <div>
-        <div className="flex items-baseline justify-between mb-3">
-          <h4 className="text-sm font-semibold">Beam current</h4>
-          <span className="text-xs text-muted-foreground">
-            {data.downsampled
-              ? `showing ${chartData.length.toLocaleString()} of ${data.n_samples.toLocaleString()} samples`
-              : `${data.n_samples.toLocaleString()} samples`}
-          </span>
-        </div>
+        <h4 className="text-sm font-semibold mb-3">Beam current</h4>
         <div className="h-80 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={chartData} margin={CHART_MARGIN}>
@@ -302,12 +298,32 @@ function CurrentTab({ runNumber }: { runNumber: number }) {
             </LineChart>
           </ResponsiveContainer>
         </div>
-        {data.start_time && (
-          <p className="text-xs text-muted-foreground mt-2">
-            Logging started {data.start_time}; time is relative to that.
-          </p>
-        )}
+        <TimeBasis start={data.start_time} what="logging"
+                   samples={sampleText(data.n_samples, chartData.length, data.downsampled)} />
       </div>
+    </div>
+  )
+}
+
+/**
+ * Under a run's plot: what t = 0 is and how many samples there are, so the
+ * axis can be read without guessing. The timestamp as the file wrote it, to
+ * the last digit, is one click further.
+ */
+function TimeBasis({ start, what, samples }: { start: string | null; what: string; samples: string }) {
+  return (
+    <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <span>
+        Time in seconds from the start of {what}
+        {start ? <>, <span className="tabular-nums text-foreground">{toSeconds(start)}</span></> : ""}
+      </span>
+      <span className="tabular-nums">{samples}</span>
+      {start && toSeconds(start) !== start && (
+        <details className="basis-full">
+          <summary className="cursor-pointer select-none">As recorded</summary>
+          <span className="font-mono">{start}</span>
+        </details>
+      )}
     </div>
   )
 }
@@ -372,29 +388,19 @@ function StatsTab({ runNumber }: { runNumber: number }) {
     )
   }
 
-  if (!data?.available || series.length === 0) {
+  if (!data?.available || series.length === 0 || data.n_samples === 0) {
+    const absence = statsAbsence(data)
     return (
       <Alert>
-        <AlertTitle>No statistics recorded</AlertTitle>
-        <AlertDescription>
-          This run has no <span className="font-mono">stats.csv</span>. It is written while
-          a run saves data, for the metrics selected on the Monitored trends page.
-        </AlertDescription>
+        <AlertTitle>{absence.title}</AlertTitle>
+        <AlertDescription>{absence.text}</AlertDescription>
       </Alert>
     )
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex items-baseline justify-between">
-        <h4 className="text-sm font-semibold">Monitored metrics</h4>
-        <span className="text-xs text-muted-foreground">
-          {data.downsampled
-            ? `showing ${series[0].points.length.toLocaleString()} of `
-              + `${data.n_samples.toLocaleString()} samples`
-            : `${data.n_samples.toLocaleString()} samples`}
-        </span>
-      </div>
+      <h4 className="text-sm font-semibold">Monitored metrics</h4>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {series.map((metric, index) => (
@@ -444,11 +450,8 @@ function StatsTab({ runNumber }: { runNumber: number }) {
         ))}
       </div>
 
-      {data.start_time && (
-        <p className="text-xs text-muted-foreground">
-          Recording started {data.start_time}; time is relative to that.
-        </p>
-      )}
+      <TimeBasis start={data.start_time} what="recording"
+                 samples={sampleText(data.n_samples, series[0].points.length, data.downsampled)} />
     </div>
   )
 }
@@ -479,7 +482,7 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 flex-wrap">
                   {b.configured_name ?? b.model_name}
-                  <Badge variant="outline" className="text-xs font-mono">{b.dpp_type}</Badge>
+                  {b.dpp_type && <Badge variant="outline" className="text-xs font-mono">{b.dpp_type}</Badge>}
                   {b.sync_role && (b.sync_role as string) !== "unknown" && (
                     <Badge
                       variant={b.sync_role === "master" ? "default" : b.sync_role === "slave" ? "outline" : "secondary"}
@@ -494,7 +497,7 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
               <CardContent>
                 <Field label="Model" value={`${b.model_name} (${b.model})`} />
                 <Field label="Serial number" value={b.serial_number} />
-                <Field label="Channels" value={`${b.channels} × ${b.adc_bits} bit`} />
+                <Field label="Channels" value={b.adc_bits ? `${b.channels} × ${b.adc_bits} bit` : b.channels} />
                 <Field label="ROC firmware" value={b.roc_firmware} />
                 <Field label="AMC firmware" value={b.amc_firmware} />
                 <Field label="DPP licence" value={b.license || undefined} />
@@ -510,19 +513,18 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
       {/* The complete register dumps stored next to the data */}
       {detail.board_configs.length > 0 && (
         <div>
-          <div className="flex items-baseline justify-between gap-4 mb-1">
+          <div className="flex items-baseline justify-between gap-4 mb-3">
             <h4 className="text-sm font-semibold">Register configuration</h4>
-            <Input
-              value={filter}
-              onChange={e => setFilter(e.target.value)}
-              placeholder="Filter registers…"
-              className="h-8 w-56 text-xs"
-            />
+            {detail.board_configs.some(c => c.n_registers > 0) && (
+              <Input
+                value={filter}
+                onChange={e => setFilter(e.target.value)}
+                placeholder="Filter registers…"
+                aria-label="Filter registers"
+                className="h-8 w-56 text-xs"
+              />
+            )}
           </div>
-          <p className="text-xs text-muted-foreground mb-3">
-            The exact register dump each board ran with, copied into the run directory at
-            start. This is what makes the run reproducible.
-          </p>
           <div className="space-y-4">
             {detail.board_configs.map(config => {
               const rows = Object.entries(config.registers)
@@ -537,12 +539,17 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
                   <CardHeader className="pb-2">
                     <CardTitle className="text-sm font-mono flex items-center gap-2">
                       {config.file}
-                      <span className="text-xs font-sans font-normal text-muted-foreground">
-                        {rows.length} of {config.n_registers} registers
-                      </span>
+                      {config.n_registers > 0 && (
+                        <span className="text-xs font-sans font-normal text-muted-foreground">
+                          {rows.length} of {config.n_registers} registers
+                        </span>
+                      )}
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
+                    {config.n_registers === 0 ? (
+                      <p className="text-xs text-muted-foreground">{registerNote(0, 0, "")}</p>
+                    ) : (
                     <div className="max-h-80 overflow-auto">
                       <table className="w-full text-xs">
                         <thead className="sticky top-0 bg-background">
@@ -564,10 +571,11 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
                           ))}
                         </tbody>
                       </table>
-                      {rows.length === 0 && (
-                        <p className="text-xs text-muted-foreground py-3">No register matches “{filter}”.</p>
+                      {registerNote(config.n_registers, rows.length, filter) && (
+                        <p className="text-xs text-muted-foreground py-3">{registerNote(config.n_registers, rows.length, filter)}</p>
                       )}
                     </div>
+                    )}
                   </CardContent>
                 </Card>
               )
@@ -602,6 +610,18 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
 
   const refresh = useCallback(async () => {
     try { setStatus(await getConversionStatus(detail.run_number)) } catch { /* transient */ }
+  }, [detail.run_number])
+
+  // Which raw data the run holds, and whether RUReader reads it (the same
+  // answer the Analysis page gives per run).
+  const [format, setFormat] = useState<AnalysisRunFormat | undefined>(undefined)
+  const [formatKnown, setFormatKnown] = useState(false)
+  useEffect(() => {
+    let active = true
+    getAnalysisRunFormats()
+      .then((all) => { if (active) { setFormat(all.runs[String(detail.run_number)]); setFormatKnown(true) } })
+      .catch(() => { /* the line then says nothing is known */ })
+    return () => { active = false }
   }, [detail.run_number])
 
   useEffect(() => { refresh() }, [refresh])
@@ -661,24 +681,28 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
 
   const running = status?.state === "running"
   const noConverter = status && !status.binary
+  const support = formatSupport(format)
 
   return (
     <div className="space-y-5">
       <div>
         <h4 className="text-sm font-semibold">Convert to ROOT</h4>
-        <p className="text-xs text-muted-foreground mt-1 max-w-3xl">
-          Runs RUReader over this run&apos;s <span className="font-mono">.caendat</span> files, in
-          name order so a run split across files keeps its time order, and writes{" "}
-          <span className="font-mono">run{detail.run_number}.root</span> next to them.
-        </p>
+        {formatKnown && format?.format && <p className={`text-xs mt-1 max-w-3xl ${support.supported === false ? "text-warning" : "text-muted-foreground"}`}
+           data-run-format={format?.format ?? "none"}>
+          {support.supported === false ? support.text : `Format: ${support.text}`}
+          {support.supported !== false && detail.has_data && (
+            <> Writes <span className="font-mono">run{detail.run_number}.root</span> next to the data.</>
+          )}
+        </p>}
       </div>
 
-      {noConverter && (
+      {noConverter && support.supported !== false && detail.has_data && (
         <Alert variant="destructive">
           <AlertTitle>RUReader is not installed</AlertTitle>
           <AlertDescription>
             Build it with <span className="font-mono">./install.sh</span>, or set{" "}
-            <span className="font-mono">RUREADER_BIN</span> to its path.
+            <span className="font-mono">RUREADER_BIN</span> to its path.{" "}
+            <Link href={helpHref("run-data", "3-converting-to-root")} className="underline underline-offset-2">Help: converting to ROOT</Link>
           </AlertDescription>
         </Alert>
       )}
@@ -743,12 +767,12 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
           </div>
         )}
 
-        <Button onClick={launch} disabled={starting || running || !detail.has_data || !!noConverter}>
+        <Button onClick={launch} disabled={starting || running || !detail.has_data || !!noConverter || support.supported === false}>
           {(starting || running) && <ReloadIcon className="mr-2 h-4 w-4 animate-spin" />}
           {running ? "Converting…" : detail.converted ? "Convert again" : "Convert to ROOT"}
         </Button>
 
-        {status && (
+        {status && !(status.state === "idle" && !status.converted) && (
           <Badge
             variant={
               status.state === "done" || status.converted ? "default"
@@ -1034,9 +1058,6 @@ function LogbookRunHeader({
       <div className="p-5 sm:p-6">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
           <div className="min-w-0">
-            <div className="mb-2 text-xs font-semibold tracking-[0.18em] text-muted-foreground">
-              Logbook entry
-            </div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-3xl font-bold tracking-tight">Run {detail.run_number}</h1>
               <RunBadges detail={detail} />
@@ -1060,8 +1081,6 @@ function LogbookRunHeader({
             icon={CalendarClock}
             label="Duration"
             value={duration}
-            detail={!detail.complete ? "still in progress"
-              : alerts && alerts.length ? `completed, with ${alertCount(alerts.length)}` : "completed run"}
           />
           <SummaryMetric
             icon={Zap}
@@ -1071,19 +1090,18 @@ function LogbookRunHeader({
                 ? "—"
                 : formatCharge(detail.accumulated_charge)
             }
-            detail="recorded at run stop"
           />
           <SummaryMetric
             icon={HardDrive}
-            label="Run footprint"
+            label="Size on disk"
             value={formatBytes(detail.files.total_bytes)}
-            detail="all saved run artifacts"
           />
           <SummaryMetric
             icon={Boxes}
             label="Digitizers"
             value={detail.board_info.length || "—"}
-            detail={detail.board_info.map((board) => board.configured_name ?? board.model_name).join(", ") || "no board snapshot"}
+            detail={detail.board_info.length > 1
+              ? detail.board_info.map((board) => board.configured_name ?? board.model_name).join(", ") : undefined}
           />
         </div>
 
@@ -1136,6 +1154,11 @@ function useRunPath(directory: string): string {
   return directory
 }
 
+/** "…/data/run12" → "run12": the card shows the folder; the copy button gives the path. */
+function folderName(path: string): string {
+  return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? path
+}
+
 function RunFilesCard({ detail }: { detail: RunDetail }) {
   const files = detail.files
   const path = useRunPath(detail.directory)
@@ -1159,7 +1182,7 @@ function RunFilesCard({ detail }: { detail: RunDetail }) {
       </CardHeader>
       <CardContent>
         <div className="mb-2 flex items-start gap-2 rounded-md border bg-muted/40 px-2 py-1.5">
-          <code className="min-w-0 flex-1 break-all text-xs" title="Run directory">{path || "—"}</code>
+          <code className="min-w-0 flex-1 truncate text-xs" title={path}>{folderName(path) || "—"}</code>
           {path && (
             <Button variant="ghost" size="icon" className="-my-1 h-7 w-7 shrink-0" onClick={copy}
                     aria-label="Copy the run directory path" title="Copy path">
@@ -1184,7 +1207,9 @@ function RunFilesCard({ detail }: { detail: RunDetail }) {
         ) : (
           <p className="mb-2 text-xs text-muted-foreground">No data files (saving was off, or nothing was written).</p>
         )}
-        <Field label="Data files" value={`${files.data.length} (${formatBytes(files.data.reduce((sum, file) => sum + file.bytes, 0))})`} />
+        {files.data.length > 1 && (
+          <Field label="Data files" value={`${files.data.length} (${formatBytes(files.data.reduce((sum, file) => sum + file.bytes, 0))})`} />
+        )}
         <Field label="Current log" value={files.current ? formatBytes(files.current.bytes) : undefined} />
         <Field label="Board snapshots" value={files.board_config.length || undefined} />
         <Field label="ROOT output" value={files.root.length ? files.root.map((file) => file.name).join(", ") : undefined} />
@@ -1197,39 +1222,25 @@ function LogbookOverviewTab({ detail }: { detail: RunDetail }) {
   const sw = detail.software_versions ?? {}
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-      <Card className="lg:col-span-3">
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-sm">
-            <FileText className="h-4 w-4 text-primary" />
-            Notes
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <MarkdownPreview value={detail.notes ?? ""} compact />
-        </CardContent>
-      </Card>
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
+      {/* An empty note has its own tab to be written in; no card for "none". */}
+      {detail.notes?.trim() && (
+        <Card className="lg:col-span-3">
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <FileText className="h-4 w-4 text-primary" />
+              Notes
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <MarkdownPreview value={detail.notes ?? ""} compact />
+          </CardContent>
+        </Card>
+      )}
 
-      {/* What the logbook says about this run besides its notes. */}
-      <RunLogEntries runNumber={detail.run_number} />
-
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-sm">
-            <CalendarClock className="h-4 w-4 text-primary" />
-            Timeline
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Field label="Started" value={formatTime(detail.start_time)} />
-          <Field label="Stopped" value={formatTime(detail.end_time)} />
-          <Field label="Started by" value={detail.username ?? undefined} />
-          {/* What identifies this run to the outside: its permanent identifier, and a DOI once it has one. */}
-          <RunIdentity key={detail.run_number} detail={detail} />
-        </CardContent>
-      </Card>
-
-      <Card>
+      {/* The run's conditions and times in one card, sized to what it holds;
+          its identifier and citation get the card's whole width. */}
+      <Card className="lg:col-span-2">
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-sm">
             <Gauge className="h-4 w-4 text-primary" />
@@ -1237,16 +1248,32 @@ function LogbookOverviewTab({ detail }: { detail: RunDetail }) {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {Object.entries(detail.parameters ?? {}).map(([key, entry]) => (
-            <Field key={key} label={entry.label} value={parameterText(entry)} hint={entry.description} />
-          ))}
-          {Object.keys(detail.parameters ?? {}).length === 0 && (
-            <p className="text-sm text-muted-foreground">No run parameters were recorded.</p>
-          )}
+          <div className="grid gap-x-8 sm:grid-cols-2">
+            <div>
+              {Object.entries(detail.parameters ?? {}).map(([key, entry]) => (
+                <Field key={key} label={entry.label} value={parameterText(entry)} hint={entry.description} />
+              ))}
+              {Object.keys(detail.parameters ?? {}).length === 0 && (
+                <p className="py-1 text-sm text-muted-foreground">No run parameters were recorded.</p>
+              )}
+            </div>
+            <div>
+              <Field label="Started" value={formatTime(detail.start_time)} />
+              <Field label="Stopped" value={formatTime(detail.end_time)} />
+              <Field label="Started by" value={detail.username ?? undefined} />
+            </div>
+          </div>
+          {/* What identifies this run to the outside: its permanent identifier, and a DOI once it has one. */}
+          <div className="mt-2 border-t pt-2">
+            <RunIdentity key={detail.run_number} detail={detail} />
+          </div>
         </CardContent>
       </Card>
 
       <RunFilesCard detail={detail} />
+
+      {/* What the logbook says about this run besides its notes. */}
+      <RunLogEntries runNumber={detail.run_number} />
 
       <Card className="lg:col-span-3">
         <CardHeader className="pb-3">
