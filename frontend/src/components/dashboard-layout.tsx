@@ -445,7 +445,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                     <footer className={`mt-auto flex h-16 items-center justify-center bg-background text-sm text-muted-foreground ${fullHeight ? 'xl:hidden' : ''}`}>
                         <span>
                             {site.name}{site.organisation ? ` · ${site.organisation}` : ''}
-                            {version ? <span data-webdaq-version> · WebDAQ {version}</span> : null}
+                            {version ? <span data-webdaq-version> · version {version}</span> : null}
                         </span>
                     </footer>
                 </div>

@@ -205,6 +205,14 @@ def check_version(live: bool = True) -> Dict[str, Any]:
     details = {'WebDAQ': version, 'Python': platform.python_version(),
                'Operating system': platform.platform()}
     admin = {'Python interpreter': sys.executable, 'Installed in': os.path.dirname(_SERVER_DIR)}
+    try:
+        # How it was installed decides how it is updated (Settings, Updates).
+        import update_engine
+        details['Installed as'] = {'managed': 'an installed package (it updates itself)',
+                                   'container': 'a container image', 'checkout': 'a git checkout',
+                                   'unpacked': 'an archive unpacked by hand'}[update_engine.kind()]
+    except Exception:
+        pass
     if version == 'unknown':
         return item('version', 'installation', 'Version', WARN,
                     f'The version of WebDAQ is not known. Python {platform.python_version()}.',
