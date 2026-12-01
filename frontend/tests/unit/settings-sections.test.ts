@@ -61,7 +61,7 @@ describe('the settings sections', () => {
     expect(scopeText('experiment', {})).toBe('This experiment only')
     expect(scopeText('browser', {})).toBe('This browser only')
     expect(scopeText('account', { username: 'maria' })).toBe('Your account: maria')
-    expect(scopeText('installation', {})).toMatch(/every experiment/)
+    expect(scopeText('installation', {})).toMatch(/all experiments/)
   })
   it('tell who may change a section only to those who may not', () => {
     const viewer = { role: 'viewer', isInstallationAdmin: false }

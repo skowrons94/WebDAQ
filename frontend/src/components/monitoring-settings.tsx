@@ -447,7 +447,7 @@ export function MonitoringSettings() {
             <Label htmlFor="graphite-prefix">Metric prefix (experiment)</Label>
             <Input id="graphite-prefix" value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="daq.rates.my_experiment" />
             <p className="text-xs text-muted-foreground">
-              Give each experiment its own subtree so campaigns never share a series: rates land under{' '}
+              One subtree per experiment, so campaigns never share a series: rates land under{' '}
               {/* Broken only after a dot (<wbr>), never inside a word. */}
               <code className="break-words font-mono">{withBreaks(`${prefix || 'daq.rates'}.bo_<board>.ch_<channel>.totalRate`)}</code>.
               The beam current keeps its own names (<code className="font-mono">tetramm.*</code>,{' '}
@@ -585,8 +585,7 @@ export function MonitoringSettings() {
         </Button>
         <Button variant="ghost" onClick={checkStatus} disabled={saving} className="max-sm:w-full">Check again</Button>
         <p className="text-xs text-muted-foreground">
-          Grafana is optional, and reads from a Graphite server:{' '}
-          <code className="font-mono">scripts/monitoring.sh start</code> runs both on this PC in Docker.
+          <code className="font-mono">scripts/monitoring.sh start</code> runs Graphite and Grafana on this PC in Docker.
         </p>
       </div>
       <ConfirmAction

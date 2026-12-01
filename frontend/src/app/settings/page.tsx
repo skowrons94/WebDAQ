@@ -119,7 +119,7 @@ function SettingsPageContent() {
                 title="Settings"
                 description="Boards are set up under Boards and DAQ settings."
             />
-            <div className="grid items-start gap-6 md:grid-cols-[184px_minmax(0,1fr)] lg:grid-cols-[200px_minmax(0,1fr)]">
+            <div className="grid items-start gap-6 md:grid-cols-[192px_minmax(0,1fr)] lg:grid-cols-[216px_minmax(0,1fr)]">
                 {/* A compact index: one line per section, in labelled groups.
                     On a phone it is the whole page until a section is picked,
                     so there each line also says what is set there. */}

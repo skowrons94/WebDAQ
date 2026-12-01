@@ -75,7 +75,7 @@ export function CurrentPluginSettings({ module, onSaved }: { module: CurrentModu
       <CardHeader>
         <CardTitle className="text-base">{module.label} settings</CardTitle>
         {/* Where a plug-in comes from matters for diagnosis; a built-in one needs no line. */}
-        {!module.builtin && module.source && (
+        {!module.builtin && module.source && !/^built in/i.test(module.source) && (
           <CardDescription>
             Plug-in from <span className="break-all font-mono text-xs">{module.source}</span>.
           </CardDescription>

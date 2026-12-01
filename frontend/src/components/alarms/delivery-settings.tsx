@@ -449,6 +449,8 @@ function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }:
 
 // ── Routing ──────────────────────────────────────────────────────────────────
 
+const OFF = ' off'
+
 function RoutingCard({ delivery, canEdit, busy, act }: {
   delivery: DeliveryInfo; canEdit: boolean; busy: boolean; act: Act
 }) {
@@ -456,21 +458,10 @@ function RoutingCard({ delivery, canEdit, busy, act }: {
   const save = (name: string, changes: Partial<TransportRoute>) =>
     act(`route-${name}`, () => setRouting({ transports: { [name]: changes } }))
 
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Which alarm goes where</CardTitle>
-        <CardDescription>
-          Each rule names where it is sent; here each way of sending says which severities it takes,
-          when it stays quiet, and how many messages an hour it accepts before the rest are held back
-          and summed up in one line.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {names.map((name) => {
-          const route = delivery.routing.transports[name]
-          const ready = delivery.ready[name]
-          return (
+  function routeBlock(name: string) {
+    const route = delivery.routing.transports[name]
+    const ready = delivery.ready[name]
+    return (
             <div key={name} className="space-y-3 rounded-lg border p-3 sm:p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="font-medium">{delivery.labels[name] ?? name}</p>
@@ -543,6 +534,33 @@ function RoutingCard({ delivery, canEdit, busy, act }: {
               )}
             </div>
           )
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Which alarm goes where</CardTitle>
+        <CardDescription>
+          Per destination: the severities it takes, its quiet hours, and how many messages an hour
+          it sends before the rest are summed up in one line.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {[...names.filter((name) => delivery.ready[name]), ...(names.some((name) => !delivery.ready[name]) ? [OFF] : [])].map((name) => {
+          // The destinations that are off fold into one line: their routes
+          // matter once they are switched on.
+          if (name === OFF) {
+            const off = names.filter((n) => !delivery.ready[n])
+            return (
+              <details key={OFF} className="text-sm">
+                <summary className="cursor-pointer text-muted-foreground">
+                  Off or not set up: {off.map((n) => delivery.labels[n] ?? n).join(', ')}
+                </summary>
+                <div className="mt-3 space-y-4">{off.map((n) => routeBlock(n))}</div>
+              </details>
+            )
+          }
+          return routeBlock(name)
         })}
         <div className="flex items-start gap-3 border-t pt-4">
           <Switch id="alarm-logbook" checked={delivery.routing.logbook} disabled={!canEdit || busy}

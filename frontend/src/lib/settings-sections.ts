@@ -98,7 +98,7 @@ export function scopeText(scope: SettingsScope, names: { experiment?: string; us
     case 'experiment':
       return names.experiment ? `This experiment only: ${names.experiment}` : 'This experiment only'
     case 'installation':
-      return 'The whole installation: every experiment and account'
+      return 'Whole installation: all experiments'
     case 'browser':
       return 'This browser only'
     case 'account':

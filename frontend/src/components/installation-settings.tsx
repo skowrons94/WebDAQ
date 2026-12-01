@@ -175,12 +175,12 @@ export function InstallationSettings() {
               <Label htmlFor="site-name">Name of this program</Label>
               <Input id="site-name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)}
                 aria-describedby="site-name-hint" />
-              <p id="site-name-hint" className="text-xs text-muted-foreground">
-                In the header, the browser tab, the login page and notifications.
-              </p>
             </div>
             <Button type="submit" disabled={busy || !name.trim() || name.trim() === settings.name}>Save</Button>
           </form>
+          <p id="site-name-hint" className="!mt-1.5 text-xs text-muted-foreground">
+            In the header, the browser tab, the login page and notifications.
+          </p>
           <form className="flex flex-wrap items-end gap-3"
             onSubmit={(e) => { e.preventDefault(); change({ organisation }, organisation.trim() ? 'Organisation saved' : 'Organisation removed') }}>
             <div className="min-w-0 flex-1 basis-60 space-y-1.5">
@@ -189,12 +189,12 @@ export function InstallationSettings() {
                 placeholder="For example: Institute of Nuclear Physics, Accelerator Laboratory"
                 aria-describedby="site-organisation-hint"
                 onChange={(e) => setOrganisation(e.target.value)} />
-              <p id="site-organisation-hint" className="text-xs text-muted-foreground">
-                On the login page, and the publisher of a deposited run.
-              </p>
             </div>
             <Button type="submit" disabled={busy || organisation.trim() === (settings.organisation ?? '')}>Save</Button>
           </form>
+          <p id="site-organisation-hint" className="!mt-1.5 text-xs text-muted-foreground">
+            On the login page, and the publisher of a deposited run.
+          </p>
           <div className="flex flex-wrap items-center gap-4 border-t pt-4">
             <div className="flex h-16 w-28 items-center justify-center rounded-md border bg-muted/30 p-2">
               <SiteLogo className="h-12 w-auto max-w-full" />
