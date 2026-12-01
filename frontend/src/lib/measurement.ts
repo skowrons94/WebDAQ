@@ -61,15 +61,19 @@ export function medianStep(times: number[]): number | null {
  *  every second still gets a moment of grace for a slow poll. */
 export const MIN_STALE_MS = 15_000
 
+/** Before a source's cadence is known (fewer than two samples seen), a
+ *  reading is not called stale this early: a slow source is not a fault. */
+export const UNKNOWN_CADENCE_STALE_MS = 120_000
+
 /**
  * How old a sample may be before it is called stale: three expected
- * intervals of the source, or three polls when the source cadence is not
- * known — whichever is longer, and never less than MIN_STALE_MS.
+ * intervals of the source and three polls, whichever is longer, never less
+ * than MIN_STALE_MS; with the cadence not known, UNKNOWN_CADENCE_STALE_MS.
  */
 export function staleLimit(cadenceMs: number | null, pollMs: number | null): number {
-  const fromCadence = cadenceMs && cadenceMs > 0 ? 3 * cadenceMs : 0
   const fromPoll = pollMs && pollMs > 0 ? 3 * pollMs : 0
-  return Math.max(MIN_STALE_MS, fromCadence, fromPoll)
+  if (!cadenceMs || cadenceMs <= 0) return Math.max(UNKNOWN_CADENCE_STALE_MS, fromPoll)
+  return Math.max(MIN_STALE_MS, 3 * cadenceMs, fromPoll)
 }
 
 export type Freshness =
@@ -128,7 +132,7 @@ export type RecordingKind =
 
 export interface Recording {
   kind: RecordingKind
-  /** Short, beside the switch: what happens to raw data. */
+  /** Short, after the words "Save raw data": what happens to raw data. */
   text: string
   /** A fault or a consequence to say in colour. */
   tone: 'ok' | 'muted' | 'warning' | 'danger'
@@ -157,17 +161,17 @@ export function recordingState(s: {
   if (s.running && s.tuning) return { kind: 'tuning', text: 'Tuner session: nothing saved', tone: 'warning' }
   if (!s.running) {
     return s.saveRequested
-      ? { kind: 'will-save', text: 'Raw data saving on', tone: 'ok' }
-      : { kind: 'will-not-save', text: 'Raw data saving off: the next run is not recorded', tone: 'danger' }
+      ? { kind: 'will-save', text: 'On', tone: 'ok' }
+      : { kind: 'will-not-save', text: 'Off: the next run is not recorded', tone: 'danger' }
   }
-  if (!s.saveRequested) return { kind: 'not-saving', text: 'Raw data saving off: this run is not recorded', tone: 'danger' }
+  if (!s.saveRequested) return { kind: 'not-saving', text: 'Off: this run is not recorded', tone: 'danger' }
   if (s.writeRate !== null && s.writeRate > 0) {
     return { kind: 'writing', text: `Writing ${formatBytesPerSecond(s.writeRate)}`, tone: 'ok' }
   }
   if (s.elapsedS < FIRST_WRITE_GRACE_S || s.writeRate === null) {
-    return { kind: 'writing', text: 'Raw data saving on', tone: 'ok' }
+    return { kind: 'writing', text: 'On', tone: 'ok' }
   }
-  return { kind: 'not-writing', text: 'Saving on, but nothing is being written', tone: 'warning' }
+  return { kind: 'not-writing', text: 'On, but nothing is being written', tone: 'warning' }
 }
 
 /** 23.0 kB/s, 1.24 MB/s. */

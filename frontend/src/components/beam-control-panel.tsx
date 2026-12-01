@@ -164,49 +164,45 @@ export function BeamControlPanel({
   const beamCurrentChange = startCurrent === null ? null : beamCurrent - startCurrent
 
   const summary = (
-    <div className="grid gap-3 rounded-lg bg-muted/35 p-3 sm:grid-cols-4">
+    <div className="grid gap-3 rounded-md bg-muted/35 p-3 sm:grid-cols-4">
       <div className="sm:col-span-2">
         <p className="text-xs font-medium text-muted-foreground">
-          Beam current
+          Beam current, live
         </p>
         <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span className="text-3xl font-bold tabular-nums">{signed(beamCurrent, 2, false)} µA</span>
-          <span className="text-xs text-muted-foreground">
-            {!isRunning
-              ? 'No run in progress'
-              : beamCurrentChange !== null
+          {isRunning && (
+            <span className="text-xs text-muted-foreground">
+              {beamCurrentChange !== null
                 ? `${signed(beamCurrentChange, 2)} µA since the run started`
                 : 'Current at the run start not known yet'}
-          </span>
+            </span>
+          )}
         </div>
       </div>
       <div>
         <p className="flex items-center gap-1 text-xs text-muted-foreground">
           <Zap className="h-3.5 w-3.5" />
+          {/* Charge of one run, named by its number: not the lifetime total. */}
           {isRunning
-            ? (runNumber !== null ? `Run ${runNumber}` : 'This run')
+            ? (runNumber !== null ? `Run ${runNumber} charge` : 'Run charge')
             : unsavedJustNow
-              ? `Last run (${unsavedRun}, not saved)`
-              : lastRecord !== null ? `Last run (${lastRecord.number})` : 'Last run'}
+              ? `Run ${unsavedRun} charge, not saved`
+              : lastRecord !== null ? `Run ${lastRecord.number} charge, completed` : 'Last run charge'}
         </p>
         <p className="mt-1 text-lg font-semibold tabular-nums">
           {isRunning || unsavedJustNow
             ? formatCharge(runCharge)
             : lastRecord !== null && lastRecord.charge !== null ? formatCharge(lastRecord.charge) : '—'}
         </p>
-        <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-          <span className={`h-1.5 w-1.5 rounded-full ${
-            isRunning ? 'bg-success' : 'bg-muted-foreground/40'
-          }`} />
-          {isRunning
-            ? 'Integrating'
-            : !unsavedJustNow && lastRecord !== null && !lastRecord.ended ? 'Never stopped properly' : 'Stopped'}
-        </p>
+        {!isRunning && !unsavedJustNow && lastRecord !== null && !lastRecord.ended && (
+          <p className="mt-1 text-xs font-medium text-warning">Never stopped properly</p>
+        )}
       </div>
       <div>
-        <p className="text-xs text-muted-foreground">Lifetime total</p>
+        <p className="text-xs text-muted-foreground">Lifetime charge</p>
         <p className="mt-1 text-lg font-semibold tabular-nums">{formatCharge(totalCharge)}</p>
-        <p className="mt-1 text-xs text-muted-foreground">On target, also between runs</p>
+        <p className="mt-1 text-xs text-muted-foreground">Since the last reset</p>
       </div>
     </div>
   )

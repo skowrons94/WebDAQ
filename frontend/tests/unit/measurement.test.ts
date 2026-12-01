@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  FIRST_WRITE_GRACE_S, MIN_STALE_MS, formatBytesPerSecond, freshness, freshnessText, latestSample, medianStep,
+  FIRST_WRITE_GRACE_S, MIN_STALE_MS, UNKNOWN_CADENCE_STALE_MS, formatBytesPerSecond, freshness, freshnessText, latestSample, medianStep,
   recordingState, runBasis, seriesCadence, shortAge, staleLimit,
 } from '@/lib/measurement'
 
@@ -65,8 +65,9 @@ describe('freshness', () => {
     expect(freshnessText(old, clock)).toBe('Stale: sample 19:00:00, 3 min ago')
   })
 
-  it('falls back to three polls, never under the minimum', () => {
-    expect(staleLimit(null, 10_000)).toBe(30_000)
+  it('waits longer before calling a source of unknown cadence stale, never under the minimum', () => {
+    expect(staleLimit(null, 10_000)).toBe(UNKNOWN_CADENCE_STALE_MS)
+    expect(staleLimit(null, 60_000)).toBe(180_000)
     expect(staleLimit(1000, 1000)).toBe(MIN_STALE_MS)
   })
 
@@ -92,10 +93,10 @@ describe('recording: requested against observed', () => {
   })
 
   it('before Start, says prominently when nothing will be saved', () => {
-    expect(recordingState(base).text).toBe('Raw data saving on')
+    expect(recordingState(base).text).toBe('On')
     const off = recordingState({ ...base, saveRequested: false })
     expect(off.tone).toBe('danger')
-    expect(off.text).toMatch(/^Raw data saving off/)
+    expect(off.text).toBe('Off: the next run is not recorded')
   })
 
   it('during a run, shows the bytes actually written', () => {

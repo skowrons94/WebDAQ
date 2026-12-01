@@ -1,9 +1,12 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import Link from 'next/link'
 import {
   AlertTriangle,
   ChevronDown,
+  Cog,
+  Pencil,
   PlayCircle,
   Plug,
   StopCircle,
@@ -13,6 +16,12 @@ import {
 
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
+import { Switch } from "@/components/ui/switch"
+import { Slider } from "@/components/ui/slider"
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog"
+import { StatusBadge } from "@/components/ui/status-badge"
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "@/components/ui/select"
 import { ConfirmAction } from "@/components/ui/confirm-action"
 import {
@@ -20,14 +29,9 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { formatRunDate } from "@/lib/run-rows"
+import { formatRunDate, runHref } from "@/lib/run-rows"
 import { cn } from "@/lib/utils"
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
 import { useToast } from '@/components/ui/use-toast'
 import {
   Collapsible,
@@ -60,6 +64,10 @@ import {
   getRunStatus,
   runGoingRefusal,
   getSaveData,
+  getFileBandwidth,
+  getWaveformStatusPerBoard,
+  getCurrentStatus,
+  getStatsRunStatus,
 } from '@/lib/api'
 import useRunControlStore from '@/store/run-control-store'
 import { useVisualizationStore } from '@/store/visualization-settings-store'
@@ -72,10 +80,15 @@ import {
 import { runTypeChoices } from '@/lib/run-parameters'
 import { useCurrentModuleType } from '@/hooks/use-current-module'
 import { forceResetSequence, stopRunSequence } from '@/lib/run-actions'
-import { noteRunAction } from '@/hooks/use-run-status'
+import { noteRunAction, useRunStatus } from '@/hooks/use-run-status'
+import { useRunBadge } from '@/hooks/use-run-badge'
 import { StopRunBody } from '@/components/stop-run-body'
 import { runSideEffects } from '@/lib/side-effects'
-import { notifyRunsChanged } from '@/components/recent-runs'
+import { notifyRunsChanged, RUNS_CHANGED } from '@/components/recent-runs'
+import { formatElapsed } from '@/components/run-status-indicator'
+import { QuickNoteButton } from '@/components/run-notes-editor'
+import { DAQState } from '@/components/daq-state'
+import { recordingState } from '@/lib/measurement'
 
 /** The toast for a start that failed. A 409 is the server refusing because a
  *  run is going (started from another page): said as such, not as a fault. */
@@ -109,7 +122,15 @@ interface RunControlButtonsProps {
   onStartTimeChange: (startTime: string | null) => void
   onIsRunningChange: (isRunning: boolean) => void
   onRunNumberChange: (runNumber: number) => void
+  /** Opens the acquisition settings (size limit, auto-restart, current device). */
+  onOpenSettings?: () => void
 }
+
+// How far the run number slider reaches on either side of where it starts. Wide
+// enough to jump back over a spoiled series, narrow enough to stay usable; the
+// number box next to it takes anything.
+const RUN_SLIDER_SPAN = 25
+const DETAILS_POLL_MS = 3000
 
 /**
  * RunControlButtons Component
@@ -131,6 +152,7 @@ export function RunControlButtons({
   onStartTimeChange,
   onIsRunningChange,
   onRunNumberChange,
+  onOpenSettings,
 }: RunControlButtonsProps) {
   const { toast } = useToast()
   const setIsRunningStore = useRunControlStore((state) => state.setIsRunning)
@@ -158,9 +180,152 @@ export function RunControlButtons({
   const stopFailed = useRunControlStore((st) => st.stopFailed)
   const setStopFailed = (v: boolean) => useRunControlStore.getState().update({ stopFailed: v })
   const [maintenanceOpen, setMaintenanceOpen] = useState(false)
-  // On a phone during a run the form (all greyed out) is folded to one line;
-  // this opens it to read the run's details.
-  const [phoneDetailsOpen, setPhoneDetailsOpen] = useState(false)
+
+  // Run identity: the one poller's view (hooks/use-run-status.ts). Until it has
+  // answered, nothing here claims a state and Start is held back.
+  const known = useRunStatus((st) => st.known)
+  const unreachable = useRunStatus((st) => st.unreachable)
+  const startTime = useRunStatus((st) => st.startTime)
+  const unsavedRun = useRunStatus((st) => st.unsavedRun)
+  const leftoverRun = useRunStatus((st) => st.leftoverRun)
+  const runBadge = useRunBadge()
+  const checking = !known || unreachable
+
+  // What is written, as seen, not as asked: the file bandwidth and the per-run
+  // logs. Read here because this is where saving is switched and started.
+  const [details, setDetails] = useState<{
+    writeMBs: number | null; waveforms: number; waveformBoards: number; currentLog: boolean; statsLog: boolean; statsCount: number
+  }>({ writeMBs: null, waveforms: 0, waveformBoards: 0, currentLog: false, statsLog: false, statsCount: 0 })
+  useEffect(() => {
+    let alive = true
+    const poll = async () => {
+      const [bw, save, waves, current, stats] = await Promise.all([
+        getFileBandwidth().catch(() => null),
+        getSaveData().catch(() => null),
+        getWaveformStatusPerBoard().catch(() => null),
+        getCurrentStatus().catch(() => null),
+        getStatsRunStatus().catch(() => null),
+      ])
+      if (!alive) return
+      // Keep the page's copy of saving in step: Start posts it back, and a
+      // stale "off" (left by a Tuner run, say) would start a run unsaved.
+      if (save !== null && save !== undefined) onSaveDataChange?.(Boolean(save))
+      setDetails((d) => ({
+        writeMBs: typeof bw === 'number' && Number.isFinite(bw) ? bw : d.writeMBs,
+        waveforms: waves ? Object.values(waves as Record<string, boolean>).filter(Boolean).length : d.waveforms,
+        waveformBoards: waves ? Object.keys(waves).length : d.waveformBoards,
+        // The per-run current log, not the device: it only starts with a saved run.
+        currentLog: current ? Boolean(current.running) : d.currentLog,
+        statsLog: stats ? Boolean(stats.collecting) : d.statsLog,
+        statsCount: stats ? Number(stats.enabled_paths_count ?? 0) : d.statsCount,
+      }))
+    }
+    poll()
+    const id = setInterval(poll, DETAILS_POLL_MS)
+    return () => { alive = false; clearInterval(id) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const recording = recordingState({
+    known: !checking,
+    running: isRunning,
+    tuning: runBadge.tuning,
+    saveRequested: checking ? null : saveData,
+    writeRate: details.writeMBs === null ? null : details.writeMBs * 1024 * 1024,
+    elapsedS: elapsed,
+  })
+
+  // The last finished run, for the line under "Next: run N".
+  const [lastRun, setLastRun] = useState<{ number: number; duration: number } | null>(null)
+  useEffect(() => {
+    if (isRunning) return
+    let alive = true
+    const load = () => getRunMetadataAll().then((response) => {
+      if (!alive) return
+      // The highest finished run (the list is newest first, and a run in
+      // progress has no end_time yet).
+      const previous = (response.data ?? [])
+        .filter((run: any) => run.start_time && run.end_time)
+        .reduce((latest: any, run: any) => latest === null || run.run_number > latest.run_number ? run : latest, null)
+      if (previous) {
+        setLastRun({
+          number: previous.run_number,
+          duration: Math.round((new Date(previous.end_time).getTime() - new Date(previous.start_time).getTime()) / 1000),
+        })
+      }
+    }).catch(() => { /* keep what is shown */ })
+    load()
+    window.addEventListener(RUNS_CHANGED, load)
+    return () => { alive = false; window.removeEventListener(RUNS_CHANGED, load) }
+  }, [isRunning])
+
+  // A run stopped unsaved keeps its number for the next run (by design); the
+  // server's records say the same after a restart (leftoverRun).
+  const leftoverHere = runNumber !== null && leftoverRun?.run_number === runNumber
+  const reusedUnsaved = runNumber !== null
+    && (unsavedRun === runNumber || (leftoverHere && leftoverRun?.has_data === false))
+  const leftoverUnfinished = !reusedUnsaved && leftoverHere
+
+  // Saving is switched here, before Start; the server refuses it during a run.
+  const toggleSaving = async (checked: boolean) => {
+    const previous = saveData
+    onSaveDataChange?.(checked)   // optimistic: the switch must feel immediate
+    useRunControlStore.getState().update({ saving: checked })
+    try {
+      await setSaveData(checked)
+    } catch (error) {
+      console.error('Failed to change data saving:', error)
+      onSaveDataChange?.(previous)
+      useRunControlStore.getState().update({ saving: previous })
+      const refusal = runGoingRefusal(error)
+      toast({ title: refusal ? 'A run is going' : 'Error', description: refusal ?? 'Could not change data saving.', variant: 'destructive' })
+    }
+  }
+
+  // ── Run number editor (stopped only) ──────────────────────────────────────
+  // During a run the number is the run being taken: moving it would divorce
+  // the files on disk from the metadata still to be written.
+  const [runEditorOpen, setRunEditorOpen] = useState(false)
+  const [runDraft, setRunDraft] = useState(0)
+  const [runDraftText, setRunDraftText] = useState('')
+  const [savingRunNumber, setSavingRunNumber] = useState(false)
+  // Pinned when the editor opens: bounds that moved with the draft would make
+  // the handle crawl instead of slide.
+  const [runSliderMin, setRunSliderMin] = useState(0)
+  const [runSliderMax, setRunSliderMax] = useState(RUN_SLIDER_SPAN)
+  const openRunEditor = () => {
+    if (isRunning) return
+    const start = runNumber ?? 0
+    setRunDraft(start)
+    setRunDraftText(String(start))
+    setRunSliderMin(Math.max(0, start - RUN_SLIDER_SPAN))
+    setRunSliderMax(Math.max(RUN_SLIDER_SPAN, start + RUN_SLIDER_SPAN))
+    setRunEditorOpen(true)
+  }
+  const applyRunDraft = (value: number) => {
+    const clamped = Math.max(0, Math.floor(value))
+    setRunDraft(clamped)
+    setRunDraftText(String(clamped))
+  }
+  // A run started elsewhere while the dialog is open closes it.
+  useEffect(() => { if (isRunning) setRunEditorOpen(false) }, [isRunning])
+  const commitRunNumber = async () => {
+    const target = Math.max(0, Math.floor(runDraft))
+    if (target === runNumber) { setRunEditorOpen(false); return }
+    setSavingRunNumber(true)
+    try {
+      await setRunNumber(target)
+      onRunNumberChange(target)
+      setRunEditorOpen(false)
+      toast({ title: 'Run number set', description: `The next run will be run ${target}.` })
+    } catch (error) {
+      console.error('Failed to set the run number:', error)
+      const refusal = runGoingRefusal(error)
+      toast({ title: refusal ? 'A run is going' : 'Error', description: refusal ?? 'Could not set the run number.', variant: 'destructive' })
+    } finally {
+      setSavingRunNumber(false)
+    }
+  }
 
   // Run metadata states
   const [targetName, setTargetName] = useState<string>('')
@@ -219,6 +384,13 @@ export function RunControlButtons({
     })
   }, [runFields, lastParameters])
 
+  // The running run's name and type (or, stopped, the last run's, to start
+  // from): read again when the run state changes.
+  useEffect(() => {
+    if (isRunning) fetchLastRunMetadata()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isRunning, runNumber])
+
   // Fetch last run metadata on component mount
   useEffect(() => {
     fetchLastRunMetadata()
@@ -253,6 +425,8 @@ export function RunControlButtons({
   const handleStartRun = async () => {
     // One start at a time, from the first click on (also during the saving read).
     if (startingRef.current) return
+    // Until the server has said whether a run is going, Start is not offered.
+    if (checking) return
     if (runNumber === null) {
       toast({
         title: 'Error',
@@ -655,114 +829,115 @@ export function RunControlButtons({
     />
   )
 
-  // Phones, during a run: one line (what is being taken, and Stop) instead of
-  // a screen of disabled fields above the beam and the rates.
-  const folded = isRunning && !phoneDetailsOpen
+  const typeLabel = runType ? runTypeLabel(runTypes, runType) : ''
+  // Running: what is being taken, as one line (the inputs, greyed out, said
+  // the same at four times the height).
+  const runDescription = [
+    targetName.trim() || 'Untitled run',
+    typeLabel,
+    ...runFields.map((f) => {
+      const v = parameters[f.key]
+      return v ? `${f.label} ${v}${f.unit ? ` ${f.unit}` : ''}` : ''
+    }),
+  ].filter(Boolean).join(' · ')
+
+  const waveformText = details.waveforms > 0
+    ? `waveforms (${details.waveforms} of ${details.waveformBoards} board${details.waveformBoards === 1 ? '' : 's'})`
+    : ''
+  // What else goes into the run directory, as seen: one quiet line.
+  // Nothing is written with saving off, so nothing is listed then.
+  const alsoWritten = !saveData ? ''
+    : isRunning
+      ? [details.currentLog && 'beam current', details.statsLog && `stats.csv (${details.statsCount})`, waveformText].filter(Boolean).join(', ')
+      : waveformText
+
+  const recordingTone = {
+    ok: 'text-muted-foreground', muted: 'text-muted-foreground',
+    warning: 'font-semibold text-warning', danger: 'font-semibold text-destructive',
+  }[recording.tone]
 
   return (
     <Card id="run-control" ref={cardRef} className="scroll-mt-28">
-      <CardHeader className={cn('pb-4', folded && 'max-md:p-3')}>
-        <CardTitle className={cn(folded && 'max-md:hidden')}>Run setup &amp; control</CardTitle>
-        {isRunning && (
-          <div className="flex items-center gap-2 md:hidden">
-            <button
-              type="button"
-              onClick={() => setPhoneDetailsOpen((o) => !o)}
-              aria-expanded={phoneDetailsOpen}
-              className="flex min-h-10 min-w-0 flex-1 items-center gap-1.5 rounded-md text-left text-sm"
-            >
-              <span className="min-w-0 truncate">
-                <span className="font-semibold">{runNumber !== null ? `Run ${runNumber}` : 'Run'}</span>
-                {' · '}{targetName.trim() || 'Untitled'}{runType ? ` · ${runTypeLabel(runTypes, runType)}` : ''}
-              </span>
-              <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', phoneDetailsOpen && 'rotate-180')} aria-hidden="true" />
-              <span className="sr-only">{phoneDetailsOpen ? 'Fold the run details' : 'Show the run details'}</span>
-            </button>
-            {stopConfirm(
-              <Button variant="destructive" className="h-10 shrink-0" disabled={stopping}>
-                <StopCircle className="mr-1.5 h-4 w-4" />
-                Stop…
-              </Button>,
-            )}
-          </div>
-        )}
-      </CardHeader>
-      <CardContent className={cn('grid gap-4', folded && 'max-md:hidden')}>
-        {/* Metadata Input Fields */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="targetName">Run name</Label>
-            <Input
-              id="targetName"
-              type="text"
-              value={targetName}
-              onChange={(e) => setTargetName(e.target.value)}
-              disabled={isRunning}
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="targetType">Run type</Label>
-            <Select value={runType} onValueChange={(value) => setRunType(value)} disabled={isRunning}>
-              <SelectTrigger id="targetType">
-                <SelectValue placeholder="Select" />
-              </SelectTrigger>
-              <SelectContent position="popper">
-                {runTypeChoices(runTypes, runType).map((type) => (
-                  <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <RunParameterInputs
-            fields={runFields}
-            values={parameters}
-            onChange={(key, value) => setParameters((p) => ({ ...p, [key]: value }))}
-            disabled={isRunning}
-            idPrefix="run-parameter"
+      <div className="grid gap-3 p-4">
+        {/* Which run, its state and time, in one line. */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-xl font-semibold tabular-nums">
+            {runBadge.tuning ? 'Tuner session'
+              : runNumber === null ? 'Run'
+              : isRunning ? (
+                <Link href={runHref(runNumber)} className="rounded-sm underline-offset-4 hover:underline"
+                      title={`Open run ${runNumber} in the Logbook`}>
+                  Run {runNumber}
+                </Link>
+              ) : (
+                <button type="button" onClick={openRunEditor} disabled={checking}
+                        title="Change the number of the next run"
+                        className="group inline-flex items-baseline gap-1.5 rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:hover:text-foreground">
+                  Next: run {runNumber}
+                  <Pencil className="h-3.5 w-3.5 self-center opacity-50 group-hover:opacity-100" aria-hidden="true" />
+                </button>
+              )}
+          </h2>
+          <StatusBadge
+            state={checking && !unreachable ? 'unknown' : runBadge.state}
+            label={checking && !unreachable ? 'Checking run state' : runBadge.label}
+            title={runBadge.title}
           />
+          {isRunning && !checking && (
+            <time className="text-sm tabular-nums text-muted-foreground" title="Time since the run started">{formatElapsed(elapsed)}</time>
+          )}
+          {isRunning && !runBadge.tuning && saveData && (
+            <QuickNoteButton runNumber={runNumber} className="ml-auto h-8 px-2 text-xs" />
+          )}
         </div>
-        {!isRunning && parametersProblem && (
-          <p role="alert" className="text-sm text-destructive">
-            {parametersProblem} It would not be saved to the Logbook.
+        {isRunning ? (
+          !runBadge.tuning && <p className="-mt-2 truncate text-sm text-muted-foreground" title={runDescription}>{runDescription}</p>
+        ) : (reusedUnsaved || leftoverUnfinished || lastRun) && (
+          <p className="-mt-2 truncate text-sm text-muted-foreground">
+            {reusedUnsaved ? (
+              <span className="text-destructive" title={`Run ${runNumber} was taken with saving off: nothing was written, so its number is used again`}>
+                Run {runNumber} was not saved; its number is used again.
+              </span>
+            ) : leftoverUnfinished ? (
+              <Link href={runHref(runNumber!)} className="font-medium text-warning underline underline-offset-2"
+                    title="It started but never stopped properly (the server went down?): Start asks before overwriting it">
+                Run {runNumber} never stopped properly
+              </Link>
+            ) : lastRun && (
+              <>Last: <Link href={runHref(lastRun.number)} className="underline underline-offset-2 hover:text-foreground">run {lastRun.number}</Link>, {formatElapsed(lastRun.duration)}</>
+            )}
           </p>
         )}
 
-        {/* Primary Control Buttons. Start is green and Stop red, never the
-            brand rose, so the two cannot be mistaken for each other. Stop asks
-            first: it ends the run for everyone. */}
-        <div className="grid grid-cols-2 gap-3 border-t pt-4">
-          <Button
-            onClick={handleStartRun}
-            className="w-full"
-            variant={isRunning ? 'outline' : 'success'}
-            disabled={isRunning || starting}
-          >
-            <PlayCircle className="mr-2 h-4 w-4" />
-            Start run
-          </Button>
-          {stopConfirm(
-            <Button
-              variant={isRunning ? 'destructive' : 'outline'}
-              className="w-full"
-              disabled={!isRunning || stopping}
-            >
+        {/* Whether raw data is written, and the one action, together. */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+            <Switch
+              id="save-data-switch"
+              checked={saveData}
+              onCheckedChange={toggleSaving}
+              disabled={isRunning || checking}
+              aria-describedby="save-data-state"
+            />
+            <Label htmlFor="save-data-switch" className="shrink-0">Save raw data</Label>
+            {recording.kind !== 'checking' && (
+              <span id="save-data-state" className={cn('text-sm', recordingTone)}>
+                {recording.text}
+              </span>
+            )}
+          </div>
+          {isRunning ? stopConfirm(
+            <Button variant="destructive" className="min-w-32" disabled={stopping}>
               <StopCircle className="mr-2 h-4 w-4" />
               Stop run
             </Button>,
+          ) : (
+            <Button onClick={handleStartRun} variant="success" className="min-w-32" disabled={starting || checking}>
+              <PlayCircle className="mr-2 h-4 w-4" />
+              {starting ? 'Starting…' : 'Start run'}
+            </Button>
           )}
         </div>
-
-        {/* Not a block — a run can start without them — but the Logbook entry
-            would read "Untitled run" / "Unspecified run type". */}
-        {!isRunning && (!targetName.trim() || !runType) && (
-          <p className="-mt-2 text-xs text-muted-foreground" role="note">
-            {!targetName.trim() && !runType
-              ? 'No run name or run type: the Logbook entry will be untitled and of unspecified type.'
-              : !runType
-                ? 'No run type: the Logbook entry will say "Unspecified run type".'
-                : 'No run name: the Logbook entry will say "Untitled run".'}
-          </p>
-        )}
 
         {stopFailed && isRunning && (
           <div className="rounded-md border border-destructive bg-destructive/10 p-3" role="alert">
@@ -799,76 +974,135 @@ export function RunControlButtons({
           </div>
         )}
 
+        {/* The next run's description: only before Start (during a run it is
+            the line under the run number). */}
+        {!isRunning && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="targetName">Run name <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <Input id="targetName" type="text" value={targetName} placeholder="Untitled run"
+                     onChange={(e) => setTargetName(e.target.value)} />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="targetType">Run type <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <Select value={runType} onValueChange={(value) => setRunType(value)}>
+                <SelectTrigger id="targetType">
+                  <SelectValue placeholder="Unspecified run type" />
+                </SelectTrigger>
+                <SelectContent position="popper">
+                  {runTypeChoices(runTypes, runType).map((type) => (
+                    <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <RunParameterInputs
+              fields={runFields}
+              values={parameters}
+              onChange={(key, value) => setParameters((p) => ({ ...p, [key]: value }))}
+              idPrefix="run-parameter"
+            />
+          </div>
+        )}
+        {!isRunning && parametersProblem && (
+          <p role="alert" className="text-sm text-destructive">
+            {parametersProblem} It would not be saved to the Logbook.
+          </p>
+        )}
+
+        {/* One level down: what else is written, the acquisition settings and
+            the recovery actions. */}
         <Collapsible open={maintenanceOpen} onOpenChange={setMaintenanceOpen}>
-          {/* Reset total charge is no longer here, next to Stop run: it lives
-              in the Beam control card's menu, with the total it zeroes. */}
-          <div className="grid items-start gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t pt-2 text-xs text-muted-foreground">
+            <span className="mr-auto min-w-0">{alsoWritten ? `Also written: ${alsoWritten}` : ''}</span>
+            {onOpenSettings && (
+              <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={onOpenSettings}>
+                <Cog className="mr-1.5 h-3.5 w-3.5" />
+                Acquisition settings
+              </Button>
+            )}
             <CollapsibleTrigger asChild>
-              <Button type="button" variant="ghost" className="w-full justify-between px-2">
-                <span className="flex items-center">
-                  <Wrench className="mr-2 h-4 w-4" />
-                  Maintenance
-                </span>
-                <ChevronDown className={`h-4 w-4 transition-transform ${
-                  maintenanceOpen ? 'rotate-180' : ''
-                }`} />
+              <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs">
+                <Wrench className="mr-1.5 h-3.5 w-3.5" />
+                Maintenance
+                <ChevronDown className={cn('ml-1 h-3.5 w-3.5 transition-transform', maintenanceOpen && 'rotate-180')} />
               </Button>
             </CollapsibleTrigger>
-            <CollapsibleContent className="pt-2">
-              <div className="grid gap-2 rounded-md border bg-muted/20 p-3 sm:grid-cols-2">
-                <Button
-                  type="button"
-                  onClick={handleConnectCurrentModule}
-                  variant="outline"
-                >
-                  <Plug className="mr-2 h-4 w-4" />
-                  Connect current module
-                </Button>
-                <Button
-                  type="button"
-                  onClick={handleRefreshBoardConnections}
-                  variant="outline"
-                  disabled={isRunning}
-                >
-                  <Wifi className="mr-2 h-4 w-4" />
-                  Refresh board connections
-                </Button>
-                <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 sm:col-span-2">
-                  <p className="mb-3 text-xs text-muted-foreground">
-                    {isRunning
-                      ? 'Stop the run first: the acquisition cannot be reset while a run is going.'
-                      : 'Reset the acquisition only when recovery is required.'}
-                  </p>
-                  <ConfirmAction
-                    trigger={
-                      <Button
-                        type="button"
-                        className="w-full"
-                        variant="destructive"
-                        disabled={isRunning}
-                      >
-                        <AlertTriangle className="mr-2 h-4 w-4" />
-                        Reset acquisition
-                      </Button>
-                    }
-                    title="Reset the acquisition?"
-                    description={
-                      <p>
-                        The CAEN acquisition and board monitoring are torn down and the boards
-                        are handed back to the probe layer, ready to start again
-                        {currentEnabled ? '; the current module is reset and stops logging' : ''}.
-                        Use it only to recover from a stuck acquisition. Saved runs are not touched.
-                      </p>
-                    }
-                    confirmLabel="Reset acquisition"
-                    onConfirm={handleReset}
-                  />
-                </div>
-              </div>
-            </CollapsibleContent>
           </div>
+          <CollapsibleContent className="pt-2">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button type="button" onClick={handleConnectCurrentModule} variant="outline">
+                <Plug className="mr-2 h-4 w-4" />
+                Connect current module
+              </Button>
+              <Button type="button" onClick={handleRefreshBoardConnections} variant="outline" disabled={isRunning}>
+                <Wifi className="mr-2 h-4 w-4" />
+                Refresh board connections
+              </Button>
+              <ConfirmAction
+                trigger={
+                  <Button type="button" className="sm:col-span-2" variant="destructiveOutline" disabled={isRunning}
+                          title={isRunning ? 'Stop the run first: the acquisition cannot be reset while a run is going' : undefined}>
+                    <AlertTriangle className="mr-2 h-4 w-4" />
+                    Reset acquisition
+                  </Button>
+                }
+                title="Reset the acquisition?"
+                description={
+                  <p>
+                    The CAEN acquisition and board monitoring are torn down and the boards
+                    are handed back to the probe layer, ready to start again
+                    {currentEnabled ? '; the current module is reset and stops logging' : ''}.
+                    Use it only to recover from a stuck acquisition. Saved runs are not touched.
+                  </p>
+                }
+                confirmLabel="Reset acquisition"
+                onConfirm={handleReset}
+              />
+            </div>
+          </CollapsibleContent>
         </Collapsible>
-      </CardContent>
+      </div>
+
+      <Dialog open={runEditorOpen} onOpenChange={(open) => open ? openRunEditor() : setRunEditorOpen(false)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Next run</DialogTitle>
+            <DialogDescription>
+              {saveData
+                ? 'The number the next run gets. It advances after each saved run.'
+                : 'The number the next run gets. With saving off it stays where it is.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2 py-2">
+            <Label htmlFor="run-number-draft">Run number</Label>
+            <div className="flex items-center gap-3">
+              <Slider className="flex-1" value={[runDraft]} min={runSliderMin} max={runSliderMax} step={1}
+                      aria-label="Run number" onValueChange={([v]) => applyRunDraft(v)} />
+              <Input
+                id="run-number-draft"
+                type="number"
+                min={0}
+                className="h-9 w-24 tabular-nums"
+                value={runDraftText}
+                onChange={(e) => {
+                  setRunDraftText(e.target.value)
+                  const parsed = parseInt(e.target.value, 10)
+                  if (!isNaN(parsed) && parsed >= 0) setRunDraft(parsed)
+                }}
+                onBlur={() => applyRunDraft(runDraft)}
+                onKeyDown={(e) => { if (e.key === 'Enter') void commitRunNumber() }}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setRunEditorOpen(false)}>Cancel</Button>
+            <Button onClick={commitRunNumber} disabled={savingRunNumber}>
+              {savingRunNumber ? 'Setting…' : 'Set run number'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Directory Override Confirmation Dialog. Starting under the next free
           number is the main answer: an earlier run's files are only ever

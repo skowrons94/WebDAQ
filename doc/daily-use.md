@@ -9,16 +9,18 @@ Names in **bold** are the words you see on the screen.
 
 ## Starting a run
 
-Runs are started on **Overview**, in the card **Run setup & control**.
+Runs are started on **Overview**, in the run panel at the top.
 
-1. Fill in **Run name** and **Run type**. If your experiment records more with
-   each run (a voltage, a target), those fields are in the same card.
-   The name and type of the last run are filled in for you.
-2. Check the card **Run status**:
-   - **Next: run N** is the number the run will get. Click it to change it.
-   - **Save to disk** must be on for the data to be kept. When it is off the
-     card says **Not saving** in red.
-3. Press **Start run**.
+1. Check the first line: **Next: run N** is the number the run will get.
+   Click it to change it. While the page is still asking the server, it says
+   **Checking run state** and **Start run** waits.
+2. Check **Save raw data** beside **Start run**: it must be on for the data to
+   be kept. When it is off, it says **Off: the next run is not recorded** in red.
+3. Fill in **Run name** and **Run type** (both optional: an empty name is
+   recorded as *Untitled run*). If your experiment records more with each run
+   (a voltage, a target), those fields are below them. The name and type of
+   the last run are filled in for you.
+4. Press **Start run**.
 
 The run state at the top of every page changes to **Running**, with the time
 since the start.
@@ -31,7 +33,7 @@ On a phone, a bar at the bottom of every page shows the run. Its **Start…**
 button takes you to the same card.
 
 ```{note}
-A run with **Save to disk** off leaves nothing on disk, and its number is used
+A run with **Save raw data** off leaves nothing on disk, and its number is used
 again by the next run. Use it to look at spectra, not to measure.
 ```
 
@@ -51,10 +53,17 @@ box, then start a new run.
 ## While a run is going
 
 - **Histograms**: the energy spectrum of each channel, filling as the data arrives.
-- **Data rates**: counts per second for each channel.
+- **Channel rates**: counts per second for each channel.
 - **Board health**: what each board has read, written and lost during this run.
-- **Add note** on the **Run status** card: one line into the notes of this run,
+- **Add note** in the run panel: one line into the notes of this run,
   without leaving the page.
+- Beside **Save raw data** the panel shows what is actually written
+  (**Writing 23 kB/s**). **On, but nothing is being written** means the run is
+  saving but no data reaches the disk: look at the boards.
+- **ROI integrals** lists every region of interest under the run its counts
+  belong to (**Run 7, since start**; after the stop, **Run 7, completed**).
+- A monitored value shows the time of its sample. **Stale** means the source
+  has stopped updating, not that the value is zero.
 
 You can close the browser. The server keeps taking data with nobody logged in.
 
@@ -139,8 +148,8 @@ If the bell shows **!**, something on **Troubleshoot** needs attention even if
 no alert was sent.
 
 ```{note}
-Alerts reach a phone only if notifications are set up. The bell says **Alerts
-reach nobody** when they are not. An administrator sets them up under
+Alerts reach a phone only if notifications are set up. The bell and the overview say **No alert destination configured** when they
+are not. An administrator sets them up under
 **Settings**, **Notifications**.
 ```
 

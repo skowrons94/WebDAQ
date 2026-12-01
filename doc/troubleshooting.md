@@ -172,7 +172,7 @@ dual trace enabled.
 
 ### The rates are not updating
 
-**Data rates** shows *No answer* when the last request failed — the numbers on
+**Channel rates** shows *No answer* when the last request failed — the numbers on
 screen are then the last known ones, not current. If it says *Stopped* while a
 run is going, the page and the server disagree about the run state; reload.
 
@@ -216,7 +216,7 @@ they were, and the alias and unit you gave them.
 With the built-in store the acquisition sends its rates to a port of the DAQ
 computer (2003 unless changed). If another program has that port — a Graphite
 server on the same computer — Settings → Monitoring says "Port 2003: not
-open": choose another port there. The Data rates page is not affected; it
+open": choose another port there. The Channel rates page is not affected; it
 reads the acquisition directly.
 
 ### Grafana plots it but WebDAQ does not
