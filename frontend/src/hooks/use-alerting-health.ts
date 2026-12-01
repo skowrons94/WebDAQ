@@ -125,7 +125,7 @@ export function alertingProblems(s: Pick<AlertingHealthState,
   if (s.destinations.length === 0) {
     return [{
       title: 'Alerts reach nobody',
-      detail: 'No Telegram or Zulip destination is set up.',
+      detail: 'Nowhere to send a message is set up (Telegram, Zulip, e-mail or a webhook).',
       href: NOTIFICATIONS,
       linkLabel: 'Settings → Notifications',
     }]

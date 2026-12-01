@@ -52,6 +52,7 @@ import { useDemo } from '@/store/demo-store'
 import { useRouter } from 'next/navigation'
 import { ModeToggle } from '@/components/ui/mode-toggle'
 import { NotificationBell } from '@/components/notification-bell'
+import { ActiveAlarms } from '@/components/alarms/active-alarms'
 import { useDashboardTabStore } from '@/store/dashboard-tab-store'
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import dynamic from 'next/dynamic'
@@ -326,6 +327,8 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                     <div className="hidden lg:block">
                         <ServerStatus />
                     </div>
+                    {/* The alarms that are on now; nothing when there are none. */}
+                    <ActiveAlarms />
                     {/* What the DAQ did while nobody was watching. Never hidden. */}
                     <NotificationBell />
                     {/* Below xl the theme is under Settings → Appearance (the header must fit at 1024). */}

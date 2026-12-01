@@ -445,10 +445,12 @@ export function renderMessage(template: string, fields: Record<string, string | 
 /** Names in braces that are not fields: most likely typing mistakes. */
 export function unknownFields(template: string, known: string[]): string[] {
   const found = new Set<string>()
-  for (const match of template.matchAll(/\{([^{}]*)\}/g)) {
+  const pattern = /\{([^{}]*)\}/g
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(template)) !== null) {
     if (!known.includes(match[1])) found.add(match[1])
   }
-  return [...found]
+  return Array.from(found)
 }
 
 /** The message as it would read for an example value, for the builder. */

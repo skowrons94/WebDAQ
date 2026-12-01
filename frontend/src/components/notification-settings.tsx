@@ -4,8 +4,19 @@ import { StatusBadge } from '@/components/ui/status-badge'
 import { ConfirmAction } from '@/components/ui/confirm-action'
 import { useEffect, useState } from 'react'
 import {
-  Bell, CheckCircle, Loader2, Plug, Plus, Trash2, XCircle,
+  Bell, CheckCircle, Loader2, Pencil, Plug, Plus, Trash2, XCircle,
 } from 'lucide-react'
+
+import { DeliverySettings } from '@/components/alarms/delivery-settings'
+import { RuleBuilder } from '@/components/alarms/rule-builder'
+import { SeverityBadge } from '@/components/alarms/severity-badge'
+import { useAccount } from '@/hooks/use-account'
+import { refreshAlarms } from '@/hooks/use-alarms'
+import {
+  SEVERITIES, SEVERITY_LABELS, describeRule, durationWords,
+  type BuilderRule, type RuleOptions, type Severity,
+} from '@/lib/alarm-rules'
+import { getRuleOptions } from '@/lib/alarms-api'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -30,11 +41,20 @@ import {
 /**
  * Settings → Notifications.
  *
- * Two halves: where messages can go (Telegram, Zulip) and what is worth sending
- * one (the alert rules). A rule names its own destinations, so a board failure
- * can wake the whole shift on Zulip while a beam-current dip only goes to the
- * Telegram group.
+ * Two halves: where messages can go (Telegram, Zulip, e-mail, webhooks, and
+ * which severity goes to which) and what is worth sending one (the alert
+ * rules). A rule names its own destinations, so a board failure can wake the
+ * whole shift on Zulip while a beam-current dip only goes to the Telegram
+ * group.
+ *
+ * Everyone sees this page; only an administrator of the experiment changes it
+ * (the transports hold credentials, and a rule can stop a run).
  */
+
+const TRANSPORT_NAMES: Record<string, string> = {
+  telegram: 'Telegram', zulip: 'Zulip', email: 'E-mail', webhook: 'Webhook',
+}
+const REPEATS = [0, 300, 600, 1800, 3600, 4 * 3600]
 
 type TestResult = { success: boolean; message: string }
 
@@ -65,7 +85,13 @@ export function NotificationSettings() {
   const [stream, setStream] = useState('')
   const [topic, setTopic] = useState('')
 
-  const [newRuleType, setNewRuleType] = useState<AlertRule['type']>('graphite_metric')
+  const [newRuleType, setNewRuleType] = useState<AlertRule['type']>('board_failure')
+  const { isExperimentAdmin: canEdit, role } = useAccount()
+  const [options, setOptions] = useState<RuleOptions | null>(null)
+  const [builderOpen, setBuilderOpen] = useState(false)
+  const [editing, setEditing] = useState<BuilderRule | null>(null)
+  // Everything is locked while a change is being saved, and for who may only look.
+  const locked = busy !== null || !canEdit
 
   useEffect(() => { refresh(true) }, [])
   // Opened from an "Alerts are off" link (…#alerts): the card is only there
@@ -79,9 +105,10 @@ export function NotificationSettings() {
   async function refresh(initial = false) {
     try {
       if (initial) setLoading(true)
-      const [transports, ruleData] = await Promise.all([
-        getNotificationTransports(), getAlertRules(),
+      const [transports, ruleData, ruleOptions] = await Promise.all([
+        getNotificationTransports(), getAlertRules(), getRuleOptions(),
       ])
+      setOptions(ruleOptions)
       setTelegram(transports.telegram)
       setZulip(transports.zulip)
       setChatId(transports.telegram.chat_id ?? '')
@@ -111,6 +138,7 @@ export function NotificationSettings() {
       await refresh()
       // The bell and the overview say when alerting is off: let them know now.
       void refreshAlertingHealth()
+      void refreshAlarms()
       if (success) toast({ title: success })
     } catch (error: unknown) {
       const message = (error as { response?: { data?: { error?: string } } })
@@ -151,8 +179,17 @@ export function NotificationSettings() {
     )
   }
 
+  const ready = status?.transports_ready ?? {}
+  const readyTransports = Object.keys(TRANSPORT_NAMES).filter((name) => ready[name])
+
   return (
     <div className="space-y-6">
+      {role !== undefined && !canEdit && (
+        <p className="rounded-md border bg-muted/50 p-3 text-sm">
+          You can see how notifications are set up. Only an administrator of this experiment can change
+          the rules and where the messages go. Acknowledging and muting alarms is done on the Alerts page.
+        </p>
+      )}
       {/* ── Where messages go ─────────────────────────────────────────────── */}
       <Card>
         <CardHeader>
@@ -167,7 +204,7 @@ export function NotificationSettings() {
             <Switch
               id="telegram-enabled"
               checked={telegram?.enabled ?? false}
-              disabled={!telegram?.configured || busy !== null}
+              disabled={!telegram?.configured || locked}
               onCheckedChange={(checked) => act('telegram-enabled',
                 () => setTelegramTransport({ enabled: checked }))}
             />
@@ -191,13 +228,13 @@ export function NotificationSettings() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Button disabled={busy !== null}
+            <Button disabled={locked}
                     onClick={() => act('telegram-save',
                       () => setTelegramTransport({ bot_token: botToken, chat_id: chatId }),
                       'Telegram settings saved')}>
               Save
             </Button>
-            <Button variant="outline" disabled={busy !== null || !telegram?.configured}
+            <Button variant="outline" disabled={locked || !telegram?.configured}
                     onClick={() => test('telegram')}>
               {busy === 'test-telegram'
                 ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
@@ -222,7 +259,7 @@ export function NotificationSettings() {
             <Switch
               id="zulip-enabled"
               checked={zulip?.enabled ?? false}
-              disabled={!zulip?.configured || busy !== null}
+              disabled={!zulip?.configured || locked}
               onCheckedChange={(checked) => act('zulip-enabled',
                 () => setZulipTransport({ enabled: checked }))}
             />
@@ -262,13 +299,13 @@ export function NotificationSettings() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Button disabled={busy !== null}
+            <Button disabled={locked}
                     onClick={() => act('zulip-save', () => setZulipTransport({
                       site, bot_email: botEmail, api_key: apiKey, stream, topic,
                     }), 'Zulip settings saved')}>
               Save
             </Button>
-            <Button variant="outline" disabled={busy !== null || !zulip?.configured}
+            <Button variant="outline" disabled={locked || !zulip?.configured}
                     onClick={() => test('zulip')}>
               {busy === 'test-zulip'
                 ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
@@ -279,6 +316,8 @@ export function NotificationSettings() {
           </div>
         </CardContent>
       </Card>
+
+      <DeliverySettings canEdit={canEdit} onChanged={() => { void refresh() }} />
 
       {/* ── What is worth a message ───────────────────────────────────────── */}
       {/* id: the "Alerts are off" links land here, on the watcher control. */}
@@ -301,7 +340,7 @@ export function NotificationSettings() {
               <StatusBadge state={status?.watching ? 'running' : 'warning'}
                            label={status?.watching ? 'Watching' : 'Not watching'} />
               {!status?.watching && (
-                <Button size="sm" variant="outline" disabled={busy !== null}
+                <Button size="sm" variant="outline" disabled={locked}
                         onClick={() => act('watcher', () => setAlertWatcher('start'),
                                           'Watching for alerts')}>
                   Start watching
@@ -312,7 +351,7 @@ export function NotificationSettings() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex items-center gap-3">
-            <Switch id="notify-recovery" checked={status?.notify_recovery ?? true} disabled={busy !== null}
+            <Switch id="notify-recovery" checked={status?.notify_recovery ?? true} disabled={locked}
                     onCheckedChange={(checked) => act('recovery',
                       () => setNotificationSettings({ notify_recovery: checked }))} />
             <Label htmlFor="notify-recovery">Also send a message when a condition clears</Label>
@@ -358,7 +397,8 @@ export function NotificationSettings() {
 
           <div className="space-y-3">
             {rules.map((rule) => (
-              <RuleCard key={rule.id} rule={rule} busy={busy !== null}
+              <RuleCard key={rule.id} rule={rule} busy={locked} options={options}
+                        onEdit={() => { setEditing(rule as unknown as BuilderRule); setBuilderOpen(true) }}
                         alerting={ruleStatus(rule.id)?.alerting ?? false}
                         notReady={ruleStatus(rule.id)?.transports_not_ready ?? []}
                         unmeasured={ruleStatus(rule.id)?.unmeasured ?? false}
@@ -370,31 +410,59 @@ export function NotificationSettings() {
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 border-t pt-4">
-            <Select value={newRuleType}
-                    onValueChange={(value) => setNewRuleType(value as AlertRule['type'])}>
-              <SelectTrigger className="w-full sm:w-72" aria-label="Type of the new alert"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {types.map((type) => (
-                  <SelectItem key={type.type} value={type.type}>{type.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button variant="outline" disabled={busy !== null}
-                    onClick={() => act('add', () => addAlertRule({
-                      type: newRuleType, transports: ['telegram'],
-                      params: newRuleType === 'graphite_metric'
-                        ? { metric: 'ancillary.rates.bo_0.writeRate' } : {},
-                    }), 'Alert added')}>
-              <Plus className="mr-1.5 h-4 w-4" />
-              Add alert
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              {types.find((t) => t.type === newRuleType)?.description}
-            </p>
-          </div>
+          {canEdit && (
+            <div className="space-y-3 border-t pt-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <Button disabled={locked || !options}
+                        onClick={() => { setEditing(null); setBuilderOpen(true) }}>
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  New rule
+                </Button>
+                <p className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground">
+                  On anything measurable: a monitored value, a rate, the beam current, the run, the
+                  disk, a board link. With ready-made rules to start from.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Select value={newRuleType}
+                        onValueChange={(value) => setNewRuleType(value as AlertRule['type'])}>
+                  <SelectTrigger className="w-full sm:w-72" aria-label="Type of the built-in alert"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {types.filter((type) => type.type !== 'measurement').map((type) => (
+                      <SelectItem key={type.type} value={type.type}>{type.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button variant="outline" disabled={locked}
+                        onClick={() => act('add', () => addAlertRule({
+                          type: newRuleType, transports: readyTransports.length ? readyTransports : ['telegram'],
+                          params: newRuleType === 'graphite_metric'
+                            ? { metric: 'ancillary.rates.bo_0.writeRate' } : {},
+                        }), 'Alert added')}>
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  Add a built-in alert
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  {types.find((t) => t.type === newRuleType)?.description}
+                </p>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
+
+      {options && (
+        <RuleBuilder open={builderOpen} onOpenChange={setBuilderOpen} options={options} rule={editing}
+                     defaultTransports={readyTransports}
+                     onSave={async (rule) => {
+                       if (rule.id) await updateAlertRule(rule.id, rule as unknown as Partial<AlertRule>)
+                       else await addAlertRule(rule as unknown as Partial<AlertRule>)
+                       await refresh()
+                       void refreshAlertingHealth()
+                       void refreshAlarms()
+                       toast({ title: rule.id ? 'Rule saved' : 'Rule added' })
+                     }} />
+      )}
     </div>
   )
 }
@@ -446,8 +514,10 @@ function Result({ result }: { result?: TestResult | null }) {
   )
 }
 
-function RuleCard({ rule, alerting, notReady, unmeasured, unmeasuredFor, busy,
-                   onChange, onDelete }: {
+function RuleCard({ rule, alerting, notReady, unmeasured, unmeasuredFor, busy, options,
+                   onChange, onDelete, onEdit }: {
+  options: RuleOptions | null
+  onEdit: () => void
   rule: AlertRule
   alerting: boolean
   notReady: string[]
@@ -469,11 +539,16 @@ function RuleCard({ rule, alerting, notReady, unmeasured, unmeasuredFor, busy,
   }
 
   // Each rule type shows only the fields it has.
-  const hasThreshold = 'threshold' in params
-  const hasSeconds = 'seconds' in params
-  const hasMetric = 'metric' in params
-  const hasPoll = 'poll_seconds' in params
-  const hasRunOnly = 'during_run_only' in params
+  // A rule made with the rule builder is read back as a sentence and changed
+  // in the builder; the built-in types keep their few fields here.
+  const built = rule.type === 'measurement'
+  const hasThreshold = !built && 'threshold' in params
+  const hasSeconds = !built && 'seconds' in params
+  const hasMetric = !built && 'metric' in params
+  const hasPoll = !built && 'poll_seconds' in params
+  const hasRunOnly = !built && 'during_run_only' in params
+  const severity = (rule.severity ?? 'warning') as Severity
+  const repeat = rule.repeat_seconds ?? 0
 
   return (
     <div className={`rounded-lg border p-4 ${alerting ? 'border-destructive' : ''}`}>
@@ -485,8 +560,9 @@ function RuleCard({ rule, alerting, notReady, unmeasured, unmeasuredFor, busy,
                   onCheckedChange={(checked) => onChange({ enabled: checked })} />
           <div>
             <p className="font-medium">{rule.name}</p>
-            <p className="text-xs text-muted-foreground">{rule.type}</p>
+            <p className="text-xs text-muted-foreground">{built ? 'made with the rule builder' : rule.type}</p>
           </div>
+          <SeverityBadge severity={severity} quiet={!rule.enabled} />
           {alerting && <Badge variant="destructive">Alerting now</Badge>}
           {rule.enabled && unmeasured && !alerting && (
             <Badge className="whitespace-nowrap bg-warning/10 text-warning"
@@ -503,6 +579,13 @@ function RuleCard({ rule, alerting, notReady, unmeasured, unmeasuredFor, busy,
             </Badge>
           )}
         </div>
+        <div className="flex shrink-0 items-center">
+        {built && (
+          <Button variant="ghost" size="icon" disabled={busy} onClick={onEdit}
+                  aria-label={`Change the rule "${rule.name}"`} title="Change this rule">
+            <Pencil className="h-4 w-4" />
+          </Button>
+        )}
         <ConfirmAction
           trigger={
             <Button variant="ghost" size="icon" className="shrink-0 text-destructive" disabled={busy}
@@ -520,7 +603,12 @@ function RuleCard({ rule, alerting, notReady, unmeasured, unmeasuredFor, busy,
           confirmLabel="Delete alert"
           onConfirm={onDelete}
         />
+        </div>
       </div>
+
+      {built && options && (
+        <p className="mt-3 text-sm">{describeRule(rule as unknown as BuilderRule, options)}</p>
+      )}
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {hasMetric && (
@@ -584,14 +672,43 @@ function RuleCard({ rule, alerting, notReady, unmeasured, unmeasuredFor, busy,
         )}
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-6 border-t pt-3">
-        <div className="flex items-center gap-4">
+      {!built && (
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="space-y-1.5">
+            <Label className="text-xs">Severity</Label>
+            <Select value={severity} disabled={busy}
+                    onValueChange={(value) => onChange({ severity: value as Severity })}>
+              <SelectTrigger aria-label="Severity"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {SEVERITIES.map((s) => <SelectItem key={s} value={s}>{SEVERITY_LABELS[s]}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Say it again</Label>
+            <Select value={String(repeat)} disabled={busy}
+                    onValueChange={(value) => onChange({ repeat_seconds: Number(value) })}>
+              <SelectTrigger aria-label="Say it again"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {Array.from(new Set([...REPEATS, repeat])).sort((a, b) => a - b).map((seconds) => (
+                  <SelectItem key={seconds} value={String(seconds)}>
+                    {seconds === 0 ? 'Never: it is said once' : `Every ${durationWords(seconds)} until acknowledged`}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      )}
+
+      <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 border-t pt-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <span className="text-xs text-muted-foreground">Send to</span>
-          {(['telegram', 'zulip'] as const).map((name) => (
-            <label key={name} className="flex items-center gap-2 text-sm capitalize">
-              <Switch aria-label={`Send to ${name}`} checked={transports.includes(name)} disabled={busy}
+          {Object.entries(TRANSPORT_NAMES).map(([name, label]) => (
+            <label key={name} className="flex items-center gap-2 text-sm">
+              <Switch aria-label={`Send to ${label}`} checked={transports.includes(name)} disabled={busy}
                       onCheckedChange={(checked) => toggleTransport(name, checked)} />
-              {name}
+              {label}
             </label>
           ))}
         </div>

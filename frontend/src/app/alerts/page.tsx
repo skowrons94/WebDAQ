@@ -6,9 +6,11 @@ import { BellRing, ChevronRight } from 'lucide-react'
 import { AuthGate } from '@/components/auth-gate'
 import { Layout } from '@/components/dashboard-layout'
 import GrafanaAlertManager from '@/components/grafana-alert-manager'
+import { AlarmCenter } from '@/components/alarms/alarm-center'
 import { PageHeader } from '@/components/page-header'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { useAlertingHealth } from '@/hooks/use-alerting-health'
+import { useSite } from '@/store/site-store'
 
 /**
  * The built-in alerts (board failure, beam current, Telegram/Zulip) are set up
@@ -28,12 +30,12 @@ function BuiltInNotificationsCard() {
       <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">Built-in notifications</span>
+          <span className="font-medium">Rules and delivery</span>
           <StatusBadge state={state} label={label} />
         </div>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          Board failure, stalled buffers and beam-current rules, sent by the DAQ itself to
-          Telegram or Zulip.
+          The rules WebDAQ watches itself, and where their messages go: Telegram, Zulip, e-mail
+          or a webhook.
           {known && (
             <> {enabledRules} rule{enabledRules === 1 ? '' : 's'} on, {destinations.length
               ? `sent to ${destinations.join(' and ')}` : 'no destination set up'}.</>
@@ -47,16 +49,27 @@ function BuiltInNotificationsCard() {
 }
 
 function AlertsPageContent() {
+  const site = useSite()
 
   return (
     <Layout>
       <div className="max-w-4xl mx-auto">
         <PageHeader
           title="Alerts"
-          description="Grafana's alert rules on the monitored and DAQ metrics. The DAQ's own notifications are set up separately."
+          description="What is wrong now, who is looking after it, and what was wrong before."
         />
+        <AlarmCenter />
         <BuiltInNotificationsCard />
-        <GrafanaAlertManager />
+        {/* Grafana is part of the monitoring module: an installation without it has no such rules. */}
+        {site.has('monitoring') && (
+          <>
+            <h2 className="mb-2 mt-8 text-lg font-semibold">Grafana alert rules</h2>
+            <p className="mb-3 text-sm text-muted-foreground">
+              For a laboratory that also keeps alert rules in Grafana. They are separate from the alarms above.
+            </p>
+            <GrafanaAlertManager />
+          </>
+        )}
       </div>
     </Layout>
   )

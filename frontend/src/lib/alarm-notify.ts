@@ -71,7 +71,7 @@ export function announcedIds(): Set<string> {
 
 export function rememberAnnounced(ids: Iterable<string>) {
   try {
-    window.sessionStorage.setItem(KNOWN_KEY, JSON.stringify([...ids].slice(-200)))
+    window.sessionStorage.setItem(KNOWN_KEY, JSON.stringify(Array.from(ids).slice(-200)))
   } catch {
     // Nothing to do: the worst case is a second ring after a reload.
   }
