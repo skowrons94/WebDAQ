@@ -33,6 +33,7 @@ fills spectra and publishes rates, it just writes nothing.
 | `metadata.json` | at every change | The run's record — times, name, type, the experiment's run parameters with their units, charge, flag, notes, who started it, the boards and the software versions — written again whenever anything changes. |
 | `ro-crate-metadata.json` | with `metadata.json` | The same record in the form repositories and other people's tools read (an RO-Crate): the run's identifier, creators and licence, every file with its size and what it is, every parameter with its unit. See [Identifiers, licence and RO-Crate](#identifiers-licence-and-ro-crate). |
 | `roi.json` | at stop | Every region of interest defined at the time, with its counts. |
+| `roi_history.csv` | during | The counts of each region of interest shown on the Overview, every 10 s, with the time and the charge accumulated in the run (see [Spectra and ROIs](histograms-and-rois.md)). |
 | `run<N>.root` | on request | The converted file, produced by RUReader from every `.caendat` in the directory. Besides the data it holds the run record (`RunMetadata`, and each field under `Run/`), every configuration file above verbatim (`RunFiles/`), the beam current and the charge (`Current/`) and the monitored metrics (`Stats/`): the file alone says how its data was taken. |
 
 **The database is the live record; `metadata.json` is the copy that travels.**

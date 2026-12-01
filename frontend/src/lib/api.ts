@@ -1155,6 +1155,8 @@ export interface RunFiles {
     root: RunFileEntry[]
     current: RunFileEntry | null
     metadata: RunFileEntry | null
+    /** roi_history.csv: the ROI counts against charge and time (absent in older servers). */
+    roi_history?: RunFileEntry | null
     total_bytes: number
 }
 
