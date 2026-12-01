@@ -144,14 +144,12 @@ turns refreshing off entirely, which is what you want if you are studying a
 spectrum and do not want it moving under you.
 
 **Pile-up and saturated events.** Each plot's menu (**⋯**) has **Include
-pile-up** and **Include saturated**; the **Pile-up, saturated** menu of the
-toolbar (in **View** on a phone) sets them for every plot. Leaving them out
-applies to everything already counted in the run, not only from now on: the
-server keeps those events apart from the first one. The plot's counts and its
-ROI integrals follow the choice, and the plot's header says what is left out
-("no pile-up", "no saturated"). An event that is both is left out by either.
-The switches are offered for CAEN boards (with CAEN module 1.3 or later) and
-plug-in boards; an SIS3316 always shows every event.
+pile-up** and **Include saturated**; the **Pile-up, saturated** menu in the
+toolbar (**View** on a phone) sets them for every plot. The change applies to
+the whole run so far. The plot's counts and ROI integrals follow it, and its
+header shows "no pile-up" or "no saturated". An event with both flags is left
+out by either switch. Offered for CAEN boards (CAEN module 1.3 or later) and
+plug-in boards, not for the SIS3316.
 
 **Grid columns** and the small/medium/large card sizes control the layout. On a
 control-room screen, three columns of medium cards is usually the readable limit.

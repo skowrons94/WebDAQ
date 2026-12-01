@@ -218,8 +218,7 @@ const SortableHistogramCard = ({
               </button>
             )}
             {leftOut && (
-              <span className="shrink-0 rounded-sm bg-muted px-1.5 py-1 text-[11px] font-medium leading-none text-muted-foreground"
-                    title="These events are left out of this plot, its counts and its ROIs (change it in the plot's menu)">
+              <span className="shrink-0 rounded-sm bg-muted px-1.5 py-1 text-[11px] font-medium leading-none text-muted-foreground">
                 {leftOut}
               </span>
             )}
@@ -2045,7 +2044,7 @@ export default function EnhancedHistogramDashboard() {
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant={allPileup && allSaturated ? "outline" : "secondary"}
-                          className="hidden sm:inline-flex" title="Whether every plot counts pile-up and saturated events">
+                          className="hidden sm:inline-flex">
                     Pile-up, saturated
                   </Button>
                 </DropdownMenuTrigger>
