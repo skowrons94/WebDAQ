@@ -58,9 +58,8 @@ export function UpdateCheckSettings({ enabled, repository, busy, onEnabled }: {
         <div>
           <h3 className="text-sm font-semibold">Updates</h3>
           <p className="text-sm text-muted-foreground">
-            Once a day the DAQ server asks api.github.com for the latest release of {repository} and
-            compares it with the version that is running; the request carries nothing about this
-            installation. Nothing is downloaded or installed until an administrator asks for it below.
+            Once a day the server asks api.github.com for the latest release of {repository}; the
+            request carries nothing about this installation. Nothing is installed until asked below.
           </p>
         </div>
         <div className="flex items-start gap-3">

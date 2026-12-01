@@ -8,6 +8,7 @@ import {
   fromMyst, headings, helpFor, helpHref, helpTargets, parseTarget, plain, resolveLink, search, sectionMarkdown,
   sections, slugify, type HelpDoc, type HelpSection,
 } from '@/lib/help'
+import { SETTINGS_SECTIONS } from '@/lib/settings-sections'
 // @ts-expect-error a plain script, without types
 import { chapters } from '../../scripts/build-help.mjs'
 
@@ -74,8 +75,7 @@ describe('the "?" of each page', () => {
     }
   })
   it('is there for every section of Settings', () => {
-    const settings = read('frontend/src/app/settings/page.tsx')
-    const ids = [...settings.matchAll(/\{ id: '([^']+)', group:/g)].map((m) => m[1])
+    const ids = SETTINGS_SECTIONS.map((s) => s.id)
     expect(ids.length).toBeGreaterThan(10)
     expect(Object.keys(helpTargets.settings).sort()).toEqual([...ids].sort())
   })

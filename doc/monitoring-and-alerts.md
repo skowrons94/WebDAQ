@@ -159,7 +159,7 @@ metric that is switched off with the eye stays pinned and reads *Off*.
 Nothing is pinned in a new experiment, and the page says so. The list is the
 experiment's (`"pinned"` in `conf/stats.json`, next to the metrics themselves),
 so it is part of the experiment template: pin what your set-up needs, save the
-template (*Settings → Name, modules and template*), and new experiments start
+template (*Settings → Installation*), and new experiments start
 with the same row. An experiment set up before pinning existed, when the page
 always showed `accelerator.terminal_voltage`, `accelerator.extraction_voltage`
 and `accelerator.upcharge_current`, keeps those of the three that it monitors,

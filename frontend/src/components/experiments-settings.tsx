@@ -137,13 +137,10 @@ export function ExperimentsSettings() {
     <>
       <Card>
         <CardContent className="space-y-4 pt-6">
-          <div>
-            <h3 className="text-sm font-semibold">Experiments</h3>
-            <p className="text-sm text-muted-foreground">
-              Each experiment is a folder on the DAQ computer with its own runs, settings and data.
-              The DAQ server works in one of them at a time; its name is shown in the header.
-            </p>
-          </div>
+          <p className="text-sm text-muted-foreground">
+            Each is a folder with its own runs, settings and data. The DAQ server works in one at a
+            time: opening another restarts it there.
+          </p>
 
           {!list.switching.possible && (
             <p className="rounded-md border bg-muted/30 p-3 text-sm">
@@ -222,7 +219,7 @@ export function ExperimentsSettings() {
                     </div>
                   )}
                   {why && !experiment.current && !experiment.archived && list.switching.possible && (
-                    <p className="basis-full text-xs text-muted-foreground">{why}</p>
+                    <p className="basis-full text-xs text-warning sm:text-right">{why}</p>
                   )}
                 </li>
               )
@@ -250,9 +247,8 @@ export function ExperimentsSettings() {
             <div>
               <h3 className="text-sm font-semibold">New experiment</h3>
               <p className="text-sm text-muted-foreground">
-                Makes a new folder in <span className="font-mono text-xs">{list.base}</span> with this
-                laboratory&apos;s template as its first settings (Settings → Name, modules and template).
-                It is not opened: the server stays where it is until you open it from the list.
+                Makes a new folder in <span className="break-all font-mono text-xs">{list.base}</span> with this
+                laboratory&apos;s template (Settings → Installation). It is not opened.
               </p>
             </div>
             <div className="flex flex-wrap items-end gap-3">

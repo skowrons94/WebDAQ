@@ -147,8 +147,7 @@ export function RunFieldsSettings() {
         <div>
           <h3 className="text-sm font-semibold">Run types</h3>
           <p className="text-sm text-muted-foreground">
-            The kinds of run this experiment tells apart. A run is given one when it starts; the
-            Logbook filters by it.
+            Chosen when a run starts; the Logbook filters by it.
           </p>
         </div>
         <ul className="space-y-2">
@@ -191,8 +190,7 @@ export function RunFieldsSettings() {
           </Button>
         )}
         <p className="text-xs text-muted-foreground">
-          &ldquo;Beam on target&rdquo; off marks runs taken without beam, such as a background: the
-          logbook entry of such a run says so.
+          &ldquo;Beam on target&rdquo; off marks runs without beam, such as a background.
         </p>
       </CardContent>
     </Card>
@@ -201,10 +199,8 @@ export function RunFieldsSettings() {
       <CardContent className="space-y-4 pt-6">
         <h3 className="text-sm font-semibold">Run parameters</h3>
         <p className="text-sm text-muted-foreground">
-          Every run has a name and a type. These are recorded with it as well, asked for when a
-          run starts and shown in the Logbook. Each value is stored together with its label, unit
-          and description, in the database and in the run directory&apos;s <code>metadata.json</code>,
-          so a run still says what its numbers are after this list changes.
+          Asked for in the run panel when a run starts, shown in the Logbook, and stored with
+          their unit in the run&apos;s <code>metadata.json</code>.
         </p>
 
         {rows.length === 0 && (
@@ -309,12 +305,13 @@ export function RunFieldsSettings() {
               {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : null}
               Save
             </Button>
-            {dirty && <span className="text-sm text-muted-foreground">Not saved yet.</span>}
+            {dirty && (
+              <span className="text-sm text-muted-foreground">
+                Not saved. Applies from the next run; runs already taken keep what they recorded.
+              </span>
+            )}
           </div>
         )}
-        <p className="text-xs text-muted-foreground">
-          Removing a parameter stops asking for it; runs that recorded it keep it.
-        </p>
       </CardContent>
     </Card>
     </>

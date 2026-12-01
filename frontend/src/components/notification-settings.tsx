@@ -16,7 +16,8 @@ import {
   SEVERITIES, SEVERITY_LABELS, describeRule, durationWords,
   type BuilderRule, type RuleOptions, type Severity,
 } from '@/lib/alarm-rules'
-import { getRuleOptions } from '@/lib/alarms-api'
+import { getDelivery, getRuleOptions, type DeliveryInfo } from '@/lib/alarms-api'
+import { transportState } from '@/lib/alarm-rules'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -88,6 +89,8 @@ export function NotificationSettings() {
   const [newRuleType, setNewRuleType] = useState<AlertRule['type']>('board_failure')
   const { isExperimentAdmin: canEdit, role } = useAccount()
   const [options, setOptions] = useState<RuleOptions | null>(null)
+  // Whether each destination is on and delivering, for the line at the top.
+  const [delivery, setDelivery] = useState<DeliveryInfo | null>(null)
   const [builderOpen, setBuilderOpen] = useState(false)
   const [editing, setEditing] = useState<BuilderRule | null>(null)
   // Everything is locked while a change is being saved, and for who may only look.
@@ -109,6 +112,7 @@ export function NotificationSettings() {
         getNotificationTransports(), getAlertRules(), getRuleOptions(),
       ])
       setOptions(ruleOptions)
+      getDelivery().then(setDelivery).catch(() => setDelivery(null))
       setTelegram(transports.telegram)
       setZulip(transports.zulip)
       setChatId(transports.telegram.chat_id ?? '')
@@ -124,7 +128,7 @@ export function NotificationSettings() {
       setStatus(ruleData.status)
     } catch (error) {
       console.error('Failed to load notification settings:', error)
-      toast({ title: 'Error', description: 'Failed to load the notification settings',
+      toast({ title: 'Notification settings not loaded', description: 'The DAQ server did not answer.',
               variant: 'destructive' })
     } finally {
       setLoading(false)
@@ -143,7 +147,7 @@ export function NotificationSettings() {
     } catch (error: unknown) {
       const message = (error as { response?: { data?: { error?: string } } })
         ?.response?.data?.error
-      toast({ title: 'Error', description: message ?? 'The change was not saved',
+      toast({ title: 'Not saved', description: message ?? 'The server did not accept the change.',
               variant: 'destructive' })
     } finally {
       setBusy(null)
@@ -184,11 +188,26 @@ export function NotificationSettings() {
 
   return (
     <div className="space-y-6">
+      {/* The destinations that are on, and whether they deliver, before any
+          form: the question is first whether an alert reaches anybody. */}
+      {delivery && (() => {
+        const on = Object.keys(delivery.labels).filter((name) => delivery.ready[name])
+        return (
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm" data-testid="destinations-summary">
+            <span className="font-medium">Sending to:</span>
+            {on.length === 0
+              ? <StatusBadge state="warning" label="No destination is on; alerts reach nobody" />
+              : on.map((name) => {
+                  const failing = transportState(delivery.health[name], true) === 'failing'
+                  return <StatusBadge key={name} state={failing ? 'error' : 'ready'}
+                                      label={`${delivery.labels[name] ?? name}${failing ? ': failing' : ''}`}
+                                      title={failing ? delivery.health[name]?.last_error : undefined} />
+                })}
+          </p>
+        )
+      })()}
       {role !== undefined && !canEdit && (
-        <p className="rounded-md border bg-muted/50 p-3 text-sm">
-          You can see how notifications are set up. Only an administrator of this experiment can change
-          the rules and where the messages go. Acknowledging and muting alarms is done on the Alerts page.
-        </p>
+        <p className="text-sm text-muted-foreground">Alarms are acknowledged and muted on the Alerts page.</p>
       )}
       {/* ── Where messages go ─────────────────────────────────────────────── */}
       <Card>
@@ -327,11 +346,10 @@ export function NotificationSettings() {
             <div>
               <CardTitle className="flex items-center gap-2">
                 <Bell className="h-4 w-4" />
-                Alerts
+                Alert rules
               </CardTitle>
               <CardDescription>
-                Each alert fires once when its condition starts and stays quiet until it
-                clears again. Pick which destinations carry it.
+                Each fires once when its condition starts, and again only after it clears.
               </CardDescription>
             </div>
             <div className="flex items-center gap-2">

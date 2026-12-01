@@ -16,6 +16,7 @@ import {
 import { useToast } from '@/components/ui/use-toast'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAccount } from '@/hooks/use-account'
+import { headerExperiment } from '@/lib/experiments'
 import {
   getExperimentAccess, listAccounts, setExperimentAccess,
   type AccessMember, type Account, type ExperimentAccess, type Role,
@@ -23,10 +24,11 @@ import {
 
 // Here "administrator" is of this experiment: not the one who manages the accounts.
 const ROLE_LABEL: Record<Role, string> = { viewer: 'Viewer', operator: 'Operator', admin: 'Administrator' }
+// Each role by what it can do here, so the choice is made on capabilities.
 const ROLE_MEANS: Record<Role, string> = {
-  viewer: 'Sees everything in this experiment, changes nothing',
-  operator: 'Runs this experiment: starts and stops runs, changes its settings',
-  admin: 'An operator who also decides who may open this experiment',
+  viewer: 'Can see runs, spectra, logbook and settings; changes nothing',
+  operator: 'Can also start and stop runs, write in the logbook and change settings',
+  admin: 'Can also choose the members of this experiment and their roles',
 }
 /** The choice in the "add" select that stands for a name typed by hand. */
 const TYPED = ' typed'
@@ -40,7 +42,7 @@ export function membersBody(members: Pick<AccessMember, 'username' | 'role'>[]):
   return Object.fromEntries(members.map((m) => [m.username, m.role]))
 }
 
-/** Settings → Access: who may open this experiment, and as what. */
+/** Settings → Access: the members of this experiment and their roles. */
 export function AccessSettings() {
   const { toast } = useToast()
   const me = useAccount()
@@ -112,6 +114,7 @@ export function AccessSettings() {
   const choosing = accounts !== null
   const newName = (choosing && picked !== TYPED ? picked : typed).trim()
   const experimentAdmins = members.filter((m) => m.role === 'admin').length
+  const experimentName = headerExperiment(me.experiment) || 'this experiment'
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault()
@@ -138,19 +141,17 @@ export function AccessSettings() {
               <Label htmlFor="access-restricted" className="text-sm font-semibold">Only members can open this experiment</Label>
               <p className="text-sm text-muted-foreground">
                 {access.restricted
-                  ? 'On: an account gets in only if it is in the list below, with the role the list gives it here — whatever its role elsewhere. Everyone else is told whom to ask.'
-                  : 'Off: every account of this installation can open this experiment, with its own role. The list below is kept but decides nothing until this is switched on.'}
+                  ? 'On: only the members below get in, with the role given here.'
+                  : 'Off: every account can open it, with its own role. The list is kept for later.'}
               </p>
               {canEdit && !installationAdmin && (
                 <p className="text-xs text-muted-foreground">
                   Switching it off would also end your own role here, so that is for an administrator of the installation.
                 </p>
               )}
-              {!canEdit && (
+              {!canEdit && !access.restricted && (
                 <p className="text-xs text-muted-foreground">
-                  {access.restricted
-                    ? 'Only an administrator of this experiment, or of the installation, can change this.'
-                    : 'Only an administrator of the installation can change this.'}
+                  Only an administrator of the installation can switch this on.
                 </p>
               )}
             </div>
@@ -180,10 +181,9 @@ export function AccessSettings() {
       <Card>
         <CardContent className="space-y-4 pt-6">
           <div>
-            <h3 className="text-sm font-semibold">Members</h3>
+            <h3 className="text-sm font-semibold">Members of {experimentName} and their roles</h3>
             <p className="text-xs text-muted-foreground">
-              A name can be listed before its account exists: the person gets in once an
-              administrator of the installation has created it.
+              A name can be listed before its account exists.
             </p>
           </div>
           {members.length === 0 ? (
@@ -252,7 +252,7 @@ export function AccessSettings() {
             </p>
           )}
           <p className="border-t pt-3 text-xs text-muted-foreground">
-            Always have access, as administrators of the installation:{' '}
+            Administrators of the installation (full access to every experiment):{' '}
             <span className="font-medium text-foreground">{access.installation_admins.join(', ') || 'nobody'}</span>.
           </p>
         </CardContent>
@@ -262,7 +262,7 @@ export function AccessSettings() {
         <Card>
           <CardContent className="pt-6">
             <form onSubmit={handleAdd} className="grid gap-4 sm:grid-cols-2">
-              <h3 className="text-sm font-semibold sm:col-span-2">Add a member</h3>
+              <h3 className="text-sm font-semibold sm:col-span-2">Add a member to {experimentName}</h3>
               <div className="space-y-2">
                 <Label htmlFor="access-new-name">{choosing ? 'Account' : 'Username'}</Label>
                 {choosing && (

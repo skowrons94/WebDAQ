@@ -72,7 +72,7 @@ function NewPasswordFields({ idPrefix, password, again, onPassword, onAgain }: {
   )
 }
 
-/** Settings → My account: who is logged in, and their password. */
+/** Settings → My account: the password and API tokens of the signed-in account. */
 export function MyAccountSettings() {
   const { toast } = useToast()
   const { username, role, isInstallationAdmin } = useAccount()
@@ -113,7 +113,7 @@ export function MyAccountSettings() {
     <Card>
       <CardContent className="space-y-6 pt-6">
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span>Logged in as <span className="font-semibold">{username ?? '…'}</span></span>
+          <h3 className="font-semibold">{username ?? '…'}</h3>
           {role && <Badge variant="secondary">{ofExperiment ? 'Administrator of this experiment' : ROLE_LABEL[role]}</Badge>}
           {role && <span className="text-muted-foreground">{ofExperiment ? 'An operator who also decides who may open this experiment' : ROLE_MEANS[role]}.</span>}
         </div>
@@ -264,19 +264,33 @@ export function UsersSettings() {
                         ))}
                       </SelectContent>
                     </Select>
-                    <div className="flex gap-1">
-                      <Button variant="outline" size="sm" className="h-9" disabled={busy === account.id}
+                    {/* Set apart from the role: these end sessions or lock someone out. */}
+                    <div className="flex gap-1 sm:border-l sm:pl-3">
+                      <Button variant="ghost" size="sm" className="h-9" disabled={busy === account.id}
                         onClick={() => { setResetPassword(''); setResetAgain(''); setResetting(account) }}>
                         <KeyRound className="mr-1.5 h-4 w-4" />
                         New password
                       </Button>
-                      <Button variant="outline" size="sm" className="h-9" disabled={busy === account.id}
-                        onClick={() => change(account, account.active ? 'deactivated' : 'can log in again',
-                          () => updateAccount(account.id, { active: !account.active }))}>
-                        {account.active
-                          ? <><UserX className="mr-1.5 h-4 w-4" />Deactivate</>
-                          : <><UserCheck className="mr-1.5 h-4 w-4" />Activate</>}
-                      </Button>
+                      {account.active ? (
+                        <ConfirmAction
+                          trigger={
+                            <Button variant="ghost" size="sm" className="h-9" disabled={self || busy === account.id}>
+                              <UserX className="mr-1.5 h-4 w-4" />Deactivate
+                            </Button>
+                          }
+                          title={`Deactivate ${account.username}?`}
+                          description="It can no longer log in until it is activated again. Nothing is deleted."
+                          confirmLabel={`Deactivate ${account.username}`}
+                          onConfirm={() => change(account, 'deactivated',
+                            () => updateAccount(account.id, { active: false }))}
+                        />
+                      ) : (
+                        <Button variant="ghost" size="sm" className="h-9" disabled={busy === account.id}
+                          onClick={() => change(account, 'can log in again',
+                            () => updateAccount(account.id, { active: true }))}>
+                          <UserCheck className="mr-1.5 h-4 w-4" />Activate
+                        </Button>
+                      )}
                       <ConfirmAction
                         trigger={
                           <Button variant="ghost" size="sm" className="h-9 text-destructive" disabled={self || busy === account.id}

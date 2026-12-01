@@ -320,7 +320,7 @@ The pages alone, for a checkout without Node.js:
 ## Updating
 
 How an installation is updated depends on how it was installed. The page
-**Settings → Name, modules and template → Updates** shows the right way for
+**Settings → Installation → Updates** shows the right way for
 yours ([Updates](administration.md#updates)).
 
 | Installed with | Updated by |
@@ -583,7 +583,7 @@ credentials, enter the logbook and notification settings again under Settings.
 Nothing about one laboratory is built into the program: no instrument address,
 no server name. What a laboratory sets is in three places, all in the pages.
 
-**For the installation** — *Settings → Name, modules and template*
+**For the installation** — *Settings → Installation*
 (administrators; stored in `server/instance/site.json`):
 
 - **Name**: what the header, the browser tab and the login page call the
@@ -612,7 +612,7 @@ no server name. What a laboratory sets is in three places, all in the pages.
 - **What a new experiment starts with**: set up one experiment the way your
   set-up is (the current module and its address, the monitoring server, the
   logbook, the notification channels, the run types and parameters, the alert
-  rules), then press *Use this experiment's settings as the template*. Every
+  rules), then press *Save this experiment as the template*. Every
   experiment started in a new working directory then begins with those
   settings. The boards, the run number, the calibrations, the dashboard layout
   and the accumulated charge are never part of it, and an experiment that
@@ -627,7 +627,7 @@ no server name. What a laboratory sets is in three places, all in the pages.
   Graphite, or **None** for a set-up that measures no beam current — runs are
   then taken without a current log and the pages show no current. A new
   experiment starts with None unless the template says otherwise.
-- *Settings → Monitoring*, *Logbook (ELOG)*, *Notifications*: the servers and
+- *Settings → Monitoring*, *External logbook (ELOG)*, *Notifications*: the servers and
   channels, where those modules are in use.
 - *Stats*: the metrics to monitor, and which of them are **pinned** to the top
   of the page — no accelerator's readings are built in. They are part of the

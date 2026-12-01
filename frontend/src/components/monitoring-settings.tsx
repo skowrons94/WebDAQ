@@ -287,80 +287,14 @@ export function MonitoringSettings() {
     <div className="grid min-w-0 gap-6">
       <Card>
         <CardHeader>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 flex-1 basis-64">
-              <CardTitle>Find the servers</CardTitle>
-              <CardDescription>
-                Looks for a Graphite server and for Grafana on this PC and on the hosts already
-                named here. Takes a few seconds; nothing changes until you press Save. Neither
-                is needed: without a Graphite server WebDAQ keeps the rates and trends itself.
-              </CardDescription>
-            </div>
-            <Button variant="outline" onClick={detect} disabled={detecting} className="max-sm:w-full">
-              {detecting ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Radar className="mr-1.5 h-4 w-4" />}
-              {detecting ? 'Looking…' : 'Detect'}
-            </Button>
-          </div>
-        </CardHeader>
-        {detection && (
-          <CardContent className="space-y-2">
-            {detection.graphite.map((g) => (
-              <div key={`g-${g.host}-${g.web_port}-${g.carbon_port}`}
-                   className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
-                <p className="min-w-0 flex-1 basis-48 break-words text-sm">
-                  {g.web_port
-                    ? <>Graphite at <span className="font-mono">{g.host}:{g.web_port}</span>{' '}
-                        {g.carbon_port
-                          ? <span className="text-muted-foreground">(Carbon {g.carbon_port})</span>
-                          : <span className="text-warning">(Carbon port closed)</span>}</>
-                    : <>Carbon only at <span className="font-mono">{g.host}:{g.carbon_port}</span>{' '}
-                        <span className="text-muted-foreground">(no web API found)</span></>}
-                </p>
-                {graphiteInUse(g)
-                  ? <span className="text-xs font-medium text-muted-foreground">Already in use</span>
-                  : <Button size="sm" variant="secondary" className="min-h-9" onClick={() => pickGraphite(g)}>Use</Button>}
-              </div>
-            ))}
-            {detection.grafana.map((g) => (
-              <div key={`f-${g.url}`}
-                   className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
-                <p className="min-w-0 flex-1 basis-48 break-words text-sm">
-                  Grafana at <span className="font-mono">{g.url}</span>
-                  {g.version && <span className="text-muted-foreground"> (version {g.version})</span>}
-                </p>
-                {grafanaInUse(g)
-                  ? <span className="text-xs font-medium text-muted-foreground">Already in use</span>
-                  : <Button size="sm" variant="secondary" className="min-h-9" onClick={() => pickGrafana(g)}>Use</Button>}
-              </div>
-            ))}
-            {nothingFound && (
-              <p className="text-sm text-muted-foreground">
-                No Graphite or Grafana answered on {detection.hosts.join(', ')}. That is fine: the
-                built-in store below needs neither.
-              </p>
-            )}
-            {!nothingFound && detection.graphite.length === 0 && (
-              <p className="text-sm text-muted-foreground">No Graphite found.</p>
-            )}
-            {!nothingFound && detection.grafana.length === 0 && (
-              <p className="text-sm text-muted-foreground">No Grafana found.</p>
-            )}
-            <p className="text-xs text-muted-foreground">
-              Looked on {detection.hosts.join(', ')} in {detection.elapsed_s} s
-              {detection.unresolved.length > 0 && <> ({detection.unresolved.join(', ')}: unknown name)</>}.
-            </p>
-          </CardContent>
-        )}
-      </Card>
-
-      <Card>
-        <CardHeader>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 flex-1 basis-64">
-              <CardTitle>Rates and trends</CardTitle>
+              <CardTitle className="text-base">Rates and trends</CardTitle>
               <CardDescription>
-                Where the counting rates, the beam current and other monitored values are kept.
-                The Stats page, the alerts and each run&apos;s record of them read from there.
+                {savedBackend === null ? 'Where counting rates, beam current and monitored values are kept.'
+                  : <>In use: <span className="font-medium text-foreground">
+                      {savedBackend === 'builtin' ? 'built-in store' : `Graphite server ${savedCfg?.host ?? ''}`}</span>.
+                      {' '}Monitored trends, alerts and run records read from here.</>}
               </CardDescription>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -408,7 +342,7 @@ export function MonitoringSettings() {
               // is kept. Only what arrives through this port does not.
               <p className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="note">
                 {listener.error} Until then the counting rates of the acquisition are not kept
-                (the Data rates page still shows them live).
+                (Channel rates still shows them live).
               </p>
             )}
             {builtinSaved && listener?.enabled && !listener.listening && !listener.error && listener.running === false && (
@@ -527,11 +461,10 @@ export function MonitoringSettings() {
         <CardHeader>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 flex-1 basis-64">
-              <CardTitle>Grafana</CardTitle>
+              <CardTitle className="text-base">Grafana (optional)</CardTitle>
               <CardDescription>
-                The Grafana whose alert rules the Alerts page manages, and that run control activates
-                and silences with the run. The DAQ server makes these requests, so the address must
-                be reachable from the server machine.
+                Its alert rules are managed on the Alerts page and follow the run. It must be
+                reachable from the DAQ server.
               </CardDescription>
             </div>
             {grafanaUrl
@@ -543,7 +476,7 @@ export function MonitoringSettings() {
           <div className="space-y-2">
             <Label htmlFor="grafana-url">Grafana URL</Label>
             <Input id="grafana-url" value={grafanaUrl} onChange={(e) => setGrafanaUrl(e.target.value)} placeholder="http://grafana.example.org:3000" />
-            <p className="text-xs text-muted-foreground">Grafana itself (usually port 3000, or 3001 on this PC) — not Graphite.</p>
+            <p className="text-xs text-muted-foreground">Usually port 3000 — not Graphite.</p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="grafana-token">Service-account token</Label>
@@ -569,6 +502,72 @@ export function MonitoringSettings() {
             )}
           </div>
         </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1 basis-64">
+              <CardTitle className="text-base">Find Graphite or Grafana</CardTitle>
+              <CardDescription>
+                Looks on this PC and the hosts named here. Nothing changes until you press Save.
+              </CardDescription>
+            </div>
+            <Button variant="outline" onClick={detect} disabled={detecting} className="max-sm:w-full">
+              {detecting ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Radar className="mr-1.5 h-4 w-4" />}
+              {detecting ? 'Looking…' : 'Detect'}
+            </Button>
+          </div>
+        </CardHeader>
+        {detection && (
+          <CardContent className="space-y-2">
+            {detection.graphite.map((g) => (
+              <div key={`g-${g.host}-${g.web_port}-${g.carbon_port}`}
+                   className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
+                <p className="min-w-0 flex-1 basis-48 break-words text-sm">
+                  {g.web_port
+                    ? <>Graphite at <span className="font-mono">{g.host}:{g.web_port}</span>{' '}
+                        {g.carbon_port
+                          ? <span className="text-muted-foreground">(Carbon {g.carbon_port})</span>
+                          : <span className="text-warning">(Carbon port closed)</span>}</>
+                    : <>Carbon only at <span className="font-mono">{g.host}:{g.carbon_port}</span>{' '}
+                        <span className="text-muted-foreground">(no web API found)</span></>}
+                </p>
+                {graphiteInUse(g)
+                  ? <span className="text-xs font-medium text-muted-foreground">Already in use</span>
+                  : <Button size="sm" variant="secondary" className="min-h-9" onClick={() => pickGraphite(g)}>Use</Button>}
+              </div>
+            ))}
+            {detection.grafana.map((g) => (
+              <div key={`f-${g.url}`}
+                   className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
+                <p className="min-w-0 flex-1 basis-48 break-words text-sm">
+                  Grafana at <span className="font-mono">{g.url}</span>
+                  {g.version && <span className="text-muted-foreground"> (version {g.version})</span>}
+                </p>
+                {grafanaInUse(g)
+                  ? <span className="text-xs font-medium text-muted-foreground">Already in use</span>
+                  : <Button size="sm" variant="secondary" className="min-h-9" onClick={() => pickGrafana(g)}>Use</Button>}
+              </div>
+            ))}
+            {nothingFound && (
+              <p className="text-sm text-muted-foreground">
+                No Graphite or Grafana answered on {detection.hosts.join(', ')}. That is fine: the
+                built-in store below needs neither.
+              </p>
+            )}
+            {!nothingFound && detection.graphite.length === 0 && (
+              <p className="text-sm text-muted-foreground">No Graphite found.</p>
+            )}
+            {!nothingFound && detection.grafana.length === 0 && (
+              <p className="text-sm text-muted-foreground">No Grafana found.</p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Looked on {detection.hosts.join(', ')} in {detection.elapsed_s} s
+              {detection.unresolved.length > 0 && <> ({detection.unresolved.join(', ')}: unknown name)</>}.
+            </p>
+          </CardContent>
+        )}
       </Card>
 
       {/* The running acquisition and the picoammeter take the new address up

@@ -10,8 +10,8 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useToast } from '@/components/ui/use-toast'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Badge } from '@/components/ui/badge'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { StatusBadge } from '@/components/ui/status-badge'
 import {
   getCurrentModuleType,
   setCurrentModuleType,
@@ -218,8 +218,8 @@ export function CurrentModuleSettings() {
     } catch (error: any) {
       console.error('Error loading settings:', error)
       toast({
-        title: 'Error',
-        description: `Failed to load module settings: ${error.response?.data?.error || error.message || 'Unknown error'}`,
+        title: 'Current module settings not loaded',
+        description: error.response?.data?.error || error.message || 'The server did not answer.',
         variant: 'destructive'
       })
     } finally {
@@ -254,8 +254,7 @@ export function CurrentModuleSettings() {
       await setCurrentModuleType(newModuleType)
 
       toast({
-        title: 'Success',
-        description: `Switched to ${moduleLabel(modules, newModuleType)}`
+        title: `Beam current now from ${moduleLabel(modules, newModuleType)}`
       })
 
       // Reload settings
@@ -267,8 +266,8 @@ export function CurrentModuleSettings() {
     } catch (error: any) {
       console.error('Error switching module:', error)
       toast({
-        title: 'Error',
-        description: error.response?.data?.error || 'Failed to switch module',
+        title: 'Source not changed',
+        description: error.response?.data?.error || 'The server did not accept it.',
         variant: 'destructive'
       })
     } finally {
@@ -292,8 +291,7 @@ export function CurrentModuleSettings() {
       await updateCurrentModuleSettings(settingsData)
 
       toast({
-        title: 'Success',
-        description: 'TetrAMM settings updated'
+        title: 'TetrAMM settings saved'
       })
 
       await loadSettings()
@@ -301,8 +299,8 @@ export function CurrentModuleSettings() {
     } catch (error: any) {
       console.error('Error saving TetrAMM settings:', error)
       toast({
-        title: 'Error',
-        description: error.response?.data?.error || 'Failed to save TetrAMM settings',
+        title: 'TetrAMM settings not saved',
+        description: error.response?.data?.error || 'The server did not accept them.',
         variant: 'destructive'
       })
     }
@@ -333,8 +331,7 @@ export function CurrentModuleSettings() {
         })
       } else {
         toast({
-          title: 'Success',
-          description: 'RBD 9103 settings updated'
+          title: 'RBD 9103 settings saved'
         })
       }
 
@@ -343,8 +340,8 @@ export function CurrentModuleSettings() {
     } catch (error: any) {
       console.error('Error saving RBD 9103 settings:', error)
       toast({
-        title: 'Error',
-        description: error.response?.data?.error || 'Failed to save RBD 9103 settings',
+        title: 'RBD 9103 settings not saved',
+        description: error.response?.data?.error || 'The server did not accept them.',
         variant: 'destructive'
       })
     }
@@ -358,7 +355,7 @@ export function CurrentModuleSettings() {
     } catch (error: any) {
       console.error('Error searching metrics:', error)
       toast({
-        title: 'Error',
+        title: 'Metrics not listed',
         description: 'The metrics could not be listed. Check Settings → Monitoring.',
         variant: 'destructive'
       })
@@ -376,8 +373,7 @@ export function CurrentModuleSettings() {
       })
 
       toast({
-        title: 'Success',
-        description: 'Monitored value settings updated'
+        title: 'Monitored value settings saved'
       })
 
       await loadSettings()
@@ -385,15 +381,15 @@ export function CurrentModuleSettings() {
     } catch (error: any) {
       console.error('Error saving monitored value settings:', error)
       toast({
-        title: 'Error',
-        description: error.response?.data?.error || 'Failed to save monitored value settings',
+        title: 'Monitored value settings not saved',
+        description: error.response?.data?.error || 'The server did not accept them.',
         variant: 'destructive'
       })
     }
   }
 
   if (loading) {
-    return <div>Loading...</div>
+    return <p className="text-sm text-muted-foreground">Loading…</p>
   }
 
   return (
@@ -404,10 +400,7 @@ export function CurrentModuleSettings() {
         <CardContent className="space-y-4 pt-6">
           <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
             <div className="min-w-0 flex-1 basis-64 space-y-1.5">
-              <Label htmlFor="module-select">Active module</Label>
-              <p className="text-xs text-muted-foreground">
-                Where the beam current is read from: a picoammeter, or a value that is already monitored.
-              </p>
+              <Label htmlFor="module-select">Source of the beam current</Label>
               <Select
                 value={moduleType}
                 onValueChange={handleSwitchModule}
@@ -430,20 +423,50 @@ export function CurrentModuleSettings() {
             </div>
             <div className="flex min-h-10 items-center gap-2">
               {moduleType === 'none' ? (
-                <Badge variant="outline">Not used</Badge>
+                <StatusBadge state="off" label="Not used" />
               ) : status?.connected ? (
-                <Badge variant="default" className="bg-success text-success-foreground hover:bg-success/90">Connected</Badge>
+                <StatusBadge state="ready" label="Connected" />
               ) : (
-                <Badge variant="secondary">Disconnected</Badge>
+                <StatusBadge state="error" label="Disconnected" />
               )}
-              {status?.running && (
-                <Badge variant="default" className="bg-info text-info-foreground hover:bg-info/90">Acquiring</Badge>
-              )}
+              {status?.running && <StatusBadge state="running" label="Acquiring" />}
             </div>
           </div>
+          {/* Connection, reading state and the channel used for the charge,
+              together under the choice of source. */}
+          {status && moduleType !== 'none' && (
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+              <dt className="text-muted-foreground">Reading</dt>
+              <dd>
+                {status.acquiring ? 'Yes' : 'No'}
+                {status.acquiring && !status.thread_alive && <span className="text-muted-foreground"> (on demand)</span>}
+              </dd>
+              <dt className="text-muted-foreground">Latest</dt>
+              <dd className="tabular-nums">
+                {status.latest_measurements
+                  ? Object.entries(status.latest_measurements).map(([ch, val]: [string, any]) => `Ch${ch} ${Number(val).toFixed(3)}`).join(' · ') + ' µA'
+                  : status.latest_measurement !== undefined && status.latest_measurement !== null
+                    ? `${Number(status.latest_measurement).toFixed(3)} µA`
+                    : 'No reading yet'}
+              </dd>
+              <dt className="text-muted-foreground">Charge from</dt>
+              <dd>
+                {moduleType === 'tetramm' ? `Channel ${tetramChargeChannel}`
+                  : moduleType === 'graphite' ? <span className="break-all font-mono text-xs">{status.metric || metricPath || 'no metric set'}</span>
+                  : moduleType === 'rbd9103' ? 'Its only input'
+                  : 'The module’s reading'}
+              </dd>
+              {status.last_error && (
+                <>
+                  <dt className="text-destructive">Last error</dt>
+                  <dd className="break-words text-destructive">{status.last_error}</dd>
+                </>
+              )}
+            </dl>
+          )}
           {status?.running && (
-            <p className="text-sm text-warning">
-              Stop current acquisition before switching modules
+            <p className="text-sm text-muted-foreground">
+              Stop the acquisition to switch the source.
             </p>
           )}
           {status?.module_error && (
@@ -482,21 +505,14 @@ export function CurrentModuleSettings() {
         <CurrentPluginSettings module={activeModule} onSaved={loadStatus} />
       )}
 
+      {/* Only the chosen device's settings, beneath the choice: the other
+          devices' fields are not something to switch between here. */}
       <Tabs value={moduleType} className={moduleType === 'none' || !activeModule?.builtin ? 'hidden' : 'w-full'}>
-        {/* Wraps on a phone rather than squeezing three labels into each other. */}
-        <TabsList className="flex h-auto w-full flex-wrap">
-          <TabsTrigger value="tetramm" className="flex-1">TetrAMM</TabsTrigger>
-          <TabsTrigger value="rbd9103" className="flex-1">RBD 9103</TabsTrigger>
-          <TabsTrigger value="graphite" className="flex-1 whitespace-nowrap">Monitored value</TabsTrigger>
-        </TabsList>
 
         <TabsContent value="tetramm">
           <Card>
             <CardHeader>
-              <CardTitle>TetrAMM configuration</CardTitle>
-              <CardDescription>
-                Configure TCP/IP connection and device parameters for TetrAMM 4-channel picoammeter
-              </CardDescription>
+              <CardTitle className="text-base">TetrAMM connection and readout</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               {/* Connection Settings */}
@@ -591,10 +607,7 @@ export function CurrentModuleSettings() {
         <TabsContent value="rbd9103">
           <Card>
             <CardHeader>
-              <CardTitle>RBD 9103 configuration</CardTitle>
-              <CardDescription>
-                Configure serial connection and device parameters for RBD 9103 picoammeter
-              </CardDescription>
+              <CardTitle className="text-base">RBD 9103 connection and readout</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               {/* Connection Settings */}
@@ -766,14 +779,6 @@ export function CurrentModuleSettings() {
                 </Select>
               </div>
 
-              <div className="space-y-2">
-                <Label>Charge channel</Label>
-                <p className="text-xs text-muted-foreground">
-                  The RBD 9103 is a single-channel picoammeter, so the beam current and accumulated
-                  charge are always taken from its only input.
-                </p>
-              </div>
-
               <RunGoingNote />
               <Button onClick={handleSaveRbdSettings} className="w-full">
                 Save RBD 9103 settings
@@ -785,12 +790,10 @@ export function CurrentModuleSettings() {
         <TabsContent value="graphite">
           <Card>
             <CardHeader>
-              <CardTitle>Monitored value configuration</CardTitle>
+              <CardTitle className="text-base">Monitored value</CardTitle>
               <CardDescription>
-                Read the beam current from a value that is already monitored — the
-                accelerator&apos;s own current readout, for instance — instead of from a
-                picoammeter. The value is plotted, logged to the run&apos;s current.txt and
-                integrated into the accumulated charge exactly as a picoammeter&apos;s would be.
+                A value already monitored (the accelerator&apos;s own readout, for instance), used
+                exactly as a picoammeter&apos;s reading.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -891,73 +894,6 @@ export function CurrentModuleSettings() {
           </Card>
         </TabsContent>
       </Tabs>
-
-      {/* Status Information */}
-      {status && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Module status</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-2 gap-4 text-sm">
-              <div>
-                <span className="font-medium">Module:</span>{' '}
-                {moduleLabel(modules, status.module_type)}
-              </div>
-              {status.last_error && (
-                <div className="col-span-2 text-destructive">
-                  <span className="font-medium">Last error:</span> {status.last_error}
-                </div>
-              )}
-              {status.metric && (
-                <div className="col-span-2">
-                  <span className="font-medium">Metric:</span>{' '}
-                  <span className="font-mono text-xs">{status.metric}</span>
-                </div>
-              )}
-              <div>
-                <span className="font-medium">Connected:</span>{' '}
-                {status.connected ? 'Yes' : 'No'}
-              </div>
-              {/* "Acquiring" is the driver's own flag: it is reading values.
-                  The reader thread is the background loop that takes them
-                  from the device; a module that reads on demand (a Graphite
-                  metric) has none, so its absence is said plainly rather than
-                  as "Thread alive: No", which read like a fault. */}
-              <div>
-                <span className="font-medium">Reading values:</span>{' '}
-                {status.acquiring ? 'Yes' : 'No'}
-              </div>
-              <div>
-                <span className="font-medium">Background reader:</span>{' '}
-                {status.thread_alive
-                  ? 'Running'
-                  : status.acquiring
-                    ? <span className="text-muted-foreground">not reported</span>
-                    : 'Stopped'}
-              </div>
-              {status.latest_measurement !== undefined && (
-                <div className="col-span-2">
-                  <span className="font-medium">Latest reading:</span>{' '}
-                  {status.latest_measurement.toFixed(3)} µA
-                </div>
-              )}
-              {status.latest_measurements && (
-                <div className="col-span-2">
-                  <span className="font-medium">Latest readings (µA):</span>
-                  <div className="grid grid-cols-4 gap-2 mt-2">
-                    {Object.entries(status.latest_measurements).map(([ch, val]: [string, any]) => (
-                      <div key={ch}>
-                        Ch{ch}: {val.toFixed(3)}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
       {/* The destination is where the rates go; saying where that is here
           saves a trip to find out why the current is not on the Stats page. */}

@@ -100,10 +100,9 @@ export function DriverSettings() {
     <>
       <Card>
         <CardHeader>
-          <CardTitle>Drivers</CardTitle>
+          <CardTitle className="text-base">Installed drivers</CardTitle>
           <CardDescription>
-            A driver reads one kind of digitizer. Some are built in; a laboratory adds its own as a plug-in
-            file.{' '}
+            Built in, or added as a plug-in file.{' '}
             <Link href={helpHref(GUIDE.doc, GUIDE.anchor)} className="underline underline-offset-2">
               How to write one
             </Link>
@@ -141,6 +140,12 @@ export function DriverSettings() {
                   ) : (
                     <p className="mt-1 break-words text-sm text-destructive" role="alert">
                       {driver.error ?? 'It could not be loaded.'}
+                      {' '}
+                      <span className="text-muted-foreground">
+                        {driver.builtin
+                          ? 'Boards of this kind cannot be used until the server can load it; the server log says why.'
+                          : 'Install a corrected file below, then restart the DAQ server.'}
+                      </span>
                     </p>
                   )}
                 </li>
@@ -152,10 +157,8 @@ export function DriverSettings() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Plug-in files</CardTitle>
-          <CardDescription>
-            The files added to this installation, for digitizers and for beam-current instruments.
-          </CardDescription>
+          <CardTitle className="text-base">Plug-in files</CardTitle>
+          <CardDescription>For digitizers and beam-current instruments.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-6">
           {refused && <p className="text-sm text-destructive" role="alert">{refused}</p>}
@@ -220,15 +223,8 @@ export function DriverSettings() {
               </div>
             )
           })}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Install a plug-in</CardTitle>
-          <CardDescription>One Python file that adds a digitizer driver or a current module.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4">
+          <div className="grid gap-4 border-t pt-4">
+          <h3 className="text-sm font-semibold">Install a plug-in</h3>
           <div className="flex gap-2 rounded-md border border-warning/60 bg-warning/10 px-3 py-2 text-sm" role="note">
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
             <p className="min-w-0 break-words">
@@ -296,6 +292,7 @@ export function DriverSettings() {
               )}
             </div>
           )}
+          </div>
         </CardContent>
       </Card>
     </>

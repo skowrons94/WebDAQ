@@ -165,47 +165,37 @@ export function InstallationSettings() {
 
   return (
     <>
+      {/* Identity: what the pages, the login page and a deposit call this laboratory. */}
       <Card>
-        <CardContent className="space-y-3 pt-6">
-          <h3 className="text-sm font-semibold">Name</h3>
+        <CardContent className="space-y-4 pt-6">
+          <h3 className="text-sm font-semibold">Identity</h3>
           <form className="flex flex-wrap items-end gap-3"
             onSubmit={(e) => { e.preventDefault(); change({ name }, 'Name changed') }}>
             <div className="min-w-0 flex-1 basis-60 space-y-1.5">
-              <Label htmlFor="site-name">What the pages call this program</Label>
-              <Input id="site-name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
+              <Label htmlFor="site-name">Name of this program</Label>
+              <Input id="site-name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)}
+                aria-describedby="site-name-hint" />
+              <p id="site-name-hint" className="text-xs text-muted-foreground">
+                In the header, the browser tab, the login page and notifications.
+              </p>
             </div>
             <Button type="submit" disabled={busy || !name.trim() || name.trim() === settings.name}>Save</Button>
           </form>
-          <p className="text-xs text-muted-foreground">
-            Shown in the header, the browser tab and on the login page, and used to sign a drafted
-            logbook entry and a test notification.
-          </p>
           <form className="flex flex-wrap items-end gap-3"
             onSubmit={(e) => { e.preventDefault(); change({ organisation }, organisation.trim() ? 'Organisation saved' : 'Organisation removed') }}>
             <div className="min-w-0 flex-1 basis-60 space-y-1.5">
               <Label htmlFor="site-organisation">Laboratory or institute (optional)</Label>
               <Input id="site-organisation" value={organisation} maxLength={100}
                 placeholder="For example: Institute of Nuclear Physics, Accelerator Laboratory"
+                aria-describedby="site-organisation-hint"
                 onChange={(e) => setOrganisation(e.target.value)} />
+              <p id="site-organisation-hint" className="text-xs text-muted-foreground">
+                On the login page, and the publisher of a deposited run.
+              </p>
             </div>
             <Button type="submit" disabled={busy || organisation.trim() === (settings.organisation ?? '')}>Save</Button>
           </form>
-          <p className="text-xs text-muted-foreground">
-            Shown under the name on the login page, and named as the publisher of a run that is
-            packaged for a data repository.
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent className="space-y-4 pt-6">
-          <div>
-            <h3 className="text-sm font-semibold">Logo and colour</h3>
-            <p className="text-sm text-muted-foreground">
-              The laboratory&apos;s own mark next to the name, and the colour of links and buttons.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4 border-t pt-4">
             <div className="flex h-16 w-28 items-center justify-center rounded-md border bg-muted/30 p-2">
               <SiteLogo className="h-12 w-auto max-w-full" />
             </div>
@@ -228,9 +218,8 @@ export function InstallationSettings() {
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            A PNG, JPEG, GIF, WebP or SVG image of at most {Math.round(settings.logo_max_bytes / 1024)} kB.
-            It is shown on the login page, so anybody who can reach this server can see it. An SVG must
-            be a plain drawing: one with scripts, styles, links or embedded images is refused.
+            PNG, JPEG, GIF, WebP or plain SVG, at most {Math.round(settings.logo_max_bytes / 1024)} kB.
+            Shown on the login page, so visible to anyone who can reach this server.
           </p>
           <form className="flex flex-wrap items-end gap-3"
             onSubmit={(e) => { e.preventDefault(); change({ accent }, accent ? 'Colour changed' : 'Built-in colour restored') }}>
@@ -260,12 +249,37 @@ export function InstallationSettings() {
       </Card>
 
       <Card>
+        <CardContent className="space-y-3 pt-6">
+          <div>
+            <h3 className="text-sm font-semibold">Modules</h3>
+            <p className="text-sm text-muted-foreground">
+              A module switched off is hidden everywhere; nothing it stored is removed.
+            </p>
+          </div>
+          <ul className="space-y-3">
+            {settings.available_modules.map((module) => (
+              <li key={module.key} className="flex items-start gap-3">
+                <Checkbox id={`module-${module.key}`} className="mt-0.5" disabled={busy}
+                  checked={settings.modules[module.key] !== false}
+                  onCheckedChange={(checked) => change({ modules: { [module.key]: checked === true } },
+                    `${module.label} ${checked === true ? 'switched on' : 'switched off'}`)} />
+                <Label htmlFor={`module-${module.key}`} className="grid gap-0.5 font-normal">
+                  <span className="font-medium">{module.label}</span>
+                  <span className="text-xs text-muted-foreground">{module.description}</span>
+                </Label>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+
+      {/* Defaults: how every page shows time, and what a new experiment starts with. */}
+      <Card>
         <CardContent className="space-y-4 pt-6">
           <div>
-            <h3 className="text-sm font-semibold">Dates and times</h3>
+            <h3 className="text-sm font-semibold">Defaults</h3>
             <p className="text-sm text-muted-foreground">
-              How the pages show them. What is stored and what is exported does not change with
-              this: exported times always carry their offset from UTC.
+              Dates and times as the pages show them; stored and exported times keep their UTC offset.
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -300,10 +314,6 @@ export function InstallationSettings() {
                   Not a time zone this browser knows. Write it as Region/City, for example Europe/Rome.
                 </p>
               )}
-              <p className="text-xs text-muted-foreground">
-                With one time zone, a collaborator elsewhere reads the same clock as the people at
-                the experiment.
-              </p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="site-date-format">Date format</Label>
@@ -325,102 +335,70 @@ export function InstallationSettings() {
               </p>
             </div>
           </div>
-        </CardContent>
-      </Card>
 
-      <Card>
-        <CardContent className="space-y-3 pt-6">
-          <div>
-            <h3 className="text-sm font-semibold">Modules</h3>
-            <p className="text-sm text-muted-foreground">
-              What this laboratory uses. A module that is switched off is not offered anywhere in the
-              pages; nothing it had stored is removed, and switching it on again brings it back.
-            </p>
-          </div>
-          <ul className="space-y-3">
-            {settings.available_modules.map((module) => (
-              <li key={module.key} className="flex items-start gap-3">
-                <Checkbox id={`module-${module.key}`} className="mt-0.5" disabled={busy}
-                  checked={settings.modules[module.key] !== false}
-                  onCheckedChange={(checked) => change({ modules: { [module.key]: checked === true } },
-                    `${module.label} ${checked === true ? 'switched on' : 'switched off'}`)} />
-                <Label htmlFor={`module-${module.key}`} className="grid gap-0.5 font-normal">
-                  <span className="font-medium">{module.label}</span>
-                  <span className="text-xs text-muted-foreground">{module.description}</span>
-                </Label>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent className="space-y-3 pt-6">
-          <div>
-            <h3 className="text-sm font-semibold">What a new experiment starts with</h3>
-            <p className="text-sm text-muted-foreground">
-              No instrument address or server name is built into the program. Set up one experiment
-              the way this laboratory&apos;s set-up is — the current module, the monitoring server, the
-              logbook, the notifications, the run types and parameters — and save it here. Every
-              experiment started in a new working directory then begins with those settings.
-              Experiments that already exist are not changed.
-            </p>
-          </div>
-          {settings.template.length === 0 ? (
-            <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-              No template saved: a new experiment starts unconfigured.
-            </p>
-          ) : (
-            <p className="rounded-md border bg-muted/30 p-3 text-sm">
-              A new experiment starts with this laboratory&apos;s{' '}
-              {settings.template.map((file) => TEMPLATE_FILE_MEANS[file] ?? file).join(', ')}.
-            </p>
-          )}
-          <div className="flex flex-wrap gap-3">
-            <ConfirmAction
-              trigger={
-                <Button disabled={busy}>
-                  <Save className="mr-1.5 h-4 w-4" />
-                  Use this experiment&apos;s settings as the template
-                </Button>
-              }
-              variant="default"
-              title="Make this experiment the template?"
-              description="The settings of the experiment the DAQ server is running now replace the saved template. The boards, the run number, the calibrations, the dashboard layout and the accumulated charge are not part of it."
-              confirmLabel="Save as the template"
-              onConfirm={() => template(saveExperimentTemplate, 'Template saved')}
-            />
-            {settings.template.length > 0 && (
+          <div className="space-y-3 border-t pt-4">
+            <div>
+              <h4 className="text-sm font-medium">Template for new experiments</h4>
+              <p className="text-sm text-muted-foreground">
+                The settings of this experiment, saved for every experiment made later. Existing
+                experiments are not changed.
+              </p>
+            </div>
+            {settings.template.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No template saved: a new experiment starts unconfigured.
+              </p>
+            ) : (
+              <p className="text-sm">
+                A new experiment starts with this laboratory&apos;s{' '}
+                {settings.template.map((file) => TEMPLATE_FILE_MEANS[file] ?? file).join(', ')}.
+              </p>
+            )}
+            <div className="flex flex-wrap gap-3">
               <ConfirmAction
                 trigger={
                   <Button variant="outline" disabled={busy}>
-                    <Trash2 className="mr-1.5 h-4 w-4" />
-                    Remove the template
+                    <Save className="mr-1.5 h-4 w-4" />
+                    Save this experiment as the template
                   </Button>
                 }
-                title="Remove the template?"
-                description="New experiments will start unconfigured again. Experiments that already exist keep their settings."
-                confirmLabel="Remove the template"
-                onConfirm={() => template(clearExperimentTemplate, 'Template removed')}
+                variant="default"
+                title="Make this experiment the template?"
+                description="The settings of the experiment the DAQ server is running now replace the saved template, for every experiment made from now on. The boards, the run number, the calibrations, the dashboard layout and the accumulated charge are not part of it."
+                confirmLabel="Save as the template"
+                onConfirm={() => template(saveExperimentTemplate, 'Template saved')}
               />
-            )}
+              {settings.template.length > 0 && (
+                <ConfirmAction
+                  trigger={
+                    <Button variant="ghost" disabled={busy}>
+                      <Trash2 className="mr-1.5 h-4 w-4" />
+                      Remove the template
+                    </Button>
+                  }
+                  title="Remove the template?"
+                  description="New experiments will start unconfigured again. Experiments that already exist keep their settings."
+                  confirmLabel="Remove the template"
+                  onConfirm={() => template(clearExperimentTemplate, 'Template removed')}
+                />
+              )}
+            </div>
           </div>
         </CardContent>
       </Card>
 
+      {/* Maintenance: the setup guide, and updates below. */}
       <Card>
-        <CardContent className="space-y-3 pt-6">
-          <div>
-            <h3 className="text-sm font-semibold">Setup guide</h3>
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 pt-6">
+          <div className="min-w-0 flex-1 basis-64">
+            <h3 className="text-sm font-semibold">Maintenance</h3>
             <p className="text-sm text-muted-foreground">
-              The steps a new installation is walked through: names, modules, hardware, what is
-              recorded with a run, where the data goes, accounts and a test run. Going through it
-              again changes nothing by itself; each step shows what is set now.
+              The setup guide shows what is set now; going through it changes nothing by itself.
             </p>
           </div>
           <Button variant="outline" disabled={busy} onClick={runGuideAgain}>
             <ListChecks className="mr-1.5 h-4 w-4" />
-            Run the setup guide again
+            Review setup guide
           </Button>
         </CardContent>
       </Card>

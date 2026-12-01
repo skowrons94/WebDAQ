@@ -367,7 +367,7 @@ def set_resolved(identifier: str, resolved, username: str) -> LogEntry:
         kind = logbook_types.find(entry.entry_type)
         if kind is None or not kind['trackable']:
             raise LogbookError(f'Entries of type {entry.type_label or entry.entry_type} are not '
-                               f'marked done. (Which types are is chosen under Settings → Logbook entries.)')
+                               f'marked done. (Which types are is chosen under Settings → Entry types.)')
         if resolved and entry.resolved_at is None:
             entry.resolved_at, entry.resolved_by = utcnow(), username or None
         elif not resolved:
@@ -527,7 +527,7 @@ def add_attachment(identifier: str, stream, filename, username: str,
                     if size > limit:
                         raise LogbookError(
                             f'{name} is larger than the {limit // (1024 * 1024)} MB an attachment may '
-                            f'be here. (The limit is set under Settings → Logbook entries.)', 413)
+                            f'be here. (The limit is set under Settings → Entry types.)', 413)
                     out.write(block)
             if size == 0:
                 raise LogbookError(f'{name} is empty.')

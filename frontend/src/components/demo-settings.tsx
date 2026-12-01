@@ -49,22 +49,19 @@ export function DemoSettings() {
     <Card>
       <CardContent className="space-y-4 pt-6">
         <div className="flex items-start gap-3">
-          <FlaskConical className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <FlaskConical className={`mt-0.5 h-5 w-5 shrink-0 ${demo.enabled ? 'text-warning' : 'text-muted-foreground'}`} aria-hidden="true" />
           <div className="min-w-0 flex-1 space-y-1">
-            <Label htmlFor="demo-mode" className="text-sm font-semibold">Demo mode for this experiment</Label>
+            <Label htmlFor="demo-mode" className="text-sm font-semibold">
+              {demo.enabled ? 'On: this experiment takes simulated data' : 'Off: real hardware only'}
+            </Label>
             <p className="text-sm text-muted-foreground">
-              Try the whole program without hardware. A simulated board can be added like a real one:
-              runs start and stop, spectra fill with peaks on a background, and a simulated beam
-              current is measured. Every page says so while it is on, and every run taken this way
-              is marked as simulated for good.
+              A simulated board and beam current, without hardware. Every page says so while it is
+              on, and runs taken are marked as simulated for good. Switching it off deletes nothing.
             </p>
           </div>
-          <Switch id="demo-mode" checked={demo.enabled} disabled={busy || !demo.known || !isExperimentAdmin || running}
-            onCheckedChange={change} />
+          <Switch id="demo-mode" aria-label="Demo mode" checked={demo.enabled}
+            disabled={busy || !demo.known || !isExperimentAdmin || running} onCheckedChange={change} />
         </div>
-        {!isExperimentAdmin && (
-          <p className="text-xs text-muted-foreground">Only an administrator of this experiment can switch it.</p>
-        )}
         {running && <p className="text-xs text-muted-foreground">Stop the run to switch it.</p>}
         {state?.test_mode && (
           <p className="rounded-md border bg-muted/30 p-3 text-sm">
@@ -77,12 +74,9 @@ export function DemoSettings() {
             <Link href="/board" className="font-medium underline underline-offset-2">Open the Boards page</Link>
           </p>
         )}
-        <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
-          <li>Real and simulated boards never take data together: demo mode is for an experiment directory of its own.</li>
-          <li>Switching it off deletes nothing. The simulated board stays in the list until you remove it, and no run starts with it.</li>
-          <li>Simulated values are not sent to the monitoring server.</li>
-          <li>From a terminal: <code>standalone.py serve &lt;directory&gt; --demo</code> starts a directory in demo mode.</li>
-        </ul>
+        <p className="text-xs text-muted-foreground">
+          Real and simulated boards never take data together. Simulated values are not sent to the monitoring server.
+        </p>
       </CardContent>
     </Card>
   )
