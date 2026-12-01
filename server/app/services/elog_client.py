@@ -80,7 +80,7 @@ def to_latin1(value: str) -> str:
     Rewrite a string so ELOG's latin-1 encoding cannot reject it.
 
     Characters already representable are left exactly as they are, so ordinary
-    accented text (Gesuè) is untouched.
+    accented text (Niccolò) is untouched.
     """
     if not isinstance(value, str):
         return value

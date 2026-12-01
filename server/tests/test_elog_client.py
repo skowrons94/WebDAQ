@@ -109,7 +109,7 @@ class Latin1Tests(unittest.TestCase):
         return cleaned
 
     def test_text_ELOG_can_already_carry_is_untouched(self):
-        for text in ('plain ascii', 'Riccardo Gesuè', '25 °C at 5 µA', ''):
+        for text in ('plain ascii', 'Niccolò Ferrè', '25 °C at 5 µA', ''):
             self.assertEqual(to_latin1(text), text)
 
     def test_the_greek_mu_typed_for_microamps_becomes_u(self):

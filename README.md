@@ -195,4 +195,3 @@ request.
 
 * jakub.skowronski@pd.infn.it
 * alessandro.compagnucci@gssi.it
-* gesue.riccardo@gssi.it
