@@ -435,10 +435,14 @@ def supervise(python: str, arguments: list, first_wait: float = 5.0, longest_wai
     """
     wait = first_wait
     environment = dict(os.environ, **{SUPERVISED_ENV: '1'})
+    # Updates and going back, in an installation made by an installer (see
+    # "Versions" below); None everywhere else, and nothing changes.
+    versions = versions_step(arguments)
     while True:
         started = time.monotonic()
         try:
-            code = subprocess.call([python] + list(arguments), env=environment)
+            code = (versions.run([python] + list(arguments), environment) if versions
+                    else subprocess.call([python] + list(arguments), env=environment))
         except KeyboardInterrupt:
             return 0
         if code == 0:
@@ -669,6 +673,7 @@ def _linux_install(python, directory, test, port, user, name, print_only=False, 
         say('x', f'scripts/webdaq.service could not be read: {e}')
         return 1
     arguments = server_arguments(directory, test, port, 'pin' if pin else 'default')
+    arguments = managed_arguments(arguments)     # an installed package runs the supervisor: "Versions" below
     text = unit_text(template, python, arguments, user if system else None, _kept_environment())
     path = unit_path(system, name)
     commands = systemctl('install', system, name)
@@ -809,6 +814,66 @@ def service(action: str, python: str, directory=None, test=False, port=None, use
             return _windows_status(name)
         return _windows_remove(name, timeout)
     return _linux_do(action, name, timeout)
+
+
+# ── Versions: updates and going back (server/update_engine.py) ───────────────
+#
+# Everything about versions that touches this file is in this section, and
+# two places call into it: `supervise` (versions_step) and `_linux_install`
+# (managed_arguments). Outside an installation made by the Windows installer
+# or the Linux package both do nothing.
+
+def update_engine():
+    """server/update_engine.py: standard library only, like this file."""
+    if SERVER not in sys.path:
+        sys.path.insert(0, SERVER)
+    import update_engine as engine
+    return engine
+
+
+def server_version(port: int, timeout: float = 3.0):
+    """The version the server on this port says it is; None when none answers."""
+    try:
+        with _open(urllib.request.Request(_url(port, '/api/server-control')), timeout) as r:
+            body = json.loads(r.read(65536).decode('utf-8', 'replace'))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(body, dict) or body.get('running') is not True:
+        return None
+    return body.get('version') if isinstance(body.get('version'), str) else ''
+
+
+def versions_step(arguments, root=None, **options):
+    """
+    What `supervise` runs the server through where versions are installed
+    next to each other: it switches to a version that was asked for, watches
+    whether it comes up, and goes back to the one before when it does not.
+    None outside such an installation.
+    """
+    try:
+        engine = update_engine()
+        root = root or engine.managed_root(REPO)
+        if not root:
+            return None
+        port = installed_port(subprocess.list2cmdline([str(a) for a in arguments]))
+        return engine.Supervision(root, health=lambda expected: server_version(port) == expected, **options)
+    except Exception as e:
+        print(f'versions: not available ({type(e).__name__}: {e})', flush=True)
+        return None
+
+
+def managed_arguments(arguments: list) -> list:
+    """
+    What a systemd unit runs in an installed package: the supervisor in front
+    of the server, as the Windows task always has, because it is the
+    supervisor that switches versions and goes back. Unchanged elsewhere.
+    """
+    try:
+        if not update_engine().managed_root(REPO):
+            return arguments
+    except Exception:
+        return arguments
+    return [os.path.abspath(__file__), 'supervise'] + list(arguments)
 
 
 # ── pages: the pages of a release, checked before they are unpacked ──────────
@@ -952,5 +1017,11 @@ def unpack_pages(archive: str, destination: str, sha256=None, sums_file=None) ->
 if __name__ == '__main__':
     # What the Windows task runs:  python webdaq_deploy.py supervise <the server's arguments>
     if sys.argv[1:2] == ['supervise']:
+        try:
+            # An installed package: where its data is (WEBDAQ_HOME), which
+            # address it listens on — what the installer was told.
+            update_engine().apply_environment()
+        except Exception as e:
+            print(f'versions: {type(e).__name__}: {e}', flush=True)
         sys.exit(supervise(sys.executable, sys.argv[2:]))
     sys.exit('This file is used through scripts/standalone.py (stop, service, pages).')

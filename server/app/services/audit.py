@@ -740,6 +740,14 @@ SENTENCES: Dict[str, Any] = {
     'site.set_logo': "Changed the installation's logo",
     'site.delete_logo': "Removed the installation's logo",
     'updates.check_updates': 'Asked whether a newer version of WebDAQ exists',
+    'updates.set_update_settings': 'Changed how this installation is updated (channel, pinned version)',
+    'updates.install_update': lambda a: (f"Installed version {a.get('version', '?')} of WebDAQ: the DAQ server restarts"
+                                         if a.ok else f"Asked to install version {a.get('version', '?')} of WebDAQ"),
+    'updates.upload_update': 'Brought a release of WebDAQ as a file, to be installed',
+    'updates.go_back': lambda a: ('Went back to the version of WebDAQ before the last update: the DAQ server restarts'
+                                  if a.ok else 'Asked to go back to the version of WebDAQ before the last update'),
+    'updates.set_schedule': 'Planned the installation of version {version} of WebDAQ for {at}',
+    'updates.delete_schedule': 'Cancelled the planned installation of an update',
     'access.set_access': 'Changed who may open this experiment',
     'experiments.create_experiment': 'Made the new experiment {name}',
     'experiments.add_experiment': 'Put the folder {directory} on the list of experiments',

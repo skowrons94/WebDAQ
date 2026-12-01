@@ -245,6 +245,7 @@ INSTALLATION_FILES: Dict[str, Any] = {
     'site.json': KEYS,                    # name, modules, update check
     'experiments.json': KEYS,             # the experiments this installation knows
     'setup_guide.json': KEYS,
+    'updates.json': KEYS,                 # channel, pinned version, a planned update
     'secret.key': Never('the key that signs the sessions'),
     'setup.code': Never('the code for the first set-up'),
     'accounts.db': Never('the accounts: names, password hashes and API token hashes'),

@@ -972,8 +972,8 @@ def backup_experiment_list(keep: int = KEEP_AUTOMATIC) -> Optional[str]:
 def backup_installation_settings(keep: int = KEEP_AUTOMATIC) -> List[str]:
     """
     Copy the installation's own settings (site.json: its name, modules, how
-    times are shown) and its logo next to the accounts' copies, each when it
-    changed since its last copy.
+    times are shown; updates.json: how it is updated) and its logo next to
+    the accounts' copies, each when it changed since its last copy.
     """
     home = instance.instance_dir()
     folder = accounts_backups_dir()
@@ -984,7 +984,7 @@ def backup_installation_settings(keep: int = KEEP_AUTOMATIC) -> List[str]:
         return made
     for name in names:
         stem, extension = os.path.splitext(name)
-        if name != 'site.json' and stem != 'site-logo':
+        if name not in ('site.json', 'updates.json') and stem != 'site-logo':
             continue
         source = os.path.join(home, name)
         if not os.path.isfile(source) or not re.fullmatch(r'\.[a-z0-9]{1,5}', extension):

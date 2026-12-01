@@ -8,11 +8,19 @@ address:
 
 — the latest release of the repository this installation came from
 (skowrons94/WebDAQ, or the fork named in the installation settings) — and
-compares its tag with the version that is running. That is all: nothing is
-downloaded, nothing is installed, and the request says nothing about this
-installation (no version, no name, no path; the same User-Agent from every
-WebDAQ). GitHub sees the address the request comes from, as any web server
-does.
+compares its tag with the version that is running. The request says nothing
+about this installation (no version, no name, no path; the same User-Agent
+from every WebDAQ). GitHub sees the address the request comes from, as any web
+server does.
+
+Which release counts is the installation's choice (services/update_install.py,
+updates.json): the latest release; the latest including pre-releases
+(…/releases?per_page=30); or one version it is pinned to (…/releases/tags/<tag>).
+
+Asking downloads and installs nothing. Installing a release is a separate step
+that an administrator starts (services/update_install.py); what is remembered
+here for it is the release's notes and the addresses of its files for this
+kind of computer.
 
 A laboratory network without a way out is normal. Any failure is silent — one
 debug line in the log, "could not check" on the page — and is not tried again
@@ -39,7 +47,12 @@ from . import site
 
 logger = logging.getLogger(__name__)
 
-API = 'https://api.github.com/repos/{repository}/releases/latest'
+# Where releases are asked for and where their files may come from. Both are
+# fixed: an installation chooses a repository, not a server.
+API_BASE = 'https://api.github.com'
+DOWNLOAD_BASE = 'https://github.com'
+API = API_BASE + '/repos/{repository}/releases/latest'
+MAX_NOTES_CHARS = 20000
 # The same from every installation, and nothing of this one in it.
 USER_AGENT = 'WebDAQ-update-check'
 TIMEOUT_S = 6
@@ -51,7 +64,8 @@ FIRST_CHECK_AFTER_S = 120
 
 _lock = threading.Lock()
 _state: Dict[str, Any] = {'checked_at': None, 'ok': None, 'problem': None,
-                          'repository': None, 'latest': None, 'url': None}
+                          'repository': None, 'latest': None, 'url': None,
+                          'notes': None, 'files': {}, 'asked_for': None}
 _running_version: Optional[str] = None
 _stop = threading.Event()
 _thread: Optional[threading.Thread] = None
@@ -111,12 +125,12 @@ def compare(running, latest) -> str:
 
 
 def running_version() -> str:
-    """This checkout's version, asked once (it runs git)."""
+    """The version that runs (server/webdaq_version.py), asked once."""
     global _running_version
     if _running_version is None:
         try:
-            from .caen_acquisition import _webdaq_version
-            _running_version = _webdaq_version() or 'unknown'
+            import webdaq_version
+            _running_version = webdaq_version.version() or 'unknown'
         except Exception as e:
             logger.debug(f'running version: {e}')
             _running_version = 'unknown'
@@ -125,45 +139,113 @@ def running_version() -> str:
 
 # ── Asking ───────────────────────────────────────────────────────────────────
 
-def _fetch(repository: str) -> Dict[str, Any]:
-    """The latest release as GitHub describes it. Raises on any failure."""
+def _fetch(repository: str, path: str = '/releases/latest') -> Any:
+    """What GitHub says at this address of the repository. Raises on any failure."""
     request = urllib.request.Request(
-        API.format(repository=repository),
+        f'{API_BASE}/repos/{repository}{path}',
         headers={'User-Agent': USER_AGENT, 'Accept': 'application/vnd.github+json'})
     with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
         raw = response.read(MAX_ANSWER_BYTES + 1)
     if len(raw) > MAX_ANSWER_BYTES:
         raise ValueError('answer too large')
     body = json.loads(raw.decode('utf-8', 'replace'))
-    if not isinstance(body, dict):
+    if not isinstance(body, (dict, list)):
         raise ValueError('not a release')
     return body
 
 
-def _read_release(repository: str, body: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
+def _read_release(repository: str, body: Dict[str, Any],
+                  prereleases: bool = False) -> Tuple[Optional[str], Optional[str]]:
     """(tag, address of its notes) — only what is safe to show on a page: the
     answer comes from outside, and the link is one an administrator clicks."""
+    if not isinstance(body, dict):
+        return None, None
     tag = body.get('tag_name')
     if not isinstance(tag, str) or not re.fullmatch(r'[A-Za-z0-9._+-]{1,64}', tag):
         return None, None
-    if body.get('draft') is True or body.get('prerelease') is True or is_prerelease(tag):
+    if body.get('draft') is True:
+        return None, None
+    if not prereleases and (body.get('prerelease') is True or is_prerelease(tag)):
         # "latest" is never a pre-release; one that says it is, is not offered.
         return None, None
     url = body.get('html_url')
-    ours = f'https://github.com/{repository}/releases/'
+    ours = f'{DOWNLOAD_BASE}/{repository}/releases/'
     if not isinstance(url, str) or not url.startswith(ours) or len(url) > 300 \
             or not re.fullmatch(r'[A-Za-z0-9:/._%+-]+', url):
         url = f'{ours}tag/{tag}'
     return tag, url
 
 
+def _read_files(repository: str, body: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """{name: {'url', 'size'}} of the files attached to a release — only those
+    whose address is under this repository's own releases."""
+    files: Dict[str, Dict[str, Any]] = {}
+    ours = f'{DOWNLOAD_BASE}/{repository}/releases/download/'
+    for entry in body.get('assets') if isinstance(body.get('assets'), list) else []:
+        if not isinstance(entry, dict):
+            continue
+        name, url, size = entry.get('name'), entry.get('browser_download_url'), entry.get('size')
+        if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9._+-]{1,120}', name):
+            continue
+        if not isinstance(url, str) or not url.startswith(ours) or len(url) > 400 \
+                or not re.fullmatch(r'[A-Za-z0-9:/._%+-]+', url):
+            continue
+        files[name] = {'url': url, 'size': size if isinstance(size, int) and not isinstance(size, bool)
+                       and size >= 0 else None}
+        if len(files) >= 60:
+            break
+    return files
+
+
+def _read_notes(body: Dict[str, Any]) -> Optional[str]:
+    notes = body.get('body')
+    if not isinstance(notes, str) or not notes.strip():
+        return None
+    return notes.replace('\r\n', '\n').strip()[:MAX_NOTES_CHARS]
+
+
+def _wanted() -> Dict[str, Any]:
+    """Which release this installation looks at: its channel, or the one
+    version it is pinned to (services/update_install.py)."""
+    try:
+        from . import update_install
+        chosen = update_install.settings()
+        return {'channel': chosen['channel'], 'pinned': chosen['pinned']}
+    except Exception as e:
+        logger.debug(f'update settings: {e}')
+        return {'channel': 'stable', 'pinned': None}
+
+
+def _newest(repository: str, releases) -> Optional[Dict[str, Any]]:
+    """Of a list of releases, the one with the highest version, pre-releases included."""
+    best = None
+    for body in releases if isinstance(releases, list) else []:
+        tag, _ = _read_release(repository, body, prereleases=True)
+        parsed = parse_version(tag)
+        if parsed is not None and (best is None or parsed > best[0]):
+            best = (parsed, body)
+    return best[1] if best else None
+
+
 def check() -> Dict[str, Any]:
     """Ask now (whatever the setting says: the caller decides), and remember the answer."""
     repository = site.load()['update_repository']
-    tag = url = None
+    wanted = _wanted()
+    tag = url = notes = None
+    files: Dict[str, Dict[str, Any]] = {}
     try:
-        tag, url = _read_release(repository, _fetch(repository))
+        if wanted['pinned']:
+            body = _fetch(repository, '/releases/tags/' + wanted['pinned'])
+            tag, url = _read_release(repository, body, prereleases=True)
+        elif wanted['channel'] == 'prerelease':
+            body = _newest(repository, _fetch(repository, '/releases?per_page=30'))
+            tag, url = _read_release(repository, body, prereleases=True) if body else (None, None)
+        else:
+            body = _fetch(repository)
+            tag, url = _read_release(repository, body)
         problem = None if tag else 'no_release'
+        if tag:
+            notes, files = _read_notes(body), _read_files(repository, body)
     except urllib.error.HTTPError as e:
         # 404: the repository has no release (or is not there, or is private).
         problem = 'no_release' if e.code == 404 else 'unreachable'
@@ -173,14 +255,25 @@ def check() -> Dict[str, Any]:
         logger.debug(f'update check: {type(e).__name__}: {e}')
     with _lock:
         _state.update(checked_at=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
-                      ok=problem is None, problem=problem, repository=repository, latest=tag, url=url)
+                      ok=problem is None, problem=problem, repository=repository, latest=tag, url=url,
+                      notes=notes, files=files, asked_for=wanted)
     return status()
+
+
+def release_files(version: str) -> Dict[str, Dict[str, Any]]:
+    """The files of the release that was last looked at, when it is `version`."""
+    with _lock:
+        if _state.get('ok') and _state.get('latest') == version \
+                and _state.get('repository') == site.load()['update_repository']:
+            return dict(_state.get('files') or {})
+    return {}
 
 
 _PROBLEMS = {
     'unreachable': 'Could not check: GitHub did not answer from this computer (no way out of the '
                    'laboratory network is a normal reason).',
-    'no_release': 'Could not check: the repository has published no release.',
+    'no_release': 'Could not check: the repository has published no release (or not the one this '
+                  'installation is set to).',
 }
 
 
@@ -191,10 +284,15 @@ def status() -> Dict[str, Any]:
     with _lock:
         state = dict(_state)
     # An answer about another repository than the one now set is not an answer.
-    if state['repository'] != settings['update_repository']:
+    wanted = _wanted()
+    if state['repository'] != settings['update_repository'] \
+            or (state.get('asked_for') is not None and state.get('asked_for') != wanted):
         state = {'checked_at': None, 'ok': None, 'problem': None, 'latest': None, 'url': None}
     latest = state['latest'] if state['ok'] else None
     return {
+        'channel': wanted['channel'],
+        'pinned': wanted['pinned'],
+        'notes': state.get('notes') if latest else None,
         'enabled': settings['update_check'],
         'repository': settings['update_repository'],
         'running': running,

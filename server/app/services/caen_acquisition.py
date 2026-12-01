@@ -117,28 +117,14 @@ def _construct_daq(module: Any, out_dir: str, logger: logging.Logger, **kwargs: 
 
 
 def _webdaq_version() -> str:
-    """WebDAQ's own version: the git describe of this checkout, or 'unknown'.
-    Recorded in run metadata so a dataset can be traced back to the exact code."""
-    import subprocess
-    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    # An installation that is not a git checkout (a container, an unpacked
-    # release) is told its version when it is built.
-    given = (os.environ.get("WEBDAQ_VERSION") or "").strip()
-    if given and given != "unknown":
-        return given
+    """WebDAQ's own version (server/webdaq_version.py says where it comes from),
+    or 'unknown'. Recorded in run metadata so a dataset can be traced back to
+    the exact code."""
     try:
-        out = subprocess.run(["git", "-C", repo, "describe", "--always", "--dirty", "--tags"],
-                             capture_output=True, text=True, timeout=5)
-        if out.returncode == 0 and out.stdout.strip():
-            return out.stdout.strip()
+        import webdaq_version
+        return webdaq_version.version()
     except Exception:
-        pass
-    try:
-        with open(os.path.join(repo, "VERSION"), encoding="utf-8") as f:
-            return f.read().strip() or "unknown"
-    except OSError:
-        pass
-    return "unknown"
+        return "unknown"
 
 
 # Acquisition Control (0x8100) bits[1:0] — Start/Stop Mode Selection.
