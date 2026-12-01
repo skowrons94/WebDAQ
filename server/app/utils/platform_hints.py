@@ -37,8 +37,8 @@ def current_system() -> str:
 def conda_environment_name() -> str:
     """The conda environment install.sh builds into, for messages that name it.
 
-    WEBDAQ_CONDA_ENV is the one variable for it (install.sh, scripts/lunadaq
-    and the pages' launcher read the same); LUNA_CONDA_ENV is its older name.
+    WEBDAQ_CONDA_ENV is the one variable for it (install.sh and scripts/lunadaq
+    read the same); LUNA_CONDA_ENV is its older name.
     """
     return (os.environ.get('WEBDAQ_CONDA_ENV') or os.environ.get('LUNA_CONDA_ENV')
             or os.environ.get('CONDA_DEFAULT_ENV') or 'luna')

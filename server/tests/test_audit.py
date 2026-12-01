@@ -211,7 +211,7 @@ class WhatIsRecordedTests(AuditedInstallation):
             self.assertEqual({e['kind'] for e in entries}, {'server'})
             self.assertIsNone(entries[0]['user'])
 
-    def test_stopping_the_server_from_the_page_is_recorded_but_its_start_is_not(self):
+    def test_trying_to_stop_the_server_from_a_page_is_recorded_as_refused(self):
         from app.routes import ui
         with mock.patch.object(ui, 'shutdown', None):
             self.client.post('/api/server-control', headers=self.oleg, json={'action': 'start'})
@@ -219,7 +219,15 @@ class WhatIsRecordedTests(AuditedInstallation):
             self.client.post('/api/server-control', headers=self.oleg, json={'action': 'stop'})
         (entry,) = self.experiment()
         self.assertEqual((entry['user'], entry['summary'], entry['status']),
-                         ('oleg', 'Stopped the DAQ server from the page', 409))
+                         ('oleg', 'Tried to stop the DAQ server without the control token of the DAQ computer', 401))
+
+    def test_a_restart_from_the_system_page_has_its_sentence(self):
+        self.assertEqual(audit.sentence('diagnostics.restart_server', 202, {}, {}), 'Restarted the DAQ server')
+        self.assertEqual(audit.sentence('diagnostics.restart_server', 202, {}, {'confirm_run': True},
+                                        {'during_run': 'yes'}),
+                         'Restarted the DAQ server: the run in progress was closed first')
+        self.assertEqual(audit.sentence('diagnostics.restart_server', 409, {}, {}),
+                         'Asked to restart the DAQ server; it was refused')
 
 
 class RefusalTests(AuditedInstallation):

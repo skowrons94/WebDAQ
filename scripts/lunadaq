@@ -1,15 +1,29 @@
 #!/usr/bin/env bash
 # LunaDAQ process control.
 #
-# Starting the web app is easy; getting rid of a crashed one is not. A frontend
-# or backend that died badly can leave its port bound, and the next start then
-# fails with "address already in use" — usually in the middle of a shift, to
-# someone who did not start it in the first place.
+# The DAQ server runs as a service (python scripts/standalone.py service
+# install <dir>): it starts with the computer and is started again if it
+# fails. The web pages neither start nor stop it. This script is for the
+# computers that run it without the service, and for development with the
+# Next.js server: whatever it starts, it starts under the same supervisor the
+# service uses (scripts/webdaq_deploy.py supervise), so a server that crashes
+# or hangs comes back by itself.
 #
-#   lunadaq start     start the frontend in the background (freeing its port
-#                     first); it keeps running when the terminal is closed
-#   lunadaq run       start the frontend in this terminal instead (tmux, debugging)
-#   lunadaq backend   start the backend in this terminal
+#   lunadaq serve <dir> [--test] [--port N] [--foreground] [--pin] [--no-watchdog]
+#                     the DAQ server in <dir>, serving the pages itself on its
+#                     port (5001), in the background: it keeps running when
+#                     the terminal is closed. Builds the pages first if they
+#                     are not built. (--foreground: in this terminal.)
+#   lunadaq start [<dir>] [--test]
+#                     for development: the DAQ server as 'serve' starts it
+#                     (in <dir>, or in the experiment that was open last) and
+#                     the Next.js frontend, both in the background
+#   lunadaq run [<dir>] [--test]
+#                     the same, with the frontend in this terminal (tmux, debugging)
+#   lunadaq backend [<dir>] [--test]
+#                     the DAQ server in this terminal, without the pages being
+#                     built. Without <dir>: main.py by hand in server/, with
+#                     nothing to restart it (shown as such on the System page)
 #   lunadaq stop [--port N]
 #                     stop both, escalating from SIGTERM to SIGKILL. The DAQ
 #                     server is looked for on the port it was last started on
@@ -17,16 +31,11 @@
 #                     another, also for status and restart
 #
 # stop and restart refuse while a run is going (stopping the server ends it):
-# stop the run first, or add --force. start leaves a running interface alone.
-#   lunadaq restart   stop both, start the frontend, and start the backend
-#                     again in the folder it was using
+# stop the run first, or add --force. start leaves what is running alone.
+#   lunadaq restart   stop both and start them again, the backend in the
+#                     folder it was using
 #   lunadaq status    show what is holding each port
 #   lunadaq logs      follow the frontend's log (Ctrl-C to leave)
-#   lunadaq serve <dir> [--test] [--port N] [--foreground] [--pin]
-#                     one process instead of two: the DAQ server alone, in
-#                     <dir>, serving the pages itself on its port (5001). For a
-#                     computer that runs it as a service, or without Node.js at
-#                     run time. Builds the pages first if they are not built.
 #   lunadaq users …   manage the accounts: list, add <name>, passwd <name>,
 #                     role <name> <role>, deactivate/activate/remove <name>
 #   lunadaq backup …  back up or restore an experiment's records (not the raw
@@ -58,8 +67,8 @@ if [ -z "${WEBDAQ_BACKEND_PORT:-}${LUNADAQ_BACKEND_PORT:-}${WEBDAQ_PORT:-}" ] &&
 fi
 
 # The conda environment install.sh built into. One variable for all of WebDAQ
-# (install.sh and the pages' launcher read it too); 'luna' is the default
-# because that is what existing installations have.
+# (install.sh reads it too); 'luna' is the default because that is what
+# existing installations have.
 CONDA_ENV_NAME="${WEBDAQ_CONDA_ENV:-${LUNA_CONDA_ENV:-luna}}"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -112,6 +121,14 @@ is_ours() {
     esac
 }
 
+# The supervisor that runs this backend, if one does (scripts/webdaq_deploy.py
+# supervise): ending the backend alone would only make it start it again.
+supervisor_of() {
+    local parent
+    parent="$(ps -o ppid= -p "$1" 2>/dev/null | tr -d ' ')"
+    [ -n "$parent" ] && [[ "$(cmdline "$parent")" == *"webdaq_deploy.py supervise"* ]] && echo "$parent"
+}
+
 # SIGTERM, wait for the process to actually go, SIGKILL if it will not.
 kill_pid() {
     local pid="$1" waited=0
@@ -143,6 +160,11 @@ stop_port() {
         found=1
         if is_ours "$role" "$cmd"; then
             info "Stopping $label (PID $pid)…"
+            # First what would start it again: the supervisor passes the
+            # signal on to the server, waits for it, and ends.
+            local keeper=""
+            [ "$role" = backend ] && keeper="$(supervisor_of "$pid")"
+            [ -n "$keeper" ] && kill_pid "$keeper"
             if kill_pid "$pid"; then
                 ok "$label stopped"
             else
@@ -263,8 +285,8 @@ clean_stop_backend() {
 cmd_stop() {
     refuse_during_run
     local rc=0
-    # First, while the interface still runs: its launcher takes the server
-    # with it when it goes.
+    # Asked first: a server that stops itself closes its run, and its
+    # supervisor then leaves it stopped.
     clean_stop_backend || true
     stop_port frontend "$FRONTEND_PORT" "Frontend" || rc=1
     stop_port backend "$BACKEND_PORT" "Backend" || rc=1
@@ -273,8 +295,6 @@ cmd_stop() {
 
 prepare_frontend() {
     require_dir "$FRONTEND_DIR"
-    # Replacing a running interface takes its DAQ server down too.
-    frontend_running && refuse_during_run
     # A leftover instance would only make `npm run start` fail on a bound port.
     stop_port frontend "$FRONTEND_PORT" "Frontend" || {
         err "Port $FRONTEND_PORT is not free — not starting."
@@ -283,8 +303,94 @@ prepare_frontend() {
     activate_env
 }
 
+# Is our backend up on its port?
+backend_running() {
+    local pid
+    for pid in $(port_pids "$BACKEND_PORT"); do
+        is_ours backend "$(cmdline "$pid")" && return 0
+    done
+    return 1
+}
+
+# The experiment the server opens when no directory is named: the one that was
+# open last (server/experiment_choice.py). Empty when there is none.
+remembered_experiment() {
+    python - "$SERVER_DIR" <<'PY' 2>/dev/null
+import sys
+sys.path.insert(0, sys.argv[1])
+import experiment_choice
+print(experiment_choice.read().get('open') or '')
+PY
+}
+
+# The DAQ server under its supervisor, detached from this terminal: closing
+# the terminal or the SSH connection does not take it down, and it is started
+# again if it fails or stops answering.
+#   launch_backend <--open|--dir|--default-dir> <directory> [options of main.py]
+launch_backend() {
+    local where="$1" dir="$2"; shift 2
+    local watch=() server_args=()
+    for arg in "$@"; do
+        if [ "$arg" = "--no-watchdog" ]; then watch=(--no-watchdog); else server_args+=("$arg"); fi
+    done
+    mkdir -p "$LOG_DIR"
+    echo "$BACKEND_PORT" > "$PORT_FILE" 2>/dev/null || true
+    local out="$LOG_DIR/server.out"
+    local command=(python "$REPO_ROOT/scripts/webdaq_deploy.py" supervise --as background ${watch[@]+"${watch[@]}"}
+                   -X utf8 "$SERVER_DIR/main.py" "$where" "$dir" --port "$BACKEND_PORT" ${server_args[@]+"${server_args[@]}"})
+    info "Starting the DAQ server in ${dir} on port ${BACKEND_PORT}…"
+    { echo; echo "── $(date '+%Y-%m-%d %H:%M:%S') lunadaq: ${dir} ──"; } >> "$out"
+    if command -v setsid >/dev/null 2>&1; then
+        setsid nohup "${command[@]}" >> "$out" 2>&1 < /dev/null &
+    else
+        nohup "${command[@]}" >> "$out" 2>&1 < /dev/null &
+    fi
+    local waited=0
+    until curl -s -m 2 -o /dev/null "http://127.0.0.1:${BACKEND_PORT}/healthz"; do
+        if [ "$waited" -ge "$START_TIMEOUT" ]; then
+            err "The DAQ server did not come up within ${START_TIMEOUT}s. Its output: $out"
+            tail -n 15 "$out" >&2
+            return 1
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    ok "DAQ server running on port ${BACKEND_PORT}  (log: ${dir%/}/server.log)"
+}
+
+# For start and run: the backend, unless it is already there.
+#   ensure_backend [<dir>] [--test]
+ensure_backend() {
+    local dir="" args=()
+    for arg in "$@"; do
+        case "$arg" in
+            --test) args+=(--test) ;;
+            --replace|--force) ;;
+            -*) err "Unknown option '$arg'"; exit 2 ;;
+            *) dir="$arg" ;;
+        esac
+    done
+    if backend_running; then
+        ok "The DAQ server is already running on port ${BACKEND_PORT} — left as it is."
+        return 0
+    fi
+    require_dir "$SERVER_DIR"
+    activate_env
+    if [ -n "$dir" ]; then
+        launch_backend --open "$dir" ${args[@]+"${args[@]}"}
+        return
+    fi
+    dir="$(remembered_experiment)"
+    if [ -z "$dir" ]; then
+        err "Which working directory? No experiment was opened here before:  lunadaq ${COMMAND} <working directory>"
+        exit 2
+    fi
+    launch_backend --default-dir "$dir" ${args[@]+"${args[@]}"}
+}
+
 # In this terminal: it stops when the terminal does (inside tmux, or to watch it).
 cmd_run() {
+    ensure_backend "$@" || return 1
     prepare_frontend
     # Braced: bash 3.2 swallows the following multibyte character into the name.
     info "Starting the frontend on port ${FRONTEND_PORT}…"
@@ -292,12 +398,16 @@ cmd_run() {
 }
 
 # In the background, in a session of its own: closing the terminal or the SSH
-# connection that started it no longer takes the web interface (and the DAQ
-# server it launched) down with it.
+# connection that started it does not take the web interface down with it.
 cmd_start() {
-    # Typed again "to be sure": killing the interface would take the DAQ
-    # server, and a run in progress, down with it.
-    if [ "${1:-}" != "--replace" ] && frontend_running; then
+    ensure_backend "$@" || return 1
+    start_frontend "$@"
+}
+
+start_frontend() {
+    local replace=0
+    for arg in "$@"; do [ "$arg" = "--replace" ] && replace=1; done
+    if [ "$replace" = 0 ] && frontend_running; then
         ok "The frontend is already running on http://localhost:${FRONTEND_PORT} — left as it is."
         echo "  'lunadaq restart' replaces it (refused while a run is going)."
         return 0
@@ -325,7 +435,7 @@ cmd_start() {
         waited=$((waited + 1))
     done
     ok "Frontend running on http://localhost:${FRONTEND_PORT} (log: $FRONTEND_LOG)"
-    echo "  It keeps running after this terminal is closed; 'lunadaq stop' stops it."
+    echo "  Both keep running after this terminal is closed; 'lunadaq stop' stops them."
 }
 
 cmd_logs() {
@@ -342,40 +452,26 @@ backend_session() {
     dir="$(readlink "/proc/$pid/cwd" 2>/dev/null || lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')"
     [ -n "$dir" ] || return 1
     tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qiE '^TEST_FLAG=(1|true|yes|on)$' && test=true   # as the server reads it
+    [[ " $(cmdline "$pid") " == *" --test "* ]] && test=true
     echo "$dir|$test"
 }
 
-# Through the web interface's launcher, as the DAQ Server badge does: same
-# environment, log and database handling as a start from the page.
-start_backend_in() {
-    local dir="$1" test="$2" waited=0 answer
-    local mode=""
-    [ "$test" = true ] && mode=" (test mode)"
-    info "Starting the DAQ server again in ${dir}${mode}…"
-    until answer="$(curl -s -m 30 -X POST "http://127.0.0.1:${FRONTEND_PORT}/api/server-control" \
-            -H 'Content-Type: application/json' \
-            -d "{\"action\":\"start\",\"directory\":\"$dir\",\"testMode\":$test}")" \
-          && [[ "$answer" == *'"success":true'* ]]; do
-        if [ "$waited" -ge 20 ]; then
-            err "The DAQ server did not start: ${answer:-no answer}. Start it from the page."
-            return 1
-        fi
-        sleep 2
-        waited=$((waited + 2))
-    done
-    ok "DAQ server started in $dir"
-}
-
 cmd_restart() {
-    local session=""
+    local session="" frontend=0
     refuse_during_run
     session="$(backend_session)" || session=""
+    frontend_running && frontend=1
     cmd_stop || true
-    cmd_start --replace || return 1
     if [ -n "$session" ]; then
-        start_backend_in "${session%|*}" "${session#*|}"
+        activate_env
+        local args=()
+        [ "${session#*|}" = true ] && args=(--test)
+        launch_backend --default-dir "${session%|*}" ${args[@]+"${args[@]}"} || return 1
     else
-        echo "  The DAQ server was not running: start it from the page (DAQ Server badge)."
+        echo "  The DAQ server was not running: start it with 'lunadaq serve <working directory>'."
+    fi
+    if [ "$frontend" = 1 ]; then
+        start_frontend --replace || return 1
     fi
 }
 
@@ -393,27 +489,42 @@ cmd_backend() {
     # about acquisition rather than about the environment — so refuse instead.
     if ! python -c "import caendaq" >/dev/null 2>&1; then
         err "This interpreter has no 'caendaq' module: $(command -v python || echo 'no python on PATH')"
-        err "The backend needs the $CONDA_ENV_NAME environment. Run 'conda activate $CONDA_ENV_NAME' first,"
-        err "or start the server from the web interface, which does it for you."
+        err "The backend needs the $CONDA_ENV_NAME environment. Run 'conda activate $CONDA_ENV_NAME' first."
         exit 1
     fi
 
+    local dir="" args=()
+    for arg in "$@"; do
+        case "$arg" in
+            --test) args+=(--test) ;;
+            --force) ;;
+            -*) err "Unknown option '$arg'"; exit 2 ;;
+            *) dir="$arg" ;;
+        esac
+    done
     info "Starting the backend on port ${BACKEND_PORT} ($(python -c 'import sys; print(sys.prefix)'))…"
-    cd "$SERVER_DIR" && exec python main.py
+    if [ -n "$dir" ]; then
+        # Under the supervisor, as every supported way of starting it.
+        exec python "$REPO_ROOT/scripts/webdaq_deploy.py" supervise --as terminal \
+            -X utf8 "$SERVER_DIR/main.py" --open "$dir" --port "$BACKEND_PORT" ${args[@]+"${args[@]}"}
+    fi
+    # By hand, where it stands: nothing starts it again (a developer's way).
+    cd "$SERVER_DIR" && exec python main.py ${args[@]+"${args[@]}"}
 }
 
 # The DAQ server on its own, serving the pages itself (server/app/routes/ui.py).
 cmd_serve() {
     # --open: start in this directory and remember it; another experiment can
-    # then be opened from Settings, Installation (the server restarts itself
-    # there, as the same process). --pin: this directory and no other.
+    # then be opened from Settings, Installation (the server is started again
+    # there by its supervisor). --pin: this directory and no other.
     local dir="" foreground=0 args=() where="--open"
     while [ $# -gt 0 ]; do
         case "$1" in
             --foreground) foreground=1 ;;
             --pin) where="--dir" ;;
-            --test|--force) args+=("$1") ;;
-            --port|--host|--log) args+=("$1" "${2:?$1 needs a value}"); [ "$1" = "--port" ] && BACKEND_PORT="$2"; shift ;;
+            --test|--force|--no-watchdog) args+=("$1") ;;
+            --port) BACKEND_PORT="${2:?--port needs a value}"; shift ;;
+            --host|--log) args+=("$1" "${2:?$1 needs a value}"); shift ;;
             -*) err "Unknown option '$1'"; exit 2 ;;
             *) dir="$1" ;;
         esac
@@ -431,31 +542,18 @@ cmd_serve() {
     }
 
     if [ "$foreground" = 1 ]; then
-        exec python "$SERVER_DIR/main.py" "$where" "$dir" "${args[@]}"
+        local watch=() server_args=()
+        for arg in ${args[@]+"${args[@]}"}; do
+            if [ "$arg" = "--no-watchdog" ]; then watch=(--no-watchdog); else server_args+=("$arg"); fi
+        done
+        exec python "$REPO_ROOT/scripts/webdaq_deploy.py" supervise --as terminal ${watch[@]+"${watch[@]}"} \
+            -X utf8 "$SERVER_DIR/main.py" "$where" "$dir" --port "$BACKEND_PORT" ${server_args[@]+"${server_args[@]}"}
     fi
 
-    mkdir -p "$LOG_DIR"
-    echo "$BACKEND_PORT" > "$PORT_FILE" 2>/dev/null || true
-    local out="$LOG_DIR/server.out"
-    info "Starting the DAQ server in ${dir} on port ${BACKEND_PORT}…"
-    { echo; echo "── $(date '+%Y-%m-%d %H:%M:%S') lunadaq serve ${dir} ──"; } >> "$out"
-    if command -v setsid >/dev/null 2>&1; then
-        setsid nohup python "$SERVER_DIR/main.py" "$where" "$dir" "${args[@]}" >> "$out" 2>&1 < /dev/null &
-    else
-        nohup python "$SERVER_DIR/main.py" "$where" "$dir" "${args[@]}" >> "$out" 2>&1 < /dev/null &
-    fi
-    local waited=0
-    until curl -s -m 2 -o /dev/null "http://127.0.0.1:${BACKEND_PORT}/experiment/run_active"; do
-        if [ "$waited" -ge "$START_TIMEOUT" ]; then
-            err "The DAQ server did not come up within ${START_TIMEOUT}s. Its output: $out"
-            tail -n 15 "$out" >&2
-            return 1
-        fi
-        sleep 1
-        waited=$((waited + 1))
-    done
-    ok "DAQ server running: open http://localhost:${BACKEND_PORT}  (log: ${dir%/}/server.log)"
-    echo "  It keeps running after this terminal is closed; 'lunadaq stop' stops it."
+    launch_backend "$where" "$dir" ${args[@]+"${args[@]}"} || return 1
+    echo "  Open http://localhost:${BACKEND_PORT}. It keeps running after this terminal is closed and is"
+    echo "  started again if it fails; 'lunadaq stop' stops it. To have it start with the computer:"
+    echo "  python scripts/standalone.py service install ${dir}"
 }
 
 # The accounts, from a terminal: the first administrator on a machine without
@@ -495,10 +593,11 @@ case "${1:-}" in
         ;;
 esac
 
-case "${1:-start}" in
-    start)   cmd_start ;;
-    run)     cmd_run ;;
-    backend) cmd_backend ;;
+COMMAND="${1:-start}"
+case "$COMMAND" in
+    start)   shift || true; cmd_start "$@" ;;
+    run)     shift || true; cmd_run "$@" ;;
+    backend) shift || true; cmd_backend "$@" ;;
     stop)    cmd_stop ;;
     restart) cmd_restart ;;
     status)  cmd_status ;;

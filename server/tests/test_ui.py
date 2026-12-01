@@ -117,32 +117,41 @@ class WithABuild(unittest.TestCase):
         self.assertEqual(self.client.get('/experiment/run_active').status_code, 200)
         self.assertIn('setup_required', self.client.get('/auth/status').get_json())
 
-    def test_the_page_is_told_this_server_is_not_its_to_start_or_stop(self):
+    def test_the_page_is_told_the_server_runs_and_where(self):
         status = self.client.get('/api/server-control').get_json()
         self.assertTrue(status['running'])
-        self.assertTrue(status['standalone'])
         self.assertEqual(status['currentDirectory'], os.getcwd())
         self.assertNotIn('log', status)
-        self.assertEqual(self.client.post('/api/server-control', json={'action': 'start'}).get_json(),
-                         {'success': True})
+        # Says only "the same server as a moment ago", for a page that lost it.
+        self.assertRegex(status['instance'], r'^[0-9a-f]{16}$')
+        self.assertEqual(self.client.get('/api/server-control').get_json()['instance'], status['instance'])
+        # Nothing is started from a page.
+        self.assertEqual(self.client.post('/api/server-control', json={'action': 'start'}).status_code, 400)
 
-    def test_an_operator_stops_it_from_the_page_and_nobody_else(self):
+    def test_nobody_stops_it_from_a_page(self):
         stopped = []
         with mock.patch.object(ui, 'shutdown', lambda: stopped.append(True)):
-            self.assertEqual(self.client.post('/api/server-control', json={'action': 'stop'}).status_code, 401)
-            self.assertEqual(self.client.post('/api/server-control', json={'action': 'stop'},
-                                              headers=self.viewer).status_code, 401)
-            self.assertEqual(stopped, [])
-            ok = self.client.post('/api/server-control', json={'action': 'stop'}, headers=self.auth)
-            self.assertEqual(ok.status_code, 200)
-            for _ in range(40):
-                if stopped:
-                    break
-                time.sleep(0.05)
-        self.assertEqual(stopped, [True])
-        # Under a test client nothing registered a shutdown: said, not attempted.
-        self.assertEqual(self.client.post('/api/server-control', json={'action': 'stop'},
-                                          headers=self.auth).status_code, 409)
+            for headers in ({}, self.viewer, self.auth):
+                answer = self.client.post('/api/server-control', json={'action': 'stop'}, headers=headers)
+                self.assertEqual(answer.status_code, 401)
+                self.assertIn('DAQ computer', answer.get_json()['error'])
+            time.sleep(0.7)
+        self.assertEqual(stopped, [])
+
+    def test_whether_it_answers_is_asked_without_a_session_and_says_nothing(self):
+        answer = self.client.get('/healthz')
+        self.assertEqual((answer.status_code, answer.get_data(as_text=True)), (200, 'ok\n'))
+        self.assertEqual(answer.headers['Cache-Control'], 'no-store')
+        from app.services import audit
+        from app.utils.jwt_utils import PUBLIC_ENDPOINTS
+        self.assertIn('ui.healthz', PUBLIC_ENDPOINTS)
+        self.assertFalse(audit.should_record('ui.healthz', 'GET'))
+
+    def test_the_working_directories_of_the_launcher_are_gone(self):
+        self.assertEqual(self.client.get('/api/cache?type=working-directories').status_code, 400)
+        self.assertEqual(self.client.post('/api/cache', headers=self.auth,
+                                          json={'type': 'working-directories', 'data': {'directories': []}}
+                                          ).status_code, 400)
 
     def test_the_log_is_for_an_operator(self):
         with tempfile.TemporaryDirectory() as tmp:

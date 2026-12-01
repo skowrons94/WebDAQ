@@ -174,7 +174,7 @@ class StopRouteTests(InItsOwnInstallation):
         for address in ('192.168.1.20', '10.0.0.7', '8.8.8.8'):
             answer = self.stop({control_token.HEADER: self.token}, address=address)
             self.assertEqual(answer.status_code, 401, address)
-            self.assertIn('Log in', answer.get_json()['error'])
+            self.assertIn('DAQ computer', answer.get_json()['error'])
         time.sleep(0.7)
         self.assertEqual(self.stopped, [])
 
@@ -199,11 +199,16 @@ class StopRouteTests(InItsOwnInstallation):
         control_token.stop()
         self.assertEqual(self.stop({control_token.HEADER: self.token}).status_code, 401)
 
-    def test_an_operators_session_still_stops_it_as_before(self):
-        self.assertEqual(self.stop(self.auth, address='192.168.1.20').status_code, 200)
+    def test_a_session_does_not_stop_it_any_more(self):
+        # The server runs as a service: no page stops it, whoever is logged in.
+        for address in ('192.168.1.20', '127.0.0.1'):
+            self.assertEqual(self.stop(self.auth, address=address).status_code, 401)
+        self.assertEqual(self.stop({**self.auth, control_token.HEADER: 'f' * 64}).status_code, 401)
+        time.sleep(0.7)
+        self.assertEqual(self.stopped, [])
+        # The token still does, also next to a session.
+        self.assertEqual(self.stop({**self.auth, control_token.HEADER: self.token}).status_code, 200)
         self.assertEqual(self.wait_for_the_shutdown(), [True])
-        # And a wrong token does not spoil a good session.
-        self.assertEqual(self.stop({**self.auth, control_token.HEADER: 'f' * 64}).status_code, 200)
 
     def test_the_token_opens_nothing_else(self):
         headers = {control_token.HEADER: self.token}

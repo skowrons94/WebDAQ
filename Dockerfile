@@ -2,7 +2,13 @@
 #
 #   git submodule update --init server/native/caendaq server/native/sis3316daq
 #   docker build -t webdaq --build-arg WEBDAQ_VERSION="$(git describe --always --tags)" .
-#   docker run -p 5001:5001 -v webdaq-home:/var/lib/webdaq -v webdaq-experiment:/experiment webdaq --test
+#   docker run -d --restart unless-stopped -p 5001:5001 \
+#       -v webdaq-home:/var/lib/webdaq -v webdaq-experiment:/experiment webdaq --test
+#
+# --restart unless-stopped (docker-compose.yml sets it): the container starts
+# with the computer. Inside it the server runs under its supervisor, which
+# starts it again when it fails, is asked to restart from the page, or stops
+# answering.
 #
 # (another port: -e WEBDAQ_PORT=8080 -p 8080:8080, so that the health check follows it)
 #
@@ -47,6 +53,8 @@ RUN pip install --no-cache-dir -r /opt/webdaq/server/requirements.txt /tmp/wheel
  && rm -rf /tmp/wheels
 
 COPY server/ /opt/webdaq/server/
+# The supervisor that keeps the server running (scripts/webdaq_deploy.py supervise).
+COPY scripts/webdaq_deploy.py /opt/webdaq/scripts/webdaq_deploy.py
 COPY --from=pages /src/frontend/out/ /opt/webdaq/pages/
 
 # Not root: the server needs to write only its working directory, its
@@ -61,10 +69,13 @@ VOLUME ["/var/lib/webdaq", "/experiment", "/experiments"]
 EXPOSE 5001
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-  CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/experiment/run_active' % (os.environ.get('WEBDAQ_PORT') or 5001), timeout=4)"
+  CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/healthz' % (os.environ.get('WEBDAQ_PORT') or 5001), timeout=4)"
 
 # Options of server/main.py follow the image name: --test, --port …
 # --default-dir: /experiment until another experiment is opened from the page
 # (Settings, Installation). Others must be on a volume too, or they are lost
 # with the container: mount one and make it the folder for new experiments.
-ENTRYPOINT ["python", "/opt/webdaq/server/main.py", "--default-dir", "/experiment"]
+# Not the server itself but its supervisor: as process 1 it passes the stop of
+# "docker stop" on to the server, which closes a run in progress first.
+ENTRYPOINT ["python", "/opt/webdaq/scripts/webdaq_deploy.py", "supervise", "--as", "container", \
+            "/opt/webdaq/server/main.py", "--default-dir", "/experiment"]

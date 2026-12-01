@@ -254,6 +254,8 @@ _INSTALLATION_PATTERNS = (
     (re.compile(r'^control-\d+\.token$'), Never('the token that stops the server from this computer')),
     (re.compile(r'^site-logo\.'), Never('the logo: a picture, not a setting')),
     (re.compile(r'^control-\d+\.address$'), Never('only the address the server listens on: it is in the diagnostics')),
+    # What the supervisor did (scripts/webdaq_deploy.py): start times, exit codes, a count.
+    (re.compile(r'^supervisor-\d+\.json$'), KEYS),
     (re.compile(r'\.db(-wal|-shm|-journal)?$'), Never(_DATABASE)),
 )
 

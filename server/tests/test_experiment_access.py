@@ -223,7 +223,7 @@ class MemberRoleTests(ThePeople):
         saved = self.client.put('/experiment/info', headers=self.victor, json={'title': 'Ours'})
         self.assertEqual(saved.status_code, 200, saved.get_json())
 
-    def test_the_launcher_and_the_page_server_judge_the_role_here(self):
+    def test_the_role_question_and_the_page_server_judge_the_role_here(self):
         ask = lambda auth, role: self.client.get(f'/protected?role={role}', headers=auth).status_code
         self.assertEqual([ask(self.olga, 'operator'), ask(self.victor, 'operator'),
                           ask(self.victor, 'admin'), ask(self.eve, 'admin'), ask(self.ana, 'admin')],

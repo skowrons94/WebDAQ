@@ -1,10 +1,10 @@
 """
 A way for this computer — and nobody else — to ask the server to stop cleanly.
 
-Ctrl+C in its window and "Stop server" on the page both close a run in progress
-and release the hardware. A service manager, a script or the Task Scheduler has
-neither a console nor a session: on Windows all it can do is end the process,
-which leaves the run open. So at start the server writes a random token to a
+Ctrl+C in its window closes a run in progress and releases the hardware. A
+service manager, a script or the Task Scheduler has no console: on Windows all
+it can do is end the process, which leaves the run open. (The pages do not
+stop the server at all: it runs as a service.) So at start the server writes a random token to a
 private file in the installation directory (next to secret.key), and
 `POST /api/server-control {"action": "stop"}` is accepted without a session
 when it arrives from this computer *and* carries that token (routes/ui.py).
@@ -92,8 +92,8 @@ def from_own_address(remote_addr) -> bool:
 def start(port: int, host: Optional[str] = None) -> Optional[str]:
     """
     Make this server's token and write it down. None when the file could not be
-    written: the server still runs, and can still be stopped from its window or
-    from the page — only `standalone.py stop` will have to say it cannot.
+    written: the server still runs, and can still be stopped from its window
+    — only `standalone.py stop` will have to say it cannot.
     """
     global _token, _port, _host
     token = secrets.token_hex(32)
@@ -124,7 +124,7 @@ def start(port: int, host: Optional[str] = None) -> Optional[str]:
             f.write(token + '\n')
     except OSError as e:
         logger.warning(f'The control token could not be written to {target} ({e}): this server can be '
-                       f'stopped from its window or from the page, but not with "standalone.py stop".')
+                       f'stopped from its window, but not with "standalone.py stop".')
         _token, _port = None, None
         return None
     _token, _port = token, int(port)

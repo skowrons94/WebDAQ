@@ -1,17 +1,19 @@
 # main.py — the DAQ server.
 #
-# Started by the web interface's launcher in the directory chosen on the page,
-# or on its own, on any system:
+# It runs as a service: the systemd unit, the Windows task, the container and
+# `standalone.py serve` all start it under the supervisor
+# (scripts/webdaq_deploy.py supervise), which starts it again when it fails.
+# The pages neither start nor stop it. By hand, on any system (a developer):
 #
 #     python server/main.py --dir <working directory> [--test] [--port 5001]
 #
 # --dir pins the server to that experiment. Started with --open or
-# --default-dir instead (the launchers and the services do), it can be sent to
+# --default-dir instead (the service and `serve` do), it can be sent to
 # another experiment from Settings → Installation: it then stops cleanly and
 # starts again there. See experiment_choice.py and app/services/experiments.py.
 #
-# On its own it also serves the pages, once they are built (npm run
-# build:static in frontend/): one process, one port. See app/routes/ui.py.
+# It also serves the pages, once they are built (npm run build:static in
+# frontend/): one process, one port. See app/routes/ui.py.
 import os
 import signal
 import sys
@@ -24,15 +26,14 @@ _STARTED_IN = os.getcwd()        # before any --dir: what relative paths on the 
 
 def _standalone_options(argv):
     """
-    Options for a server started on its own. They only set what the launcher
-    otherwise sets — the working directory and the environment — and must do so
-    before the application is imported: importing it reads conf/ and opens the
-    hardware.
+    The options of the server. They set the working directory and the
+    environment, and must do so before the application is imported: importing
+    it reads conf/ and opens the hardware.
     """
     import argparse
     parser = argparse.ArgumentParser(
         prog='main.py', description='The WebDAQ server. Without options it runs in the current '
-                                    'directory, as the web interface launches it.')
+                                    'directory.')
     where = parser.add_mutually_exclusive_group()
     where.add_argument('--dir', metavar='DIRECTORY',
                        help='the working directory of the experiment (created if missing); '
@@ -167,9 +168,8 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 if __name__ == '__main__' and os.environ.get('WEBDAQ_LOG_FILE'):
-    # A server started on its own keeps its own log (the launcher redirects the
-    # output of the one it starts instead). Rolled over, so a long campaign
-    # cannot fill the disk.
+    # The server keeps its own log. Rolled over, so a long campaign cannot
+    # fill the disk.
     from logging.handlers import RotatingFileHandler
     try:
         _log_file = RotatingFileHandler(os.environ['WEBDAQ_LOG_FILE'], maxBytes=32 * 1024 * 1024,
@@ -418,9 +418,8 @@ def _how_to_restart(options):
     import experiment_choice
     start = getattr(options, 'start', None)
     if start is None:
-        # Started where it stands: by the web interface's launcher, which has
-        # its own way to choose the directory, or by hand.
-        return None, 'launcher' if _launcher_pid() else 'no_directory'
+        # Started by hand where it stands, without naming a directory.
+        return None, 'no_directory'
     if start['how'] == 'dir':
         return None, 'pinned'
     if options.database_from_outside:
@@ -458,6 +457,20 @@ def _how_to_restart(options):
     return by_replacing_itself, None
 
 
+def restart_here():
+    """Stop as Ctrl+C would — a run in progress is closed properly — then exit
+    with the code that asks the supervisor to start the server again
+    ("Restart server" on the System page). Called from a thread of its own,
+    and only where something will start it again (utils/supervision.py)."""
+    global _restart_after_cleanup
+    import experiment_choice
+
+    def by_exiting():
+        os._exit(experiment_choice.RESTART_EXIT_CODE)
+    _restart_after_cleanup = by_exiting
+    cleanup_on_shutdown()
+
+
 def restart_in_chosen_experiment():
     """Stop as Ctrl+C would, then start again in the experiment that
     experiment_choice says is open. Called from a thread of its own."""
@@ -472,8 +485,6 @@ def restart_in_chosen_experiment():
 # ---------------------------------------------------------------------------
 # Robustness: never orphan the backend, and be easy to kill if left dangling.
 # ---------------------------------------------------------------------------
-import threading
-import time as _time
 
 # PID file so a stray backend is trivial to find/kill (scripts/kill-server.sh),
 # and so the guard at the top of this file can tell whether one is already up.
@@ -482,29 +493,6 @@ from app.utils.single_instance import (
     remove_pid_file as _remove_pid_file,
     write_pid_file as _write_pid_file,
 )
-
-
-def _launcher_watchdog(launcher: int):
-    """Exit the backend if the process that launched it (npm/Next.js, passed as
-    LUNA_LAUNCHER_PID) dies — so killing npm always takes the server with it,
-    even on SIGKILL. Also on reparenting to init (ppid == 1), where there is one.
-
-    Only for a server the web interface launched. One started on its own — from
-    a terminal, a service manager, `lunadaq serve` — has no launcher to follow,
-    and must not stop because the shell that started it was closed."""
-    from app.utils import processes
-    orig_ppid = os.getppid()
-    while True:
-        _time.sleep(2)
-        # Never os.kill(pid, 0): on Windows that ends the launcher (utils/processes.py).
-        gone = not processes.process_alive(launcher)
-        # Reparented to init means our direct parent (the launcher) died.
-        if not gone and os.name == 'posix' and orig_ppid != 1 and os.getppid() == 1:
-            gone = True
-        if gone:
-            logger.warning("Launcher process is gone — shutting down backend.")
-            cleanup_on_shutdown()             # calls os._exit(0)
-            return
 
 
 _console_handler = None      # kept: Windows calls it for as long as the process lives
@@ -572,14 +560,6 @@ def _windows_console() -> None:
         logger.debug(f"Console set-up skipped: {e}")
 
 
-def _launcher_pid():
-    try:
-        # WEBDAQ_LAUNCHER_PID; LUNA_LAUNCHER_PID is its earlier name.
-        return int(os.environ.get('WEBDAQ_LAUNCHER_PID') or os.environ.get('LUNA_LAUNCHER_PID') or 0) or None
-    except (TypeError, ValueError):
-        return None
-
-
 if __name__ == '__main__':
     # Only when we are the ones serving: see the note next to the definition.
     ensure_schema_current(app)
@@ -605,8 +585,8 @@ if __name__ == '__main__':
         signal.signal(signal.SIGBREAK, cleanup_on_shutdown)   # Windows: Ctrl+Break
     _windows_console()
 
-    # A server started on its own can be stopped from the page (routes/ui.py):
-    # on Windows that, and Ctrl+C, are the ways to stop it that close a run.
+    # The clean stop that this computer can ask for with the control token
+    # (routes/ui.py): `standalone.py stop`, the service being stopped.
     from app.routes import ui as _ui
     _ui.shutdown = cleanup_on_shutdown
 
@@ -621,6 +601,12 @@ if __name__ == '__main__':
     except Exception as e:
         logger.warning(f"The list of experiments could not be updated: {e}")
 
+    # And restarted from the System page, where something starts it again
+    # after it exits (the supervisor of the service, of serve, of the container).
+    from app.services import server_restart as _server_restart
+    from app.utils import supervision as _supervision
+    _server_restart.configure(restart_here if _supervision.restarted_when_it_exits() else None)
+
     # And by this computer without a session: a script, a service manager or
     # the Task Scheduler shows the token written here (`standalone.py stop`).
     # On Windows that is their only way to stop it that closes a run.
@@ -629,8 +615,6 @@ if __name__ == '__main__':
 
     if not _simulated:
         _write_pid_file()
-    if _launcher_pid():
-        threading.Thread(target=_launcher_watchdog, args=(_launcher_pid(),), daemon=True).start()
 
     # Watch what the alert rules ask to be watched (beam current, Graphite values,
     # boards that stop producing data). Started here rather than in create_app so

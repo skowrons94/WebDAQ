@@ -55,6 +55,8 @@ PUBLIC_ENDPOINTS = frozenset({
     # logs in. The addresses under /api/ that are public only in part check
     # the session themselves.
     'ui.page',
+    # Is the server answering: says nothing else (the supervisor's watchdog).
+    'ui.healthz',
     'ui.server_status',
     'ui.server_control',
     'ui.read_cache',
@@ -106,16 +108,14 @@ BLUEPRINTS_CLOSED_TO_TOKENS = frozenset({'auth', 'site', 'experiments', 'backup'
                                          # person's decision (a token may export: routes/exports.py).
                                          'deposits'})
 # ...except, of the accounts' routes, asking who one is: a script checks its
-# token with it. (Not auth.protected: that is the question the web
-# interface's launcher asks before it starts or stops the DAQ server, and a
-# token does neither.)
+# token with it. (Not auth.protected: asking whether a session is good for a
+# role is the pages' question.)
 TOKEN_MAY = frozenset({'auth.me'})
 # And single routes elsewhere: who may open this experiment.
 CLOSED_TO_TOKENS = frozenset({'access.set_access'})
 # Beyond these lists, both administrator guards below refuse a token, and the
-# three addresses the pages share with the server's own controls (routes/ui.py:
-# the server log, stopping the server, the shared view preferences) only know
-# sessions.
+# addresses the pages share with the server's own controls (routes/ui.py: the
+# server log, the shared view preferences) only know sessions.
 
 
 def closed_to_tokens(endpoint) -> bool:

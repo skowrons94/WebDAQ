@@ -216,7 +216,8 @@ class WhatRestartsTheServerTests(InAScratchInstallation):
             return Server(75 if len(started) < 3 else 0)
 
         self.assertEqual(standalone._serve_until_stopped(['first'], ['again'], popen=popen), 0)
-        self.assertEqual(started, [(['first'], '1'), (['again'], '1'), (['again'], '1')])
+        # 'terminal': the System page tells a window from the service by it.
+        self.assertEqual(started, [(['first'], 'terminal'), (['again'], 'terminal'), (['again'], 'terminal')])
 
     def test_standalone_serve_starts_a_crashed_server_again_but_not_one_that_was_stopped(self):
         import standalone
@@ -485,9 +486,10 @@ class OpeningTests(InAnExperiment):
         with open(os.path.join(base.SERVER_DIR, 'main.py'), encoding='utf-8') as f:
             source = f.read()
         import re
-        said = set(re.findall(r"return None, '([a-z_]+)'", source)) | set(
-            re.findall(r"return None, '([a-z_]+)' if _launcher_pid\(\) else '([a-z_]+)'", source)[0])
+        said = set(re.findall(r"return None, '([a-z_]+)'", source))
         self.assertEqual(said | {'not_serving'}, set(experiments.PINNED))
+        # The pages never started the server, and no text may say they did.
+        self.assertNotIn('launcher', experiments.PINNED)
 
     def test_refused_for_the_open_one_an_archived_one_and_one_that_is_gone(self):
         self.assertIn('already open', self.refused(experiments.ident(self.a)))

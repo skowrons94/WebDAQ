@@ -96,8 +96,8 @@ NOT_RECORDED = {
 
 
 def _is_noop(endpoint: str, body) -> bool:
-    """Requests to a recorded endpoint that ask for nothing: the page's
-    "start the server" to a server that is, by answering, already started."""
+    """Requests to a recorded endpoint that ask for nothing: an action the
+    server's control address does not have."""
     if endpoint == 'ui.server_control':
         return not (isinstance(body, dict) and body.get('action') == 'stop')
     return False
@@ -555,7 +555,15 @@ def _refresh_deposit(a):
 
 
 def _server_control(a):
-    return 'Stopped the DAQ server from the page'
+    # Only this computer can, with the server's control token (routes/ui.py).
+    return ('Stopped the DAQ server from the DAQ computer (the stop command)' if a.ok
+            else 'Tried to stop the DAQ server without the control token of the DAQ computer')
+
+
+def _restart_server(a):
+    if not a.ok:
+        return 'Asked to restart the DAQ server; it was refused'
+    return 'Restarted the DAQ server' + (': the run in progress was closed first' if a.has('during_run') else '')
 
 
 def _watcher(a):
@@ -759,6 +767,7 @@ SENTENCES: Dict[str, Any] = {
                                             f"{_on_off(a, 'automatic')}",
     # The server
     'ui.server_control': _server_control,
+    'diagnostics.restart_server': _restart_server,
 }
 
 # For an endpoint the table does not know: its name read aloud, when the name

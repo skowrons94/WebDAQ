@@ -17,10 +17,16 @@
 # Stopping the service stops a run in progress, as stopping the server always
 # does: the run is closed properly first.
 #
+# ExecStart runs the supervisor (scripts/webdaq_deploy.py supervise), which runs
+# the server: it starts the server again when it fails, when the page asks for
+# a restart (another experiment, "Restart server" on the System page) and when
+# it stops answering for two minutes (the watchdog; --no-watchdog after
+# "--as service" switches that off). systemd sees one service throughout, and
+# restarts the supervisor should it fail itself.
+#
 # --default-dir: the server starts in the experiment last opened from the page
-# (Settings, Installation), and in this directory where none was. It restarts
-# itself there as the same process, so systemd sees one service throughout.
-# Write --dir instead to keep it to one experiment.
+# (Settings, Installation), and in this directory where none was. Write --dir
+# instead to keep it to one experiment.
 [Unit]
 Description=WebDAQ data acquisition server
 After=network-online.target
@@ -29,10 +35,12 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=daq
-ExecStart=/opt/WebDAQ/.venv/bin/python /opt/WebDAQ/server/main.py --default-dir /data/experiments/current
-# A clean stop closes the run and releases the digitizers; give it time.
+ExecStart=/opt/WebDAQ/.venv/bin/python /opt/WebDAQ/scripts/webdaq_deploy.py supervise --as service -X utf8 /opt/WebDAQ/server/main.py --default-dir /data/experiments/current
+# A clean stop closes the run and releases the digitizers; give it time. The
+# signal goes to the supervisor alone, which passes it to the server and waits.
 KillSignal=SIGTERM
-TimeoutStopSec=30
+KillMode=mixed
+TimeoutStopSec=90
 Restart=on-failure
 RestartSec=5
 # Where the accounts and the session key are kept (default: server/instance/).

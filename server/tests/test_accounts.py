@@ -340,7 +340,7 @@ class RoleTests(FreshInstallation):
         self.assertEqual(response.status_code, 403)
         self.assertIsNone(self.account('mallory'))
 
-    def test_the_launcher_can_ask_whether_a_session_may_operate(self):
+    def test_whether_a_session_may_operate_can_be_asked(self):
         ask = lambda auth, role: self.client.get(f'/protected?role={role}', headers=auth).status_code
         self.assertEqual([ask(self.viewer, 'operator'), ask(self.operator, 'operator'),
                           ask(self.admin, 'operator'), ask(self.operator, 'admin')],

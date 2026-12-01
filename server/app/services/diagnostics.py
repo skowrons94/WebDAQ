@@ -294,22 +294,25 @@ def start_description() -> Dict[str, Any]:
     except Exception as e:
         logger.debug(f'diagnostics: switching: {e}')
     reason = switching.get('reason')
-    # `kind`: what keeps the server running. 'service' and 'supervisor' start
-    # it again when it fails (and the first with the computer); 'launcher'
-    # and 'hand' leave it to whoever is at the keyboard.
-    if os.environ.get('INVOCATION_ID'):
-        kind, how = 'service', 'as a service (systemd): it starts with the computer'
-    elif os.environ.get('WEBDAQ_SUPERVISED'):
-        kind, how = 'supervisor', ('under a supervisor that starts it again when it stops '
-                                   '(the start-up task, or standalone.py serve)')
-    elif os.path.exists('/.dockerenv') or os.environ.get('container'):
-        kind, how = 'container', 'in a container, which its runtime restarts'
-    elif os.environ.get('WEBDAQ_LAUNCHER_PID') or os.environ.get('LUNA_LAUNCHER_PID') or reason == 'launcher':
-        kind, how = 'launcher', 'from the web pages (the launcher of the interface)'
-    elif reason == 'not_serving':
+    # `kind`: what keeps the server running (utils/supervision.py). A
+    # 'service' and a 'container' start with the computer and are started
+    # again when they fail; 'terminal' and 'background' are started again but
+    # do not outlive the window, the session or a power cut; 'hand' is left to
+    # whoever is at the keyboard.
+    from ..utils import supervision
+    kind = supervision.kind()
+    if kind == supervision.HAND and reason == 'not_serving':
         kind, how = 'none', 'not as a server (a command or a test)'
     else:
-        kind, how = 'hand', 'by hand (main.py in a terminal)'
+        how = {
+            supervision.SERVICE: 'as a service: it starts with the computer and is started again if it fails',
+            supervision.CONTAINER: 'in a container, which is started again if it fails',
+            supervision.TERMINAL: 'in a terminal window (serve): it is started again if it fails, '
+                                  'for as long as the window stays open',
+            supervision.BACKGROUND: 'in the background (lunadaq): it is started again if it fails, '
+                                    'but not with the computer',
+            supervision.HAND: 'by hand (main.py in a terminal)',
+        }[kind]
     demo_mode = False
     try:
         from . import demo
@@ -317,6 +320,7 @@ def start_description() -> Dict[str, Any]:
     except Exception:
         pass
     return {'how': how, 'kind': kind, 'pinned': reason == 'pinned', 'can_open_another': bool(switching.get('possible')),
+            'can_restart': kind != 'none' and supervision.restarted_when_it_exits(),
             'test_mode': _test_flag(), 'demo_mode': demo_mode,
             'uptime_s': max(0.0, time.time() - STARTED_AT), 'started_at': _iso(STARTED_AT)}
 
@@ -336,10 +340,10 @@ def check_start() -> Dict[str, Any]:
              'Port': os.environ.get('WEBDAQ_PORT') or '5001 (default)',
              'Log file': os.environ.get('WEBDAQ_LOG_FILE') or 'none of its own'}
     status, advice = OK, ''
-    if start['kind'] in ('hand', 'launcher'):
+    if start['kind'] in ('hand', 'terminal', 'background'):
         # The server is meant to run as a service: started any other way it
-        # stops with the terminal or the session that started it, does not
-        # come back after a power cut, and nothing restarts it if it fails.
+        # stops with the terminal or the session that started it, or does not
+        # come back after a power cut; by hand, nothing restarts it if it fails.
         # The command as it is typed here goes to administrators, with the
         # directory; everyone else reads it with a placeholder (paths of the
         # DAQ computer are not shown to them anywhere on this page).
@@ -353,8 +357,12 @@ def check_start() -> Dict[str, Any]:
         except Exception as e:
             logger.debug(f'diagnostics: service command: {e}')
         status = WARN
-        advice = ('It does not start with the computer and nothing restarts it if it stops. Between runs, '
-                  f'stop it and install it as a service, on the DAQ computer:  {general}')
+        risk = {'hand': 'It does not start with the computer and nothing restarts it if it stops.',
+                'terminal': 'It ends when its window is closed or the person who started it logs out, '
+                            'and it does not start with the computer.',
+                'background': 'It does not start with the computer: after a power cut or a restart of '
+                              'the computer it stays away until someone starts it.'}[start['kind']]
+        advice = (f'{risk} Between runs, stop it and install it as a service, on the DAQ computer:  {general}')
     if os.name == 'nt' and not sys.flags.utf8_mode:
         status = WARN
         advice = ('Start it with "webdaq serve" or as a service (or python -X utf8): without UTF-8 mode a note '
@@ -680,8 +688,8 @@ def check_backup(directory: str = '.', live: bool = True) -> Dict[str, Any]:
     if age is not None and age > 3 * 86400 and live and not last:
         return item('backup', 'storage', 'Backups', WARN,
                     summary + ' This server has not made its daily backup.',
-                    'It is made by a server started with main.py or a launcher. Press "Back up now" under '
-                    'Settings, Backups.', details, admin)
+                    'Press "Back up now" under Settings, Backups; if it stays like this, the server log '
+                    'says why the daily backup is not made.', details, admin)
     return item('backup', 'storage', 'Backups', OK, summary, '', details, admin)
 
 
@@ -758,7 +766,7 @@ def check_updates() -> Dict[str, Any]:
 # ── The server log ───────────────────────────────────────────────────────────
 
 # The file main.py writes: "2026-11-30 14:05:09,123 ERROR:app.x:message". And
-# what a launcher captures from the console: "ERROR:app.x:message".
+# what the console shows: "ERROR:app.x:message".
 _LOG_LINE = re.compile(r'^(?:(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?:[,.]\d+)?\s+)?'
                        r'(DEBUG|INFO|WARNING|ERROR|CRITICAL):([^:\s]*):(.*)$')
 _NUMBERS = re.compile(r'\d+(?:\.\d+)?')
@@ -826,7 +834,7 @@ def check_log(scrub: Optional[Callable[[str], str]] = None, with_lines: bool = T
     if text is None:
         return item('log', 'log', 'Recent warnings and errors', UNKNOWN,
                     'This server writes no log file that can be read here.',
-                    'A server started with main.py --dir, a launcher or as a service writes server.log in '
+                    'A server started as a service, with serve or with main.py --dir writes server.log in '
                     'the experiment directory; started another way, its messages are in the terminal.',
                     {}, admin, entries=[])
     groups = group_log(text)

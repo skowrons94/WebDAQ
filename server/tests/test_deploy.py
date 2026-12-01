@@ -162,7 +162,7 @@ class SystemdUnitTests(unittest.TestCase):
 
     def test_it_keeps_the_clean_stop_and_the_restart_of_the_template(self):
         text = self.unit(user='daq')
-        for line in ('KillSignal=SIGTERM', 'TimeoutStopSec=30', 'Restart=on-failure', 'RestartSec=5',
+        for line in ('KillSignal=SIGTERM', 'KillMode=mixed', 'TimeoutStopSec=90', 'Restart=on-failure', 'RestartSec=5',
                      '[Unit]', '[Service]', '[Install]'):
             self.assertIn(f'\n{line}\n', text)
         self.assertNotIn('sudo cp', text)            # the instructions for adapting it by hand are gone
@@ -206,7 +206,8 @@ class SystemdUnitTests(unittest.TestCase):
             code, said = quiet(deploy.service, 'install', '/opt/WebDAQ/.venv/bin/python', directory='/data/exp')
         self.assertEqual(code, 1)
         self.assertIn('/home/ana/.config/systemd/user/webdaq.service', said)
-        self.assertIn('ExecStart=/opt/WebDAQ/.venv/bin/python -X utf8', said)
+        # The supervisor, which runs the server in UTF-8 mode.
+        self.assertRegex(said, r'ExecStart=/opt/WebDAQ/\.venv/bin/python \S*webdaq_deploy\.py supervise --as service -X utf8 ')
         self.assertIn('systemctl --user daemon-reload', said)
         self.assertIn('systemctl --user enable webdaq.service', said)
 
