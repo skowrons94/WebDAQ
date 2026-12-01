@@ -332,8 +332,28 @@ class LineServer:
         if self.server is not None:
             return
         self._stop = threading.Event()
-        self.server = socket.create_server(('127.0.0.1', self.port))
-        self.port = self.server.getsockname()[1]
+        # The same port every time (the board's settings name it), so it must
+        # not be one the system hands out for outgoing connections meanwhile:
+        # chosen below that range, and waited for when something holds it.
+        if not self.port:
+            import random
+            for _ in range(200):
+                candidate = random.randint(20000, 29999)
+                try:
+                    socket.create_server(('127.0.0.1', candidate)).close()
+                except OSError:
+                    continue
+                self.port = candidate
+                break
+        deadline = time.time() + 15
+        while True:
+            try:
+                self.server = socket.create_server(('127.0.0.1', self.port))
+                break
+            except OSError:
+                if time.time() > deadline:
+                    raise
+                time.sleep(0.2)
         threading.Thread(target=self._serve, args=(self.server, self._stop), daemon=True).start()
 
     def _serve(self, server, stop):

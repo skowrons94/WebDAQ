@@ -885,10 +885,25 @@ class StoppingAServerOnOneAddress(InAScratchDirectory):
                     return
                 with connection:
                     connection.settimeout(2)
+                    # The whole request, body included, before answering: an
+                    # answer written over what was not yet read reaches the
+                    # sender as a broken connection on Windows.
+                    data = b''
                     try:
-                        request = connection.recv(65536).decode('latin-1')
+                        while True:
+                            block = connection.recv(65536)
+                            if not block:
+                                break
+                            data += block
+                            head, separator, body = data.partition(b'\r\n\r\n')
+                            if separator:
+                                length = [int(line.split(b':')[1]) for line in head.split(b'\r\n')
+                                          if line.lower().startswith(b'content-length:')]
+                                if len(body) >= (length[0] if length else 0):
+                                    break
                     except OSError:
-                        request = ''
+                        pass
+                    request = data.decode('latin-1')
                     if not request.startswith('POST'):
                         continue             # the command looking whether the port is open
                     asked.append(request)
