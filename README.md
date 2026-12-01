@@ -2,7 +2,7 @@
 
 ![GitHub commit activity](https://img.shields.io/github/commit-activity/m/skowrons94/WebDAQ) ![GitHub Release](https://img.shields.io/github/v/release/skowrons94/WebDAQ?include_prereleases) <img alt="Documentation" src="https://img.shields.io/badge/Documentation-up-green?logo=Github&link=https%3A%2F%2Fskowrons94.github.io%2FWebDAQ%2Findex.html">
 
-![Dashboard](imgs/dashboard.png)
+![The dashboard during a run, in demo mode](imgs/dashboard.png)
 
 Run control for nuclear-physics experiments, in a browser. Configure the
 digitizers, tune the filters against a live spectrum, take runs, watch the
