@@ -529,27 +529,34 @@ function DurationField({ id, label, seconds, hint, onChange }: {
   hint?: string
   onChange: (seconds: number) => void
 }) {
-  const initial = splitDuration(seconds)
-  // The unit is the person's choice once made: 90 s stays "90 s" while typing.
-  const [unit, setUnit] = useState<DurationUnit>(initial.unit)
-  const shown = unit === initial.unit ? initial.value : seconds / (unit === 'h' ? 3600 : unit === 'min' ? 60 : 1)
+  // The unit is the person's choice while they type (90 s stays "90 s"); a
+  // value that arrives from elsewhere — a template, the rule being opened —
+  // is shown in the unit that suits it.
+  const [unit, setUnit] = useState<DurationUnit>(() => splitDuration(seconds).unit)
+  const emitted = useRef(seconds)
   useEffect(() => {
-    const fresh = splitDuration(seconds)
-    if (joinDuration(shown, unit) !== seconds) setUnit(fresh.unit)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (seconds !== emitted.current) {
+      emitted.current = seconds
+      setUnit(splitDuration(seconds).unit)
+    }
   }, [seconds])
+  const shown = seconds / (unit === 'h' ? 3600 : unit === 'min' ? 60 : 1)
+  const emit = (value: number) => {
+    emitted.current = value
+    onChange(value)
+  }
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id} className="text-xs">{label}</Label>
       <div className="flex gap-2">
         <NumericInput id={id} min={0} step="any" value={Number(shown.toFixed(3))} className="min-w-0"
-                      onValueChange={(value) => onChange(joinDuration(value, unit))} />
+                      onValueChange={(value) => emit(joinDuration(value, unit))} />
         <Select value={unit}
                 onValueChange={(value) => {
                   setUnit(value as DurationUnit)
-                  onChange(joinDuration(shown, value as DurationUnit))
+                  emit(joinDuration(shown, value as DurationUnit))
                 }}>
-          <SelectTrigger className="w-24 shrink-0" aria-label={`${label}: unit`}><SelectValue /></SelectTrigger>
+          <SelectTrigger className="w-28 shrink-0" aria-label={`${label}: unit`}><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="s">seconds</SelectItem>
             <SelectItem value="min">minutes</SelectItem>

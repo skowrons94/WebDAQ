@@ -1075,6 +1075,8 @@ class AlertManager:
             label = _capital(alarm_rules.source_label(params))
             if params['condition'] == 'no_data':
                 first = f"{label} is sending data again"
+            elif alarm_rules.SOURCES[params['source']].get('values'):
+                first = f"{label}: {alarm_rules.format_value(value, params)}"
             else:
                 first = f"{label} is {alarm_rules.format_value(value, params)}{' ' + unit if unit else ''}"
             return self._clear(rule, '', f"{rule['name']}: back to normal",
