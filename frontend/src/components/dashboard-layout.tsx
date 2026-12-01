@@ -52,6 +52,7 @@ import { useSite } from '@/store/site-store'
 import { getServerVersion } from '@/lib/api'
 import { SiteLogo } from '@/components/site-logo'
 import { useDemo } from '@/store/demo-store'
+import { useNotificationReminderDismissal } from '@/hooks/use-notification-reminder-dismissal'
 import { useRouter } from 'next/navigation'
 import { ModeToggle } from '@/components/ui/mode-toggle'
 import { NotificationBell } from '@/components/notification-bell'
@@ -84,6 +85,8 @@ export function Layout({ children, fullHeight = false }: { children: React.React
     const experimentName = headerExperiment(account.experiment)
     const site = useSite()
     const demo = useDemo()
+    // The banner can be put away; the header then keeps a small "Simulated" mark.
+    const demoBanner = useNotificationReminderDismissal('demo-banner')
     const router = useRouter()
     const setDashboardTab = useDashboardTabStore((state) => state.setTab)
     const [open, setOpen] = useState(false)
@@ -242,6 +245,10 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                         <span className="sr-only">Experiment: </span>
                         {experimentName}
                     </span>
+                )}
+                {demo.simulated && demoBanner.dismissed && (
+                    <span className="shrink-0 rounded-sm border border-warning/50 bg-warning/10 px-1.5 text-xs font-medium"
+                          title="Simulated data, nothing is measured">Simulated</span>
                 )}
                 <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
                     <Button
@@ -425,11 +432,15 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                 <div className={`flex min-w-0 flex-1 flex-col ${fullHeight ? 'xl:min-h-0' : ''}`}>
                     {/* On every page, for as long as it is true: nothing taken
                         here is a measurement. Quiet, but never hidden. */}
-                    {demo.simulated && (
+                    {demo.simulated && !demoBanner.dismissed && (
                         <p role="status" className="truncate border-b border-warning/40 bg-warning/10 px-4 py-1 text-xs md:px-8">
                             <span className="font-semibold">{demo.enabled ? 'Demo mode' : 'Test mode'}: simulated data, nothing is measured.</span>
                             {demo.enabled && account.isExperimentAdmin && (
                                 <>{' '}<Link href="/settings?view=demo" className="underline underline-offset-2">Settings</Link></>
+                            )}
+                            {demoBanner.canDismiss && (
+                                <>{' · '}<button type="button" onClick={demoBanner.dismiss}
+                                                className="underline underline-offset-2">Hide</button></>
                             )}
                         </p>
                     )}

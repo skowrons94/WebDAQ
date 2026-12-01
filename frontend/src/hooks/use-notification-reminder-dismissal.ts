@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 
 import { useServerLink } from '@/store/server-link-store'
 
-export function useNotificationReminderDismissal(place: 'overview' | 'notification-center') {
+// Also the demo-mode banner: dismissed per browser and per experiment, like the reminders.
+export function useNotificationReminderDismissal(place: 'overview' | 'notification-center' | 'demo-banner') {
   const directory = useServerLink((state) => state.directory)
   const storageKey = directory ? `${place}-notification-reminder-dismissed:${directory}` : null
   const [dismissedKey, setDismissedKey] = useState<string | null>(null)
