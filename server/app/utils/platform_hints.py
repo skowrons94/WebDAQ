@@ -68,6 +68,22 @@ def setup_command(system: Optional[str] = None, environment: Optional[str] = Non
     return 'python scripts/standalone.py setup'
 
 
+def service_install_command(directory: str = '<working directory>', test: bool = False,
+                            port: Optional[int] = None, system: Optional[str] = None) -> str:
+    """The command that makes the server start with the computer, in this
+    experiment (scripts/standalone.py service; doc/installation.md)."""
+    system = system or current_system()
+    if ' ' in directory:
+        directory = f'"{directory}"'
+    command = 'webdaq service install' if system == WINDOWS else 'python scripts/standalone.py service install'
+    command += f' {directory}'
+    if test:
+        command += ' --test'
+    if port and int(port) != 5001:
+        command += f' --port {int(port)}'
+    return command
+
+
 def reinstall_hint(system: Optional[str] = None, environment: Optional[str] = None) -> str:
     """Short form, for a parenthesis: 'install.sh', 'webdaq setup', …"""
     command = setup_command(system, environment)

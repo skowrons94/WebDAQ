@@ -277,7 +277,11 @@ def build(target, directory: str = '.', report: Optional[Dict[str, Any]] = None,
         for name in sorted(members):
             # The last line of defence: whatever a member is, a known secret
             # does not go into the file.
-            archive.writestr(zipfile.ZipInfo(name, stamp), scrubber.known_only(members[name]).encode('utf-8'))
+            info = zipfile.ZipInfo(name, stamp)
+            # A ZipInfo of its own is stored, not compressed, unless it says so.
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, scrubber.known_only(members[name]).encode('utf-8'))
     return manifest
 
 

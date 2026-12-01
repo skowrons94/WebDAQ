@@ -343,6 +343,63 @@ class Updates(unittest.TestCase):
             self.assertIn(said, found['summary'])
 
 
+class HowItWasStarted(unittest.TestCase):
+    """The server is meant to run as a service: anything else is amber, with
+    the command that installs one."""
+
+    def start(self, reason, **environment):
+        from app.services import experiments
+        clean = {k: v for k, v in os.environ.items()
+                 if k not in ('INVOCATION_ID', 'WEBDAQ_SUPERVISED', 'WEBDAQ_LAUNCHER_PID', 'LUNA_LAUNCHER_PID',
+                              'container', 'WEBDAQ_PORT')}
+        with mock.patch.dict(os.environ, {**clean, **environment}, clear=True), \
+                mock.patch('os.path.exists', side_effect=lambda p: False if p == '/.dockerenv' else True), \
+                mock.patch.object(experiments, 'switching',
+                                  return_value={'possible': False, 'reason': reason, 'message': ''}):
+            return diagnostics.check_start()
+
+    def test_a_service_and_a_supervisor_are_green(self):
+        for reason, environment, kind in (('pinned', {'INVOCATION_ID': 'abc'}, 'service'),
+                                          (None, {'WEBDAQ_SUPERVISED': '1'}, 'supervisor'),
+                                          ('pinned', {'container': 'podman'}, 'container')):
+            found = self.start(reason, **environment)
+            self.assertEqual(found['start']['kind'], kind)
+            if os.name != 'nt':
+                self.assertEqual(found['status'], diagnostics.OK, kind)
+                self.assertEqual(found['advice'], '')
+            self.assertNotIn('Install the service', found['details'])
+
+    def test_started_by_hand_is_amber_with_the_command_for_this_experiment(self):
+        found = self.start('pinned', WEBDAQ_PORT='5010', TEST_FLAG='True')
+        self.assertEqual((found['start']['kind'], found['status']), ('hand', diagnostics.WARN))
+        command = found['details']['Install the service']
+        self.assertIn('service install', command)
+        self.assertIn(os.getcwd(), command)
+        self.assertTrue(command.endswith('--test --port 5010'), command)
+        self.assertIn(command, found['advice'])
+        self.assertIn('by hand', found['summary'])
+
+    def test_started_from_the_pages_is_amber_too(self):
+        found = self.start('launcher', WEBDAQ_LAUNCHER_PID='123', TEST_FLAG='')
+        self.assertEqual((found['start']['kind'], found['status']), ('launcher', diagnostics.WARN))
+        self.assertNotIn('--test', found['details']['Install the service'])
+
+    def test_a_command_or_a_test_is_not_a_server_to_complain_about(self):
+        found = self.start('not_serving')
+        self.assertEqual(found['start']['kind'], 'none')
+        if os.name != 'nt':
+            self.assertEqual(found['status'], diagnostics.OK)
+
+    def test_the_command_is_the_one_of_the_system(self):
+        from app.utils import platform_hints as hints
+        self.assertEqual(hints.service_install_command('/data/exp', system=hints.LINUX),
+                         'python scripts/standalone.py service install /data/exp')
+        self.assertEqual(hints.service_install_command('C:\\exp one', test=True, port=8080, system=hints.WINDOWS),
+                         'webdaq service install "C:\\exp one" --test --port 8080')
+        self.assertEqual(hints.service_install_command('/x', port=5001, system=hints.MACOS),
+                         'python scripts/standalone.py service install /x')
+
+
 class Whole(InADirectory):
     def test_a_check_that_breaks_says_so_and_the_others_answer(self):
         with mock.patch.object(diagnostics, 'check_disk', side_effect=RuntimeError('boom')):
@@ -460,6 +517,18 @@ class Live(InADirectory):
         self.assertFalse(any(i['admin'] for i in operator['items']))
         self.assertFalse(any(i['admin'] for i in viewer['items']))
         self.assertNotIn(self.work, json.dumps(operator))               # no path of the DAQ computer
+
+    def test_a_token_reads_the_state_but_not_the_log_or_the_bundle(self):
+        made = self.client.post('/me/tokens', json={'name': 'monitor', 'role': 'operator'}, headers=self.operator)
+        self.assertEqual(made.status_code, 201, made.get_json())
+        token = {'Authorization': f"Bearer {made.get_json()['token']}"}
+        report = self.client.get('/diagnostics', headers=token)
+        self.assertEqual(report.status_code, 200)
+        self.assertEqual(next(i for i in report.get_json()['items'] if i['id'] == 'log')['entries'], [])
+        self.assertEqual(self.client.get('/diagnostics/summary', headers=token).status_code, 200)
+        self.assertEqual(self.client.post('/diagnostics/bundle', headers=token, json={}).status_code, 403)
+        self.assertEqual(self.client.put('/diagnostics/settings', headers=token,
+                                         json={'disk_warning_gb': 5}).status_code, 403)
 
     def test_the_clock_is_compared_with_the_one_that_asks(self):
         ahead = int((time.time() + 600) * 1000)

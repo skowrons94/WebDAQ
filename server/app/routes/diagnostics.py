@@ -21,7 +21,7 @@ import os
 from flask import Blueprint, jsonify, request, send_file
 
 from ..services import diagnostics, support_bundle
-from ..utils.jwt_utils import (experiment_admin_required, has_experiment_role,
+from ..utils.jwt_utils import (current_token, experiment_admin_required, has_experiment_role,
                                installation_admin_required, is_installation_admin,
                                jwt_required_custom)
 
@@ -35,6 +35,12 @@ def _refusal(error):
 
 def _is_admin() -> bool:
     return bool(is_installation_admin() or has_experiment_role('admin'))
+
+
+def _reads_the_log() -> bool:
+    """Operators and administrators, with a session: the server log is not
+    handed to a script's token anywhere else either (routes/ui.py)."""
+    return bool(has_experiment_role('operator')) and current_token() is None
 
 
 def _browser_ms():
@@ -51,7 +57,7 @@ def _browser_ms():
 @jwt_required_custom
 def get_report():
     full = diagnostics.report(fresh=request.args.get('fresh') == '1')
-    return jsonify(diagnostics.for_reader(full, admin=_is_admin(), operator=has_experiment_role('operator'),
+    return jsonify(diagnostics.for_reader(full, admin=_is_admin(), operator=_reads_the_log(),
                                           browser_ms=_browser_ms())), 200
 
 

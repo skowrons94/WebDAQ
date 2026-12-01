@@ -179,7 +179,11 @@ What is checked:
 - **Backups**: how old the newest one is, and whether the last automatic backup
   worked.
 - **Version**, the acquisition modules, and **How the server runs**: how it was
-  started, for how long, and whether the hardware is simulated.
+  started, for how long, and whether the hardware is simulated. The server is
+  meant to run as a service, so that it starts with the computer and is
+  started again if it stops. Started by hand in a terminal, the line is amber
+  and gives the command that installs the service for this experiment
+  ([the installation guide](installation.md#4-starting-it) explains it).
 - **Clock**: the time on the DAQ computer and its difference from the clock of
   the computer you are sitting at. Nothing outside the laboratory is asked. If
   the two differ, check the DAQ computer first: runs are stamped with its time.

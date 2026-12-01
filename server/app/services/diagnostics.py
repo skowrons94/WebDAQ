@@ -294,23 +294,29 @@ def start_description() -> Dict[str, Any]:
     except Exception as e:
         logger.debug(f'diagnostics: switching: {e}')
     reason = switching.get('reason')
+    # `kind`: what keeps the server running. 'service' and 'supervisor' start
+    # it again when it fails (and the first with the computer); 'launcher'
+    # and 'hand' leave it to whoever is at the keyboard.
     if os.environ.get('INVOCATION_ID'):
-        how = 'as a service (systemd): it starts with the computer'
-    elif os.environ.get('WEBDAQ_LAUNCHER_PID') or os.environ.get('LUNA_LAUNCHER_PID') or reason == 'launcher':
-        how = "by the web interface's launcher (the Start button of the pages)"
+        kind, how = 'service', 'as a service (systemd): it starts with the computer'
     elif os.environ.get('WEBDAQ_SUPERVISED'):
-        how = 'by a launcher that restarts it when asked (standalone.py serve, or the start-up task)'
+        kind, how = 'supervisor', ('under a supervisor that starts it again when it stops '
+                                   '(the start-up task, or standalone.py serve)')
+    elif os.path.exists('/.dockerenv') or os.environ.get('container'):
+        kind, how = 'container', 'in a container, which its runtime restarts'
+    elif os.environ.get('WEBDAQ_LAUNCHER_PID') or os.environ.get('LUNA_LAUNCHER_PID') or reason == 'launcher':
+        kind, how = 'launcher', 'from the web pages (the launcher of the interface)'
     elif reason == 'not_serving':
-        how = 'not as a server (a command or a test)'
+        kind, how = 'none', 'not as a server (a command or a test)'
     else:
-        how = 'by hand (main.py in a terminal)'
+        kind, how = 'hand', 'by hand (main.py in a terminal)'
     demo_mode = False
     try:
         from . import demo
         demo_mode = bool(demo.enabled())
     except Exception:
         pass
-    return {'how': how, 'pinned': reason == 'pinned', 'can_open_another': bool(switching.get('possible')),
+    return {'how': how, 'kind': kind, 'pinned': reason == 'pinned', 'can_open_another': bool(switching.get('possible')),
             'test_mode': _test_flag(), 'demo_mode': demo_mode,
             'uptime_s': max(0.0, time.time() - STARTED_AT), 'started_at': _iso(STARTED_AT)}
 
@@ -330,10 +336,24 @@ def check_start() -> Dict[str, Any]:
              'Port': os.environ.get('WEBDAQ_PORT') or '5001 (default)',
              'Log file': os.environ.get('WEBDAQ_LOG_FILE') or 'none of its own'}
     status, advice = OK, ''
+    if start['kind'] in ('hand', 'launcher'):
+        # The server is meant to run as a service: started any other way it
+        # stops with the terminal or the session that started it, does not
+        # come back after a power cut, and nothing restarts it if it fails.
+        try:
+            from ..utils import platform_hints
+            port = int(os.environ.get('WEBDAQ_PORT') or 5001)
+            command = platform_hints.service_install_command(os.getcwd(), start['test_mode'], port)
+        except Exception:
+            command = 'python scripts/standalone.py service install <working directory>'
+        details['Install the service'] = command
+        status = WARN
+        advice = ('It does not start with the computer and nothing restarts it if it stops. Between runs, '
+                  f'stop it and install it as a service, on the DAQ computer:  {command}')
     if os.name == 'nt' and not sys.flags.utf8_mode:
         status = WARN
-        advice = ('Start it with "webdaq serve" (or python -X utf8): without UTF-8 mode a note or a setting '
-                  'with a character outside the Windows code page cannot be saved.')
+        advice = ('Start it with "webdaq serve" or as a service (or python -X utf8): without UTF-8 mode a note '
+                  'or a setting with a character outside the Windows code page cannot be saved. ' + advice).strip()
     return item('start', 'installation', 'How the server runs', status,
                 f"Started {start['how']}; running for {human_age(start['uptime_s'])}. {mode}",
                 advice, details, admin, start=start)
