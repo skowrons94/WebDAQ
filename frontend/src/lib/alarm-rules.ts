@@ -160,9 +160,9 @@ export const SEVERITY_LABELS: Record<Severity, string> = {
 }
 
 export const SEVERITY_HINTS: Record<Severity, string> = {
-  info: 'Worth knowing. Not written to the logbook.',
+  info: 'Not written to the logbook.',
   warning: 'Someone should look at it.',
-  critical: 'The data are at risk. May also mark or stop the run.',
+  critical: 'Data at risk. Can also flag or stop the run.',
 }
 
 export const APPLIES_LABELS: Record<Applies, string> = {
@@ -407,7 +407,7 @@ export function ruleProblems(rule: BuilderRule, spec?: SourceSpec): string[] {
   if (!spec) return ['Choose what to watch.']
   if (!spec.conditions.includes(p.condition)) problems.push('Choose a condition.')
   if (p.source === 'metric' && !p.metric.trim()) problems.push('Choose the value to watch.')
-  if (p.source === 'metric' && /\s/.test(p.metric.trim())) problems.push('The name of the value cannot contain spaces.')
+  if (p.source === 'metric' && /\s/.test(p.metric.trim())) problems.push('The value name cannot contain spaces.')
   if (p.source === 'channel_rate' && !p.board) problems.push('Choose the board of the channel.')
   if (p.source === 'channel_rate' && !(Number.isInteger(p.channel) && (p.channel as number) >= 0)) {
     problems.push('Choose the channel.')
@@ -415,14 +415,14 @@ export function ruleProblems(rule: BuilderRule, spec?: SourceSpec): string[] {
   if ((p.condition === 'above' || p.condition === 'below') && !finite(p.threshold)) problems.push('Give the limit.')
   if (p.condition === 'outside') {
     if (!finite(p.low) || !finite(p.high)) problems.push('Give both limits of the band.')
-    else if (!(p.low < p.high)) problems.push('The lower limit has to be below the upper limit.')
-    else if (2 * p.hysteresis >= p.high - p.low) problems.push('The margin is wider than the band: the alarm could never clear.')
+    else if (!(p.low < p.high)) problems.push('The lower limit must be below the upper.')
+    else if (2 * p.hysteresis >= p.high - p.low) problems.push('The margin is wider than the band. The alarm could never clear.')
   }
   if (p.condition === 'changed' && !(finite(p.percent) && p.percent > 0)) {
-    problems.push('The change has to be more than 0 percent.')
+    problems.push('The change must be above 0 percent.')
   }
-  if (p.condition === 'changed' && !(p.within_seconds >= 5)) problems.push('The time of the change is at least 5 seconds.')
-  if (p.condition === 'no_data' && !(p.no_data_seconds >= 5)) problems.push('The time without data is at least 5 seconds.')
+  if (p.condition === 'changed' && !(p.within_seconds >= 5)) problems.push('The time of the change must be at least 5 s.')
+  if (p.condition === 'no_data' && !(p.no_data_seconds >= 5)) problems.push('The time without data must be at least 5 s.')
   if (!finite(p.hysteresis) || p.hysteresis < 0) problems.push('The margin cannot be negative.')
   if (!(p.seconds >= 0) || !(p.clear_seconds >= 0)) problems.push('A time cannot be negative.')
   if (p.applies === 'run_types' && p.run_types.length === 0) problems.push('Choose at least one run type.')
@@ -480,11 +480,11 @@ export function exampleMessage(rule: BuilderRule, spec?: SourceSpec): string {
 
 export function previewWords(preview: RulePreview | null): string {
   if (!preview) return ''
-  if (!preview.available) return preview.reason ?? 'This rule cannot be tried on the past.'
+  if (!preview.available) return preview.reason ?? 'This rule cannot be tested on past data.'
   const hours = preview.hours ?? 24
   const period = hours === 24 ? 'the last 24 hours' : hours % 24 === 0 ? `the last ${hours / 24} days` : `the last ${hours} hours`
   if (preview.points === 0) {
-    return `Nothing was stored for this value in ${period}, so the rule cannot be tried on it.`
+    return `No data for this value in ${period}. The rule cannot be tested.`
   }
   const fired = preview.fired ?? 0
   const times = fired === 0 ? 'would not have fired' : fired === 1 ? 'would have fired once' : `would have fired ${fired} times`
@@ -564,13 +564,13 @@ export function transportState(health: TransportHealth | undefined, ready: boole
 }
 
 export function transportWords(state: TransportState, health: TransportHealth | undefined): string {
-  if (state === 'off') return 'Switched off or not set up'
+  if (state === 'off') return 'Off or not set up'
   if (state === 'failing') {
     const n = health?.failures ?? 0
     return `Failed ${n} time${n === 1 ? '' : 's'} in a row${health?.last_error ? `: ${health.last_error}` : ''}`
   }
   if (state === 'idle') {
-    return health?.failures ? `The last message failed${health.last_error ? `: ${health.last_error}` : ''}` : 'Ready; nothing sent yet'
+    return health?.failures ? `The last message failed${health.last_error ? `: ${health.last_error}` : ''}` : 'Ready, nothing sent yet'
   }
   return health?.failures ? `The last message failed${health.last_error ? `: ${health.last_error}` : ''}` : 'Working'
 }

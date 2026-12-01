@@ -71,7 +71,7 @@ export function AlarmCenter() {
       void refreshAlarms()
       if (done) toast({ title: done })
     } catch (error) {
-      toast({ title: 'Not done', description: serverMessage(error, 'The DAQ server did not accept it.'),
+      toast({ title: serverMessage(error, 'Refused by the DAQ server'),
               variant: 'destructive' })
     } finally {
       setBusy(null)
@@ -82,8 +82,8 @@ export function AlarmCenter() {
     return (
       <Card className="mb-4">
         <CardContent className="flex items-center justify-center py-12 text-sm text-muted-foreground">
-          {failed ? 'The DAQ server could not be reached, so the alarms cannot be shown.'
-            : <Loader2 className="h-5 w-5 animate-spin" aria-label="Reading the alarms" />}
+          {failed ? 'DAQ server not reachable.'
+            : <Loader2 className="h-5 w-5 animate-spin" aria-label="Loading" />}
         </CardContent>
       </Card>
     )
@@ -93,14 +93,14 @@ export function AlarmCenter() {
     <div className="mb-6 space-y-4">
       {failed && (
         <p role="alert" className="rounded-md border border-warning/60 bg-warning/10 px-3 py-2 text-sm">
-          The DAQ server is not answering. What is shown below may be out of date.
+          DAQ server not answering. This may be out of date.
         </p>
       )}
       {!data.watching && (
         <Link href="/settings?view=notifications#alerts"
               className="block rounded-md border border-warning/60 bg-warning/10 px-3 py-2 text-sm hover:bg-warning/15">
-          <span className="font-medium">Nothing is being watched.</span> No alarm can be raised until the
-          watcher is started under Settings → Notifications.
+          <span className="font-medium">Alarm watcher off.</span> No alarm can be raised. Start it in
+          Settings, Notifications.
         </Link>
       )}
 
@@ -116,7 +116,7 @@ export function AlarmCenter() {
         <CardContent className="space-y-3">
           {data.active.length === 0 ? (
             <p className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-              No alarm is active.
+              No active alarms.
             </p>
           ) : data.active.map((alarm) => (
             <ActiveAlarm key={alarm.id} alarm={alarm} now={now} canOperate={canOperate}
@@ -150,7 +150,7 @@ export function AlarmCenter() {
                     <span className="block break-words text-xs text-muted-foreground">
                       {transportWords(state, data.health[name])}
                       {(data.health[name]?.suppressed ?? 0) > 0
-                        && ` ${data.health[name].suppressed} held back by the limit per hour.`}
+                        && ` ${data.health[name].suppressed} held back by the hourly limit.`}
                     </span>
                   </span>
                 </li>
@@ -166,14 +166,14 @@ export function AlarmCenter() {
         <CardHeader>
           <CardTitle className="text-lg">Past alarms</CardTitle>
           <CardDescription>
-            Newest first. Every message sent is in the{' '}
-            <Link href="/troubleshoot" className="underline underline-offset-2">Troubleshoot</Link> history.
+            Sent messages are in{' '}
+            <Link href="/troubleshoot" className="underline underline-offset-2">Troubleshoot</Link>.
           </CardDescription>
         </CardHeader>
         <CardContent>
           {data.history.length === 0 ? (
             <p className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-              No alarm has been raised and cleared yet.
+              None yet.
             </p>
           ) : (
             <ul className="divide-y">
@@ -226,7 +226,7 @@ function ActiveAlarm({ alarm, now, canOperate, busy, onAcknowledge }: {
           ))}
           <p className="mt-1 text-xs text-muted-foreground">
             {capital(alarmStory(alarm, now))}; on for {alarmDuration(alarm, now)}.
-            {alarm.notifications > 1 ? ` Said ${alarm.notifications} times.` : ''}
+            {alarm.notifications > 1 ? ` Sent ${alarm.notifications} times.` : ''}
           </p>
           {alarm.comment && <p className="text-xs text-muted-foreground">Comment: {alarm.comment}</p>}
           {alarm.action && <p className="text-xs font-medium">{alarm.action}</p>}
@@ -237,7 +237,7 @@ function ActiveAlarm({ alarm, now, canOperate, busy, onAcknowledge }: {
               <Check className="mr-1.5 h-4 w-4" aria-hidden="true" />
               Acknowledge
             </Button>
-            <span id={`ack-note-${alarm.id}`} className="text-xs text-muted-foreground">Acknowledging stops reminders</span>
+            <span id={`ack-note-${alarm.id}`} className="text-xs text-muted-foreground">Stops reminders</span>
           </div>
         )}
       </div>
@@ -247,7 +247,7 @@ function ActiveAlarm({ alarm, now, canOperate, busy, onAcknowledge }: {
           <div className="min-w-0 flex-1 basis-56 space-y-1.5">
             <Label htmlFor={`ack-${alarm.id}`} className="text-xs">Comment (optional)</Label>
             <Input id={`ack-${alarm.id}`} value={comment} maxLength={500} autoFocus
-                   placeholder="What is being done about it"
+                   placeholder="What is being done"
                    onChange={(e) => setComment(e.target.value)} />
           </div>
           <Button type="submit" size="sm" disabled={busy}>Acknowledge</Button>
@@ -274,14 +274,14 @@ function MuteCard({ data, now, canOperate, busy, act }: {
         <p className="min-w-0 flex-1 basis-56 text-sm">
           <span className="font-semibold">{muteWords(data.mute, now)}.</span>{' '}
           <span className="text-muted-foreground">
-            Alarms are still raised and listed here; no message is sent for them.
+            Alarms are still listed. No messages are sent.
           </span>
         </p>
         {canOperate && (
           <Button size="sm" variant="outline" disabled={busy}
-                  onClick={() => act('unmute', unmuteAlarms, 'Messages are sent again')}>
+                  onClick={() => act('unmute', unmuteAlarms, 'Messages resumed')}>
             <BellRing className="mr-1.5 h-4 w-4" aria-hidden="true" />
-            Send messages again
+            Resume messages
           </Button>
         )}
       </div>
@@ -292,11 +292,11 @@ function MuteCard({ data, now, canOperate, busy, act }: {
     <Card>
       <CardContent className="flex flex-wrap items-end gap-3 p-3 sm:p-4">
         <div className="min-w-0 flex-1 basis-64 space-y-1.5">
-          <Label htmlFor="mute-reason" className="text-sm font-medium">Mute the messages</Label>
+          <Label htmlFor="mute-reason" className="text-sm font-medium">Mute messages</Label>
           <p className="text-xs text-muted-foreground">
-            Alarms are still raised and listed; only the messages wait.
+            Alarms are still listed.
           </p>
-          <Input id="mute-reason" value={reason} maxLength={200} placeholder="Why (optional), e.g. changing the target"
+          <Input id="mute-reason" value={reason} maxLength={200} placeholder="Reason"
                  onChange={(e) => setReason(e.target.value)} />
         </div>
         <div className="flex flex-wrap gap-2">
@@ -337,7 +337,7 @@ function ThisBrowserCard() {
     <Card>
       <CardHeader>
         <CardTitle className="text-lg">Browser notifications</CardTitle>
-        <CardDescription>For critical alarms, while a WebDAQ page is open here.</CardDescription>
+        <CardDescription>Critical alarms, while a WebDAQ page is open.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex items-start gap-3">
@@ -348,16 +348,16 @@ function ThisBrowserCard() {
                     setSupport(answer)
                     setNotify(on && answer === 'granted')
                     if (on && answer === 'denied') {
-                      toast({ title: 'The browser does not allow notifications from this page',
-                              description: 'Allow them for this address in the browser\'s site settings, then switch this on again.' })
+                      toast({ title: 'Notifications blocked by the browser',
+                              description: 'Allow them in the site settings, then switch this on again.' })
                     }
                   }} />
           <div className="min-w-0">
             <Label htmlFor="alarm-notify">Show a notification</Label>
             <p className="text-xs text-muted-foreground">
-              {support === 'unsupported' ? 'This browser has no notifications.'
-                : support === 'denied' ? 'The browser has blocked notifications for this page.'
-                  : 'The browser will ask for your permission when you switch this on.'}
+              {support === 'unsupported' ? 'Not supported by this browser.'
+                : support === 'denied' ? 'Blocked by the browser.'
+                  : 'The browser asks for permission.'}
             </p>
           </div>
         </div>
@@ -373,7 +373,7 @@ function ThisBrowserCard() {
               <Volume2 className="h-4 w-4" aria-hidden="true" />
               Play a sound
             </Label>
-            <p className="text-xs text-muted-foreground">Three short tones; you hear them once when you switch this on.</p>
+            <p className="text-xs text-muted-foreground">Three short tones.</p>
           </div>
         </div>
       </CardContent>

@@ -182,7 +182,7 @@ export default function BoardHealth() {
         Number(Boolean(b.counters.failed)) - Number(Boolean(a.counters.failed))
         || a.id.localeCompare(b.id, undefined, { numeric: true })))
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Could not read the board counters')
+      setError(e instanceof Error ? e.message : 'Counters not read')
       setStale(true)
       // Whatever is on screen is now history: rates computed against a failed
       // poll would be wrong, and a frozen number reads as a live one.
@@ -239,7 +239,7 @@ export default function BoardHealth() {
       {!running ? (
         <Card>
           <CardContent className="py-16 text-center text-muted-foreground">
-            {loading ? 'Reading the counters…' : 'Counters are available during a run.'}
+            {loading ? 'Reading…' : 'No run.'}
           </CardContent>
         </Card>
       ) : (
@@ -272,13 +272,13 @@ export default function BoardHealth() {
                       </Badge>
                     ) : stale ? (
                       <Badge variant="outline" className="gap-1"
-                             title="The last request failed — these are the last known counters">
+                             title="Last known counters">
                         <Pause className="h-3 w-3" />
                         No answer
                       </Badge>
                     ) : unknown ? (
                       <Badge variant="outline" className="gap-1"
-                             title="This CaenDAQ build does not report the data-block counter">
+                             title="This CaenDAQ build lacks this counter">
                         Not reported
                       </Badge>
                     ) : stalled ? (
@@ -309,7 +309,7 @@ export default function BoardHealth() {
                         nothing lost. */}
                     <Counter label="Sent to file" value={formatBytes(row.counters.bytes_written)}
                              hint={/sis3316/i.test(row.name)
-                               ? 'Less than read, and nothing is lost: the file stores each decoded hit (time stamp, energies, flags; waveforms if recorded), not the raw words with their event headers as they come from the board.'
+                               ? 'Less than read. The file keeps decoded hits, without the board headers. Nothing is lost.'
                                : undefined} />
                   </div>
 
@@ -320,16 +320,15 @@ export default function BoardHealth() {
                   </div>
                   {(row.counters.incomplete_events ?? 0) > 0 && (
                     <p className="rounded-md border border-destructive/40 bg-destructive/5 p-2 text-xs text-destructive">
-                      This board sends events without an energy or a time stamp: its Board
-                      Configuration (0x8000) has time stamp or energy recording (bits 18/19, which
-                      the CAEN manual says must be 1) switched off. Spectra and coincidences of
-                      this board are empty. Restarting the run switches them back on.
+                      Events arrive without energy or time stamp. Bits 18/19 of Board
+                      Configuration 0x8000 are off; they must be 1. Spectra and coincidences
+                      of this board are empty. Restart the run to fix it.
                     </p>
                   )}
                   {(row.counters.decode_dropped ?? 0) > 0 && (
                     <p className="text-xs text-muted-foreground">
-                      The online decoder fell behind and skipped {formatCount(row.counters.decode_dropped ?? 0)} block(s):
-                      spectra, rates and coincidences miss them; the data file has them all.
+                      Online decoding skipped {formatCount(row.counters.decode_dropped ?? 0)} block(s).
+                      Spectra, rates and coincidences miss them. The data file has them.
                     </p>
                   )}
                 </CardContent>
@@ -342,7 +341,7 @@ export default function BoardHealth() {
       {running && rows.length === 0 && !loading && (
         <Card>
           <CardContent className="py-10 text-center text-muted-foreground">
-            The run is active but no board reported any counter yet.
+            No counters yet.
           </CardContent>
         </Card>
       )}
@@ -355,8 +354,7 @@ export default function BoardHealth() {
           {diagnostics?.fail_meaning && (
             <p><span className="font-medium text-foreground">FAIL flag:</span> {diagnostics.fail_meaning}</p>
           )}
-          <p>Every counter is cumulative for the current run and starts again at zero with the
-            next one. A dash means the installed CaenDAQ build does not report that counter.</p>
+          <p>Counters are totals for this run. A dash means the CaenDAQ build does not report it.</p>
         </div>
       </details>
     </div>

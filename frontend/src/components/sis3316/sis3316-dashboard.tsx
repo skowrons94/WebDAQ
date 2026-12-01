@@ -103,25 +103,25 @@ type NumField = {
 
 const BOARD_FIELDS: NumField[] = [
   { key: "readout_interval_ms", label: "Readout interval", unit: "ms",
-    hint: "Banks are swapped and read at least this often; earlier when a bank fills up." },
+    hint: "Longest time between readouts." },
   { key: "trigger_gate_window", label: "Trigger gate window", unit: "samples",
-    hint: "Length of the event window; the energy is taken inside it." },
+    hint: "The energy is taken inside this window." },
   { key: "pre_trigger_delay", label: "Pre-trigger delay", unit: "samples",
-    hint: "Samples kept before the trigger (max 2042 with this firmware)." },
+    hint: "Max 2042." },
   { key: "raw_samples", label: "Waveform samples", unit: "samples", fixedDuringRun: true,
-    hint: "Raw samples saved per event (0 = no waveforms; max 32000)." },
+    hint: "0 = no waveforms. Max 32000." },
   { key: "raw_start_index", label: "Waveform start", unit: "samples",
-    hint: "First sample of the saved waveform within the event window." },
+    hint: "Within the event window." },
   { key: "pileup_window", label: "Pileup window", unit: "samples",
-    hint: "A second trigger inside this window flags the event as pileup (0 = off)." },
+    hint: "0 = off." },
   { key: "repileup_window", label: "Re-pileup window", unit: "samples",
-    hint: "Window before the trigger checked for an earlier pulse (0 = off)." },
+    hint: "Before the trigger. 0 = off." },
   { key: "maw_test_buffer_length", label: "Trapezoid trace length", unit: "samples", fixedDuringRun: true,
-    hint: "Samples of the filter (MAW) output saved per event, for the Trapezoid tab (0 = none)." },
+    hint: "For the Filter trace tab. 0 = none." },
   { key: "maw_test_buffer_pretrigger", label: "Trapezoid trace pre-trigger", unit: "samples",
-    hint: "Trapezoid samples kept before the trigger." },
+    hint: "" },
   { key: "spectrum_bins", label: "Spectrum bins",
-    hint: "Bins of the online energy spectra (bin = max energy / divider)." },
+    hint: "Bin = max energy / divider." },
 ]
 
 type ChannelColumn = {
@@ -136,21 +136,21 @@ type ChannelColumn = {
 
 // One row per setting, in the order the signal goes through the board.
 const CHANNEL_COLUMNS: ChannelColumn[] = [
-  { section: "Input", key: "invert", label: "Polarity", title: "Signal polarity (negative inverts the input)", kind: "polarity" },
+  { section: "Input", key: "invert", label: "Polarity", title: "Polarity", kind: "polarity" },
   { section: "Input", key: "input_range", label: "Input range", title: "Input range", kind: "range" },
   { section: "Input", key: "termination_50ohm", label: "50 Ω termination", title: "50 Ω termination (off = 1 kΩ)", kind: "bool" },
-  { section: "Input", key: "dac_offset", label: "Offset DAC", title: "Offset DAC (32768 = centred range)", kind: "num", width: "w-24" },
-  { section: "Trigger", key: "internal_trigger", label: "Internal trigger", title: "Trigger on the channel's own signal", kind: "bool" },
-  { section: "Trigger", key: "external_trigger", label: "External trigger", title: "Record on an external trigger (NIM TI, when enabled below)", kind: "bool" },
-  { section: "Trigger", key: "trigger_threshold", label: "Threshold", unit: "ADC counts", title: "Trigger threshold, ADC counts of pulse height", kind: "num" },
-  { section: "Trigger", key: "trigger_peaking", label: "Peaking time", unit: "samples", title: "Trigger filter peaking time", kind: "num" },
-  { section: "Trigger", key: "trigger_gap", label: "Gap time", unit: "samples", title: "Trigger filter gap time", kind: "num" },
-  { section: "Trigger", key: "cfd", label: "CFD", title: "Constant-fraction timing of the trigger", kind: "cfd" },
-  { section: "Energy filter", key: "energy_peaking", label: "Peaking time", unit: "samples", title: "Energy filter peaking time", kind: "num" },
-  { section: "Energy filter", key: "energy_gap", label: "Flat top", unit: "samples", title: "Energy filter gap (flat top)", kind: "num" },
-  { section: "Energy filter", key: "tau_table", label: "τ table", title: "Decay-correction table (0-3)", kind: "num" },
-  { section: "Energy filter", key: "tau_factor", label: "τ factor", title: "Decay-correction factor (0 = off); table 0: τ ≈ 2097 µs / factor at 250 MHz", kind: "num" },
-  { section: "Spectrum", key: "histogram_divider", label: "Divider", title: "Spectrum bin = max energy / divider (also the on-board histogram). Divider = energy peaking gives the pulse height in ADC counts", kind: "num" },
+  { section: "Input", key: "dac_offset", label: "Offset DAC", title: "Offset DAC, 32768 = centred", kind: "num", width: "w-24" },
+  { section: "Trigger", key: "internal_trigger", label: "Internal trigger", title: "Internal trigger", kind: "bool" },
+  { section: "Trigger", key: "external_trigger", label: "External trigger", title: "External trigger, NIM TI", kind: "bool" },
+  { section: "Trigger", key: "trigger_threshold", label: "Threshold", unit: "ADC counts", title: "Trigger threshold in ADC counts", kind: "num" },
+  { section: "Trigger", key: "trigger_peaking", label: "Peaking time", unit: "samples", title: "Trigger peaking time", kind: "num" },
+  { section: "Trigger", key: "trigger_gap", label: "Gap time", unit: "samples", title: "Trigger gap time", kind: "num" },
+  { section: "Trigger", key: "cfd", label: "CFD", title: "CFD", kind: "cfd" },
+  { section: "Energy filter", key: "energy_peaking", label: "Peaking time", unit: "samples", title: "Energy peaking time", kind: "num" },
+  { section: "Energy filter", key: "energy_gap", label: "Flat top", unit: "samples", title: "Energy flat top", kind: "num" },
+  { section: "Energy filter", key: "tau_table", label: "τ table", title: "τ table, 0-3", kind: "num" },
+  { section: "Energy filter", key: "tau_factor", label: "τ factor", title: "τ factor, 0 = off. Table 0: τ ≈ 2097 µs / factor at 250 MHz", kind: "num" },
+  { section: "Spectrum", key: "histogram_divider", label: "Divider", title: "Bin = max energy / divider. Divider = energy peaking gives ADC counts", kind: "num" },
 ]
 
 function ChannelCell({ col, value, onChange, ranges, disabled }: {
@@ -213,7 +213,7 @@ function SettingsTab({ boardId }: { boardId: string }) {
       setClocks(res.clock_choices)
       setRanges(res.input_ranges)
     } catch (e) {
-      toast({ title: "Error", description: errorText(e, "Could not load the settings."), variant: "destructive" })
+      toast({ title: "Could not load the settings", description: errorText(e, ""), variant: "destructive" })
     }
   }, [boardId, toast])
 
@@ -260,7 +260,7 @@ function SettingsTab({ boardId }: { boardId: string }) {
     if (problems.length) {
       toast({ title: "Not saved", variant: "destructive",
               description: problems.length === 1 ? problems[0]
-                : `${problems.length} problems with the counter inputs, shown under Counter inputs.` })
+                : `${problems.length} problems under Counter inputs.` })
       return
     }
     setSaving(true)
@@ -271,10 +271,10 @@ function SettingsTab({ boardId }: { boardId: string }) {
       toast(res.warning
         ? { title: "Saved, not applied", description: res.warning, variant: "destructive" }
         : { title: "Settings saved",
-            description: res.online ? "Applied to the running acquisition at the next bank swap."
-                                    : "They apply when the next run starts." })
+            description: res.online ? "Applies at the next bank swap."
+                                    : "Applies from the next run." })
     } catch (e) {
-      toast({ title: "Not saved", description: errorText(e, "The settings were refused."), variant: "destructive" })
+      toast({ title: "Not saved", description: errorText(e, ""), variant: "destructive" })
     } finally {
       setSaving(false)
     }
@@ -292,15 +292,14 @@ function SettingsTab({ boardId }: { boardId: string }) {
         <Alert variant="destructive">
           <AlertTitle>No channel is switched on</AlertTitle>
           <AlertDescription>
-            This board records nothing, so its histograms stay empty. Switch on the channels in use
-            under Channel enable and save.
+            This board records nothing. Switch on channels under Channel enable.
           </AlertDescription>
         </Alert>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          {running ? "A run is going: changes reach the board at the next bank swap. Waveform and trapezoid lengths and the clock are fixed until it stops."
-                   : "Changes apply when the next run starts."}
+          {running ? "Changes apply at the next bank swap. Waveform and trace lengths and the clock are fixed until the run stops."
+                   : "Changes apply from the next run."}
         </p>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => setDraft(clone(saved))} disabled={!dirty || saving}>
@@ -340,10 +339,7 @@ function SettingsTab({ boardId }: { boardId: string }) {
       <Card>
         <CardHeader>
           <CardTitle>Channel settings</CardTitle>
-          <CardDescription>
-            The Default column applies to every channel not changed itself; a value changed for one
-            channel is highlighted, and the arrow in its header puts it back on the defaults.
-          </CardDescription>
+          <CardDescription>Highlighted values differ from Default.</CardDescription>
         </CardHeader>
         <CardContent>
           <ScrollFade tone="card" hint="More channels to the right →">
@@ -422,7 +418,7 @@ function SettingsTab({ boardId }: { boardId: string }) {
       <Card>
         <CardHeader>
           <CardTitle>Acquisition</CardTitle>
-          <CardDescription>Board-wide: the same for all 16 channels.</CardDescription>
+          <CardDescription>All 16 channels.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -443,21 +439,21 @@ function SettingsTab({ boardId }: { boardId: string }) {
                 <Input id={`sis-${String(f.key)}`} type="number" className="font-mono"
                        value={String(b[f.key] ?? "")} disabled={running && f.fixedDuringRun}
                        onChange={(e) => setBoard(f.key, e.target.value === "" ? 0 : Number(e.target.value))} />
-                <p className="text-xs text-muted-foreground">{f.hint}</p>
+                {f.hint && <p className="text-xs text-muted-foreground">{f.hint}</p>}
               </div>
             ))}
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             {([
-              ["onboard_histograms", "On-board energy histograms", "The board also histograms every energy itself (On-board histograms tab)."],
-              ["maw_test_buffer_energy", "Trapezoid trace shows the energy filter", "Off: the trigger filter instead."],
-              ["nim_ti_as_trigger", "NIM input TI as external trigger", "Channels with external trigger on record on a TI pulse."],
-              ["nim_ti_timestamp_clear", "NIM input TI clears the timestamp", "For synchronising timestamps with other hardware."],
+              ["onboard_histograms", "On-board energy histograms", "See the On-board histograms tab."],
+              ["maw_test_buffer_energy", "Trapezoid trace shows the energy filter", "Off shows the trigger filter."],
+              ["nim_ti_as_trigger", "NIM input TI as external trigger", ""],
+              ["nim_ti_timestamp_clear", "NIM input TI clears the timestamp", ""],
             ] as [keyof Sis3316BoardSettings, string, string][]).map(([key, label, hint]) => (
               <div key={String(key)} className="flex items-start justify-between gap-4 rounded-md border p-3">
                 <div>
                   <p className="text-sm font-medium">{label}</p>
-                  <p className="text-xs text-muted-foreground">{hint}</p>
+                  {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
                 </div>
                 <Switch checked={!!b[key]} onCheckedChange={(v) => setBoard(key, v)} aria-label={label} />
               </div>
@@ -486,9 +482,9 @@ function OnboardHistogramTab({ boardId }: { boardId: string }) {
     try {
       await clearSis3316OnboardHistograms(boardId, all ? undefined : [channel])
       setManual((n) => n + 1)
-      toast({ title: "Cleared", description: all ? "All on-board histograms are empty." : `Channel ${channel} is empty.` })
+      toast({ title: all ? "On-board histograms cleared" : `Channel ${channel} cleared` })
     } catch (e) {
-      toast({ title: "Error", description: errorText(e, "Could not clear."), variant: "destructive" })
+      toast({ title: "Could not clear", description: errorText(e, ""), variant: "destructive" })
     }
   }
 
@@ -497,8 +493,7 @@ function OnboardHistogramTab({ boardId }: { boardId: string }) {
       <CardHeader>
         <CardTitle>On-board energy histograms</CardTitle>
         <CardDescription>
-          Built by the board itself for every hit (64K bins, bin = max energy / divider), independent of
-          the software spectra. Cleared at every run start.
+          64K bins, bin = max energy / divider. Cleared at every run start.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -538,7 +533,7 @@ function CountersTab({ boardId }: { boardId: string }) {
     <Card>
       <CardHeader>
         <CardTitle>Trigger statistic counters</CardTitle>
-        <CardDescription>Counted by the board since the run started (latched at each bank swap).</CardDescription>
+        <CardDescription>Since the run started, updated at each bank swap.</CardDescription>
       </CardHeader>
       <CardContent className="overflow-x-auto">
         {error && <p className="text-sm text-destructive">{error}</p>}
@@ -575,9 +570,7 @@ function TrapezoidTab({ boardId }: { boardId: string }) {
       <CardHeader>
         <CardTitle>Filter trace</CardTitle>
         <CardDescription>
-          The last recorded output of the energy (or trigger) trapezoid filter — set a trapezoid trace
-          length in Settings, then start a run. Use it to tune peaking, gap and the decay correction:
-          the flat top should be flat.
+          Last trapezoid filter output. Needs a trapezoid trace length in Settings. The flat top should be flat.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -600,7 +593,6 @@ function InfoTab({ boardId, host }: { boardId: string; host: string }) {
     <Card>
       <CardHeader>
         <CardTitle>Board</CardTitle>
-        <CardDescription>Read from the board over the network.</CardDescription>
       </CardHeader>
       <CardContent>
         {error && <p className="text-sm text-destructive">{error}</p>}
@@ -616,7 +608,7 @@ function InfoTab({ boardId, host }: { boardId: string; host: string }) {
             <dt className="text-muted-foreground">Sample clock</dt><dd>{info.sample_clock_mhz} MHz</dd>
             <dt className="text-muted-foreground">Temperature</dt>
             <dd className={info.temperature_c > 50 ? "text-amber-600" : undefined}>
-              {info.temperature_c.toFixed(1)} °C{info.temperature_c > 50 ? " — above the 50 °C Struck recommends" : ""}
+              {info.temperature_c.toFixed(1)} °C{info.temperature_c > 50 ? ", above the 50 °C Struck recommends" : ""}
             </dd>
           </dl>
         )}

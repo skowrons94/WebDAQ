@@ -63,7 +63,7 @@ export function MetricDetailsDialog({
               onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) onSubmit(name.trim(), unit.trim()) }}
             />
             <p className="text-xs text-muted-foreground">
-              Shown on the card and used as the column heading in the run&apos;s stats.csv.
+              Also the column heading in stats.csv.
             </p>
           </div>
 
@@ -73,7 +73,7 @@ export function MetricDetailsDialog({
               id="metric-unit"
               value={unit}
               onChange={(e) => setUnit(e.target.value)}
-              placeholder="kV (optional)"
+              placeholder="kV"
               onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) onSubmit(name.trim(), unit.trim()) }}
             />
             <div className="flex flex-wrap gap-1 pt-1">

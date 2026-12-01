@@ -421,10 +421,9 @@ export default function Dashboard() {
         setSelectedBoardId(boardList[0].id)
       }
     } catch {
-      setError("Failed to load boards data")
+      setError("Could not load the boards.")
       toast({
-        title: "Error",
-        description: "Failed to fetch board configuration. Please try again.",
+        title: "Could not load the boards",
         variant: "destructive",
       })
     } finally {
@@ -438,7 +437,7 @@ export default function Dashboard() {
     return (
       <div className="flex justify-center items-center h-screen">
         <ReloadIcon className="mr-2 h-4 w-4 animate-spin" />
-        Loading boards data...
+        Loading boards…
       </div>
     )
   }
@@ -446,7 +445,6 @@ export default function Dashboard() {
   if (error) {
     return (
       <Alert variant="destructive">
-        <AlertTitle>Error</AlertTitle>
         <AlertDescription>{error}</AlertDescription>
       </Alert>
     )
@@ -474,14 +472,11 @@ export default function Dashboard() {
               board, nothing to pick. Several: the picker. */}
           {boards.length === 0 ? (
             <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed p-6">
-              <p className="font-semibold">No boards to configure</p>
-              <p className="text-sm text-muted-foreground">
-                Discover the connected digitizers and add one first.
-              </p>
+              <p className="font-semibold">No boards</p>
               <Button asChild variant="outline" size="sm">
                 <Link href="/board">
                   <Plus className="mr-1.5 h-4 w-4" />
-                  Discover and add boards
+                  Add a board
                 </Link>
               </Button>
             </div>
@@ -490,7 +485,7 @@ export default function Dashboard() {
               <Label className="text-lg font-semibold">Select board</Label>
               <Select value={selectedBoardId} onValueChange={setSelectedBoardId}>
                 <SelectTrigger className="w-full max-w-md" aria-label="Select board">
-                  <SelectValue placeholder="Select a board..." />
+                  <SelectValue placeholder="Select a board" />
                 </SelectTrigger>
                 <SelectContent>
                   {boards.map(board => (
@@ -618,8 +613,7 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
       toast({ title: `${label} updated`, description })
     } catch {
       toast({
-        title: "Error",
-        description: `Could not update ${label} for this board. Re-read the board configuration if the register is missing.`,
+        title: `Could not update ${label}`,
         variant: "destructive",
       })
     } finally {
@@ -634,35 +628,35 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
   const setStartMode = (boardId: string | number, mode: number) =>
     setRegField(boardId, matchAcq, "Acquisition Control", 0, 1, mode,
       mode === START_MODE_SW
-        ? "This board will start on its own software command."
-        : "This board will be armed and started by the trigger chain.")
+        ? "Starts on its own software command."
+        : "Started by the trigger chain.")
 
   const setClockSource = (boardId: string | number, source: number) =>
     setRegField(boardId, matchAcq, "Acquisition Control", 6, 6, source,
       source === 0
-        ? "This board uses its internal 50 MHz oscillator."
-        : "This board takes its clock from the front-panel CLK-IN.")
+        ? "Internal 50 MHz clock."
+        : "Clock from CLK-IN.")
 
   const setTrgOutMode = (boardId: string | number, mode: number) =>
     setRegField(boardId, matchFpio, "Front Panel I/O Control", 16, 17, mode,
       mode === 0
-        ? "TRG-OUT now carries the trigger, so it can drive the chain."
-        : "TRG-OUT no longer carries the trigger — this board cannot pass the start on.")
+        ? "TRG-OUT carries the trigger."
+        : "This board no longer passes the start on.")
 
   const setSwTriggerToTrgOut = (boardId: string | number, on: number) =>
     setRegField(boardId, matchTrgOutMask, "TRG-OUT Enable Mask", 31, 31, on,
-      on ? "The software trigger now reaches TRG-OUT and can start the chain."
-         : "The software trigger no longer reaches TRG-OUT.")
+      on ? "Software trigger on TRG-OUT."
+         : "Software trigger off TRG-OUT.")
 
   const setExtTriggerToTrgOut = (boardId: string | number, on: number) =>
     setRegField(boardId, matchTrgOutMask, "TRG-OUT Enable Mask", 30, 30, on,
-      on ? "TRG-IN is now forwarded to TRG-OUT, passing the start down the chain."
-         : "TRG-IN is no longer forwarded — boards after this one will not start.")
+      on ? "TRG-IN forwarded to TRG-OUT."
+         : "Boards after this one will not start.")
 
   if (error) {
     return (
       <Alert variant="destructive">
-        <AlertTitle>Acquisition Control</AlertTitle>
+        <AlertTitle>Acquisition control</AlertTitle>
         <AlertDescription>{error}</AlertDescription>
       </Alert>
     )
@@ -678,8 +672,7 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
         <Alert>
           <AlertTitle>No CAEN board to synchronise</AlertTitle>
           <AlertDescription>
-            Synchronisation chains CAEN boards together so that they share one time origin. Boards of
-            other kinds each count time from their own start.
+            Other boards count time from their own start.
           </AlertDescription>
         </Alert>
       </div>
@@ -701,14 +694,12 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
         </CardTitle>
         <p className="text-sm text-muted-foreground mt-1.5 max-w-3xl">
           {chained
-            ? "Boards set to start on the first trigger are chained together, so they share one time origin and their timestamps are directly comparable."
-            : "Every board starts on its own software command, so each one counts time from a different origin — timestamps are NOT comparable across boards. Set the boards to start on the first trigger to correlate events between them."}
+            ? "Boards on first trigger share one time origin."
+            : "Each board starts on its own command. Timestamps are not comparable across boards."}
         </p>
         {chained && sync.master_from === "configured id" && (
           <p className="text-xs text-muted-foreground mt-1 max-w-3xl">
-            The master below is assumed from the board configuration. CaenDAQ picks it by
-            the board&apos;s own register id, which is only readable while the boards are
-            open — start a run to have this checked against the hardware.
+            Master taken from the configuration. A run checks it against the hardware.
           </p>
         )}
       </CardHeader>
@@ -744,13 +735,11 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
                 <div className="text-xs text-muted-foreground mt-0.5">
                   {entry.role === "master"
                     ? (entry.needs?.sw_trigger_to_trg_out
-                        ? "Armed, then started by its own software trigger, which also "
-                          + "leaves TRG-OUT to start the rest of the chain."
-                        : "Armed, then started by its own software trigger. No other "
-                          + "board follows it, so nothing has to leave TRG-OUT.")
+                        ? "Starts on its software trigger and starts the chain."
+                        : "Starts on its software trigger.")
                     : entry.role === "slave"
-                    ? "Armed, then started by the trigger arriving on TRG-IN."
-                    : "Starts by itself, outside the chain."}
+                    ? "Starts on TRG-IN."
+                    : "Outside the chain."}
                 </div>
               </div>
 
@@ -804,7 +793,7 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="0">Trigger (drives the chain)</SelectItem>
+                        <SelectItem value="0">Trigger</SelectItem>
                         <SelectItem value="1">Motherboard probe</SelectItem>
                         <SelectItem value="2">Channel probe</SelectItem>
                         <SelectItem value="3">S-IN / GPI propagation</SelectItem>
@@ -826,13 +815,13 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
                       <span className={`text-xs ${
                         entry.needs.sw_trigger_to_trg_out && !entry.sw_trigger_to_trg_out
                           ? "text-warning" : "text-muted-foreground"}`}>
-                        {!entry.needs.sw_trigger_to_trg_out ? "not needed here"
-                          : entry.sw_trigger_to_trg_out ? "needed — on" : "needed — off"}
+                        {!entry.needs.sw_trigger_to_trg_out ? "not needed"
+                          : entry.sw_trigger_to_trg_out ? "needed, on" : "needed, off"}
                       </span>
                     )}
                     <InfoTooltip
                       side="bottom"
-                      text="Puts the software trigger on the TRG-OUT connector (0x8110 bit 31). Only the master needs this, and only when other boards follow it: without it, the trigger that starts the chain never leaves the board."
+                      text="0x8110 bit 31. The master needs it when other boards follow."
                     />
                   </div>
 
@@ -850,13 +839,13 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
                       <span className={`text-xs ${
                         entry.needs.ext_trigger_to_trg_out && !entry.ext_trigger_to_trg_out
                           ? "text-warning" : "text-muted-foreground"}`}>
-                        {!entry.needs.ext_trigger_to_trg_out ? "not needed here"
-                          : entry.ext_trigger_to_trg_out ? "needed — on" : "needed — off"}
+                        {!entry.needs.ext_trigger_to_trg_out ? "not needed"
+                          : entry.ext_trigger_to_trg_out ? "needed, on" : "needed, off"}
                       </span>
                     )}
                     <InfoTooltip
                       side="bottom"
-                      text="Forwards a trigger arriving on TRG-IN straight back out (0x8110 bit 30), so the start walks to the next board. Boards in the middle of the chain need it. The master does not — no trigger arrives on its TRG-IN, it makes its own — and neither does the last board, which has nobody to pass it to."
+                      text="0x8110 bit 30. Boards in the middle of the chain need it."
                     />
                   </div>
                 </div>
@@ -881,27 +870,20 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
             Clock source
           </div>
           <p className="text-muted-foreground">
-            Synchronising the <em>start</em> aligns the boards at t=0; sharing a{" "}
-            <em>clock</em> keeps them aligned. On their own 50 MHz oscillators the boards
-            drift apart over a long run. To avoid that, distribute one clock: leave the
-            first board on <span className="font-medium text-foreground">Internal</span>,
-            feed its CLK-OUT to the next board&apos;s CLK-IN, and set every downstream board
-            to <span className="font-medium text-foreground">External CLK-IN</span>.
+            Boards on their own oscillators drift apart in a long run. Leave the first board
+            on <span className="font-medium text-foreground">Internal</span>, cable its CLK-OUT
+            to the next CLK-IN, and set the others to{" "}
+            <span className="font-medium text-foreground">External CLK-IN</span>.
           </p>
           <p className="text-xs text-muted-foreground mt-2">
-            Register <span className="font-mono">0x8100</span> bit [6]. Desktop and NIM
-            digitizers only — on VME boards the clock comes from the crate and this bit is
-            reserved.
+            <span className="font-mono">0x8100</span> bit [6]. Desktop and NIM only. VME
+            boards take the crate clock.
           </p>
         </div>
 
         {!sync.applicable && (
           <Alert>
             <AlertTitle>Only one board configured</AlertTitle>
-            <AlertDescription>
-              Synchronisation chains several boards together — with a single board there is
-              nothing to chain.
-            </AlertDescription>
           </Alert>
         )}
 
@@ -942,9 +924,8 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
               </div>
               <ol className="list-decimal list-inside space-y-1 text-muted-foreground">
                 <li>
-                  Every synchronised board is{" "}
-                  <span className="font-medium text-foreground">armed</span> — it waits, acquiring
-                  nothing, for a pulse on TRG-IN.
+                  Every board in the chain is{" "}
+                  <span className="font-medium text-foreground">armed</span> and waits for TRG-IN.
                 </li>
                 <li>
                   Once they are <em>all</em> armed, the{" "}
@@ -953,8 +934,7 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
                   <span className="font-medium text-foreground">software trigger</span>.
                 </li>
                 <li>
-                  That pulse leaves on TRG-OUT, enters the next board&apos;s TRG-IN, and walks the
-                  chain — starting every board at the same instant.
+                  The pulse passes from TRG-OUT to TRG-IN down the chain and starts every board.
                 </li>
               </ol>
             </div>
@@ -962,8 +942,7 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
         )}
 
         <p className="text-xs text-muted-foreground">
-          This is register <span className="font-mono">0x8100</span> bits [1:0]. The full
-          register — clock source, LVDS and veto options — is in General Settings.
+          Start mode is <span className="font-mono">0x8100</span> bits [1:0].
         </p>
       </CardContent>
     </Card>
@@ -1073,10 +1052,9 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
       )
       setChannelEnabledState(enableStates)
     } catch {
-      setError("Failed to load settings data")
+      setError("Could not load the settings.")
       toast({
-        title: "Error",
-        description: "Failed to fetch settings. Please try again.",
+        title: "Could not load the settings",
         variant: "destructive",
       })
     } finally {
@@ -1092,11 +1070,10 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
     try {
       await setChannelEnabled(boardData.id, channel.toString(), enabled ? "1" : "0")
       setChannelEnabledState(prev => ({ ...prev, [channel]: enabled }))
-      toast({ title: "Success", description: `Channel ${channel} ${enabled ? "enabled" : "disabled"}` })
+      toast({ title: `Channel ${channel} ${enabled ? "enabled" : "disabled"}` })
     } catch {
       toast({
-        title: "Error",
-        description: `Failed to ${enabled ? "enable" : "disable"} channel ${channel}`,
+        title: `Could not ${enabled ? "enable" : "disable"} channel ${channel}`,
         variant: "destructive",
       })
     }
@@ -1192,11 +1169,11 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
       clearModified(saved)
       const failed = names.length - saved.length
       if (failed === 0) {
-        toast({ title: "Saved", description: `${saved.length} setting${saved.length === 1 ? "" : "s"} saved to board ${boardData.id}'s configuration (applies at the next run).` })
+        toast({ title: `${saved.length} setting${saved.length === 1 ? "" : "s"} saved`, description: "Applies from the next run." })
       } else {
         toast({
           title: `${failed} of ${names.length} not saved`,
-          description: "They are still marked in amber. Try again, or Discard to read the board's values back.",
+          description: "Still marked in amber.",
           variant: "destructive",
         })
       }
@@ -1240,7 +1217,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
       setCopying(false)
       toast({
         title: "Nothing to copy",
-        description: `The selected channel(s) already match channel ${source}.`,
+        description: `Already the same as channel ${source}.`,
       })
       return
     }
@@ -1283,13 +1260,13 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
     if (failed) {
       toast({
         title: "Copy incomplete",
-        description: `${done.length} of ${writes.length} settings saved; the rest were not. The values shown are read back from the configuration.`,
+        description: `${done.length} of ${writes.length} settings saved.`,
         variant: "destructive",
       })
     } else {
       toast({
         title: "Settings copied",
-        description: `${writes.length} setting${writes.length === 1 ? "" : "s"} copied from channel ${source} to channel(s) ${targets.join(", ")}, saved to the configuration (applies at the next run).`,
+        description: `Channel ${source} to ${targets.join(", ")}. Applies from the next run.`,
       })
     }
     setCopying(false)
@@ -1359,7 +1336,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
       fresh = await getBoardSettings(boardData.id) as BoardSettings
     } catch {
       setCopying(false)
-      toast({ title: "Not saved", description: "Could not read the board's configuration.", variant: "destructive" })
+      toast({ title: "Not saved", description: "Could not read the configuration.", variant: "destructive" })
       return false
     }
     const byChannel = groupChannelSettings(fresh)
@@ -1413,8 +1390,8 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
         toast({
           title: "Energy scale saved",
           description: targets.length === 1
-            ? `Trapezoid ${sc(targets[0])} on channel ${targets[0]}, for the next run. Peaks move: re-check the energy calibration of this channel.`
-            : `${same ? `Trapezoid ${sc(targets[0])} on` : "Worked out per channel and saved on"} channels ${targets.join(", ")}, for the next run. Peaks move: re-check the energy calibration of these channels.`,
+            ? `Channel ${targets[0]}, ${sc(targets[0])}. Applies from the next run. Re-check the energy calibration.`
+            : `${same ? `${sc(targets[0])} on` : "Per channel on"} channels ${targets.join(", ")}. Applies from the next run. Re-check the energy calibration.`,
         })
       } else {
         // Say exactly what each channel now has: a channel can be half done
@@ -1437,13 +1414,13 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
         ].filter(Boolean)
         toast({
           title: "Energy scale not fully saved",
-          description: `${parts.join(" ")} The values shown are read back from the configuration.`,
+          description: parts.join(" "),
           variant: "destructive",
         })
       }
       return ok
     } catch {
-      toast({ title: "Not confirmed", description: "Could not read the configuration back.", variant: "destructive" })
+      toast({ title: "Could not read the configuration back", variant: "destructive" })
       return false
     } finally {
       setCopying(false)
@@ -1726,7 +1703,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
     const doc = getFieldDoc(field.name, boardData.dpp)
     const tip = [
       doc,
-      selected?.hint ? `This option: ${selected.hint}` : null,
+      selected?.hint ? `${selected.hint[0].toUpperCase()}${selected.hint.slice(1)}.` : null,
       `${reg.name}, bit${isSingleBit ? "" : "s"} [${bits}].`,
     ].filter(Boolean).join(" ")
 
@@ -1859,8 +1836,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
           </div>
           {!known && (
             <div className="text-xs text-warning">
-              Current value {reg.value_dec} (0x{reg.value_dec.toString(16)}) is not one of the
-              documented options — pick one to correct it.
+              {reg.value_dec} (0x{reg.value_dec.toString(16)}) is not a documented option.
             </div>
           )}
           <div className="text-xs text-muted-foreground font-mono">
@@ -1955,14 +1931,12 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
             </Badge>
           </h3>
           <p className="text-sm text-muted-foreground mt-0.5">
-            {advancedMode
-              ? "Every register on the board, grouped by function."
-              : "The settings tuned during an experiment, in the order the signal is processed."}
+            {advancedMode ? "All registers" : "In signal order"}
           </p>
         </div>
         <div className="flex items-center gap-4 shrink-0">
           <div className="flex items-center gap-2">
-            <Label htmlFor="advanced-mode" title="Show every register, not just the tuned ones">
+            <Label htmlFor="advanced-mode" title="Show every register">
               Advanced
             </Label>
             <Switch id="advanced-mode" checked={advancedMode} onCheckedChange={setAdvancedMode} />
@@ -2015,7 +1989,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
           <CardContent>
             {enabledChannels.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                No channels enabled. Enable at least one channel above to configure trigger settings.
+                No channels enabled.
               </p>
             ) : isPhone ? (
               // Phone: one channel at a time, its settings stacked.
@@ -2123,14 +2097,11 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
                         Essential settings
                       </Badge>
                     </CardTitle>
-                    <p className="text-sm text-muted-foreground">
-                      Written to every channel; Advanced shows the raw registers.
-                    </p>
                   </CardHeader>
                   <CardContent className="space-y-8">
                     {curated.length === 0 ? (
                       <p className="text-sm text-muted-foreground">
-                        No recognised board settings — switch on Advanced to see every register.
+                        No known board settings. Advanced shows every register.
                       </p>
                     ) : (
                       curated.map((node, i) => (
@@ -2194,8 +2165,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
                   <CardHeader className="pb-3">
                     <CardTitle>Copy channel settings</CardTitle>
                     <p className="text-sm text-muted-foreground">
-                      Copy every setting from one channel onto others. Values are saved to the
-                      configuration and apply at the next run.
+                      Applies from the next run.
                     </p>
                   </CardHeader>
                   <CardContent className="space-y-4">
@@ -2399,8 +2369,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
                           ))
                         ) : (
                           <p className="text-sm text-muted-foreground">
-                            No recognised settings for this firmware — switch on Advanced to
-                            see every register.
+                            No known settings for this firmware. Advanced shows every register.
                           </p>
                         )
                       ) : (
@@ -2451,7 +2420,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
             <p className="text-sm">
               <span className="font-semibold">{modifiedSettings.size}</span>{" "}
               unsaved change{modifiedSettings.size === 1 ? "" : "s"}
-              <span className="text-muted-foreground"> — marked in amber</span>
+              <span className="text-muted-foreground">, marked in amber</span>
             </p>
             <div className="flex gap-2">
               <Button variant="ghost" size="sm" onClick={fetchSettings} disabled={busy}>

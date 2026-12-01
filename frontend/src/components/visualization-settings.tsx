@@ -56,7 +56,7 @@ export function VisualizationSettings() {
                 {/* Not only how a page looks: a run started from this browser
                     then does not start the beam-current log. */}
                 <SwitchRow id="currentEnabled" label="Record the beam current with a run"
-                           hint="Off: runs started from this browser have no current log or charge, and the current is hidden."
+                           hint="For runs started in this browser. Off also hides the current and the charge."
                            checked={settings.currentEnabled !== false}
                            onChange={(on) => updateSettings({ currentEnabled: on })} />
 

@@ -61,7 +61,7 @@ export function GenericBoardSettings({ boardId, context = 'daq' }: {
         if (cancelled) return
         setRefused({
           status: (error as { response?: { status?: number } })?.response?.status,
-          message: refusal(error, 'The settings of this board could not be read.'),
+          message: refusal(error, 'Settings not read.'),
         })
       })
     return () => { cancelled = true }
@@ -82,14 +82,14 @@ export function GenericBoardSettings({ boardId, context = 'daq' }: {
     // 409: a CAEN or SIS3316 board (set up on its own page), or a board whose driver is missing.
     return (
       <Alert variant={refused.status === 409 ? 'default' : 'destructive'}>
-        <AlertTitle>{refused.status === 404 ? 'No such board' : 'These settings are not shown here'}</AlertTitle>
+        <AlertTitle>{refused.status === 404 ? 'No such board' : 'Not set up on this page'}</AlertTitle>
         <AlertDescription>
           <p role="alert">{refused.message}</p>
           <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
             {refused.status === 409 && (
               <Link href="/DAQ" className="underline underline-offset-2">Open Board settings</Link>
             )}
-            <Link href="/board" className="underline underline-offset-2">Back to the boards</Link>
+            <Link href="/board" className="underline underline-offset-2">Boards</Link>
           </p>
         </AlertDescription>
       </Alert>
@@ -124,7 +124,7 @@ export function GenericBoardSettings({ boardId, context = 'daq' }: {
     } catch (error) {
       // The server's own sentence ("Channel 1: Threshold cannot be above …"),
       // next to the form: nothing was changed, the values stay to be corrected.
-      setSaid({ ok: false, text: refusal(error, 'The settings could not be saved.') })
+      setSaid({ ok: false, text: refusal(error, 'Not saved.') })
     } finally {
       setSaving(false)
     }
@@ -151,10 +151,10 @@ export function GenericBoardSettings({ boardId, context = 'daq' }: {
 
       {running && (
         <p className="text-sm text-warning" role="note">
-          <span className="font-medium">A run is going.</span>{' '}
+          <span className="font-medium">Run in progress.</span>{' '}
           {data.online
-            ? 'What you save here applies at once, to the running acquisition.'
-            : 'What you save here is kept and applies from the next run.'}
+            ? 'Changes apply at once.'
+            : 'Changes apply from the next run.'}
         </p>
       )}
 

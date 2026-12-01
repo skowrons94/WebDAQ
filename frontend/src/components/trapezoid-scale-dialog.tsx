@@ -108,11 +108,11 @@ function fmtPeak(x: number, err: number | null): string {
 function describe(e: number): { text: string; tone: 'bad' | 'warn' | 'ok' } {
   switch (verdict(e)) {
     case 'overflow':
-      return { text: `≈ ${fmtEnergy(e)}, far beyond ${ENERGY_FULL_SCALE.toLocaleString('en-US')}: the trapezoid overflows and every energy comes out 0`, tone: 'bad' }
+      return { text: `≈ ${fmtEnergy(e)}, far beyond ${ENERGY_FULL_SCALE.toLocaleString('en-US')}. Every energy comes out 0`, tone: 'bad' }
     case 'above':
-      return { text: `≈ ${fmtEnergy(e)} (${pct(e)} of the scale): the largest pulses come out as 0 or at the top`, tone: 'bad' }
+      return { text: `≈ ${fmtEnergy(e)} (${pct(e)} of the scale). The largest pulses come out as 0 or at the top`, tone: 'bad' }
     case 'squeezed':
-      return { text: `≈ ${fmtEnergy(e)}, ${pct(e)} of the scale: the spectrum is squeezed at the bottom`, tone: 'warn' }
+      return { text: `≈ ${fmtEnergy(e)}, ${pct(e)} of the scale. The spectrum is squeezed at the bottom`, tone: 'warn' }
     default:
       return { text: `≈ ${fmtEnergy(e)}, ${pct(e)} of the scale`, tone: 'ok' }
   }
@@ -123,8 +123,8 @@ const toneClass = { bad: 'text-destructive', warn: 'text-warning', ok: 'text-mut
 /** What the registers cannot reach, in words. */
 function limitText(limit: ScaleResult['limit']): string {
   return limit === 'max-gain'
-    ? 'The target cannot be reached: even rescaling 0 with the largest fine gain gives less. These are the nearest values.'
-    : 'The target cannot be reached: even rescaling 63 with fine gain 1 gives more. These are the nearest values.'
+    ? 'Out of reach even at rescaling 0 and the largest fine gain. Nearest values shown.'
+    : 'Out of reach even at rescaling 63 and fine gain 1. Nearest values shown.'
 }
 
 interface FoundPeak { x: number; err: number | null }
@@ -269,7 +269,7 @@ export function TrapezoidScaleDialog({
   const findPeaksLive = async () => {
     if (channelOff) {
       setPeaks([])
-      setPeakMsg(`Channel ${channel} is off: it has no spectrum. Switch it on, or pick an enabled channel.`)
+      setPeakMsg(`Channel ${channel} is off.`)
       return
     }
     setFindingPeaks(true)
@@ -281,11 +281,11 @@ export function TrapezoidScaleDialog({
       const h = window.JSROOT.parse(data)
       const ax = h?.fXaxis, arr = h?.fArray
       const n = Number(ax?.fNbins) || 0
-      if (!arr || n < 16) { setPeaks([]); setPeakMsg('No spectrum for this channel yet: start a run.'); return }
+      if (!arr || n < 16) { setPeaks([]); setPeakMsg('No spectrum yet. Start a run.'); return }
       const y = new Float64Array(n)
       let sum = 0
       for (let i = 0; i < n; i++) { y[i] = Number(arr[i + 1]) || 0; sum += y[i] }
-      if (sum === 0) { setPeaks([]); setPeakMsg('The spectrum is empty (all energies 0?): use the shaping times instead.'); return }
+      if (sum === 0) { setPeaks([]); setPeakMsg('The spectrum is empty. Use the shaping times.'); return }
       const { binCenters, findPeaks, fitPeak } = await import('@/lib/peak-fit')
       const x = binCenters(n, Number(ax.fXmin) || 0, Number(ax.fXmax) || n)
       // findPeaks looks on a coarse copy of the spectrum (≤ 1024 bins); each
@@ -343,10 +343,10 @@ export function TrapezoidScaleDialog({
     : null
 
   const refLabel = reference === null
-    ? 'the values on this page'
+    ? 'values on this page'
     : reference.source === 'run'
-      ? `the settings ${reference.run !== null ? `run ${reference.run}` : 'the run'} started with, which made the live spectrum`
-      : 'the saved settings, which the next run uses; if the line comes from a run taken with other values, change them here'
+      ? `settings ${reference.run !== null ? `run ${reference.run}` : 'the run'} started with`
+      : 'saved settings. Change them if the line comes from other values'
 
   const confirmTargets = confirm ?? []
   const confirmWhere = confirmTargets.length === 1 ? `channel ${confirmTargets[0]}` : `${confirmTargets.length} channels`
@@ -357,8 +357,7 @@ export function TrapezoidScaleDialog({
         <DialogHeader>
           <DialogTitle>Trapezoid energy scale</DialogTitle>
           <DialogDescription>
-            Trapezoid rescaling and fine gain that put the pulses on the 15-bit energy scale
-            (0–{ENERGY_FULL_SCALE.toLocaleString('en-US')}).
+            15-bit energy scale, 0–{ENERGY_FULL_SCALE.toLocaleString('en-US')}.
           </DialogDescription>
         </DialogHeader>
 
@@ -383,12 +382,12 @@ export function TrapezoidScaleDialog({
           )}
         </div>
         {current && channelOff && (
-          <p className="-mt-2 text-xs text-warning">Channel {channel} is off: it takes no data until it is switched on.</p>
+          <p className="-mt-2 text-xs text-warning">Channel {channel} is off.</p>
         )}
 
         {!current ? (
           <p className="text-sm text-muted-foreground">
-            This channel has no trapezoid rise time, decay time, rescaling or fine gain register.
+            No trapezoid registers on this channel.
           </p>
         ) : (
           <Tabs value={mode} onValueChange={v => setMode(v as 'shaping' | 'peak')} className="min-w-0">
@@ -447,29 +446,25 @@ export function TrapezoidScaleDialog({
                     </Select>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    The whole ADC range is {(2 ** adcBits).toLocaleString('en-US')}{NBSP}LSB = {rangeMv.toLocaleString('en-US')}{NBSP}mV.
-                    A pulse only rises from the baseline, so a smaller value (your highest line) spreads the spectrum.
+                    ADC range {(2 ** adcBits).toLocaleString('en-US')}{NBSP}LSB = {rangeMv.toLocaleString('en-US')}{NBSP}mV.
                   </p>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="ts-target">Put it at (% of the scale)</Label>
                   <NumericInput id="ts-target" min={1} max={100} value={targetPct} onValueChange={setTargetPct} className="h-9" />
                   <p className="text-xs text-muted-foreground">
-                    = channel {fmtEnergy(target)}. Below 100{NBSP}% to leave room for the ~10{NBSP}% the
-                    estimate can be off.
+                    = channel {fmtEnergy(target)}. The estimate is good to about 10{NBSP}%.
                   </p>
                 </div>
               </div>
               {(decimation > 0 || decimationGain > 0) && (
                 <p className="text-xs text-warning">
-                  Decimation {2 ** decimation}× with gain {2 ** decimationGain}× is taken into account
-                  (times counted in decimated samples), but that has not been checked on a board.
+                  Decimation {2 ** decimation}× with gain {2 ** decimationGain}× is included but not checked on a board.
                 </p>
               )}
               {shapingDiffers && (
                 <p className="text-xs text-muted-foreground">
-                  Worked out for the times above; Apply sets only the rescaling and fine gain, so set
-                  the same rise and decay times in the energy filter too.
+                  Apply sets only rescaling and fine gain. Set these rise and decay times in the energy filter too.
                 </p>
               )}
             </TabsContent>
@@ -478,13 +473,13 @@ export function TrapezoidScaleDialog({
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="ts-enow">A line now sits at channel</Label>
-                  <NumericInput id="ts-enow" min={1} value={eNow || ''} onValueChange={v => { setENow(v); setENowErr(null) }} className="h-9" placeholder="e.g. 1124" />
+                  <NumericInput id="ts-enow" min={1} value={eNow || ''} onValueChange={v => { setENow(v); setENowErr(null) }} className="h-9" placeholder="1124" />
                   <Button type="button" variant="outline" size="sm" className="h-9" onClick={findPeaksLive} disabled={findingPeaks}>
-                    {findingPeaks ? 'Looking…' : 'Find peaks in the live spectrum'}
+                    {findingPeaks ? 'Looking…' : 'Find peaks'}
                   </Button>
                   {peaks && peaks.length > 0 && (
                     <>
-                      <p className="text-xs text-muted-foreground">Fitted positions; tap one to use it (the biggest is filled in).</p>
+                      <p className="text-xs text-muted-foreground">Fitted positions. The biggest is filled in.</p>
                       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Peaks found">
                         {peaks.map(p => (
                           <Button key={p.x} type="button" size="sm" variant={eNow === p.x ? 'default' : 'outline'}
@@ -502,8 +497,7 @@ export function TrapezoidScaleDialog({
                   <Label htmlFor="ts-ewant">Move it to channel</Label>
                   <NumericInput id="ts-ewant" min={1} max={ENERGY_FULL_SCALE} value={eWant} onValueChange={setEWant} className="h-9" />
                   <p className="text-xs text-muted-foreground">
-                    {eWant > 0 ? `${pct(eWant)} of the scale. ` : ''}For the highest line of interest,
-                    about 75{NBSP}% leaves room above it.
+                    {eWant > 0 ? `${pct(eWant)} of the scale. ` : ''}About 75{NBSP}% for the highest line.
                   </p>
                 </div>
               </div>
@@ -560,61 +554,57 @@ export function TrapezoidScaleDialog({
                 {mode === 'shaping' ? (
                   <>
                     {predicted !== null && (
-                      <p>The largest pulse then lands {describe(predicted).text}, give or take 10{NBSP}%.</p>
+                      <p>Largest pulse, ±10{NBSP}%, at {describe(predicted).text}.</p>
                     )}
                     {today && (
                       <p className={toneClass[today.tone]}>
-                        With the values now: {today.text}.
+                        Now: {today.text}.
                       </p>
                     )}
                   </>
                 ) : result.limit ? (
-                  lineLands !== null && <p>The line then lands at about {fmtEnergy(lineLands)}.</p>
+                  lineLands !== null && <p>The line lands at about {fmtEnergy(lineLands)}.</p>
                 ) : peakShapingChanged ? (
                   <p className="text-warning">
-                    Approximate: the rise time, decay time or decimation on the page differs from the one
-                    the peak was measured with, so the line moves by the estimated filter-gain ratio as well.
+                    Approximate. The shaping on the page differs from the one the peak was measured with.
                   </p>
                 ) : (
                   <p className="text-muted-foreground">
-                    Exact to the peak position{eNowErr !== null ? ` (${fmtPeak(eNow, eNowErr)})` : ''}: the
-                    energy is proportional to the fine gain and halves with each step of rescaling.
+                    Exact to the peak position{eNowErr !== null ? ` (${fmtPeak(eNow, eNowErr)})` : ''}.
                   </p>
                 )}
               </>
             ) : mode === 'peak' && mixedHere.length > 0 ? (
               <p className="text-destructive">
-                The {mixedHere.join(', ').toLowerCase()} of channel {channel} was written to the board during
-                this run, so its spectrum mixes two energy scales and no peak in it gives the scale.
-                Restart the run, or use From the shaping times.
+                The {mixedHere.join(', ').toLowerCase()} of channel {channel} changed during this run, so
+                its spectrum mixes two scales. Restart the run, or use the shaping times.
               </p>
             ) : (
               <p className="text-muted-foreground">
-                {mode === 'shaping' ? 'Enter the times and the largest pulse.' : 'Enter where a line sits now and where it should go.'}
+                {mode === 'shaping' ? 'Enter the times and the largest pulse.' : 'Enter where a line is and where it should go.'}
               </p>
             )}
             {mode === 'peak' && mixedHere.length === 0 && mixedOthers.length > 0 && (
               <p className="text-xs text-warning">
-                Not for all channels: the energy scale of channel{mixedOthers.length === 1 ? '' : 's'}{' '}
-                {mixedOthers.join(', ')} changed during this run (restart the run first).
+                Energy scale of channel{mixedOthers.length === 1 ? '' : 's'}{' '}
+                {mixedOthers.join(', ')} changed during this run. Restart the run first.
               </p>
             )}
             {mode === 'shaping' && !measuredOn(boardName) && (
               <p className="text-xs text-muted-foreground">
-                The constant of the estimate was measured on a V1725S; check it on this model with a
-                run and refine from the measured peak.
+                Estimate calibrated on a V1725S. Refine it from a measured peak.
               </p>
             )}
             {allReady && result && (
               <details className="text-xs">
                 <summary className="cursor-pointer py-1 text-muted-foreground">
                   For all {allTargets.length} enabled channels
-                  {allSame ? ': the same values' : ': worked out per channel'}
+                  {allSame ? ', same values' : ', per channel'}
                 </summary>
                 <p className="mt-1 text-muted-foreground">
                   {mode === 'shaping'
-                    ? 'Each channel from its own rise time, decay time and decimation, for the same pulse and target.'
-                    : `Each channel's own scale multiplied by the same factor (×${(lineRatio ?? 1).toPrecision(4)}), so its lines move as this channel's does.`}
+                    ? 'Each from its own shaping, same pulse and target.'
+                    : `Each scale ×${(lineRatio ?? 1).toPrecision(4)}.`}
                 </p>
                 <ul className="mt-1 grid grid-cols-1 gap-x-4 sm:grid-cols-2">
                   {allTargets.map(ch => {
@@ -629,7 +619,7 @@ export function TrapezoidScaleDialog({
                 </ul>
                 {allLimited.length > 0 && (
                   <p className="mt-1 text-destructive">
-                    The target cannot be reached on channel{allLimited.length === 1 ? '' : 's'} {allLimited.join(', ')}.
+                    Out of reach on channel{allLimited.length === 1 ? '' : 's'} {allLimited.join(', ')}.
                   </p>
                 )}
               </details>
@@ -655,8 +645,7 @@ export function TrapezoidScaleDialog({
           </Button>
         </DialogFooter>
         <p className="-mt-2 text-xs text-muted-foreground">
-          Saved to the board&apos;s configuration; applies at the next run. The peaks move: re-check the
-          energy calibration afterwards.
+          Applies from the next run. Peaks move.
         </p>
 
         <ConfirmAction
@@ -666,11 +655,10 @@ export function TrapezoidScaleDialog({
           description={
             <>
               <p>
-                Changing the gain moves every peak: the energy calibration of{' '}
+                Every peak moves. The energy calibration of{' '}
                 {confirmTargets.length === 1 ? 'this channel' : 'these channels'} no longer holds.
-                Change it between campaigns or with the run coordinator.
               </p>
-              <p>Saved to the configuration; it applies at the next run.</p>
+              <p>Applies from the next run.</p>
             </>
           }
           confirmLabel={`Change ${confirmWhere}`}

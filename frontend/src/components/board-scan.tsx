@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
@@ -108,8 +108,8 @@ export function BoardScan({ boards, onUse, onAdd }: Props) {
       const serverMessage =
         (error as { response?: { data?: { message?: string } } })?.response?.data?.message
       toast({
-        title: "Cannot start the scan",
-        description: serverMessage ?? "Failed to start the board scan. Please try again.",
+        title: "Scan not started",
+        description: serverMessage,
         variant: "destructive",
       })
     } finally {
@@ -158,10 +158,6 @@ export function BoardScan({ boards, onUse, onAdd }: Props) {
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4 space-y-0">
           <div className="min-w-[14rem] flex-1">
             <CardTitle>Find CAEN boards</CardTitle>
-            <CardDescription>
-              Probe the links and list the digitizers that answer, so you do not have to
-              type their settings from memory.
-            </CardDescription>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={() => setOptionsOpen(true)} disabled={running}>
@@ -187,7 +183,7 @@ export function BoardScan({ boards, onUse, onAdd }: Props) {
               <Progress value={percent} className="h-2" />
               <p className="text-xs text-muted-foreground">
                 Probing {done} of {total}
-                {status?.eta != null && ` — about ${formatSeconds(status.eta)} left`}
+                {status?.eta != null && `, about ${formatSeconds(status.eta)} left`}
               </p>
             </div>
           )}
@@ -216,8 +212,8 @@ export function BoardScan({ boards, onUse, onAdd }: Props) {
                       <p className="font-semibold leading-tight">{board.model}</p>
                       <p className="text-xs text-muted-foreground">
                         {board.serial ? `S/N ${board.serial}` : 'Already added'}
-                        {board.channels ? ` — ${board.channels} ch` : ''}
-                        {board.adc_bits ? ` — ${board.adc_bits} bit` : ''}
+                        {board.channels ? ` · ${board.channels} ch` : ''}
+                        {board.adc_bits ? ` · ${board.adc_bits} bit` : ''}
                       </p>
                     </div>
                     {configured ? (
@@ -234,12 +230,12 @@ export function BoardScan({ boards, onUse, onAdd }: Props) {
                     <dt className="text-muted-foreground">Link</dt>
                     <dd className="text-right">{board.link_type}</dd>
                     <dt className="text-muted-foreground">
-                      {board.link_type === 'A4818' ? 'PID' : 'Link Number'}
+                      {board.link_type === 'A4818' ? 'PID' : 'Link number'}
                     </dt>
                     <dd className="text-right font-mono">{board.link_num}</dd>
                     <dt className="text-muted-foreground">Node</dt>
                     <dd className="text-right font-mono">{board.id}</dd>
-                    <dt className="text-muted-foreground">VME Address</dt>
+                    <dt className="text-muted-foreground">VME address</dt>
                     <dd className="text-right font-mono">{board.vme}</dd>
                     {board.amc_firmware && (
                       <>
@@ -294,8 +290,8 @@ export function BoardScan({ boards, onUse, onAdd }: Props) {
                 <Radar className="h-8 w-8 text-muted-foreground" />
                 <p className="text-sm text-muted-foreground">
                   {status && status.status !== 'idle'
-                    ? 'No boards answered. Check the cabling, or widen the scan in Options.'
-                    : 'Scan to see which digitizers are connected.'}
+                    ? 'No boards found. Check the cabling or widen the scan in Options.'
+                    : 'No scan yet.'}
                 </p>
               </div>
             )
@@ -308,7 +304,7 @@ export function BoardScan({ boards, onUse, onAdd }: Props) {
           <DialogHeader>
             <DialogTitle>Scan options</DialogTitle>
             <DialogDescription>
-              Choose which links to probe. Scanning is only possible while no run is in progress.
+              Not possible during a run.
             </DialogDescription>
           </DialogHeader>
 
@@ -385,12 +381,12 @@ export function BoardScan({ boards, onUse, onAdd }: Props) {
               </div>
               <div className="space-y-1 pl-6">
                 <Label htmlFor="scan-a4818-pids" className="text-xs text-muted-foreground">
-                  PIDs (comma separated — leave empty to detect them from the USB bus)
+                  PIDs, comma separated. Empty finds them on USB.
                 </Label>
                 <Input
                   id="scan-a4818-pids"
                   className="h-8"
-                  placeholder="e.g. 23456, 23457"
+                  placeholder="23456, 23457"
                   value={options.a4818.pids.join(', ')}
                   onChange={(e) =>
                     setOptions(o => ({
@@ -412,12 +408,11 @@ export function BoardScan({ boards, onUse, onAdd }: Props) {
                   onCheckedChange={(checked) =>
                     setOptions(o => ({ ...o, vme: { ...o.vme, enabled: checked === true } }))}
                 />
-                <Label htmlFor="scan-vme">VME crate (through a bridge)</Label>
+                <Label htmlFor="scan-vme">VME crate, through a bridge</Label>
               </div>
               <p className="pl-6 text-xs text-muted-foreground">
-                Boards in a crate are found by their base address, which the rotary switches set in
-                steps of 0x10000. Keep the range near the addresses you use — a probe reads the
-                configuration ROM at each address it tries.
+                Base addresses are set by the rotary switches in steps of 0x10000.
+                Keep the range narrow; each address takes a probe.
               </p>
               <div className="grid grid-cols-2 gap-3 pl-6 pt-1">
                 <div className="space-y-1">
@@ -477,10 +472,10 @@ export function BoardScan({ boards, onUse, onAdd }: Props) {
                   vmeProbes == null || vmeProbes > MAX_VME_PROBES
                     ? 'text-destructive' : 'text-muted-foreground'}`}>
                   {vmeProbes == null
-                    ? 'That range is not valid — check the hexadecimal addresses.'
+                    ? 'Invalid hex range.'
                     : vmeProbes > MAX_VME_PROBES
-                      ? `${vmeProbes} addresses — over the limit of ${MAX_VME_PROBES}. Narrow the range.`
-                      : `${vmeProbes} addresses to try, in steps of 0x${VME_STEP.toString(16).toUpperCase()}.`}
+                      ? `${vmeProbes} addresses, limit ${MAX_VME_PROBES}. Narrow the range.`
+                      : `${vmeProbes} addresses, steps of 0x${VME_STEP.toString(16).toUpperCase()}.`}
                 </p>
               )}
             </div>

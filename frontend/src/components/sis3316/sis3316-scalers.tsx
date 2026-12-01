@@ -125,7 +125,7 @@ export function LiveTimePanel({ run, offCounters = [] }: {
       <Card>
         <CardHeader>
           <CardTitle>Live time</CardTitle>
-          <CardDescription>Shown from the first run after the server started.</CardDescription>
+          <CardDescription>Shown from the next run.</CardDescription>
         </CardHeader>
       </Card>
     )
@@ -144,14 +144,12 @@ export function LiveTimePanel({ run, offCounters = [] }: {
     <Card>
       <CardHeader>
         <CardTitle>Live time {run.running ? "" : "of the last run"}</CardTitle>
-        <CardDescription>Share of each channel&apos;s triggers that found the board ready to record.</CardDescription>
         <details className="text-sm">
           <summary className="cursor-pointer py-1 text-muted-foreground">What does this mean?</summary>
           <p className="mt-1 text-muted-foreground">
-            Live = 1 − dead-time triggers / internal triggers, per channel, from the board&apos;s own
-            counters. It is the live-time fraction for randomly timed signals; pile-up inside an event,
-            vetoed and external triggers are not dead time here. The first readout bank of a run and the
-            bank after a settings change are not in the counts.
+            Live = 1 − dead-time triggers / internal triggers, per channel, for randomly timed signals.
+            Pile-up, vetoed and external triggers are not dead time here. The first bank of a run and the
+            bank after a settings change are not counted.
           </p>
         </details>
       </CardHeader>
@@ -162,7 +160,7 @@ export function LiveTimePanel({ run, offCounters = [] }: {
                 sub={`counted ${duration(run.counted_s)}`} />
           <Tile label="Temperature" value={temp === null ? "—" : `${temp.toFixed(1)} °C`}
                 tone={hot ? "warning" : undefined}
-                sub={[range, hot ? `Above ${HOT_C} °C, the manual's limit: check the crate's cooling/fans` : ""]
+                sub={[range, hot ? `Above the ${HOT_C} °C limit. Check the crate cooling.` : ""]
                   .filter(Boolean).join(" · ") || undefined} />
           <Tile label="Lowest live time" value={worst ? pct(worst.live_fraction) : "—"}
                 sub={worst ? `channel ${worst.channel}` : "no triggers yet"}
@@ -191,7 +189,7 @@ export function LiveTimePanel({ run, offCounters = [] }: {
                   <span className="text-xs font-normal text-muted-foreground"> · ch {c.channel}</span></p>
                 <p className="text-2xl font-semibold text-muted-foreground">channel off</p>
                 <p className="text-xs text-muted-foreground break-words">
-                  Switched off in the settings: it counts nothing until it is on.
+                  Counts nothing until switched on.
                 </p>
               </div>
             ))}
@@ -203,7 +201,7 @@ export function LiveTimePanel({ run, offCounters = [] }: {
             <AlertTitle>Hit counter and events written differ</AlertTitle>
             <AlertDescription>
               {mismatches.map((m) => `ch ${m.channel}: ${m.hits.toLocaleString('en-US')} hits, ${m.events.toLocaleString('en-US')} events`).join("; ")}.
-              Events may be missing from the run files. If the run was saved, a note was added to it.
+              Events may be missing from the run files. A saved run has a note about it.
             </AlertDescription>
           </Alert>
         )}
@@ -342,20 +340,20 @@ function checkCounters(draft: Sis3316Settings): Record<number, Check> {
     const scale = e.counter_scale ?? 1
     if (typeof scale === "string") {
       c.scale = scale.trim() === ""
-        ? `Channel ${ch}: enter the quantity per pulse (1 to count pulses).`
+        ? `Channel ${ch}: enter the quantity per pulse, 1 to count pulses.`
         : `Channel ${ch}: "${scale}" is not a number.`
     } else if (typeof scale !== "number" || !Number.isFinite(scale)) {
       c.scale = `Channel ${ch}: the quantity per pulse is not a number.`
     } else if (scale === 0) {
-      c.scale = `Channel ${ch}: the quantity per pulse cannot be 0 — every total would read 0.`
+      c.scale = `Channel ${ch}: the quantity per pulse cannot be 0.`
     } else if (scale < 0) {
-      c.scaleWarning = `Channel ${ch}: a negative quantity per pulse makes the total count down. Is that meant?`
+      c.scaleWarning = `Channel ${ch}: a negative quantity per pulse counts down.`
     }
     const name = counterName(e.counter_name, ch)
     const others = (metrics.get(metricName(name, ch).toLowerCase()) ?? []).filter((o) => o !== ch)
     if (others.length) {
-      c.name = `Channel ${ch}: "${name}" clashes with channel ${others.join(", ")} — both would be `
-             + `"${metricName(name, ch)}" in Graphite. Give each counter its own name.`
+      c.name = `Channel ${ch}: "${name}" clashes with channel ${others.join(", ")}. Both would be `
+             + `metric "${metricName(name, ch)}".`
     }
     out[ch] = c
   }
@@ -447,10 +445,8 @@ export function CounterInputsCard({ draft, setDraft }: {
       <CardHeader>
         <CardTitle>Counter inputs</CardTitle>
         <CardDescription>
-          A channel fed with logic pulses — a current integrator&apos;s output, a clock — counts them:
-          every pulse over the trigger threshold, dead time or not, times the scale (e.g. 1 pulse = 10 pC
-          of beam charge). Shown on the Counters tab, written to the run&apos;s sis3316_scalers.csv and
-          summary, and sent to Graphite. The channel&apos;s events are still recorded.
+          Counts logic pulses over the trigger threshold, dead time included, times the quantity per pulse.
+          The channel&apos;s events are still recorded.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3" ref={listRef}>
@@ -472,7 +468,7 @@ export function CounterInputsCard({ draft, setDraft }: {
           if (scaleError) notes.push({ id: `cnt-scale-err-${ch}`, text: scaleError, tone: "error" })
           else if (c.scaleWarning) notes.push({ id: `cnt-scale-err-${ch}`, text: c.scaleWarning, tone: "warning" })
           if (unit.length >= UNIT_MAX - 3) notes.push({ id: `cnt-unit-len-${ch}`, text: `Unit: ${unit.length} of ${UNIT_MAX} characters${unit.length >= UNIT_MAX ? " (the limit)" : ""}.`, tone: unit.length >= UNIT_MAX ? "warning" : "muted" })
-          if (!e.enabled) notes.push({ id: `cnt-off-${ch}`, text: `Channel ${ch} is switched off: it counts nothing until it is on.`, tone: "warning" })
+          if (!e.enabled) notes.push({ id: `cnt-off-${ch}`, text: `Channel ${ch} is off and counts nothing.`, tone: "warning" })
           const describedBy = (prefix: string) =>
             notes.filter((n) => n.id.startsWith(prefix)).map((n) => n.id).join(" ") || undefined
           return (
@@ -537,7 +533,7 @@ export function CounterInputsCard({ draft, setDraft }: {
             <Plus className="mr-1.5 h-4 w-4" />Add counter input
           </Button>
           <p className="text-xs text-muted-foreground">
-            Cabling, polarity and threshold for NIM or TTL pulses: see doc/sis3316.md.
+            Cabling for NIM or TTL pulses is in the manual.
           </p>
         </div>
       </CardContent>

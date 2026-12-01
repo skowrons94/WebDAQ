@@ -222,7 +222,7 @@ export function SpectrumPanel({
           else {
             snapshot.current = null
             setSince(null)
-            setNote('The spectrum started again (new run or rebinning): showing the whole run.')
+            setNote('The spectrum restarted. Showing the whole run.')
           }
         }
         let sum = 0
@@ -334,7 +334,7 @@ export function SpectrumPanel({
   const resolutionPct = fit && fit.centroid > 0 ? (100 * fit.fwhm) / fit.centroid : null
   const sinceText = useMemo(() => {
     if (mode === 'whole') return 'Whole run'
-    if (!since) return 'No change sent to the board yet: same as the whole run'
+    if (!since) return 'No change sent to the board yet'
     const t = new Date(since.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     return `Since ${t}${since.label ? ` (${since.label})` : ''}`
   }, [mode, since])
@@ -351,7 +351,7 @@ export function SpectrumPanel({
             <ToggleGroupItem value="since" className="h-8 px-2 text-xs">Since last change</ToggleGroupItem>
             <ToggleGroupItem value="whole" className="h-8 px-2 text-xs">Whole run</ToggleGroupItem>
           </ToggleGroup>
-          <Button variant="outline" size="sm" onClick={restartHere} title="Start counting again from now (the server's spectrum is not touched)">
+          <Button variant="outline" size="sm" onClick={restartHere} title="The saved spectrum is not touched">
             <RotateCcw className="mr-1 h-3.5 w-3.5" aria-hidden="true" />Restart from now
           </Button>
           <div className="flex items-center gap-2">
@@ -368,7 +368,7 @@ export function SpectrumPanel({
             <div ref={ref} className="h-80 w-full rounded-lg border shadow-sm max-md:aspect-[4/3] max-md:h-auto" data-testid="tuner-spectrum" />
             {empty && (
               <p className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 text-center text-sm text-muted-foreground">
-                {mode === 'since' && since ? 'No counts since the last change yet.' : 'No counts yet: the spectrum fills while a run is on.'}
+                {mode === 'since' && since ? 'No counts since the last change yet.' : 'No counts yet.'}
               </p>
             )}
           </div>
@@ -398,7 +398,7 @@ export function SpectrumPanel({
             </div>
             <div ref={zoomRef} className="h-48 w-full rounded-lg border" data-testid="tuner-roi" />
             {grouped > 1 && (
-              <p className="-mt-2 text-xs text-muted-foreground">{grouped} bins of the spectrum per bin here, as fitted.</p>
+              <p className="-mt-2 text-xs text-muted-foreground">{grouped} spectrum bins per bin here.</p>
             )}
             {fit ? (
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm" data-testid="tuner-fit">
@@ -439,7 +439,7 @@ export function SpectrumPanel({
               </dl>
             ) : (
               <p className="text-sm text-muted-foreground">
-                {roi ? 'No peak to fit in this region yet.' : 'Pick a peak to fit: type its position or choose one found above.'}
+                {roi ? 'No peak to fit in this region yet.' : 'Type a peak position or pick one above.'}
               </p>
             )}
             {fit?.warning && (

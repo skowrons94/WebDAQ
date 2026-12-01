@@ -81,7 +81,7 @@ export function Sis3316AddBoard({ existingIds, existingHosts = [], disabled, onA
       onAdded()
     } catch (error) {
       toast({ title: "Cannot add this board",
-              description: serverMessage(error, "The SIS3316 could not be added."),
+              description: serverMessage(error, ""),
               variant: "destructive" })
     } finally {
       setAdding(false)
@@ -92,9 +92,6 @@ export function Sis3316AddBoard({ existingIds, existingHosts = [], disabled, onA
     <Card className="w-full mx-auto">
       <CardHeader>
         <CardTitle>Add a Struck SIS3316</CardTitle>
-        <CardDescription>
-          A 16-channel SIS3316 on the DAQ network link, addressed by its IP address.
-        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         <div className="grid gap-4 sm:grid-cols-2">
@@ -138,7 +135,7 @@ export function Sis3316AddBoard({ existingIds, existingHosts = [], disabled, onA
           </Button>
           <Button type="button" onClick={add}
                   disabled={adding || disabled || !id.trim() || !!found?.already_configured}
-                  title={disabled ? "Boards cannot be added while a run is going" : undefined}>
+                  title={disabled ? "Stop the run to add a board" : undefined}>
             <Plus className="mr-1.5 h-4 w-4" />
             {adding ? "Adding…" : "Add SIS3316"}
           </Button>

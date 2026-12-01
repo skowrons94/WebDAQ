@@ -218,7 +218,7 @@ export default function ParamTuner() {
         setBoardsLoaded(true)
         if (boardList.length > 0) setSelectedBoardId(boardList[0].id)
       } catch {
-        toast({ title: 'Error', description: 'Failed to load boards', variant: 'destructive' })
+        toast({ title: 'Could not load boards', variant: 'destructive' })
       }
     }
     init()
@@ -243,8 +243,8 @@ export default function ParamTuner() {
         toast({
           title: 'No settings for this board',
           description: serverMessage
-            ? `${serverMessage} Restart the server to re-read the board, or remove and re-add it.`
-            : 'Failed to load board settings',
+            ? `${serverMessage} Restart the server, or remove and re-add the board.`
+            : undefined,
           variant: 'destructive',
         })
       }
@@ -262,7 +262,7 @@ export default function ParamTuner() {
     loadJSROOT()
       .then(() => setJsrootLoaded(true))
       .catch(() =>
-        toast({ title: 'Error', description: 'Failed to load JSROOT', variant: 'destructive' })
+        toast({ title: 'Could not load the plots', variant: 'destructive' })
       )
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -334,7 +334,7 @@ export default function ParamTuner() {
     if (busy) return
     if (onlineMustDrop(online, kind, confirmedKey, startKey)) {
       setOnline(false)
-      toast({ title: 'Online switched off', description: 'A production run is on: changes are saved to the configuration only, unless you switch Online on again and confirm.' })
+      toast({ title: 'Online switched off', description: 'A production run is on. Changes go to the configuration only.' })
     }
   }, [online, kind, confirmedKey, startKey, busy]) // eslint-disable-line react-hooks/exhaustive-deps
   const requestOnline = (v: boolean) => {
@@ -390,9 +390,9 @@ export default function ParamTuner() {
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
       ])
       markTunerRunStarted(startTime)
-      toast({ title: 'Started', description: 'Acquisition started (data saving disabled)' })
+      toast({ title: 'Tuning run started', description: 'Not saved to disk.' })
     } catch {
-      toast({ title: 'Error', description: 'Failed to start acquisition', variant: 'destructive' })
+      toast({ title: 'Could not start the run', variant: 'destructive' })
     } finally {
       setBusy(false)
     }
@@ -412,9 +412,9 @@ export default function ParamTuner() {
       if (restored === null && tunerRunRecordStarted()) {
         toast({ title: 'Data saving not restored', description: 'Check "Save to disk" on the Dashboard before the next run.', variant: 'destructive' })
       }
-      toast({ title: 'Stopped', description: 'Acquisition stopped' })
+      toast({ title: 'Tuning run stopped' })
     } catch {
-      toast({ title: 'Error', description: 'Failed to stop acquisition', variant: 'destructive' })
+      toast({ title: 'Could not stop the run', variant: 'destructive' })
     } finally {
       setBusy(false)
     }
@@ -445,8 +445,8 @@ export default function ParamTuner() {
       const serverMessage =
         (error as { response?: { data?: { message?: string } } })?.response?.data?.message
       toast({
-        title: `Failed to update ${label}`,
-        description: serverMessage ?? 'The server did not accept the change.',
+        title: `Could not save ${label}`,
+        description: serverMessage,
         variant: 'destructive',
       })
       return null
@@ -516,10 +516,10 @@ export default function ParamTuner() {
     }
     if (savedCount > 0) {
       toast({
-        title: 'Saved',
+        title: `${plural(savedCount, 'setting')} saved`,
         description: online
-          ? `${plural(savedCount, 'setting')} saved, ${writtenCount} written to the board`
-          : `${plural(savedCount, 'setting')} saved to the configuration (applies at the next run)`,
+          ? `${writtenCount} written to the board.`
+          : 'Applies from the next run.',
       })
     }
   }
@@ -550,7 +550,7 @@ export default function ParamTuner() {
    * applies it under the usual rules. The rest of a shared register is kept.
    */
   const handleUndo = (e: HistoryEntry) => {
-    if (e.dpp && e.dpp !== dpp) { toast({ title: 'Cannot undo', description: `This change was made with ${e.dpp} firmware; the board now runs ${dpp}.`, variant: 'destructive' }); return }
+    if (e.dpp && e.dpp !== dpp) { toast({ title: 'Cannot undo', description: `Made with ${e.dpp} firmware. The board now runs ${dpp}.`, variant: 'destructive' }); return }
     const saved = settings[e.regKey]?.value_dec
     if (saved === undefined) { toast({ title: 'Cannot undo', description: `${e.name} is not in this board's settings.`, variant: 'destructive' }); return }
     const current = pending[e.regKey] ?? saved
@@ -565,12 +565,12 @@ export default function ParamTuner() {
     const now = e.bits ? getBits(current, e.bits) : current
     if (changedSince(e, current)) {
       toast({
-        title: 'Undo staged: changed since',
-        description: `${e.name} is now ${show(now)}, not the ${show(e.to)} this step set. ${show(e.from)} is staged anyway: check it, then "Save all".`,
+        title: 'Undo staged, value changed since',
+        description: `${e.name} is now ${show(now)}, not ${show(e.to)}. Check ${show(e.from)}, then Save all.`,
         variant: 'destructive',
       })
     } else {
-      toast({ title: 'Undo staged', description: `${e.name} ${show(now)} → ${show(e.from)}: press "Save all" to apply.` })
+      toast({ title: 'Undo staged', description: `${e.name} ${show(now)} → ${show(e.from)}. Save all to apply.` })
     }
   }
 
@@ -585,7 +585,7 @@ export default function ParamTuner() {
       }
       return next
     })
-    toast({ title: `Loaded ${source}`, description: `${n} register(s) changed, not saved yet: check and press "Save all".` })
+    toast({ title: `Loaded ${source}`, description: `${n} register(s) staged. Save all to apply.` })
   }
 
   const showsInput = boardConfigValue !== null && getBits(boardConfigValue, [12, 13]) === 0
@@ -628,10 +628,9 @@ export default function ParamTuner() {
   // "No settings found" panel and empty plots.
   if (boardsLoaded && boards.length === 0) {
     return otherBoards.length > 0 ? (
-      <EmptyState icon={Wrench} title="The Tuner cannot tune these boards"
+      <EmptyState icon={Wrench} title="No CAEN board to tune"
         action={<Button asChild><Link href="/DAQ">Open DAQ settings</Link></Button>}>
-        {otherBoards.join(', ')}: the Tuner edits CAEN digitizer registers, which {otherBoards.length === 1 ? 'this board does' : 'these boards do'} not
-        have. {otherBoards.length === 1 ? 'Its' : 'Their'} settings are under DAQ settings.
+        Set up {otherBoards.join(', ')} under DAQ settings.
       </EmptyState>
     ) : (
       <EmptyState icon={Wrench} title="No board configured"
@@ -651,8 +650,7 @@ export default function ParamTuner() {
           <AlertDialogHeader>
             <AlertDialogTitle>Online during a production run?</AlertDialogTitle>
             <AlertDialogDescription>
-              Saved changes will reach the board, and so the data of the run being taken, at once. They are not in the run&apos;s
-              stored register file. This applies to this run only.
+              Saved changes reach this run&apos;s data at once and are not in its stored register file.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -668,8 +666,7 @@ export default function ParamTuner() {
           <AlertDialogHeader>
             <AlertDialogTitle>{pendingCount} unsaved change{pendingCount === 1 ? '' : 's'} on channel {selectedChannel}</AlertDialogTitle>
             <AlertDialogDescription>
-              Switching to {switchAsk?.kind === 'board' ? 'another board' : `channel ${switchAsk?.value}`} drops them. Keep them to stay here and save
-              (or discard) first.
+              Switching to {switchAsk?.kind === 'board' ? 'another board' : `channel ${switchAsk?.value}`} drops them.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -686,7 +683,7 @@ export default function ParamTuner() {
           <Label className="text-sm font-medium">Board</Label>
           <Select value={selectedBoardId} onValueChange={(v) => askSwitch({ kind: 'board', value: v })} disabled={saving}>
             <SelectTrigger className="w-52 max-w-full" aria-label="Board">
-              <SelectValue placeholder="Select board..." />
+              <SelectValue placeholder="Select board" />
             </SelectTrigger>
             <SelectContent>
               {boards.map(b => (
@@ -734,19 +731,19 @@ export default function ParamTuner() {
             onClick={handleStop}
             disabled={!isAcquiring}
             variant="destructive"
-            title={isRunning && !isAcquiring ? 'A run started from the Dashboard is in progress: stop it there' : undefined}
+            title={isRunning && !isAcquiring ? 'Started from the Dashboard. Stop it there.' : undefined}
           >
             Stop
           </Button>
           <span id="tuner-run-consequence" className="text-xs text-muted-foreground">
-            Nothing written to disk; Save to disk is put back at Stop.
+            Not saved to disk.
           </span>
         </div>
 
         <StatusBadge state={runBadge.state} label={runBadge.label} title={runBadge.title} />
         {isRunning && !isAcquiring && (
           <span className="text-xs text-muted-foreground">
-            Production run: stop it from the Dashboard. With Online on, saved changes reach this run's data at once (they are not in its stored register file).
+            Production run. Stop it from the Dashboard.
           </span>
         )}
 
@@ -760,9 +757,9 @@ export default function ParamTuner() {
           <span className="text-xs text-muted-foreground max-w-[16rem]">
             {online
               ? isRunning
-                ? 'Safe parameters go straight to the board'
-                : 'Written to the board; the run applies the whole configuration anyway'
-              : 'Changes are saved to the configuration only'}
+                ? 'Safe parameters go to the board at once'
+                : 'Also written to the board'
+              : 'Saved to the configuration only'}
           </span>
         </div>
       </div>
@@ -772,9 +769,9 @@ export default function ParamTuner() {
       {selectedBoard && (
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 py-4">
-            <CardTitle className="text-base">Tune this channel <span className="text-sm font-normal text-muted-foreground">step by step, {isPSD ? 'DPP-PSD' : 'DPP-PHA'}</span></CardTitle>
+            <CardTitle className="text-base">Guided tuning <span className="text-sm font-normal text-muted-foreground">{isPSD ? 'DPP-PSD' : 'DPP-PHA'}</span></CardTitle>
             <Button variant="outline" size="sm" onClick={() => setGuideOpen((o) => !o)} aria-expanded={guideOpen}>
-              {guideOpen ? 'Hide the steps' : 'Start guided tuning'}
+              {guideOpen ? 'Hide steps' : 'Show steps'}
             </Button>
           </CardHeader>
           {guideOpen && (
@@ -818,7 +815,7 @@ export default function ParamTuner() {
             onBaseline={setMeasuredBaseline}
             onMetrics={setTrace}
           />
-        ) : <Card><CardContent className="py-10 text-sm text-muted-foreground">{sisBoards > 0 ? 'None of the boards is a CAEN board, and the Tuner is for CAEN boards.' : 'No board configured: add one on the Boards page.'}</CardContent></Card>}
+        ) : <Card><CardContent className="py-10 text-sm text-muted-foreground">{sisBoards > 0 ? 'No CAEN board. The Tuner works with CAEN digitizers only.' : 'No board configured. Add one on the Boards page.'}</CardContent></Card>}
 
         {/* Settings panel */}
         <Card>
@@ -829,7 +826,7 @@ export default function ParamTuner() {
               <span>{selectedBoard ? boardLabel(selectedBoard) : 'Board'} · ch {selectedChannel}</span>
               <span className="text-sm font-normal text-muted-foreground">{dpp}</span>
               <span className={`text-xs font-medium ${online ? 'text-success' : 'text-muted-foreground'}`}>
-                {online ? 'Online: safe changes go to the board' : 'Saved to the configuration only'}
+                {online ? 'Online' : 'Configuration only'}
               </span>
             </CardTitle>
           </CardHeader>

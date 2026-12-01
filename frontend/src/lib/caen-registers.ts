@@ -138,7 +138,7 @@ const PHA_DECIMATION_GAIN_OPTIONS: RegisterOption[] = [
 
 /** UM5678 p.27 — 000 disables baseline subtraction entirely. */
 const PHA_BASELINE_OPTIONS: RegisterOption[] = [
-  { value: 0, label: "Not evaluated", hint: "energy is not baseline-subtracted" },
+  { value: 0, label: "Not evaluated", hint: "no baseline subtraction" },
   { value: 1, label: "16 samples" },
   { value: 2, label: "64 samples" },
   { value: 3, label: "256 samples" },
@@ -294,7 +294,7 @@ const ANALOG_PROBE_2_PHA_OPTIONS: RegisterOption[] = [
 /** UM4380 rev.6 p.38 — what the traces show depends on Dual Trace as well. */
 const ANALOG_PROBE_PSD_OPTIONS: RegisterOption[] = [
   { value: 0, label: "Input", hint: "with dual trace: Input + Baseline" },
-  { value: 1, label: "CFD", hint: "with dual trace: CFD + Baseline. Needs CFD discrimination, else this is the smoothed input" },
+  { value: 1, label: "CFD", hint: "with dual trace: CFD + Baseline. Without CFD discrimination, the smoothed input" },
   { value: 2, label: "Input + CFD", hint: "dual trace only" },
   { value: 3, label: "Reserved" },
 ]
@@ -325,9 +325,9 @@ const DIGITAL_PROBE_2_PHA_OPTIONS: RegisterOption[] = [
 const DIGITAL_PROBE_1_PSD_OPTIONS: RegisterOption[] = [
   { value: 0, label: "Long Gate" },
   { value: 1, label: "Over Threshold", hint: "1 while the input is above threshold" },
-  { value: 2, label: "Shaped TRG", hint: "the self-trigger propagated to other channels and boards" },
+  { value: 2, label: "Shaped TRG", hint: "self-trigger sent to other channels and boards" },
   { value: 3, label: "TRG Validation Acceptance Window" },
-  { value: 4, label: "Pile Up", hint: "high for the whole long gate when a pile-up occurred" },
+  { value: 4, label: "Pile Up", hint: "high for the long gate on pile-up" },
   { value: 5, label: "Coincidence" },
   { value: 6, label: "Reserved" },
   { value: 7, label: "Trigger" },
@@ -356,22 +356,22 @@ export const START_STOP_MODE_OPTIONS: RegisterOption[] = [
   {
     value: 0,
     label: "SW controlled",
-    hint: "Run starts/stops on software command (bit[2]). Use for the MASTER board.",
+    hint: "Software start and stop. For the master board",
   },
   {
     value: 1,
     label: "S-IN / GPI controlled",
-    hint: "Armed by bit[2]; runs while S-IN (VME) / GPI (Desktop-NIM) is asserted. Use for SLAVE boards.",
+    hint: "Runs while S-IN (VME) or GPI (desktop/NIM) is high. For slave boards",
   },
   {
     value: 2,
     label: "First trigger controlled",
-    hint: "Armed by bit[2]; starts on the first TRG-IN rising edge (that pulse is not acquired).",
+    hint: "Starts on the first TRG-IN edge. That pulse is not recorded",
   },
   {
     value: 3,
     label: "LVDS controlled (VME only)",
-    hint: "Like S-IN, but driven by the LVDS RUN signal (0x811C, 0x81A0).",
+    hint: "Like S-IN, driven by the LVDS RUN signal",
   },
 ]
 
@@ -390,15 +390,15 @@ const PLL_CLOCK_SOURCE_OPTIONS: RegisterOption[] = [
 /** UM5678 p.52 — what TRG-OUT/GPO carries. Option 11 forwards S-IN down a chain. */
 export const TRG_OUT_MODE_OPTIONS: RegisterOption[] = [
   { value: 0, label: "Trigger (per 0x8110)" },
-  { value: 1, label: "Motherboard probe", hint: "select which one below — RUN propagates the start" },
+  { value: 1, label: "Motherboard probe", hint: "RUN passes the start on" },
   { value: 2, label: "Channel probe" },
-  { value: 3, label: "S-IN / GPI propagation", hint: "forwards the start to the next board in the chain" },
+  { value: 3, label: "S-IN / GPI propagation", hint: "passes the start to the next board" },
 ]
 
 /** UM5678 p.52 — which motherboard signal goes onto TRG-OUT/GPO. */
 export const MOTHERBOARD_PROBE_OPTIONS: RegisterOption[] = [
-  { value: 0, label: "RUN / delayed RUN", hint: "use this on the master to drive the chain" },
-  { value: 1, label: "CLKOUT", hint: "for aligning clock phase across boards" },
+  { value: 0, label: "RUN / delayed RUN", hint: "on the master" },
+  { value: 1, label: "CLKOUT", hint: "to align clock phase" },
   { value: 2, label: "CLK phase" },
   { value: 3, label: "BUSY / UNLOCK" },
 ]
@@ -497,115 +497,115 @@ export interface RegisterDoc {
 const REGISTER_DOCS: { [regName: string]: RegisterDoc } = {
   // ── Timing / trigger ──
   "Trigger Threshold": {
-    description: "Self-trigger threshold on the timing filter output.",
+    description: "On the RC-CR2 timing filter.",
     unit: "LSB",
   },
   "Input Rise Time": {
     description:
-      "Time constant of the RC-CR2 derivative. Should match the input rising edge (or be up to 50% longer) so the RC-CR2 peak equals the pulse height.",
+      "Match the input rise time, or up to 50% longer.",
   },
   "RC-CR2 Smoothing Factor": {
     description:
-      "Moving-average window used to form the RC-CR2 timing signal. Only the listed values are legal.",
+      "Moving average for the RC-CR2 signal.",
   },
   "Trigger Hold-Off Width": {
-    description: "Dead time after a trigger during which new triggers are ignored.",
+    description: "Triggers are ignored this long after a trigger.",
   },
   "Trigger Hold-off Width": {
-    description: "Dead time after a trigger during which new triggers are ignored.",
+    description: "Triggers are ignored this long after a trigger.",
   },
   "Shaped Trigger Width": {
-    description: "Width of the fast-discriminator output used for coincidences and TRG-OUT.",
+    description: "Used for coincidences and TRG-OUT.",
   },
   "Pre Trigger": {
-    description: "Samples recorded before the trigger inside the waveform window.",
+    description: "Part of the waveform before the trigger.",
   },
   // ── Energy filter (PHA) ──
   "Trapezoid Rise Time": {
     description:
-      "Shaping time of the energy filter. Rise time + flat top must stay under 16 µs (725) / 8 µs (730).",
+      "Rise time + flat top under 16 µs (725) or 8 µs (730).",
   },
   "Trapezoid Flat Top": {
-    description: "Flat-top length of the trapezoid; must contain the peaking window.",
+    description: "Must contain the peaking window.",
   },
   "Peaking Time": {
-    description: "Delay from the start of the flat top to where the trapezoid height is sampled.",
+    description: "From the start of the flat top to the height sample.",
   },
   "Decay Time": {
     description:
-      "Pole-zero compensation — must match the exponential decay constant of the preamplifier signal.",
+      "Match the preamplifier decay constant.",
   },
   "Peak Hold-Off": {
-    description: "Pile-up inspection window after the peak.",
+    description: "Pile-up window after the peak.",
   },
   "Fine Gain": {
-    description: "Digital gain applied to the energy, alongside the trapezoid rescaling.",
+    description: "Digital energy gain. Works with the trapezoid rescaling.",
   },
   // ── Charge integration (PSD) ──
-  "Short Gate Width": { description: "Length of the short integration gate." },
-  "Long Gate Width": { description: "Length of the long integration gate." },
-  "Gate Offset": { description: "How far before the trigger both gates start." },
+  "Short Gate Width": { description: "Short integration gate." },
+  "Long Gate Width": { description: "Long integration gate." },
+  "Gate Offset": { description: "Both gates open this long before the trigger." },
   // ── Common ──
   "DC Offset": {
     description:
-      "Baseline position on the ADC scale, via a 16-bit DAC. Higher values move the baseline down.",
+      "16-bit DAC. Higher moves the baseline down.",
   },
-  "Record Length": { description: "Length of the acquisition window (waveform)." },
+  "Record Length": { description: "Waveform length." },
   "Number of Events per Aggregate": {
-    description: "Events packed into one channel aggregate before readout.",
+    description: "Events per channel aggregate.",
   },
-  "Input Dynamic Range": { description: "Full-scale range of the input stage." },
+  "Input Dynamic Range": { description: "Input full scale." },
   // ── Board-level ──
   "Acquisition Control": {
     description:
-      "How the run starts and stops. This is what synchronises several boards — see the Acquisition Control card.",
+      "Run start and stop. Synchronises several boards.",
   },
   "Acquistion Control": {
     description:
-      "How the run starts and stops. This is what synchronises several boards — see the Acquisition Control card.",
+      "Run start and stop. Synchronises several boards.",
   },
   "Board Configuration": {
-    description: "Global data-format options: waveforms, extras, probes and trigger propagation.",
+    description: "Waveforms, extras, probes and trigger propagation.",
   },
   "Front Panel I/O Control": {
     description:
-      "What the front-panel LEMO connectors carry. Drives the start signal down a daisy chain.",
+      "Front-panel LEMO signals, including the daisy-chain start.",
   },
   "Global Trigger Mask": {
-    description: "Which sources contribute to the global (board-level) trigger.",
+    description: "Sources of the board trigger.",
   },
   "Front Panel TRG-OUT": {
-    description: "Which sources are propagated on the TRG-OUT / GPO connector.",
+    description: "Sources sent to TRG-OUT / GPO.",
   },
-  "Channel Enable Mask": { description: "Which channels take part in the readout." },
+  "Channel Enable Mask": { description: "Channels read out." },
   "Run/Start/Stop Delay": {
     description:
-      "Compensates the propagation of the START signal along a daisy chain — zero for the last board, rising going backwards.",
+      "Zero on the last board in the chain, rising towards the first.",
   },
   "Aggregate Number per BLT": {
-    description: "Board aggregates transferred per block read.",
+    description: "Aggregates per block read.",
   },
-  "Board ID": { description: "Identifier stamped into every aggregate header." },
+  "Board ID": { description: "Written into every aggregate header." },
   // ── Remaining registers, so nothing in the curated view is unexplained ──
   "CFD Settings": {
     description:
-      "Delay and fraction of the constant-fraction discriminator. Only used when the discrimination mode is CFD.",
+      "CFD delay and fraction. Used only in CFD mode.",
   },
   "Fixed Baseline": {
     description:
-      "Baseline value in LSB used when the baseline mean is set to Fixed. Ignored when the baseline is calculated dynamically.",
+      "In LSB. Used when the baseline mean is Fixed.",
   },
   "Threshold for the PSD": {
     description:
-      "PSD value (0 to 1) at which events are cut online. Write the value times 1024 — e.g. 122 for 0.12. Enable the cut on gammas or neutrons in the rejection settings.",
+      "PSD cut, times 1024. 122 is 0.12.",
   },
   "PUR-GAP Threshold": {
     description:
-      "How deep the valley between two peaks inside a gate must be to count as pile-up, in LSB (1 LSB = 0.12 mV at 2 Vpp, 0.03 mV at 0.5 Vpp).",
+      "Valley depth between two peaks that counts as pile-up. 1 LSB is 0.12 mV at 2 Vpp, 0.03 mV at 0.5 Vpp.",
   },
   "Trigger Latency": {
     description:
-      "Extra window added to the shaped trigger width to absorb trigger-propagation delay when using coincidences. The manual mandates 0x2 within a channel couple and 0x9 across couples on the 725/730 series.",
+      "Added to the shaped trigger width for coincidences. 725/730 need 0x2 within a couple, 0x9 across couples.",
   },
   // NOTE: "Baseline Hold-Off" (0x1n7C), "Shaped Trigger Delay" (0x1n44) and
   // "Trapezoid Baseline Offset" (0x1nB8) are intentionally absent — none of
@@ -613,30 +613,30 @@ const REGISTER_DOCS: { [regName: string]: RegisterDoc } = {
   // Hold-Off in UM5678 rev.01), and DPP-PSD has no Fine Gain either.
   "Rise Time Validation Window": {
     description:
-      "Window in which the rise time of the pulse must fall for the trigger to be validated — rejects events with the wrong pulse shape.",
+      "Pulses whose rise time falls outside are rejected.",
   },
   "Charge Zero Suppression Threshold": {
-    description: "Events whose long-gate charge falls below this value are discarded.",
+    description: "Events with less long-gate charge are discarded.",
   },
   "Early Baseline Freeze": {
-    description: "Freezes the baseline this long before the gate opens, so the pulse itself cannot pull it.",
+    description: "Baseline freezes this long before the gate opens.",
   },
-  "Veto Width": { description: "Duration of the veto applied to this channel." },
+  "Veto Width": { description: "Veto length on this channel." },
   "Disable External Trigger": {
-    description: "Ignore the external trigger arriving on TRG-IN, without recabling.",
+    description: "Ignore TRG-IN.",
   },
   "Extended Veto Delay": {
     description:
-      "Extends how long the veto inhibits TRG-OUT, used when synchronising a multi-board system.",
+      "Extends the veto on TRG-OUT. For multi-board sync.",
   },
   "Aggregate Configuration": {
-    description: "How events are packed into aggregates before readout.",
+    description: "Event packing into aggregates.",
   },
   "Short Gate": {
-    description: "Length of the short gate — should cover the fast component of the pulse.",
+    description: "Cover the fast component.",
   },
   "Long Gate": {
-    description: "Length of the long gate — should cover the whole pulse, including its tail.",
+    description: "Cover the whole pulse and its tail.",
   },
 }
 
@@ -651,97 +651,93 @@ const REGISTER_DOCS: { [regName: string]: RegisterDoc } = {
  */
 const COMMON_FIELD_DOCS: { [fieldName: string]: string } = {
   "Invert Input":
-    "Polarity of the input pulse. The DPP algorithms expect positive pulses, so negative signals are inverted in the FPGA.",
+    "Invert negative pulses.",
   "Trigger Mode":
-    "Whether the channel acquires on its own trigger, or only when a validation signal does (coincidence) or does not (anti-coincidence) arrive within its window.",
+    "Coincidence and anti-coincidence need a validation signal in the window.",
   "Disable Self Trigger":
-    "When set, the channel's self-trigger is still sent to the trigger logic and TRG-OUT, but the channel no longer acquires on it.",
+    "The self-trigger still reaches the trigger logic and TRG-OUT.",
   "Count Trigger Step":
-    "How many counted events the trigger-rate flag in the EXTRAS word represents.",
+    "Events per trigger-rate flag in EXTRAS.",
   "Local Shaped Trigger":
-    "How the self-triggers of the two channels in a couple are combined into one trigger request.",
+    "Combines the two self-triggers of a couple.",
   "Local Trigger Validation":
-    "How the validation signal for the two channels in a couple is formed.",
+    "Validation signal for the couple.",
   "Enable Waveform":
-    "Save the sampled trace with each event. This multiplies the data volume — normally off for production runs.",
+    "Multiplies the data volume.",
   "Enable Extras":
-    "Add the EXTRAS word to each event, carrying the extended time stamp and, depending on its setting, the fine time stamp or trigger counters.",
+    "Extended time stamp, plus fine time stamp or trigger counters.",
   "Dual Trace":
-    "Show two analogue probes interleaved in the same trace instead of one.",
+    "Two analogue probes in one trace.",
   "Trigger Propagation":
-    "Propagate this board's trigger to the front-panel TRG-OUT connector.",
+    "Board trigger on TRG-OUT.",
   "Automatic Data Flush":
-    "Periodically flush partially filled aggregates so data is not held back at low rates.",
-  "Veto Source": "Where this channel's veto signal comes from.",
-  "Extras 2": "What the 32-bit EXTRAS word carries in each event.",
+    "Flush part-filled aggregates at low rates.",
+    "Extras 2": "32-bit word in each event.",
   // Probe naming differs between firmwares (PHA exposes two analogue probes,
   // PSD one), so keep both spellings here rather than in the per-firmware maps.
-  "Analog Probe": "Which internal signal the analogue probe shows. What you get also depends on Dual Trace.",
-  "Analog Probe 1": "Which internal signal the first analogue trace shows.",
-  "Analog Probe 2": "Which internal signal the second analogue trace shows. Note this is a different set of choices from probe 1.",
+  "Analog Probe": "Depends on Dual Trace.",
+    "Analog Probe 2": "Choices differ from probe 1.",
   "Digital Virtual Probe 1":
-    "First logic signal recorded alongside the waveform in mixed mode — use it to see when the firmware triggered, integrated or froze the baseline.",
+    "Shows when the board triggered, integrated or froze the baseline.",
   "Digital Virtual Probe 2":
-    "Second logic signal recorded alongside the waveform in mixed mode.",
+    "Second logic trace.",
   "Enable Digital Probe":
-    "Record the digital traces in the waveform data. With this off, the digital probe selections have no effect.",
+    "Off, the digital probe choices do nothing.",
   "Decimated Samples":
-    "Save decimated waveform samples in the event instead of every sample, reducing the trace size.",
+    "Smaller traces.",
 }
 
 const PHA_FIELD_DOCS: { [fieldName: string]: string } = {
   "Peak Mean":
-    "How many samples the trapezoid height is averaged over. It must fit inside the flat top.",
+    "Must fit inside the flat top.",
   "Trapezoid Rescaling":
-    "Right shift applied to the trapezoid before the 15-bit pulse height is extracted. Together with the fine gain this sets the energy scale — pick the shift so the peaks land in range (the energy-scale calculator works both out).",
+    "Right shift before the 15-bit pulse height. Sets the energy scale with the fine gain.",
   Decimation:
-    "Averages input samples for the energy filter only, as if the sampling frequency were lower. Timing, baseline, hold-off and record length are unaffected.",
+    "Energy filter only. Timing, baseline, hold-off and record length unchanged.",
   "Decimation Gain":
-    "Multiplies the decimated samples to recover the resolution lost to decimation.",
+    "Recovers resolution lost to decimation.",
   "Baseline Averaging Window":
-    "How many samples the baseline is averaged over. Longer is smoother but slower to follow drifts; 'Not evaluated' disables baseline subtraction entirely.",
+    "Longer is smoother but follows drifts slower.",
   "Baseline Restorer":
-    "Optimises the baseline restorer to avoid tails on the energy peaks.",
+    "Avoids tails on energy peaks.",
   "Ready Baseline":
-    "Keeps computing the baseline while the acquisition is stopped, so the first events of a run are not mis-measured.",
+    "Baseline ready for the first events of a run.",
   "Enable Pile-Up":
-    "Keep piled-up events and report their (unreliable) energy with the pile-up flag set, instead of the usual behaviour of saving them with energy = 0.",
+    "Off, pile-up events have energy 0. On, they keep an unreliable energy and a flag.",
   "Enable Roll-Over":
-    "Emit a synthetic zero-energy event when the time stamp rolls over, so long runs can be reconstructed unambiguously.",
+    "Zero-energy event at each time-stamp roll-over.",
 }
 
 const PSD_FIELD_DOCS: { [fieldName: string]: string } = {
   "Charge Sensitivity":
-    "How much charge corresponds to one channel of the energy spectrum. The scale depends on the input dynamic range.",
+    "Charge per spectrum channel. Depends on the input range.",
   "Charge Pedestal":
-    "Adds a fixed offset of 1024 to the charge, so energies near zero are not clipped.",
+    "Adds 1024 to the charge.",
   "Discrimination Mode":
-    "Leading edge triggers on the threshold crossing; constant fraction gives timing that does not depend on pulse amplitude.",
+    "CFD timing does not depend on amplitude.",
   "Baseline Averaging Window":
-    "How many samples the baseline is averaged over. 'Fixed' uses the constant value from the Fixed Baseline register instead.",
+    "Fixed uses the Fixed Baseline value.",
   "Baseline Recalculation":
-    "Restarts the baseline calculation at the end of the long gate. Useful for short pulses on a fluctuating baseline.",
-  "Smoothed Signal": "Use the smoothed input for the charge integration.",
+    "Restarts at the end of the long gate.",
+  "Smoothed Signal": "Integrate the smoothed input.",
   "Smoothed Signal Samples":
-    "Moving-average window applied to the input before discrimination. Smooths noisy signals so the trigger does not fire on ripple.",
-  "Pile-Up Rejection": "Discard events that pile up inside the integration gate.",
-  "PSD Cut Below Threshold":
-    "Discard events whose PSD value is below the threshold — cuts gammas. Independent of the cut above.",
+    "Moving average before the discriminator.",
+    "PSD Cut Below Threshold":
+    "Cuts gammas.",
   "PSD Cut Above Threshold":
-    "Discard events whose PSD value is above the threshold — cuts neutrons. Independent of the cut below.",
+    "Cuts neutrons.",
   "Over Range Rejection":
-    "Discard events that saturate the ADC during the long gate, since their charge is wrong.",
+    "Discards events saturated in the long gate.",
   "Trigger Hysteresis":
-    "Inhibits re-triggering on the trailing edge of a pulse. Normally left enabled.",
+    "Blocks re-triggers on the trailing edge.",
   "Trigger Counting":
-    "Whether the shaped trigger reflects only accepted events, or every self-trigger including rejected ones.",
-  "Internal Pulse": "Replace the ADC data with a built-in test pulse, for debugging.",
-  "Internal Pulse Rate": "Rate of the built-in test pulse generator.",
-  "Mark Saturated Pulses": "Flag events that clipped inside the gate, instead of silently keeping them.",
+    "Accepted events only, or every self-trigger.",
+  "Internal Pulse": "Replaces the ADC data.",
+    "Mark Saturated Pulses": "Flags events clipped in the gate.",
   "Veto Signal Mode":
-    "Whether the veto discards the event after integration, or inhibits the self-trigger so no dead time is incurred.",
+    "Discard after integration, or block the self-trigger with no dead time.",
   "Reset Time Stamp":
-    "Reset the time stamp while an external veto is active, splitting the data into spills.",
+    "Reset during an external veto. Splits data into spills.",
 }
 
 /** Explanation for a bit field, or null when we have nothing to add. */
@@ -800,7 +796,7 @@ const PHA_CHANNEL_SECTIONS: SettingSection[] = [
   {
     id: "input",
     title: "Input",
-    description: "How the analogue signal is presented to the ADC.",
+    description: "",
     settings: [
       { register: "DPP Algorithm Control", field: "Invert Input", label: "Signal polarity" },
       { register: "DC Offset" },
@@ -811,7 +807,7 @@ const PHA_CHANNEL_SECTIONS: SettingSection[] = [
     id: "trigger",
     title: "Trigger & Timing",
     description:
-      "The RC-CR2 timing filter and the self-trigger it feeds. Set the input rise time to match your signal's leading edge.",
+      "RC-CR2 timing filter and self-trigger.",
     settings: [
       { register: "Trigger Threshold" },
       { register: "Input Rise Time" },
@@ -825,7 +821,7 @@ const PHA_CHANNEL_SECTIONS: SettingSection[] = [
     id: "energy",
     title: "Energy Filter (Trapezoid)",
     description:
-      "The trapezoidal shaper that measures pulse height. Decay time must match the preamplifier fall time, and the peaking window must sit inside the flat top.",
+      "Decay time matches the preamplifier. Peaking sits inside the flat top.",
     settings: [
       { register: "Decay Time" },
       { register: "Trapezoid Rise Time" },
@@ -840,7 +836,7 @@ const PHA_CHANNEL_SECTIONS: SettingSection[] = [
   {
     id: "baseline",
     title: "Baseline",
-    description: "What the pulse height is measured against.",
+    description: "",
     settings: [
       // No Baseline Hold-Off: CAEN removed register 0x1n7C in UM5678 rev.01.
       { register: "DPP Algorithm Control", field: "Baseline Averaging Window", label: "Averaging window" },
@@ -851,7 +847,7 @@ const PHA_CHANNEL_SECTIONS: SettingSection[] = [
   {
     id: "rejection",
     title: "Pile-up & Rejection",
-    description: "Which events are kept, and how pile-up is flagged.",
+    description: "",
     settings: [
       { register: "DPP Algorithm Control", field: "Enable Pile-Up", label: "Keep pile-up events" },
       { register: "Peak Hold-Off" },
@@ -865,7 +861,7 @@ const PSD_CHANNEL_SECTIONS: SettingSection[] = [
   {
     id: "input",
     title: "Input",
-    description: "How the analogue signal is presented to the ADC.",
+    description: "",
     settings: [
       { register: "DPP Algorithm Control", field: "Invert Input", label: "Signal polarity" },
       { register: "DC Offset" },
@@ -876,7 +872,7 @@ const PSD_CHANNEL_SECTIONS: SettingSection[] = [
     id: "trigger",
     title: "Trigger & Timing",
     description:
-      "The self-trigger and its discriminator. CFD gives better timing than a leading edge; the smoothing factor filters the input the discriminator sees.",
+      "",
     settings: [
       { register: "Trigger Threshold" },
       { register: "DPP Algorithm Control", field: "Discrimination Mode" },
@@ -891,7 +887,7 @@ const PSD_CHANNEL_SECTIONS: SettingSection[] = [
     id: "charge",
     title: "Charge Integration",
     description:
-      "The two gates whose ratio gives the pulse-shape discrimination. The short gate should cover the fast component, the long gate the whole pulse.",
+      "The gate ratio gives the PSD.",
     settings: [
       { register: "Gate Offset" },
       { register: "Short Gate" },
@@ -905,7 +901,7 @@ const PSD_CHANNEL_SECTIONS: SettingSection[] = [
   {
     id: "baseline",
     title: "Baseline",
-    description: "What the charge is integrated against.",
+    description: "",
     settings: [
       { register: "DPP Algorithm Control", field: "Baseline Averaging Window", label: "Baseline mean" },
       { register: "Fixed Baseline" },
@@ -915,7 +911,7 @@ const PSD_CHANNEL_SECTIONS: SettingSection[] = [
   {
     id: "rejection",
     title: "Pile-up & Rejection",
-    description: "Which events are discarded before they reach the file.",
+    description: "",
     settings: [
       { register: "DPP Algorithm Control", field: "Pile-Up Rejection" },
       { register: "PUR-GAP Threshold" },
@@ -934,7 +930,7 @@ const BOARD_SECTIONS: SettingSection[] = [
     id: "waveform",
     title: "Waveform Recording",
     description:
-      "The oscilloscope-like trace saved with each event. Recording waveforms multiplies the data volume — leave it off for production runs.",
+      "Waveforms multiply the data volume.",
     settings: [
       { register: "Board Configuration", field: "Enable Waveform", label: "Record waveforms" },
       // The registers count in blocks of samples, not samples (UM5678/UM4380):
@@ -952,7 +948,7 @@ const BOARD_SECTIONS: SettingSection[] = [
     id: "digitalprobes",
     title: "Digital Probes",
     description:
-      "Logic signals recorded alongside the trace in mixed mode — the firmware's own view of when it triggered, integrated, froze the baseline or rejected a pile-up. The most direct way to see why an event was treated the way it was.",
+      "When the board triggered, integrated, froze the baseline or saw pile-up.",
     settings: [
       { register: "Board Configuration", field: "Enable Digital Probe", label: "Record digital traces" },
       { register: "Board Configuration", field: "Digital Virtual Probe 1" },
@@ -963,7 +959,7 @@ const BOARD_SECTIONS: SettingSection[] = [
     id: "dataformat",
     title: "Data Format",
     description:
-      "What each event carries besides energy and time stamp. The EXTRAS word is where the fine time stamp and the trigger counters live.",
+      "EXTRAS holds the fine time stamp and trigger counters.",
     settings: [
       { register: "Board Configuration", field: "Enable Extras" },
       { register: "DPP Algorithm Control 2", field: "Extras 2", label: "EXTRAS word content" },

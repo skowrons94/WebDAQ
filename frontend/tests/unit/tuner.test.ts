@@ -181,7 +181,7 @@ describe('the fit region does not jump to a neighbouring line (R3)', () => {
   const r1332 = { center: 1332, half: 8 }
   it('few counts right after a change are not a moved peak', () => {
     // 1173 keV already has 60 counts, 1332 keV only 20 so far: stay on 1332
-    expect(shouldRefind({ warning: 'Few counts in the peak: wait for more.', net: 20 }, 20)).toBe(false)
+    expect(shouldRefind({ warning: 'Few counts in the peak.', net: 20 }, 20)).toBe(false)
     expect(shouldRefind(null, 30)).toBe(false)
   })
   it('looks again only with counts in the region and no usable fit', () => {

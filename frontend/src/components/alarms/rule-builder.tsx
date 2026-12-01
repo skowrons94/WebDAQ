@@ -85,7 +85,7 @@ export function RuleBuilder({ open, onOpenChange, options, rule: editing, defaul
         const result = await previewRule(rule)
         if (!cancelled) setPreview(result)
       } catch (error) {
-        if (!cancelled) setPreview({ available: false, reason: serverMessage(error, 'The rule could not be tried on the past.') })
+        if (!cancelled) setPreview({ available: false, reason: serverMessage(error, 'Could not test the rule on past data.') })
       } finally {
         if (!cancelled) setPreviewing(false)
       }
@@ -101,7 +101,7 @@ export function RuleBuilder({ open, onOpenChange, options, rule: editing, defaul
       await onSave({ ...rule, name: rule.name.trim() })
       onOpenChange(false)
     } catch (error) {
-      setRefusal(serverMessage(error, 'The rule was not saved.'))
+      setRefusal(serverMessage(error, 'Rule not saved.'))
     } finally {
       setSaving(false)
     }
@@ -127,15 +127,15 @@ export function RuleBuilder({ open, onOpenChange, options, rule: editing, defaul
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-h-[92vh] w-[calc(100%-1rem)] max-w-3xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{editing ? 'Change the rule' : 'New rule'}</DialogTitle>
-            <DialogDescription>
-              Choose what to watch and when it is wrong. The sentence at the bottom reads the rule back.
+            <DialogTitle>{editing ? 'Edit rule' : 'New rule'}</DialogTitle>
+            <DialogDescription className="sr-only">
+              Alarm rule
             </DialogDescription>
           </DialogHeader>
 
           {!editing && (
-            <section aria-label="Ready-made rules" className="space-y-2">
-              <p className="text-sm font-medium">Start from a ready-made rule</p>
+            <section aria-label="Templates" className="space-y-2">
+              <p className="text-sm font-medium">Start from a template</p>
               <div className="flex flex-wrap gap-2">
                 {options.templates.map((template) => (
                   <Button key={template.key} type="button" size="sm" variant="outline" title={template.description}
@@ -191,9 +191,9 @@ export function RuleBuilder({ open, onOpenChange, options, rule: editing, defaul
                   <Field label="Board" htmlFor="rb-board">
                     <Select value={p.board || (p.source === 'channel_rate' ? '' : ALL_BOARDS)}
                             onValueChange={(value) => setParams({ board: value === ALL_BOARDS ? '' : value })}>
-                      <SelectTrigger id="rb-board"><SelectValue placeholder="Choose a board" /></SelectTrigger>
+                      <SelectTrigger id="rb-board"><SelectValue placeholder="Choose" /></SelectTrigger>
                       <SelectContent>
-                        {p.source !== 'channel_rate' && <SelectItem value={ALL_BOARDS}>All boards together</SelectItem>}
+                        {p.source !== 'channel_rate' && <SelectItem value={ALL_BOARDS}>All boards</SelectItem>}
                         {options.boards.map((board) => (
                           <SelectItem key={board.id} value={board.id}>
                             Board {board.id}{board.name ? ` (${board.name})` : ''}
@@ -239,8 +239,8 @@ export function RuleBuilder({ open, onOpenChange, options, rule: editing, defaul
                       </Select>
                     </Field>
                     <Field label="Folder (optional)" htmlFor="rb-path"
-                           hint="Empty: where this experiment writes its data.">
-                      <Input id="rb-path" value={p.path} placeholder="where the data are written"
+                           hint="Empty: the data folder.">
+                      <Input id="rb-path" value={p.path} placeholder="data folder"
                              onChange={(e) => setParams({ path: e.target.value })} />
                     </Field>
                   </>
@@ -315,24 +315,24 @@ export function RuleBuilder({ open, onOpenChange, options, rule: editing, defaul
               </div>
 
               <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                <DurationField id="rb-seconds" label="It has to hold for" seconds={p.seconds}
-                               hint="0: the alarm starts at once."
+                <DurationField id="rb-seconds" label="For at least" seconds={p.seconds}
+                               hint="0 raises it at once."
                                onChange={(seconds) => setParams({ seconds })} />
                 {(p.condition === 'above' || p.condition === 'below' || p.condition === 'outside') && (
                   <Field label={`Margin to clear${unit ? ` (${unit})` : ''}`} htmlFor="rb-hysteresis"
-                         hint="How far back inside the limit the value has to be before the alarm ends. Keeps a value sitting on its limit from raising one alarm after another.">
+                         hint="How far inside the limit the value must return to clear the alarm.">
                     <NumericInput id="rb-hysteresis" step="any" min={0} value={p.hysteresis}
                                   onValueChange={(value) => setParams({ hysteresis: Math.max(0, value) })} />
                   </Field>
                 )}
                 <DurationField id="rb-clear" label="And stay back for" seconds={p.clear_seconds}
-                               hint="How long it has to be fine before the alarm ends."
+                               hint="Before the alarm clears."
                                onChange={(seconds) => setParams({ clear_seconds: seconds })} />
               </div>
             </Section>
 
             {/* ── how grave, and when ── */}
-            <Section title="3. How serious, and when it applies">
+            <Section title="3. Severity and when">
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Severity" htmlFor="rb-severity" hint={SEVERITY_HINTS[rule.severity]}>
                   <Select value={rule.severity}
@@ -350,7 +350,7 @@ export function RuleBuilder({ open, onOpenChange, options, rule: editing, defaul
                 </Field>
                 {rule.severity === 'critical' && (
                   <Field label="During a run" htmlFor="rb-oncritical"
-                         hint="Stopping a run cannot be undone: choose it only for what makes the data useless.">
+                         hint="Stopping a run cannot be undone.">
                     <Select value={rule.on_critical}
                             onValueChange={(value) => setRule((r) => ({ ...r, on_critical: value as OnCritical }))}>
                       <SelectTrigger id="rb-oncritical"><SelectValue /></SelectTrigger>
@@ -388,7 +388,7 @@ export function RuleBuilder({ open, onOpenChange, options, rule: editing, defaul
                       ))}
                       {options.run_types.length === 0 && (
                         <span className="text-xs text-muted-foreground">
-                          This experiment has no run types (Settings → Run fields).
+                          No run types. Add them in Settings, Run fields.
                         </span>
                       )}
                     </div>
@@ -398,20 +398,20 @@ export function RuleBuilder({ open, onOpenChange, options, rule: editing, defaul
             </Section>
 
             {/* ── what to say, to whom ── */}
-            <Section title="4. What to say, and to whom">
+            <Section title="4. Message and recipients">
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Name" htmlFor="rb-name" hint="The title of the alarm and of its messages.">
-                  <Input id="rb-name" value={rule.name} maxLength={80} placeholder="Named after what it watches"
+                <Field label="Name" htmlFor="rb-name" hint="Also the message title.">
+                  <Input id="rb-name" value={rule.name} maxLength={80} placeholder="From what it watches"
                          onChange={(e) => setRule((r) => ({ ...r, name: e.target.value }))} />
                 </Field>
-                <DurationField id="rb-repeat" label="Say it again every" seconds={rule.repeat_seconds}
-                               hint="0: it is said once. Otherwise it repeats until someone acknowledges it (at least every minute)."
+                <DurationField id="rb-repeat" label="Repeat every" seconds={rule.repeat_seconds}
+                               hint="0 sends once. Repeats until acknowledged, 1 min minimum."
                                onChange={(seconds) => setRule((r) => ({ ...r, repeat_seconds: seconds }))} />
               </div>
               <div className="mt-3 space-y-1.5">
                 <Label htmlFor="rb-message" className="text-xs">Message (optional)</Label>
                 <Textarea id="rb-message" ref={messageRef} rows={2} value={p.message} maxLength={500}
-                          placeholder="Empty: WebDAQ writes the sentence itself."
+                          placeholder="Empty: written for you"
                           onChange={(e) => setParams({ message: e.target.value })} />
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-xs text-muted-foreground">Insert:</span>
@@ -425,8 +425,8 @@ export function RuleBuilder({ open, onOpenChange, options, rule: editing, defaul
                 </div>
                 {strangers.length > 0 && (
                   <p className="text-xs text-warning">
-                    {strangers.map((s) => `{${s}}`).join(', ')} {strangers.length === 1 ? 'is' : 'are'} not
-                    known and will be sent as typed.
+                    {strangers.map((s) => `{${s}}`).join(', ')} {strangers.length === 1 ? 'is' : 'are'} unknown,
+                    sent as typed.
                   </p>
                 )}
                 <p className="rounded-md bg-muted px-3 py-2 text-xs">
@@ -449,7 +449,7 @@ export function RuleBuilder({ open, onOpenChange, options, rule: editing, defaul
                 </div>
                 {rule.transports.length === 0 && (
                   <p className="text-xs text-muted-foreground">
-                    Sent nowhere: the alarm is only shown on the pages and in the logbook.
+                    Sent nowhere. Shown on the pages and in the logbook.
                   </p>
                 )}
               </fieldset>
@@ -470,8 +470,8 @@ export function RuleBuilder({ open, onOpenChange, options, rule: editing, defaul
                       ? <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
                       : <History className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
                     <span>
-                      {preview ? previewWords(preview) : 'Trying the rule on the last 24 hours…'}
-                      {verdict === 'noisy' && ' That is a lot: a longer duration or a margin would make it quieter.'}
+                      {preview ? previewWords(preview) : 'Testing on the last 24 hours…'}
+                      {verdict === 'noisy' && ' Too often? Add a duration or a margin.'}
                     </span>
                   </p>
                 </>
@@ -484,7 +484,7 @@ export function RuleBuilder({ open, onOpenChange, options, rule: editing, defaul
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
             <Button type="button" disabled={saving || problems.length > 0} onClick={save}>
               {saving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />}
-              {editing ? 'Save the rule' : 'Add the rule'}
+              {editing ? 'Save rule' : 'Add rule'}
             </Button>
           </DialogFooter>
         </DialogContent>

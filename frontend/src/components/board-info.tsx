@@ -240,7 +240,7 @@ export default function BoardInfoPanel() {
       setData(await getBoardInfo())
       setError(null)
     } catch {
-      setError("Could not load the board information.")
+      setError("Board information not loaded.")
     } finally {
       setLoading(false)
     }
@@ -252,7 +252,7 @@ export default function BoardInfoPanel() {
     return (
       <div className="flex justify-center items-center py-8">
         <ReloadIcon className="mr-2 h-4 w-4 animate-spin" />
-        Loading board information...
+        Loading…
       </div>
     )
   }
@@ -260,8 +260,7 @@ export default function BoardInfoPanel() {
   if (error) {
     return (
       <Alert variant="destructive">
-        <AlertTitle>Error</AlertTitle>
-        <AlertDescription>{error}</AlertDescription>
+        <AlertTitle>{error}</AlertTitle>
       </Alert>
     )
   }
@@ -275,8 +274,7 @@ export default function BoardInfoPanel() {
         <div>
           <h3 className="text-lg font-semibold">Acquisition provenance</h3>
           <p className="text-sm text-muted-foreground">
-            Recorded with every run, and written to <span className="font-mono">metadata.json</span>{" "}
-            next to the data.
+            Saved with each run in <span className="font-mono">metadata.json</span>.
           </p>
         </div>
         <Button variant="outline" onClick={load} disabled={loading}>
@@ -291,7 +289,7 @@ export default function BoardInfoPanel() {
           <CardTitle className="flex items-center gap-2">
             Software
             <Badge variant={sw.acquisition_mode === "hardware" ? "default" : "secondary"} className="text-xs">
-              {sw.acquisition_mode === "hardware" ? "hardware" : "mock / test mode"}
+              {sw.acquisition_mode === "hardware" ? "hardware" : "test mode"}
             </Badge>
           </CardTitle>
         </CardHeader>
@@ -301,7 +299,7 @@ export default function BoardInfoPanel() {
             <Field label="CaenDAQ" value={sw.caendaq ?? undefined} mono />
             <Field
               label="CAEN hardware support"
-              value={sw.caendaq_has_caen === null ? undefined : sw.caendaq_has_caen ? "yes" : "no (mock-only build)"}
+              value={sw.caendaq_has_caen === null ? undefined : sw.caendaq_has_caen ? "yes" : "no"}
             />
           </div>
           <div>
@@ -330,11 +328,9 @@ export default function BoardInfoPanel() {
 
       {data.boards.length === 0 ? (
         <Alert>
-          <AlertTitle>No board details available</AlertTitle>
+          <AlertTitle>No run</AlertTitle>
           <AlertDescription>
-A board&apos;s identity and registers are only read while the digitizers
-            are open — that is, during a run. Start a run to see model, serial number, firmware
-            and the acquisition registers as actually programmed.
+            Model, serial number, firmware and registers are read during a run.
           </AlertDescription>
         </Alert>
       ) : (

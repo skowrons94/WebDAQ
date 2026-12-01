@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import { ChevronRight, Folder, Gauge, Loader2, RefreshCw, Search, X } from 'lucide-react'
 import Link from 'next/link'
@@ -47,7 +47,7 @@ function ActiveMetrics({ existing, onSelect, onBrowseAll }: {
           setItems(null)
           setInfo(null)
           setError(c.backend === 'builtin'
-            ? (c.error || 'The built-in store cannot be read.')
+            ? (c.error || 'Metric store not readable.')
             : `Graphite at ${c.host}:${c.port}: ${c.error || 'no answer.'}`)
           return
         }
@@ -57,7 +57,7 @@ function ActiveMetrics({ existing, onSelect, onBrowseAll }: {
       setError(null)
     } catch (e) {
       const serverMessage = (e as { response?: { data?: { error?: string } } })?.response?.data?.error
-      setError(metricFailure(e) ?? serverMessage ?? 'The metrics could not be listed.')
+      setError(metricFailure(e) ?? serverMessage ?? 'Metrics not listed.')
     } finally {
       setLoading(false)
     }
@@ -68,30 +68,30 @@ function ActiveMetrics({ existing, onSelect, onBrowseAll }: {
   return (
     <div className="space-y-2">
       <div className="flex gap-2">
-        <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter (e.g. voltage)" className="h-9" />
+        <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter" className="h-9" />
         <Button variant="outline" size="sm" className="h-9" onClick={() => load(true)} disabled={loading}
-                aria-label="Look again" title="Look again (the list is kept for a minute)">
+                aria-label="Refresh" title="Refresh">
           <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
         </Button>
       </div>
       <ScrollArea className="h-72 rounded-md border">
         {loading && items === null ? (
           <div className="flex h-72 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-5 w-5 animate-spin" />Looking for metrics updated in the last hour…
+            <Loader2 className="h-5 w-5 animate-spin" />Loading…
           </div>
         ) : error ? (
           <div className="flex flex-col items-center gap-2 p-6 text-center text-sm">
             <p className="text-destructive">{error}</p>
             <Link href="/settings?view=monitoring" className="text-primary underline underline-offset-2">
-              Check the address in Settings → Monitoring
+              Settings, Monitoring
             </Link>
           </div>
         ) : shown.length === 0 ? (
           items?.length ? (
-            <p className="p-6 text-center text-sm text-muted-foreground">Nothing matches that filter.</p>
+            <p className="p-6 text-center text-sm text-muted-foreground">No match.</p>
           ) : (
             <div className="flex flex-col items-center gap-3 p-6 text-center text-sm text-muted-foreground">
-              <p>No metric has been updated in the last hour.</p>
+              <p>No metric updated in the last hour.</p>
               <Button variant="outline" size="sm" onClick={onBrowseAll}>Browse all metrics</Button>
             </div>
           )
@@ -120,9 +120,8 @@ function ActiveMetrics({ existing, onSelect, onBrowseAll }: {
       </ScrollArea>
       {info && (
         <p className="text-xs text-muted-foreground">
-          {items?.length ?? 0} of {info.scanned} metrics had a value in the last hour
-          {info.truncated ? ' (the tree is large: only the first part was looked at — browse for the rest)' : ''}.
-          The DAQ's own rates are on the Data rates page.
+          {items?.length ?? 0} of {info.scanned} metrics active in the last hour.
+          {info.truncated ? ' Only part of the tree was searched; use Browse all.' : ''}
         </p>
       )}
     </div>
@@ -163,7 +162,7 @@ export function MetricBrowser({ open, onOpenChange, onSelect, existing = [] }: P
       setError(null)
     } catch (e) {
       const serverMessage = (e as { response?: { data?: { error?: string } } })?.response?.data?.error
-      setError(metricFailure(e) ?? serverMessage ?? 'The metrics could not be listed. Check Settings → Monitoring.')
+      setError(metricFailure(e) ?? serverMessage ?? 'Metrics not listed. Check Settings, Monitoring.')
       setNodes([])
     } finally {
       setLoading(false)
@@ -201,9 +200,6 @@ export function MetricBrowser({ open, onOpenChange, onSelect, existing = [] }: P
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Add a metric</DialogTitle>
-          <DialogDescription>
-            Pick one of the metrics that had values in the last hour, or browse them all.
-          </DialogDescription>
         </DialogHeader>
 
         <Tabs value={tab} onValueChange={setTab}>
@@ -220,7 +216,7 @@ export function MetricBrowser({ open, onOpenChange, onSelect, existing = [] }: P
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search all metrics (e.g. voltage)"
+            placeholder="Search all metrics"
             className="h-9"
           />
           <Button type="submit" variant="outline" size="sm" className="h-9">
@@ -270,7 +266,7 @@ export function MetricBrowser({ open, onOpenChange, onSelect, existing = [] }: P
             <p className="p-6 text-center text-sm text-destructive">{error}</p>
           ) : nodes.length === 0 ? (
             <p className="p-6 text-center text-sm text-muted-foreground">
-              {activeSearch ? 'Nothing matched that search.' : 'This branch is empty.'}
+              {activeSearch ? 'No match.' : 'Empty.'}
             </p>
           ) : (
             <div className="divide-y">

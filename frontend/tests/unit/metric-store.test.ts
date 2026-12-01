@@ -29,7 +29,7 @@ describe('the light on the Stats page', () => {
 
   it('reads the answer of a server from before the built-in store as Graphite', () => {
     expect(connectionLight({ reachable: true, error: '' }, 'lunaserver', '8080').title)
-      .toBe('Graphite at lunaserver:8080 is answering')
+      .toBe('Graphite at lunaserver:8080')
     expect(sourceName(null, 'lunaserver', '8080')).toBe('lunaserver:8080')
   })
 
@@ -45,8 +45,8 @@ describe('a metric request that failed', () => {
     const error = failed(503, { reason: 'unreachable', backend: 'graphite', message: 'Graphite at lunaserver:80 is not answering.' })
     expect(metricFailure(error)).toBe('Graphite at lunaserver:80 is not answering.')
     expect(isUnreachable(error)).toBe(true)
-    expect(metricFailure(failed(503))).toBe('The metric server is not answering.')
-    expect(metricFailure(failed(503, { backend: 'builtin' }))).toBe('The built-in store cannot be read.')
+    expect(metricFailure(failed(503))).toBe('Metric server not answering.')
+    expect(metricFailure(failed(503, { backend: 'builtin' }))).toBe('Built-in store not readable.')
   })
 
   it('passes on what the server said about a request it could not use', () => {

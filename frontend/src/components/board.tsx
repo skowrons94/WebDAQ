@@ -31,10 +31,10 @@ import Link from 'next/link'
 import { PageHeader } from '@/components/page-header'
 
 const formSchema = z.object({
-  id: z.string().min(1, "Board ID is required"),
-  vme: z.string().min(1, "VME Address is required"),
+  id: z.string().min(1, "Required"),
+  vme: z.string().min(1, "Required"),
   link_type: z.enum(["Optical", "USB", "A4818"]),
-  link_num: z.string().min(1, "Link Number/PID is required"),
+  link_num: z.string().min(1, "Required"),
   dpp: z.enum(["DPP-PHA", "DPP-PSD"])
 })
 
@@ -130,8 +130,7 @@ export function Board() {
     } catch (error) {
       console.error('Failed to fetch board configuration:', error)
       toast({
-        title: "Error",
-        description: "Failed to fetch board configuration. Please try again.",
+        title: "Could not read the board list",
         variant: "destructive",
       })
     }
@@ -144,10 +143,7 @@ export function Board() {
       form.reset()
       await fetchBoardConfiguration()
       fetchConnectivity()
-      toast({
-        title: "Success",
-        description: "Board added successfully.",
-      })
+      toast({ title: "Board added" })
     } catch (error) {
       console.error('Failed to add board:', error)
       // The server explains configuration problems (a duplicate board ID, say)
@@ -155,8 +151,8 @@ export function Board() {
       const serverMessage =
         (error as { response?: { data?: { message?: string } } })?.response?.data?.message
       toast({
-        title: serverMessage ? "Cannot add this board" : "Error",
-        description: serverMessage ?? "Failed to add board. Please try again.",
+        title: "Board not added",
+        description: serverMessage,
         variant: "destructive",
       })
     }
@@ -169,11 +165,11 @@ export function Board() {
       await fetchBoardConfiguration()
       fetchConnectivity()
       demo.reload()
-      toast({ title: "Simulated board added", description: "Start a run on the Dashboard to see its spectra fill." })
+      toast({ title: "Simulated board added" })
     } catch (error) {
       toast({
-        title: "Cannot add a simulated board",
-        description: serverSaid(error, "The server did not accept it."),
+        title: "Simulated board not added",
+        description: serverSaid(error, ""),
         variant: "destructive",
       })
     }
@@ -194,8 +190,8 @@ export function Board() {
     toast({
       title: `${board.model} ready to add`,
       description: board.dpp
-        ? `Firmware ${board.amc_firmware} looks like ${board.dpp}. Check the ID and firmware, then add it.`
-        : "The DPP firmware could not be read from the board — pick it before adding.",
+        ? `Firmware ${board.amc_firmware} is ${board.dpp}.`
+        : "Firmware unknown. Pick the DPP firmware.",
     })
   }
 
@@ -216,15 +212,11 @@ export function Board() {
       await removeBoard(boardId)
       await fetchBoardConfiguration()
       fetchConnectivity()
-      toast({
-        title: "Success",
-        description: "Board removed successfully.",
-      })
+      toast({ title: "Board removed" })
     } catch (error) {
       console.error('Failed to remove board:', error)
       toast({
-        title: "Error",
-        description: "Failed to remove board. Please try again.",
+        title: "Board not removed",
         variant: "destructive",
       })
     }
@@ -248,7 +240,7 @@ export function Board() {
           className="mb-0"
           actions={demo.enabled ? (
             <Button onClick={addSimulatedBoard} disabled={runActive} size="sm"
-                    title={runActive ? "Boards cannot be added while a run is going" : "Two detectors, on channels 0 and 1"}>
+                    title={runActive ? "Stop the run first" : "Two detectors, channels 0 and 1"}>
               <Plus className="mr-1.5 h-4 w-4" />
               Add a simulated board
             </Button>
@@ -256,7 +248,7 @@ export function Board() {
             <Button onClick={() => setAdding(!showAdd)} size="sm" variant={showAdd ? "outline" : "default"}
                     aria-expanded={showAdd}>
               <Plus className="mr-1.5 h-4 w-4" />
-              {showAdd ? "Close adding a board" : "Add a board"}
+              {showAdd ? "Close" : "Add a board"}
             </Button>
           )}
         />
@@ -321,8 +313,8 @@ export function Board() {
 
                       {board.driver_available === false && (
                         <p className="mt-3 rounded-sm border border-warning/50 bg-warning/5 px-2 py-1.5 text-xs" role="alert">
-                          <span className="font-medium">Its driver is not loaded.</span>{' '}
-                          {board.driver_error ?? 'The board cannot take data until the driver is back.'}
+                          <span className="font-medium">Driver not loaded.</span>{' '}
+                          {board.driver_error ?? 'The board takes no data.'}
                         </p>
                       )}
 
@@ -356,7 +348,7 @@ export function Board() {
                             size="sm"
                             className="text-destructive hover:text-destructive"
                             disabled={runActive}
-                            title={runActive ? "Boards cannot be removed while a run is going" : undefined}
+                            title={runActive ? "Stop the run first" : undefined}
                           >
                             <Trash2 className="mr-1.5 h-3.5 w-3.5" />
                             Remove
@@ -365,9 +357,7 @@ export function Board() {
                         title={`Remove ${boardLabel(board)}?`}
                         description={
                           <p>
-                            {boardLabel(board)} ({board.dpp}) leaves the DAQ configuration and the next
-                            run does not read it. Its energy calibration file is deleted, so the
-                            board has to be calibrated again if it is added back.
+                            Deletes its energy calibration. The next run leaves it out.
                           </p>
                         }
                         confirmLabel={`Remove ${boardLabel(board)}`}
@@ -388,8 +378,7 @@ export function Board() {
             <CardHeader>
               <CardTitle>Add a board</CardTitle>
               <CardDescription>
-                Choose the kind of board. Each kind is read by its own driver; a laboratory can add drivers
-                for its own hardware under{' '}
+                Other hardware needs a driver, added in{' '}
                 <Link href="/settings?view=drivers" className="underline underline-offset-2">Settings, Digitizer drivers</Link>.
               </CardDescription>
             </CardHeader>
@@ -399,7 +388,7 @@ export function Board() {
                   <Label htmlFor="board-driver">Kind of board</Label>
                   <Select value={chosen?.key ?? ''} onValueChange={setDriverChoice}>
                     <SelectTrigger id="board-driver">
-                      <SelectValue placeholder="Choose the kind of board" />
+                      <SelectValue placeholder="Choose" />
                     </SelectTrigger>
                     <SelectContent>
                       {offered.map((d) => (
@@ -411,7 +400,7 @@ export function Board() {
                     <p className="text-xs text-muted-foreground">
                       {[chosen.description && chosen.description !== chosen.label ? chosen.description : null,
                         chosen.version ? `Driver ${chosen.version}` : null,
-                        chosen.builtin ? 'built in' : 'added to this installation',
+                        chosen.builtin ? 'built in' : 'added',
                       ].filter(Boolean).join(' · ')}
                     </p>
                   )}
@@ -420,7 +409,7 @@ export function Board() {
               {broken.length > 0 && (
                 <div className="rounded-md border border-warning/50 bg-warning/5 px-3 py-2 text-sm">
                   <p className="font-medium">
-                    {broken.length === 1 ? 'One added driver could not be loaded' : `${broken.length} added drivers could not be loaded`}
+                    {broken.length === 1 ? 'A driver did not load' : `${broken.length} drivers did not load`}
                   </p>
                   <ul className="mt-1 grid gap-1 text-xs">
                     {broken.map((d) => (
@@ -431,7 +420,7 @@ export function Board() {
                     ))}
                   </ul>
                   <Link href="/settings?view=drivers" className="mt-1 inline-block text-xs underline underline-offset-2">
-                    See Settings, Digitizer drivers
+                    Settings, Digitizer drivers
                   </Link>
                 </div>
               )}
@@ -457,7 +446,6 @@ export function Board() {
         <Card className="w-full mx-auto" ref={addFormRef}>
           <CardHeader>
             <CardTitle>Add a CAEN board</CardTitle>
-            <CardDescription>Enter the details of the CAEN board you want to add.</CardDescription>
           </CardHeader>
           <CardContent>
             <Form {...form}>
@@ -500,7 +488,7 @@ export function Board() {
                       <Select onValueChange={field.onChange} value={field.value}>
                         <FormControl>
                           <SelectTrigger>
-                            <SelectValue placeholder="Select link type" />
+                            <SelectValue placeholder="Select" />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
@@ -526,7 +514,7 @@ export function Board() {
                         {isA4818 ? (
                           <FormControl>
                             <Input
-                              placeholder="Enter PID (e.g., 23456)"
+                              placeholder="23456"
                               {...field}
                             />
                           </FormControl>
@@ -534,7 +522,7 @@ export function Board() {
                           <Select onValueChange={field.onChange} value={field.value}>
                             <FormControl>
                               <SelectTrigger>
-                                <SelectValue placeholder="Select link number" />
+                                <SelectValue placeholder="Select" />
                               </SelectTrigger>
                             </FormControl>
                             <SelectContent>
@@ -558,7 +546,7 @@ export function Board() {
                       <Select onValueChange={field.onChange} value={field.value}>
                         <FormControl>
                           <SelectTrigger>
-                            <SelectValue placeholder="Select DPP firmware" />
+                            <SelectValue placeholder="Select" />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>

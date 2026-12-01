@@ -65,7 +65,7 @@ export function GenericAddBoard({ driver, boards, disabled, onAdded }: Props) {
     try {
       setAnswer(await probeDaqDriver(driver.key, moduleFormPayload(schema, values)))
     } catch (error) {
-      setSaid(refusal(error, 'Nothing answered there.'))
+      setSaid(refusal(error, 'No answer.'))
     } finally {
       setProbing(false)
     }
@@ -78,7 +78,7 @@ export function GenericAddBoard({ driver, boards, disabled, onAdded }: Props) {
       setFound((await scanDaqDriver(driver.key)).found)
     } catch (error) {
       setFound(null)
-      setSaid(refusal(error, `${driver.label} could not look for boards.`))
+      setSaid(refusal(error, `${driver.label}: search failed.`))
     } finally {
       setScanning(false)
     }
@@ -96,7 +96,7 @@ export function GenericAddBoard({ driver, boards, disabled, onAdded }: Props) {
     setSaid(null)
     try {
       await addBoard({ id: id.trim(), driver: driver.key, connection: moduleFormPayload(schema, values) })
-      toast({ title: "Board added", description: `${driver.label}: board ${id.trim()}.` })
+      toast({ title: `Board ${id.trim()} added` })
       setAnswer(null)
       setFound(null)
       setIdEdited(false)
@@ -104,7 +104,7 @@ export function GenericAddBoard({ driver, boards, disabled, onAdded }: Props) {
       setValues(moduleFormValues(schema, undefined))
       onAdded()
     } catch (error) {
-      setSaid(refusal(error, 'The board could not be added.'))
+      setSaid(refusal(error, 'Board not added.'))
     } finally {
       setAdding(false)
     }
@@ -116,8 +116,7 @@ export function GenericAddBoard({ driver, boards, disabled, onAdded }: Props) {
         <CardTitle>Add a board: {driver.label}</CardTitle>
         <CardDescription>
           {driver.description && driver.description !== driver.label
-            ? `${driver.description.replace(/\.$/, '')}. ` : ''}
-          Say how the board is reached, check that it answers, then add it.
+            ? `${driver.description.replace(/\.$/, '')}.` : ''}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -126,9 +125,7 @@ export function GenericAddBoard({ driver, boards, disabled, onAdded }: Props) {
             <Label htmlFor="generic-board-id">Board ID</Label>
             <Input id="generic-board-id" inputMode="numeric" value={id}
                    onChange={(e) => { setId(e.target.value); setIdEdited(true) }} />
-            <p className="text-xs text-muted-foreground">
-              The number this board has on every page{max != null ? `, 0 to ${max}` : ''}.
-            </p>
+            {max != null && <p className="text-xs text-muted-foreground">0 to {max}</p>}
           </div>
           <SchemaFields schema={schema} values={values} onChange={set} idPrefix={`add-${driver.key}`} />
         </div>
@@ -136,14 +133,9 @@ export function GenericAddBoard({ driver, boards, disabled, onAdded }: Props) {
         {found && (
           <div className="rounded-lg border p-4 text-sm">
             <p className="font-medium">
-              {found.length === 0 ? 'No board was found.'
+              {found.length === 0 ? 'No board found.'
                 : found.length === 1 ? '1 board found' : `${found.length} boards found`}
             </p>
-            {found.length === 0 && (
-              <p className="mt-1 text-xs text-muted-foreground">
-                Fill in how the board is reached and use Check connection.
-              </p>
-            )}
             <ul className="mt-2 grid gap-2">
               {found.map((entry, index) => (
                 <li key={index} className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2">
@@ -156,7 +148,7 @@ export function GenericAddBoard({ driver, boards, disabled, onAdded }: Props) {
                       ].filter(Boolean).join(' · ')}
                     </span>
                   </span>
-                  <Button type="button" size="sm" variant="outline" onClick={() => use(entry)}>Use this one</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => use(entry)}>Use</Button>
                 </li>
               ))}
             </ul>
@@ -167,7 +159,7 @@ export function GenericAddBoard({ driver, boards, disabled, onAdded }: Props) {
           <div className="rounded-lg border bg-muted/30 p-4 text-sm" role="status">
             <div className="flex items-center gap-2 font-medium">
               <Network className="h-4 w-4 shrink-0 text-primary" />
-              A board answered{answer.model ? `: ${answer.model}` : ''}
+              {answer.model ?? 'Board found'}
             </div>
             <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
               <dt className="text-muted-foreground">Serial number</dt>
@@ -188,7 +180,7 @@ export function GenericAddBoard({ driver, boards, disabled, onAdded }: Props) {
         <div className="flex flex-wrap gap-2">
           {driver.capabilities?.scan && (
             <Button type="button" variant="outline" onClick={scan} disabled={scanning || disabled}
-                    title={disabled ? "Boards cannot be looked for while a run is going" : undefined}>
+                    title={disabled ? "Stop the run first" : undefined}>
               <Radar className="mr-1.5 h-4 w-4" />
               {scanning ? "Looking…" : "Find boards"}
             </Button>
@@ -199,7 +191,7 @@ export function GenericAddBoard({ driver, boards, disabled, onAdded }: Props) {
           </Button>
           <Button type="button" onClick={add}
                   disabled={adding || disabled || !!idProblem || !!problem}
-                  title={disabled ? "Boards cannot be added while a run is going" : undefined}>
+                  title={disabled ? "Stop the run first" : undefined}>
             <Plus className="mr-1.5 h-4 w-4" />
             {adding ? "Adding…" : "Add board"}
           </Button>

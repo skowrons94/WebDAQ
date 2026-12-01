@@ -119,7 +119,7 @@ export function RootPlot({ fetch, deps, logx = false, logy = false, twoD = false
       // An empty placeholder from the server says why in its title.
       if (!obj.fEntries) setError(obj.fName === 'no_data' && title ? title : 'No counts yet')
     } catch (e: any) {
-      if (mine === seq.current) setError(e?.message ?? 'Could not draw')
+      if (mine === seq.current) setError(e?.message ?? 'Not drawn')
     }
   }, [logx, logy, twoD, resolvedTheme])
 
