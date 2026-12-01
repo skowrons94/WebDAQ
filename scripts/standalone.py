@@ -41,6 +41,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import time
 import venv
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -297,33 +298,59 @@ def serve(args) -> int:
     return _serve_until_stopped(first, again)
 
 
-def _serve_until_stopped(first, again, popen=subprocess.Popen) -> int:
-    """Run the server; start it again each time it exits asking for that (it
-    was told from the page to open another experiment)."""
+def _serve_until_stopped(first, again, popen=subprocess.Popen, sleep=time.sleep) -> int:
+    """
+    Run the server and keep it running, as the service does (deploy.supervise):
+
+    - it exits asking to be started again (told from the page to open another
+      experiment): started again at once;
+    - it was stopped on purpose (exit code 0, or Ctrl+C in this window): done;
+    - anything else is a crash or a kill: started again after a pause that
+      grows while it keeps failing straight away, so a server that cannot
+      start does not spin.
+    """
     environment = dict(os.environ, **{deploy.SUPERVISED_ENV: '1'})
     command = first
+    wait = 5.0
     while True:
-        code = _wait_for(popen(command, env=environment))
-        if code != deploy.RESTART_EXIT_CODE:
+        started = time.monotonic()
+        code, interrupted = _wait_for(popen(command, env=environment))
+        if code == deploy.RESTART_EXIT_CODE:
+            print('\nThe server is opening another experiment…', flush=True)
+            command = again
+            wait = 5.0
+            continue
+        if code == 0 or interrupted:
             return code
-        print('\nThe server is opening another experiment…', flush=True)
+        if time.monotonic() - started > 120:
+            wait = 5.0                   # it ran for a while: not a start that keeps failing
+        print(f'\n{time.strftime("%Y-%m-%d %H:%M:%S")} the server ended unexpectedly (code {code}); '
+              f'starting it again in {wait:.0f} s. Ctrl+C to give up.', flush=True)
+        try:
+            sleep(wait)
+        except KeyboardInterrupt:
+            return code
+        wait = min(wait * 2, 60.0)
         command = again
 
 
-def _wait_for(server) -> int:
+def _wait_for(server):
+    """The server's exit code, and whether Ctrl+C was pressed in this window."""
+    interrupted = False
     while True:
         try:
-            return server.wait()
+            return server.wait(), interrupted
         except KeyboardInterrupt:
+            interrupted = True
             # Ctrl+C reached the server as well: it is stopping the run and
             # releasing the hardware. Wait for it rather than cut it short.
             print('\nStopping (closing the run, releasing the hardware)…', flush=True)
             try:
-                return server.wait(timeout=60)
+                return server.wait(timeout=60), True
             except subprocess.TimeoutExpired:
                 print('The server did not stop within a minute: ending it.', flush=True)
                 server.kill()
-                return 1
+                return 1, True
             except KeyboardInterrupt:
                 continue                 # a second Ctrl+C: keep waiting
 

@@ -52,10 +52,13 @@ class StoreTestCase(unittest.TestCase):
         return [(name, value(i), start + i + 1) for i in range(seconds)]
 
     def rows(self, table):
-        with sqlite3.connect(self.path) as db:
-            found = db.execute(f'SELECT m, t, v FROM {table} ORDER BY m, t').fetchall()
-        db.close()
-        return found
+        # Closed whatever happens: a query that fails (no table yet) must not
+        # leave the file open, or Windows cannot remove the directory.
+        db = sqlite3.connect(self.path)
+        try:
+            return db.execute(f'SELECT m, t, v FROM {table} ORDER BY m, t').fetchall()
+        finally:
+            db.close()
 
 
 class WritingAndReading(StoreTestCase):

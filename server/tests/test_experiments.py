@@ -218,6 +218,33 @@ class WhatRestartsTheServerTests(InAScratchInstallation):
         self.assertEqual(standalone._serve_until_stopped(['first'], ['again'], popen=popen), 0)
         self.assertEqual(started, [(['first'], '1'), (['again'], '1'), (['again'], '1')])
 
+    def test_standalone_serve_starts_a_crashed_server_again_but_not_one_that_was_stopped(self):
+        import standalone
+
+        class Server:
+            def __init__(self, code):
+                self.code = code
+
+            def wait(self, timeout=None):
+                if self.code == 'ctrl-c':
+                    self.code = 1                 # what the interrupted server then exits with
+                    raise KeyboardInterrupt
+                return self.code
+
+        def run(codes):
+            started, waits = [], []
+
+            def popen(command, env=None):
+                started.append(command)
+                return Server(codes[len(started) - 1])
+            result = standalone._serve_until_stopped(['first'], ['again'], popen=popen, sleep=waits.append)
+            return result, started, waits
+
+        # Killed twice (the pause grows), then stopped on purpose.
+        self.assertEqual(run([-9, 1, 0]), (0, [['first'], ['again'], ['again']], [5.0, 10.0]))
+        # Ctrl+C in the window is the end, whatever the server exits with.
+        self.assertEqual(run(['ctrl-c']), (1, [['first']], []))
+
     def test_what_a_service_a_launcher_and_a_pinned_server_are_started_with(self):
         main = os.path.join(deploy.SERVER, 'main.py')
         self.assertEqual(deploy.server_arguments('/d')[2:], [main, '--default-dir', '/d'])

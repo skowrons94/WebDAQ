@@ -685,7 +685,12 @@ class TheTrends(InItsOwnExperiment):
         self.store.add_many([('ancillary.rates.bo_0.ch_0.totalRate', 100.0 + i, self.now - 600 + i)
                              for i in range(600)])
         self.assertTrue(self.store.flush())
-        self.addCleanup(self.store.close)
+
+    def tearDown(self):
+        # Before the directory goes (clean-ups run after tearDown, which is
+        # too late on Windows: an open file cannot be removed there).
+        self.store.close()
+        super().tearDown()
 
     def test_they_are_not_in_a_backup_unless_asked_for(self):
         made = backup.create(self.work)
