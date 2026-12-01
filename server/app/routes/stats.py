@@ -1,4 +1,5 @@
 import os
+from datetime import datetime
 from typing import Dict, Any
 from flask import Blueprint, jsonify, request
 
@@ -55,7 +56,18 @@ def _series(metric, scale=None):
         return _metric_failure(e, client)
     if scale is not None:
         data = [(moment, None if value is None else value * scale) for moment, value in data]
+    # The back-ends give the server's local clock without a zone; sent as is,
+    # a JSON date calls it GMT and a page off UTC read every sample an hour or
+    # more away from when it was taken (and a fresh reading as stale).
+    data = [(_aware(moment), value) for moment, value in data]
     return jsonify(data), 200
+
+
+def _aware(moment):
+    """A naive datetime is the server's local time: give it that zone."""
+    if isinstance(moment, datetime) and moment.tzinfo is None:
+        return moment.astimezone()
+    return moment
 
 # Configuration Management Endpoints
 
@@ -556,7 +568,7 @@ def get_metric_last_value(metric):
 
         return jsonify({
             'value': value,
-            'timestamp': timestamp.isoformat() if timestamp else None
+            'timestamp': _aware(timestamp).isoformat() if timestamp else None
         }), 200
     except Exception as e:
         return _metric_failure(e)
