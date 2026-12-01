@@ -381,9 +381,9 @@ class HowItWasStarted(unittest.TestCase):
         self.assertEqual(found['start']['kind'], 'hand')
 
     def test_serve_in_a_window_and_lunadaq_are_restarted_but_amber(self):
-        for marker, kind, said in (('terminal', 'terminal', 'window is closed'),
-                                   ('1', 'terminal', 'window is closed'),      # a supervisor of an earlier version
-                                   ('background', 'background', 'power cut')):
+        for marker, kind, said in (('terminal', 'terminal', 'window closes'),
+                                   ('1', 'terminal', 'window closes'),      # a supervisor of an earlier version
+                                   ('background', 'background', 'restart of the computer')):
             found = self.start(None, WEBDAQ_SUPERVISED=marker)
             self.assertEqual((found['start']['kind'], found['status']), (kind, diagnostics.WARN))
             self.assertIn(said, found['advice'])
