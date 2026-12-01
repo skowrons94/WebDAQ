@@ -343,7 +343,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                 {site.has('monitoring') && (
                                 <CommandItem onSelect={() => go('/settings?view=monitoring')}>
                                     <LineChart className="mr-2 h-4 w-4" />
-                                    <span>Monitoring (trends, Grafana)</span>
+                                    <span>Monitoring</span>
                                 </CommandItem>
                                 )}
                                 <CommandItem onSelect={() => go('/settings?view=current')}>
@@ -426,11 +426,10 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                     {/* On every page, for as long as it is true: nothing taken
                         here is a measurement. Quiet, but never hidden. */}
                     {demo.simulated && (
-                        <p role="status" className="border-b border-warning/40 bg-warning/10 px-4 py-1.5 text-xs md:px-8">
-                            <span className="font-semibold">{demo.enabled ? 'Demo mode' : 'Test mode'}</span>
-                            {' \u2014 simulated data. Nothing here is measured.'}
+                        <p role="status" className="truncate border-b border-warning/40 bg-warning/10 px-4 py-1 text-xs md:px-8">
+                            <span className="font-semibold">{demo.enabled ? 'Demo mode' : 'Test mode'}: simulated data, nothing is measured.</span>
                             {demo.enabled && account.isExperimentAdmin && (
-                                <>{' '}<Link href="/settings?view=demo" className="underline underline-offset-2">Demo mode settings</Link></>
+                                <>{' '}<Link href="/settings?view=demo" className="underline underline-offset-2">Settings</Link></>
                             )}
                         </p>
                     )}
