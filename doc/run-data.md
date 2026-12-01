@@ -97,7 +97,9 @@ makes it so in practice.
 and carries `3` since the identifiers were (next section); nothing was removed
 either time. `"Terminal Voltage"` and `"Probe Voltage"` are still written at the
 top level for readers of version 1; both are in kV. `"User"` is the name of the
-account that started the run.
+account that started the run. Version 4 added the logbook entries about the run,
+and version 5 `"Citation"`: the sentence to cite the run by (see
+[Exporting data and depositing it](export-and-deposit.md)).
 
 ### Identifiers, licence and RO-Crate
 

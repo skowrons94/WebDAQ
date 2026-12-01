@@ -345,13 +345,13 @@ export function ExportDialog({ open, onOpenChange, selected = [], filtered = [],
               </div>
 
               <DialogFooter className="gap-2 sm:items-center sm:justify-between">
-                <p className="text-xs text-muted-foreground">
+                <p className="min-w-0 text-xs text-muted-foreground">
                   Only the table of these runs:{' '}
                   <button type="button" className="underline underline-offset-2" disabled={!estimate} onClick={() => table('csv')}>runs.csv</button>
                   {' · '}
                   <button type="button" className="underline underline-offset-2" disabled={!estimate} onClick={() => table('json')}>runs.json</button>
                 </p>
-                <div className="flex flex-wrap justify-end gap-2">
+                <div className="flex shrink-0 flex-wrap justify-end gap-2 sm:flex-nowrap">
                   {isExperimentAdmin && (
                     <Button type="button" variant="outline" disabled={!ready || busy} onClick={() => setDepositing(true)}>
                       <Upload className="mr-1.5 h-4 w-4" /> Deposit in a repository…

@@ -4,8 +4,10 @@ How data taken here are cited.
 One sentence in the form DataCite recommends — creators, year, title, what it
 is, who holds it, and the identifier:
 
-    Rossi, M.; Bianchi, L. (2026). Alpha capture on 14N [Data set]. Zenodo.
+    Maria Rossi; Luca Bianchi (2026). Alpha capture on 14N [Data set]. Zenodo.
     https://doi.org/10.5281/zenodo.1234567
+
+The names are written as the experiment description gives them.
 
 It is written wherever someone may want to copy it: the run page, the README
 of an exported dataset, a run's metadata.json and its RO-Crate. Before the

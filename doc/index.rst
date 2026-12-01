@@ -32,6 +32,7 @@ repository.
    metrics.md
    monitoring-and-alerts.md
    run-data.md
+   export-and-deposit.md
    analysis.md
    elog.md
 

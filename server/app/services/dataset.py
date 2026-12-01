@@ -47,6 +47,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import quote
 
 from . import citation, experiment_info, ro_crate, run_data
+from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
 
@@ -463,7 +464,7 @@ class DirectorySink:
         return open(path, 'wb')
 
     def finish(self) -> List[str]:
-        os.replace(self.root, self.final)
+        replace_file(self.root, self.final)
         return [self.final]
 
     def abort(self) -> None:
@@ -500,7 +501,7 @@ class ZipSink:
 
     def finish(self) -> List[str]:
         self._archive.close()
-        os.replace(self.temp, self.final)
+        replace_file(self.temp, self.final)
         return [self.final]
 
     def abort(self) -> None:
@@ -553,7 +554,7 @@ class SplitZipSink:
         # The description first: it is what a reader opens first.
         for part in sorted(self._order, key=lambda p: (p != self.DESCRIPTION, self._order.index(p))):
             self._archives[part].close()
-            os.replace(self._path(part) + '.part', self._path(part))
+            replace_file(self._path(part) + '.part', self._path(part))
             paths.append(self._path(part))
         return paths
 
