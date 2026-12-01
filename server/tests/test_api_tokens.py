@@ -406,7 +406,9 @@ class ClosedToTokens(WithTokens):
             'site.set_logo', 'site.delete_logo',
             # plug-ins are code: installing one is a person's decision
             'site.list_plugins', 'site.install_plugin', 'site.remove_plugin',
-            'updates.get_updates', 'updates.check_updates',
+            'updates.get_updates', 'updates.check_updates', 'updates.set_update_settings',
+            'updates.install_update', 'updates.upload_update', 'updates.go_back',
+            'updates.set_schedule', 'updates.delete_schedule',
             'backup.list_backups', 'backup.set_backup_settings', 'backup.create_backup', 'backup.download_backup', 'backup.delete_backup',
             # who may open this experiment
             'access.set_access',

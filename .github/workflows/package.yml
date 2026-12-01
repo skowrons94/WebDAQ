@@ -1,0 +1,368 @@
+name: package
+
+# WebDAQ as people install it: built for Windows and for Linux, and then
+# really installed from what was built, each on a clean runner.
+#
+# Called by tests.yml (every push: versions v0.0.1 and v0.0.2, packed quickly)
+# and by release.yml (a tag: the version is the tag, and what is built here is
+# what gets published). Needs the artifact "pages" from the caller's run.
+#
+#   linux, windows           scripts/build_release.py: the tree with its own
+#                            Python, the archive; on Windows the installer too
+#                            (Inno Setup). With upgrade-version, the same again
+#                            under that version: a "newer release" to upgrade to.
+#   linux-install,           install -> the service answers -> first
+#   windows-install          administrator and a simulated run through the API
+#                            -> update from a file (the supervisor switches) ->
+#                            go back -> upgrade with the installer -> uninstall:
+#                            the program is gone, the data is kept
+#                            (server/tests/smoke_installed.py).
+#
+# These two jobs are the only place where the Windows installer, the junction
+# that points at the version in use, the task that runs as SYSTEM and the
+# firewall rule are exercised for real.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      upgrade-version:
+        description: also build this version (the same code) and test upgrading to it
+        type: string
+        default: ''
+      fast:
+        description: pack the Windows installer quickly rather than small
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: build (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: pages
+          path: frontend/out
+      - name: Keep the Python build and the wheels between runs
+        uses: actions/cache@v4
+        with:
+          path: |
+            dist/cache
+            ~/.cache/pip
+          key: package-linux-${{ hashFiles('server/requirements.txt', 'scripts/build_release.py') }}
+      - name: The CAEN module without CAEN's libraries, for any Linux with glibc 2.28 or later
+        # Built in the manylinux container, not on the runner: what is built
+        # against the runner's own C library does not load on an older system.
+        run: |
+          mkdir -p dist/wheels-raw dist/wheels
+          docker run --rm -v "$PWD":/io quay.io/pypa/manylinux_2_28_x86_64 bash -c '
+            set -e
+            /opt/python/cp312-cp312/bin/pip wheel --no-deps -w /io/dist/wheels-raw /io/server/native/caendaq
+            auditwheel repair -w /io/dist/wheels /io/dist/wheels-raw/caendaq*.whl'
+          sudo chown -R "$(id -u):$(id -g)" dist server/native
+          ls -l dist/wheels
+      - name: Build
+        run: |
+          python scripts/build_release.py --version "${{ inputs.version }}" --pages frontend/out --out dist \
+            --caendaq-wheel dist/wheels/caendaq*.whl
+      - name: The same under the version to upgrade to
+        if: inputs.upgrade-version != ''
+        run: |
+          python scripts/build_release.py restamp --tree "dist/webdaq-${{ inputs.version }}" \
+            --version "${{ inputs.upgrade-version }}" --out dist/upgrade
+          mv dist/upgrade/*.tar.gz dist/
+      - name: What was built starts and takes a simulated run where it stands
+        run: |
+          "dist/webdaq-${{ inputs.version }}/webdaq" check
+          "dist/webdaq-${{ inputs.version }}/python/bin/python3" -c "import caendaq, sis3316daq; print('caendaq', caendaq.__version__, 'with CAEN libraries:', caendaq.HAS_CAEN)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-linux
+          path: dist/webdaq-*.tar.gz
+          retention-days: 5
+          compression-level: 0
+
+  linux-install:
+    name: install (Linux)
+    needs: linux
+    runs-on: ubuntu-latest
+    env:
+      V1: ${{ inputs.version }}
+      V2: ${{ inputs.upgrade-version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-linux
+          path: release
+      - name: Download script — checked, unpacked and installed from a folder that stands for the release page
+        run: |
+          # get-webdaq.sh as a laboratory runs it, against the files just
+          # built instead of GitHub: a wrong checksum installs nothing.
+          mkdir -p "served/download/$V1"
+          cp "release/webdaq-$V1-linux-x86_64.tar.gz" "served/download/$V1/"
+          echo "0000000000000000000000000000000000000000000000000000000000000000  webdaq-$V1-linux-x86_64.tar.gz" > "served/download/$V1/SHA256SUMS"
+          (cd served && python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &)
+          sleep 2
+          export WEBDAQ_RELEASE_URL=http://127.0.0.1:8765
+          if sh packaging/linux/get-webdaq.sh "$V1" --port 5055; then
+            echo "::error title=get-webdaq.sh::an archive with a wrong checksum was installed"; exit 1
+          fi
+          test ! -e /opt/webdaq
+          (cd "served/download/$V1" && sha256sum "webdaq-$V1-linux-x86_64.tar.gz" > SHA256SUMS)
+          sh packaging/linux/get-webdaq.sh "$V1" --port 5055
+      - name: First day — the service, the first administrator, a simulated run
+        run: python3 server/tests/smoke_installed.py first --port 5055 --version "$V1"
+      - name: Where things are, and whose
+        run: |
+          set -e
+          fail() { echo "::error title=installed layout::$1"; exit 1; }
+          systemctl is-active webdaq || fail "the unit is not active"
+          systemctl is-enabled webdaq || fail "the unit does not start with the computer"
+          systemctl cat webdaq
+          systemctl cat webdaq | grep -q "^User=webdaq" || fail "the server does not run as the account webdaq"
+          systemctl cat webdaq | grep -q "/opt/webdaq/current/" || fail "the unit names one version instead of current"
+          systemctl cat webdaq | grep -q " supervise " || fail "the unit does not run the supervisor"
+          test "$(sudo stat -c %U /var/lib/webdaq/accounts.db)" = webdaq || fail "the accounts are not the server's"
+          test ! -e "/opt/webdaq/versions/$V1/server/instance" || fail "data was written into the program folder"
+          test -z "$(sudo find /opt/webdaq/versions -name '*.db' -o -name 'server.log' | head -1)" || fail "data was written into the program folder"
+          test "$(stat -c %U "/opt/webdaq/versions/$V1/server/main.py")" = root || fail "the server can rewrite its own code"
+          ss -tln | grep ":5055 " | grep -q "127.0.0.1:5055" || fail "without --lan the server listens beyond this computer"
+          webdaq update status
+          webdaq service status
+      - name: Update from a file — the supervisor switches, and the data is still there
+        if: env.V2 != ''
+        run: |
+          (cd release && sha256sum "webdaq-$V2-linux-x86_64.tar.gz" > SHA256SUMS)
+          sudo webdaq update --from "release/webdaq-$V2-linux-x86_64.tar.gz"
+          python3 server/tests/smoke_installed.py upgraded --port 5055 --version "$V2" --previous "$V1"
+      - name: Go back to the version before
+        if: env.V2 != ''
+        run: |
+          sudo webdaq update --go-back
+          python3 server/tests/smoke_installed.py upgraded --port 5055 --version "$V1" --previous "$V2"
+      - name: Upgrade with the installer, without saying anything again
+        if: env.V2 != ''
+        run: |
+          tar -xzf "release/webdaq-$V2-linux-x86_64.tar.gz"
+          sudo "./webdaq-$V2/install.sh"
+          python3 server/tests/smoke_installed.py upgraded --port 5055 --version "$V2" --previous "$V1"
+      - name: Update from the page — uploaded and installed through the API, as a laboratory without internet does
+        if: env.V2 != ''
+        run: |
+          sudo webdaq update --go-back
+          python3 server/tests/smoke_installed.py upgraded --port 5055 --version "$V1" --previous "$V2"
+          sudo chmod a+rx /var/lib/webdaq /var/lib/webdaq/experiments /var/lib/webdaq/experiments/first-experiment || true
+          python3 server/tests/smoke_installed.py from-page --port 5055 --version "$V2" --previous "$V1" \
+            --file "release/webdaq-$V2-linux-x86_64.tar.gz" --sums release/SHA256SUMS --data /var/lib/webdaq
+      - name: Uninstall — the program is gone, the data is kept
+        run: |
+          sudo /opt/webdaq/current/uninstall.sh
+          sudo chmod -R a+rX /var/lib/webdaq
+          python3 server/tests/smoke_installed.py removed --port 5055 --program /opt/webdaq --data /var/lib/webdaq
+          test ! -e /etc/systemd/system/webdaq.service
+      - name: What the service said, if something failed
+        if: failure()
+        run: |
+          sudo journalctl -u webdaq --no-pager -n 200 || true
+          sudo tail -n 150 /var/lib/webdaq/experiments/first-experiment/server.log || true
+          sudo cat /opt/webdaq/versions/state.json || true
+
+  windows:
+    name: build (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: pages
+          path: frontend/out
+      - name: Keep the Python build and the wheels between runs
+        uses: actions/cache@v4
+        with:
+          path: |
+            dist/cache
+            ~\AppData\Local\pip\Cache
+          key: package-windows-${{ hashFiles('server/requirements.txt', 'scripts/build_release.py') }}
+      - name: Build (the CAEN module without CAEN's libraries, with the runner's compiler)
+        run: python scripts/build_release.py --version "${{ inputs.version }}" --pages frontend/out --out dist
+      - name: The same under the version to upgrade to
+        if: inputs.upgrade-version != ''
+        run: |
+          python scripts/build_release.py restamp --tree "dist/webdaq-${{ inputs.version }}" --version "${{ inputs.upgrade-version }}" --out dist
+      - name: What was built starts where it stands (the portable archive)
+        shell: cmd
+        run: |
+          call dist\webdaq-${{ inputs.version }}\webdaq.bat check
+          dist\webdaq-${{ inputs.version }}\python\python.exe -c "import caendaq, sis3316daq; print('caendaq', caendaq.__version__, 'with CAEN libraries:', caendaq.HAS_CAEN)"
+      - name: Inno Setup — the one of the runner, or installed now
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
+          $places = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          if (-not $iscc) { $iscc = $places | Where-Object { Test-Path $_ } | Select-Object -First 1 }
+          if (-not $iscc) {
+            choco install innosetup --no-progress -y
+            $iscc = $places | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { Write-Output "::error title=Inno Setup::ISCC.exe was not found and could not be installed"; exit 1 }
+          Write-Output "Inno Setup: $iscc"
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: The installer
+        shell: pwsh
+        run: |
+          $fast = if ('${{ inputs.fast }}' -eq 'true') { '/DFast=1' } else { $null }
+          foreach ($version in '${{ inputs.version }}', '${{ inputs.upgrade-version }}') {
+            if (-not $version) { continue }
+            $arguments = @("/DVersion=$version", "/DTree=$PWD\dist\webdaq-$version", "/DOutput=$PWD\dist", '/Qp')
+            if ($fast) { $arguments += $fast }
+            & $env:ISCC @arguments packaging\windows\webdaq.iss
+            if ($LASTEXITCODE -ne 0) { Write-Output "::error title=Inno Setup::the installer of $version could not be compiled (see the log of this step)"; exit 1 }
+          }
+          Get-ChildItem dist -File | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-windows
+          path: |
+            dist/webdaq-*.zip
+            dist/webdaq-*-setup.exe
+          retention-days: 5
+          compression-level: 0
+
+  windows-install:
+    name: install (Windows)
+    needs: windows
+    runs-on: windows-latest
+    env:
+      V1: ${{ inputs.version }}
+      V2: ${{ inputs.upgrade-version }}
+      PROGRAM: C:\Program Files\WebDAQ
+      DATA: C:\ProgramData\WebDAQ
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-windows
+          path: release
+      - name: Silent install, as a laboratory scripts it
+        shell: pwsh
+        run: |
+          $setup = Start-Process -FilePath "release\webdaq-$env:V1-windows-x64-setup.exe" -Wait -PassThru -ArgumentList `
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/PORT=5055', "/LOG=$PWD\setup-1.log"
+          Write-Output "The installer ended with code $($setup.ExitCode)"
+          if (Test-Path "$env:PROGRAM\install.log") { Get-Content "$env:PROGRAM\install.log" }
+          if ($setup.ExitCode -ne 0) { Write-Output "::error title=installer::the silent install ended with code $($setup.ExitCode)"; exit 1 }
+      - name: First day — the service, the first administrator, a simulated run
+        run: python server/tests/smoke_installed.py first --port 5055 --version $env:V1
+      - name: Where things are, and whose
+        shell: pwsh
+        run: |
+          function Fail($text) { Write-Output "::error title=installed layout::$text"; exit 1 }
+          if (-not (Test-Path "$env:DATA\home\accounts.db")) { Fail 'the accounts are not under ProgramData' }
+          if (Test-Path "$env:PROGRAM\versions\$env:V1\server\instance") { Fail 'data was written into the program folder' }
+          if (Get-ChildItem "$env:PROGRAM" -Recurse -Include *.db, server.log -ErrorAction SilentlyContinue) { Fail 'data was written into the program folder' }
+          $current = Get-Item "$env:PROGRAM\current"
+          Write-Output "current: $($current.LinkType) -> $($current.Target)"
+          if ($current.LinkType -ne 'Junction') { Fail 'current is not a junction' }
+          schtasks /Query /TN WebDAQ /XML | Select-String -Pattern 'Command|Arguments|UserId'
+          if (-not (schtasks /Query /TN WebDAQ /XML | Select-String -SimpleMatch '\current\')) { Fail 'the task names one version instead of current' }
+          netsh advfirewall firewall show rule name=WebDAQ | Out-Null
+          if ($LASTEXITCODE -eq 0) { Fail 'a firewall rule was added without being asked for' }
+          $listening = netstat -ano | Select-String ':5055\s' | Select-String 'LISTENING'
+          Write-Output $listening
+          if (-not ($listening | Select-String '127\.0\.0\.1:5055')) { Fail 'without /LAN=1 the server listens beyond this computer' }
+          $menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\WebDAQ"
+          foreach ($name in 'Open WebDAQ', 'Start WebDAQ service', 'Stop WebDAQ service', 'Documentation', 'Uninstall WebDAQ') {
+            if (-not (Test-Path "$menu\$name.lnk")) { Fail "the Start menu has no '$name'" }
+          }
+          $acl = (Get-Acl "$env:DATA\home").Access | ForEach-Object { $_.IdentityReference.Value }
+          Write-Output "May read the accounts: $($acl -join ', ')"
+          if ($acl -match 'Users$') { Fail 'every user of the computer may read the accounts' }
+          & "$env:PROGRAM\webdaq.cmd" update status
+          & "$env:PROGRAM\webdaq.cmd" service status
+          exit 0
+      - name: Update from a file — the supervisor re-points the junction, and the data is still there
+        if: env.V2 != ''
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash "release\webdaq-$env:V2-windows-x64.zip" -Algorithm SHA256).Hash.ToLower()
+          [IO.File]::WriteAllText("$PWD\release\SHA256SUMS", "$hash  webdaq-$env:V2-windows-x64.zip`n")
+          & "$env:PROGRAM\webdaq.cmd" update --from "release\webdaq-$env:V2-windows-x64.zip"
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error title=update from a file::ended with code $LASTEXITCODE"; exit 1 }
+          python server/tests/smoke_installed.py upgraded --port 5055 --version $env:V2 --previous $env:V1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Go back to the version before
+        if: env.V2 != ''
+        shell: pwsh
+        run: |
+          & "$env:PROGRAM\webdaq.cmd" update --go-back
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error title=going back::ended with code $LASTEXITCODE"; exit 1 }
+          python server/tests/smoke_installed.py upgraded --port 5055 --version $env:V1 --previous $env:V2
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Upgrade with the installer over the running service, without saying anything again
+        if: env.V2 != ''
+        shell: pwsh
+        run: |
+          $setup = Start-Process -FilePath "release\webdaq-$env:V2-windows-x64-setup.exe" -Wait -PassThru -ArgumentList `
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$PWD\setup-2.log"
+          if (Test-Path "$env:PROGRAM\install.log") { Get-Content "$env:PROGRAM\install.log" -Tail 40 }
+          if ($setup.ExitCode -ne 0) { Write-Output "::error title=installer::the upgrade ended with code $($setup.ExitCode)"; exit 1 }
+          python server/tests/smoke_installed.py upgraded --port 5055 --version $env:V2 --previous $env:V1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Update from the page — uploaded and installed through the API, as a laboratory without internet does
+        if: env.V2 != ''
+        shell: pwsh
+        run: |
+          & "$env:PROGRAM\webdaq.cmd" update --go-back
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error title=going back::ended with code $LASTEXITCODE"; exit 1 }
+          python server/tests/smoke_installed.py from-page --port 5055 --version $env:V2 --previous $env:V1 `
+            --file "release\webdaq-$env:V2-windows-x64.zip" --sums release\SHA256SUMS --data "$env:DATA"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: The same installer again over the running service (a repair)
+        if: env.V2 != ''
+        shell: pwsh
+        run: |
+          $setup = Start-Process -FilePath "release\webdaq-$env:V2-windows-x64-setup.exe" -Wait -PassThru -ArgumentList `
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$PWD\setup-3.log"
+          if ($setup.ExitCode -ne 0) { Write-Output "::error title=installer::installing the version in use again ended with code $($setup.ExitCode)"; exit 1 }
+          python server/tests/smoke_installed.py upgraded --port 5055 --version $env:V2
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Uninstall — the program is gone, the data is kept
+        shell: pwsh
+        run: |
+          Start-Process -FilePath "$env:PROGRAM\uninstall\unins000.exe" -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          # The uninstaller carries on from a copy of itself: give it a moment.
+          foreach ($i in 1..60) { if (-not (Test-Path "$env:PROGRAM\versions")) { break }; Start-Sleep -Seconds 2 }
+          schtasks /Query /TN WebDAQ 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { Write-Output "::error title=uninstall::the task is still there"; exit 1 }
+          python server/tests/smoke_installed.py removed --port 5055 --program "$env:PROGRAM" --data "$env:DATA"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: What the installer and the server said, if something failed
+        if: failure()
+        shell: pwsh
+        run: |
+          foreach ($file in "$env:PROGRAM\install.log", "$env:PROGRAM\versions\state.json", "$env:DATA\experiments\first-experiment\server.log", 'setup-1.log', 'setup-2.log', 'setup-3.log') {
+            if (Test-Path $file) { Write-Output "---- $file"; Get-Content $file -Tail 150 }
+          }
+          schtasks /Query /TN WebDAQ /V /FO LIST
+          exit 0

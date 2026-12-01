@@ -17,7 +17,7 @@ python scripts/standalone.py service start
 python scripts/standalone.py service logs
 ```
 
-([Running it](installation.md#4-running-it) has the rest.)
+([Running it](installation.md#running-it) has the rest.)
 
 Open `http://localhost:5001` (or the DAQ machine's address from another PC) and
 log in. The header names the experiment that is open: its working directory is

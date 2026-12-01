@@ -972,9 +972,10 @@ def backup_experiment_list(keep: int = KEEP_AUTOMATIC) -> Optional[str]:
 def backup_installation_settings(keep: int = KEEP_AUTOMATIC) -> List[str]:
     """
     Copy the installation's own settings (site.json: its name, modules, how
-    times are shown), its logo and its plug-in files (plugins/daq/*.py and
-    plugins/current/*.py, as plugin-<kind>-<name>-<time>.py) next to the
-    accounts' copies, each when it changed since its last copy.
+    times are shown; updates.json: how it is updated), its logo and its plug-in
+    files (plugins/daq/*.py and plugins/current/*.py, as
+    plugin-<kind>-<name>-<time>.py) next to the accounts' copies, each when it
+    changed since its last copy.
     """
     home = instance.instance_dir()
     folder = accounts_backups_dir()
@@ -986,7 +987,7 @@ def backup_installation_settings(keep: int = KEEP_AUTOMATIC) -> List[str]:
     sources = []
     for name in names:
         stem, extension = os.path.splitext(name)
-        if name == 'site.json' or stem == 'site-logo':
+        if name in ('site.json', 'updates.json') or stem == 'site-logo':
             sources.append((os.path.join(home, name), stem, extension))
     # The laboratory's own plug-ins (app/hardware/plugins.py): the experiments
     # of this installation cannot take data without the drivers they name.

@@ -471,6 +471,18 @@ def restart_here():
     cleanup_on_shutdown()
 
 
+def restart_for_update():
+    """Stop as Ctrl+C would, then exit asking the supervisor to start the
+    server again: it switches to the version that was asked for first
+    (app/services/update_install.py, server/update_engine.py). Unlike opening
+    another experiment this needs no choice of directory, so a server tied to
+    one experiment (--dir) can do it too."""
+    global _restart_after_cleanup
+    import experiment_choice
+    _restart_after_cleanup = lambda: os._exit(experiment_choice.RESTART_EXIT_CODE)
+    cleanup_on_shutdown()
+
+
 def restart_in_chosen_experiment():
     """Stop as Ctrl+C would, then start again in the experiment that
     experiment_choice says is open. Called from a thread of its own."""
@@ -654,6 +666,17 @@ if __name__ == '__main__':
         _updates.start()
     except Exception as e:
         logger.debug(f"update check not started: {e}")
+    # Installing one (services/update_install.py): only ever when an
+    # administrator asked, now or for a chosen time; and only where what
+    # started this server restarts it.
+    try:
+        import experiment_choice as _choice
+        from app.services import update_install as _update_install
+        from app.services import backup as _backup_for_update
+        _update_install.configure(restart=restart_for_update if os.environ.get(_choice.SUPERVISED_ENV) else None)
+        _update_install.start(database=_backup_for_update.database_path(app.config.get('SQLALCHEMY_DATABASE_URI')))
+    except Exception as e:
+        logger.debug(f"update installer not started: {e}")
 
     logger.info(f"Starting WebDAQ server (pid {os.getpid()}) on port {os.environ.get('WEBDAQ_PORT') or 5001}...")
     # The audit trail starts each session of the server with where it ran.

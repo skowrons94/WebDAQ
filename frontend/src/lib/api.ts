@@ -389,14 +389,113 @@ export interface UpdateStatus {
     /** The release notes of `latest`. */
     url: string | null;
     comparison: 'newer' | 'current' | 'unknown' | null;
+    /** Which releases count: the latest, or the latest including pre-releases. */
+    channel?: 'stable' | 'prerelease';
+    /** The one version this installation is kept at, or null. */
+    pinned?: string | null;
+    /** The release notes of `latest`, as the release page has them (plain text). */
+    notes?: string | null;
+    /** Installing it from the page (server/app/services/update_install.py). */
+    install?: UpdateInstall;
+}
+
+/** One change of version, as the supervisor recorded it. */
+export interface VersionChange {
+    result: 'done' | 'rolled_back' | 'refused' | 'stuck';
+    kind: 'update' | 'go_back';
+    from: string | null;
+    to: string | null;
+    at: string | null;
+    reason: string | null;
+    requested_by: string | null;
+}
+
+export interface UpdateJob {
+    state: 'idle' | 'working' | 'failed';
+    step: 'starting' | 'downloading' | 'checking' | 'unpacking' | 'backing_up' | 'restarting' | null;
+    version: string | null;
+    done: number;
+    total: number | null;
+    message: string | null;
+}
+
+export interface UpdateInstall {
+    /** How this WebDAQ was installed: only 'managed' (an installer) updates itself. */
+    kind: 'managed' | 'container' | 'checkout' | 'unpacked';
+    can_install: boolean;
+    /** Why not, in a sentence. */
+    reason: string | null;
+    /** Where it cannot: the commands to type instead. */
+    how: { text: string; commands: string[] } | null;
+    platform: string;
+    /** 'signed': releases are checked against this installation's key; 'checksum': against the release's own list only. */
+    trust: 'signed' | 'checksum';
+    settings: {
+        channel: 'stable' | 'prerelease';
+        pinned: string | null;
+        health_minutes: number;
+        schedule: { version: string; at: string; by: string | null } | null;
+        schedule_result: { version: string | null; at: string | null; result: 'started' | 'not_installed'; message: string } | null;
+    };
+    job: UpdateJob;
+    target: { version: string; file: string; size: number | null; downloadable: boolean; signed: boolean } | null;
+    current: string | null;
+    /** The version kept on disk for going back. */
+    previous: string | null;
+    /** Versions unpacked on this computer and not in use (uploaded, or downloaded and not installed). */
+    staged: string[];
+    last: VersionChange | null;
+    trial: { to: string; from: string } | null;
 }
 
 export const getUpdateStatus = () =>
-    api.get('/site/updates').then(res => res.data as UpdateStatus);
+    api.get('/site/updates', { timeout: 8000 }).then(res => res.data as UpdateStatus);
 
 /** Ask GitHub now. */
 export const checkForUpdates = () =>
     api.post('/site/updates/check').then(res => res.data as UpdateStatus);
+
+export const setUpdateSettings = (changes: { channel?: 'stable' | 'prerelease'; pinned?: string | null; health_minutes?: number }) =>
+    api.put('/site/updates/settings', changes).then(res => res.data as UpdateStatus);
+
+/** Download, check, back up and switch to this version: the server restarts at the end. */
+export const installUpdate = (version: string) =>
+    api.post('/site/updates/install', { version }).then(res => res.data as UpdateStatus);
+
+/** A release brought as files: the archive for this computer and the SHA256SUMS of its release. */
+export const uploadUpdate = (file: File, sums: File, signature?: File | null) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('sums', sums);
+    if (signature) form.append('signature', signature);
+    return api.post('/site/updates/upload', form, { timeout: 0 })
+        .then(res => res.data as UpdateStatus & { uploaded: { version: string; trust: 'signed' | 'checksum' } });
+};
+
+/** Switch to the version that was in use before the last update. */
+export const goBackToPreviousVersion = () =>
+    api.post('/site/updates/go-back').then(res => res.data as UpdateStatus);
+
+export const planUpdate = (version: string, at: string) =>
+    api.put('/site/updates/schedule', { version, at }).then(res => res.data as UpdateStatus);
+
+export const cancelPlannedUpdate = () =>
+    api.delete('/site/updates/schedule').then(res => res.data as UpdateStatus);
+
+/**
+ * The version the server says it is, without a session (the footer); null
+ * when it does not say. Asked where the pages come from, like the server
+ * indicator: that is the DAQ server itself in an installed WebDAQ.
+ */
+export const getServerVersion = async (): Promise<string | null> => {
+    try {
+        const res = await fetch('/api/server-control');
+        const body = await res.json();
+        return typeof body?.version === 'string' && body.version !== 'unknown' ? body.version : null;
+    } catch {
+        return null;
+    }
+};
 
 /** Make the running experiment's settings what a new experiment starts with. */
 export const saveExperimentTemplate = () =>

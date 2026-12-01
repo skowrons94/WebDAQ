@@ -1,28 +1,45 @@
 name: release
 
-# For a version tag (v6.0, v6.1-rc1 …): build the pages and attach them to the
-# release, so that an installation does not need Node.js — unpack
-# webdaq-pages-<tag>.zip into frontend/out/ and the DAQ server serves them.
+# For a version tag (v6.0, v6.1-rc1 …): build what a laboratory installs, test
+# it by installing it, and attach it to the release.
 #
-# With them, so that a laboratory can check what it downloaded
-# (doc/installation.md, "Verifying a release"):
-#   SHA256SUMS      the checksum of every file attached here;
-#   an attestation  GitHub's signed statement that these files were built by
-#                   this workflow from this repository at this tag
-#                   (gh attestation verify <file> --repo <owner>/<repository>).
-# There is no installer and nothing here is code-signed: that needs a
-# certificate the project does not have.
+#   webdaq-<tag>-windows-x64-setup.exe   the Windows installer (Inno Setup)
+#   webdaq-<tag>-windows-x64.zip         the same, to unpack and run; and what an
+#                                        installed WebDAQ downloads to update itself
+#   webdaq-<tag>-linux-x86_64.tar.gz     Linux: unpack and run ./install.sh; and
+#                                        what an installed WebDAQ downloads
+#   get-webdaq.sh                        downloads the Linux archive, checks it, installs it
+#   webdaq-pages-<tag>.zip               the pages alone, for a checkout without Node.js
+#   SHA256SUMS                           the checksum of every file above
+#   SHA256SUMS.sig                       its signature — only where the repository has
+#                                        the secret RELEASE_SIGNING_KEY (see below)
+#   an attestation                       GitHub's signed statement that these files were
+#                                        built by this workflow from this repository at
+#                                        this tag (gh attestation verify <file> --repo …)
+# and the container image ghcr.io/<owner>/<repository>:<tag>.
+#
+# Every version is stamped with the tag in one place (the VERSION file in each
+# archive, WEBDAQ_VERSION in the image): server/webdaq_version.py reads it.
+#
+# Nothing is code-signed: that needs a certificate the project does not have,
+# so Windows says "unknown publisher" for the installer. doc/installation.md,
+# "Verifying a release", says how to check a download instead.
+#
+# Signing SHA256SUMS: an installed WebDAQ checks a download against SHA256SUMS,
+# and — if server/release_keys.json holds a public key — SHA256SUMS against
+# its signature (server/update_engine.py). To switch that on: make an RSA key
+# (openssl genrsa -out key.pem 3072), store key.pem as the repository secret
+# RELEASE_SIGNING_KEY, and commit its modulus and exponent to
+# server/release_keys.json under the id in the variable RELEASE_KEY_ID.
+# Without the secret no signature is made, and installations without a key
+# say on their Updates page that they compare checksums only.
 
 on:
   push:
     tags: ['v*']
 
 permissions:
-  contents: write
-  # For the attestation: a short-lived identity of this run, and the right to
-  # store what is signed with it.
-  id-token: write
-  attestations: write
+  contents: read
 
 jobs:
   pages:
@@ -32,6 +49,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - name: Build the pages
         working-directory: frontend
         run: |
@@ -41,28 +60,118 @@ jobs:
         run: |
           echo "${GITHUB_REF_NAME}" > frontend/out/VERSION
           (cd frontend/out && zip -q -r "../../webdaq-pages-${GITHUB_REF_NAME}.zip" .)
-      - name: Checksums of everything that is attached
-        run: |
-          sha256sum "webdaq-pages-${GITHUB_REF_NAME}.zip" > SHA256SUMS
-          cat SHA256SUMS
       - name: Unpack them the way an installation will, as a check
         run: |
-          mv frontend/out frontend/out.built
-          python3 scripts/standalone.py pages --from "webdaq-pages-${GITHUB_REF_NAME}.zip" --sums SHA256SUMS
+          sha256sum "webdaq-pages-${GITHUB_REF_NAME}.zip" > SHA256SUMS.pages
+          cp -r frontend/out frontend/out.built
+          python3 scripts/standalone.py pages --from "webdaq-pages-${GITHUB_REF_NAME}.zip" --sums SHA256SUMS.pages
           diff -r frontend/out.built frontend/out
+          rm -rf frontend/out.built
+      - name: Keep the pages for the packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: pages
+          path: frontend/out
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pages-zip
+          path: webdaq-pages-*.zip
+          retention-days: 3
+
+  # Built, and installed from what was built, on both systems: a release
+  # whose installer does not install is not published.
+  package:
+    needs: pages
+    uses: ./.github/workflows/package.yml
+    with:
+      version: ${{ github.ref_name }}
+
+  publish:
+    needs: [pages, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # For the attestation: a short-lived identity of this run, and the right
+      # to store what is signed with it.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: '{pages-zip,package-linux,package-windows}'
+          merge-multiple: true
+      - name: Checksums of everything that is attached
+        run: |
+          mkdir release
+          mv artifacts/webdaq-* release/
+          cp packaging/linux/get-webdaq.sh release/
+          cd release
+          sha256sum webdaq-* get-webdaq.sh > SHA256SUMS
+          cat SHA256SUMS
+      - name: Sign the checksums, where this repository has a key
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
+        run: |
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "::notice title=not signed::No RELEASE_SIGNING_KEY: SHA256SUMS is published without a signature."
+            exit 0
+          fi
+          umask 077
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          signature=$(openssl dgst -sha256 -sign "$RUNNER_TEMP/key.pem" release/SHA256SUMS | base64 -w0)
+          rm -f "$RUNNER_TEMP/key.pem"
+          printf '{"format": 1, "signatures": [{"key": "%s", "algorithm": "rsa-pkcs1v15-sha256", "signature": "%s"}]}\n' \
+            "${RELEASE_KEY_ID:-release}" "$signature" > release/SHA256SUMS.sig
+          # Checked the way an installation will, with the key it ships.
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, 'server')
+          import update_engine as engine
+          keys = engine.trusted_keys()
+          if not keys:
+              print('::warning title=signed, but no key shipped::server/release_keys.json holds no key: installations will not check this signature.')
+              sys.exit(0)
+          print(engine.check_sums(open('release/SHA256SUMS', 'rb').read(), open('release/SHA256SUMS.sig', 'rb').read(), keys))
+          PY
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 \
             || gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --generate-notes
-          gh release upload "${GITHUB_REF_NAME}" "webdaq-pages-${GITHUB_REF_NAME}.zip" SHA256SUMS --clobber
+          gh release upload "${GITHUB_REF_NAME}" release/* --clobber
       # After the upload: a repository where attestations are not available
       # (a private fork) still gets its files and their checksums, and this
       # step says what is missing.
       - name: Attest where and from what they were built
         uses: actions/attest-build-provenance@v2
         with:
-          subject-path: |
-            webdaq-pages-${{ github.ref_name }}.zip
-            SHA256SUMS
+          subject-path: release/*
+
+  # The third way to install: the image, under the tag an installation in a
+  # container is told to pull (Settings, Installation, Updates).
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Build and push ghcr.io/<owner>/<repository>:<tag>
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          echo "$TOKEN" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker build -t "$image:${GITHUB_REF_NAME}" --build-arg WEBDAQ_VERSION="${GITHUB_REF_NAME}" .
+          docker push "$image:${GITHUB_REF_NAME}"
+          case "${GITHUB_REF_NAME}" in
+            *-*) ;;                       # a pre-release is not "latest"
+            *) docker tag "$image:${GITHUB_REF_NAME}" "$image:latest" && docker push "$image:latest" ;;
+          esac

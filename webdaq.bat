@@ -19,6 +19,11 @@ rem "where python" is not enough to tell: Windows ships a placeholder of that
 rem name that only opens the Store. So each candidate is asked to run.
 setlocal
 set "HERE=%~dp0"
+rem A release unpacked from its archive carries its own Python: nothing to install.
+if exist "%HERE%python\python.exe" (
+    "%HERE%python\python.exe" -X utf8 "%HERE%scripts\standalone.py" %*
+    exit /b
+)
 py -3 -c "import sys" >nul 2>nul
 if not errorlevel 1 (
     py -3 "%HERE%scripts\standalone.py" %*

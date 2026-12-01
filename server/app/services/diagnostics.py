@@ -193,21 +193,10 @@ def webdaq_version(live: bool = True) -> str:
             return updates.running_version()
         except Exception as e:
             logger.debug(f'diagnostics: version: {e}')
-    given = (os.environ.get('WEBDAQ_VERSION') or '').strip()
-    if given and given != 'unknown':
-        return given
     try:
-        import subprocess
-        out = subprocess.run(['git', '-C', os.path.dirname(_SERVER_DIR), 'describe', '--always', '--dirty', '--tags'],
-                             capture_output=True, text=True, timeout=5)
-        if out.returncode == 0 and out.stdout.strip():
-            return out.stdout.strip()
+        import webdaq_version
+        return webdaq_version.version()
     except Exception:
-        pass
-    try:
-        with open(os.path.join(os.path.dirname(_SERVER_DIR), 'VERSION'), encoding='utf-8') as f:
-            return f.read().strip() or 'unknown'
-    except OSError:
         return 'unknown'
 
 
@@ -216,6 +205,14 @@ def check_version(live: bool = True) -> Dict[str, Any]:
     details = {'WebDAQ': version, 'Python': platform.python_version(),
                'Operating system': platform.platform()}
     admin = {'Python interpreter': sys.executable, 'Installed in': os.path.dirname(_SERVER_DIR)}
+    try:
+        # How it was installed decides how it is updated (Settings, Updates).
+        import update_engine
+        details['Installed as'] = {'managed': 'an installed package (it updates itself)',
+                                   'container': 'a container image', 'checkout': 'a git checkout',
+                                   'unpacked': 'an archive unpacked by hand'}[update_engine.kind()]
+    except Exception:
+        pass
     if version == 'unknown':
         return item('version', 'installation', 'Version', WARN,
                     f'The version of WebDAQ is not known. Python {platform.python_version()}.',
@@ -286,6 +283,18 @@ def check_modules(live: bool = True) -> List[Dict[str, Any]]:
     except Exception:
         hint = 'see server/native/README.md'
     simulated = _simulated_only(live)
+    # Installed from the Windows installer or the Linux package: the module
+    # that came with it is built without CAEN's libraries, which the project
+    # may not pass on. What to do about it is one command (doc/installation.md).
+    packaged = False
+    try:
+        import update_engine
+        packaged = update_engine.managed_root() is not None
+    except Exception:
+        pass
+    if packaged:
+        hint = ('install the CAEN libraries on this computer, then run  webdaq caen build  there; '
+                'Help, Installation, "CAEN boards" has the steps')
     out = []
     try:
         import caendaq
@@ -306,6 +315,9 @@ def check_modules(live: bool = True) -> List[Dict[str, Any]]:
                             f'Installed (version {version}) for simulated boards only: the CAEN libraries '
                             'were not found when it was built.',
                             '' if simulated else
+                            ('Real CAEN boards cannot be read yet. The installer does not contain CAEN\'s '
+                             f'libraries (CAENVMELib, CAENComm, CAENDigitizer): {hint}. Simulated boards, the demo '
+                             'mode and Struck boards work without them.') if packaged else
                             'Real CAEN boards cannot be read. Install the CAEN libraries (CAENVMELib, CAENComm, '
                             f'CAENDigitizer) and build the module again ({hint}).', details, admin))
     except Exception as e:

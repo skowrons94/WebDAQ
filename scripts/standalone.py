@@ -22,6 +22,10 @@ WebDAQ without conda and without a shell: set up and start it on any system.
                                                        and is started again if it fails
     python scripts/standalone.py pages --from <zip> --sums SHA256SUMS
                                                        the pages of a release, checked
+    python scripts/standalone.py update status         which versions are installed (an installed package)
+    python scripts/standalone.py update --from <file>  install a release from a file, checked against
+                                                       the SHA256SUMS next to it; --go-back to return
+    python scripts/standalone.py caen build            build the CAEN module against CAEN's libraries
 
 It is what `install.sh` and `lunadaq` are on Linux, reduced to what Python
 alone can do — which is what Windows has. `setup` creates a virtual environment
@@ -58,7 +62,20 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import webdaq_deploy as deploy          # noqa: E402
 
 
+def bundled_python() -> str:
+    """The interpreter a packaged version carries (scripts/build_release.py), '' in a checkout."""
+    path = (os.path.join(REPO, 'python', 'python.exe') if WINDOWS
+            else os.path.join(REPO, 'python', 'bin', 'python3'))
+    return path if os.path.isfile(path) else ''
+
+
+def packaged() -> bool:
+    return bool(bundled_python()) and not os.environ.get('WEBDAQ_VENV')
+
+
 def venv_python() -> str:
+    if packaged():
+        return bundled_python()
     return os.path.join(VENV, 'Scripts', 'python.exe') if WINDOWS else os.path.join(VENV, 'bin', 'python')
 
 
@@ -154,6 +171,10 @@ def npm() -> str:
 # ── setup ────────────────────────────────────────────────────────────────────
 
 def setup(_args) -> int:
+    if packaged():
+        say('+', 'This is a packaged version of WebDAQ: it came with its Python environment and its '
+                 'pages, and there is nothing to set up. Start it with  serve <working directory>.')
+        return 0
     print('Setting up WebDAQ in', REPO)
 
     if not os.path.isfile(venv_python()):
@@ -217,7 +238,7 @@ def setup(_args) -> int:
 def check(_args) -> int:
     ready = True
     if os.path.isfile(venv_python()):
-        say('+', f'Python environment: {VENV}')
+        say('+', f'Python environment: {os.path.dirname(venv_python()) if packaged() else VENV}')
     else:
         say('x', 'No Python environment yet: run  python scripts/standalone.py setup')
         return 1
@@ -383,6 +404,268 @@ def support_bundle(args) -> int:
                            + args.options)
 
 
+# ── update, installed, uninstall, caen: an installed package ─────────────────
+
+def _engine_and_root():
+    engine = deploy.update_engine()
+    return engine, engine.managed_root(REPO)
+
+
+def _wait_for_switch(engine, root, version, timeout) -> int:
+    """After the service was started with a switch pending: what its supervisor decided."""
+    def decided():
+        here = engine.describe(root)
+        return here['pending'] is None and here['trial'] is None
+    if not deploy.wait_until(decided, timeout, every=2):
+        say('!', 'The supervisor has not decided yet whether the new version came up. '
+                 'Look again with  update status.')
+        return 1
+    last = engine.describe(root)['last'] or {}
+    if last.get('result') == 'done' and last.get('to') == version:
+        say('+', f'WebDAQ {version} is running. {last.get("from")} is kept for going back.')
+        return 0
+    say('x', f'WebDAQ {version} is not in use: {last.get("reason") or last.get("result") or "unknown"}. '
+             f'The version in use is {engine.current_name(root)}.')
+    return 1
+
+
+def _give_back(folder: str, like: str) -> None:
+    """What root just wrote into an experiment belongs to whoever owns the
+    experiment: the server must be able to tidy its own backups."""
+    if WINDOWS or not hasattr(os, 'geteuid') or os.geteuid() != 0:
+        return
+    try:
+        owner = os.stat(like)
+        for parent, directories, files in os.walk(folder):
+            for name in [parent] + [os.path.join(parent, n) for n in files]:
+                if os.stat(name).st_uid == 0:
+                    os.chown(name, owner.st_uid, owner.st_gid)
+    except OSError:
+        pass
+
+
+def _switch(engine, root, version, kind, args) -> int:
+    settings = engine.layout_settings(root)
+    port, name = settings['port'], settings['service']
+    running = deploy.answers(port)
+    if running and not args.force:
+        try:
+            with deploy._open(deploy.urllib.request.Request(deploy._url(port, '/experiment/run_active')), 5) as r:
+                going = deploy.json.loads(r.read(65536).decode('utf-8', 'replace')).get('running') is True
+        except (OSError, ValueError, AttributeError):
+            going = False
+        if going:
+            say('x', 'A run is going: stop it first (installing a version restarts the DAQ server), '
+                     'or add --force to close the run.')
+            return 1
+    if running:
+        # The records of the open experiment, before anything changes.
+        try:
+            with deploy._open(deploy.urllib.request.Request(deploy._url(port, '/api/server-control')), 5) as r:
+                directory = deploy.json.loads(r.read(65536).decode('utf-8', 'replace')).get('currentDirectory')
+            if directory and os.path.isdir(directory):
+                done = subprocess.call([venv_python(), '-X', 'utf8', os.path.join(SERVER, 'scripts', 'backup.py'),
+                                        'create', '--dir', directory])
+                _give_back(os.path.join(directory, 'backups'), directory)
+                say('+' if done == 0 else '!', 'Backup of the open experiment '
+                    + ('made' if done == 0 else 'could NOT be made') + f' ({directory})')
+        except (OSError, ValueError, AttributeError) as e:
+            say('!', f'No backup was made ({e}).')
+    if not engine.can_change_versions(root)[0]:
+        say('x', f'This account may not write {root}: run this as an administrator'
+                 + (' (an elevated Command Prompt).' if WINDOWS else ' (sudo).'))
+        return 1
+    if _only_root_switches(root, settings):
+        return _switch_as_root(engine, root, version, settings)
+    try:
+        engine.request_switch(root, version, kind=kind, requested_by='the command line')
+    except engine.UpdateError as e:
+        say('x', str(e))
+        return 1
+    if args.no_restart:
+        say('+', f'WebDAQ {version} will be switched to at the next start of the service.')
+        return 0
+    if deploy.service('stop', venv_python(), name=name, timeout=120) != 0 and deploy.port_open(port):
+        say('x', 'The running server could not be stopped: nothing was switched. '
+                 f'{version} will be switched to at the next start of the service.')
+        return 1
+    if deploy.service('start', venv_python(), name=name) != 0:
+        say('!', 'The service did not report a running server yet.')
+    return _wait_for_switch(engine, root, version, engine.DEFAULT_HEALTH_TIMEOUT_S + 120)
+
+
+def _only_root_switches(root, settings) -> bool:
+    """Linux, installed with --no-self-update: the program folder is root's,
+    so the supervisor (which runs as the server's account) cannot re-point
+    `current`. Whoever runs this command as root does it instead."""
+    if WINDOWS or not hasattr(os, 'geteuid') or os.geteuid() != 0:
+        return False
+    try:
+        return os.stat(root).st_uid == 0 and settings.get('user') not in (None, 'root')
+    except OSError:
+        return False
+
+
+def _switch_as_root(engine, root, version, settings) -> int:
+    """Stop, switch, start, look — and switch back when it does not come up."""
+    port, name = settings['port'], settings['service']
+    deploy.service('stop', venv_python(), name=name, timeout=120)
+    try:
+        before = engine.switch_now(root, version)
+    except (engine.UpdateError, OSError) as e:
+        say('x', str(e))
+        deploy.service('start', venv_python(), name=name)
+        return 1
+    deploy.service('start', venv_python(), name=name)
+    if deploy.wait_until(lambda: deploy.server_version(port) == version, engine.DEFAULT_HEALTH_TIMEOUT_S, every=2):
+        say('+', f'WebDAQ {version} is running. {before} is kept for going back.')
+        return 0
+    say('x', f'WebDAQ {version} did not come up: going back to {before}.')
+    deploy.service('stop', venv_python(), name=name, timeout=60)
+    if before:
+        engine.switch_now(root, before)
+    deploy.service('start', venv_python(), name=name)
+    return 1
+
+
+def update(args) -> int:
+    """Install a release from a file, go back, or say which versions are here."""
+    engine, root = _engine_and_root()
+    if not root:
+        kind = engine.kind(REPO)
+        say('-', {'checkout': 'This is a git checkout: update it with  git fetch --tags && git checkout <tag> '
+                              '&& git submodule update --init , then  setup  and restart the server.',
+                  'container': 'This runs in a container: the update is the image of the new version.',
+                  }.get(kind, 'This is a release unpacked by hand: unpack the next one in its place. '
+                              'Installed with the Windows installer or the Linux package, WebDAQ keeps '
+                              'versions next to each other and this command switches between them.'))
+        return 0 if args.action == 'status' and not (args.archive or args.go_back) else 2
+    here = engine.describe(root)
+    if args.go_back:
+        if not here['previous']:
+            say('x', 'There is no earlier version on this computer to go back to.')
+            return 1
+        return _switch(engine, root, here['previous'], 'go_back', args)
+    if not args.archive:
+        say('+', f'In use: {here["current"]}   ({root})')
+        say('·', 'Kept for going back: ' + (here['previous'] or 'none'))
+        others = [v['version'] for v in here['versions'] if v['version'] not in (here['current'], here['previous'])]
+        if others:
+            say('·', 'Also unpacked: ' + ', '.join(others))
+        if here['pending']:
+            say('·', f'Waiting for the next start of the service: a switch to {here["pending"]["to"]}')
+        if here['trial']:
+            say('·', f'Being decided: whether {here["trial"]["to"]} came up')
+        last = here['last']
+        if last:
+            say('·', f'Last change: {last["result"]}, {last["from"]} -> {last["to"]}, {last["at"]}'
+                     + (f' ({last["reason"]})' if last.get('reason') else ''))
+        if not here['writable']:
+            say('!', f'This account may not write {here["not_writable"]}: run this as an administrator to install.')
+        return 0
+    archive = os.path.abspath(args.archive)
+    sums = args.sums or os.path.join(os.path.dirname(archive), engine.SUMS_NAME)
+    signature = args.signature or os.path.join(os.path.dirname(archive), engine.SIGNATURE_NAME)
+    try:
+        if args.sha256:
+            # One checksum given by hand stands for the list (and cannot be signed).
+            given = f'{args.sha256.strip().lower()}  {os.path.basename(archive)}\n'.encode()
+            checked = engine.check_archive(archive, given, None, keys=[])
+        elif os.path.isfile(sums):
+            with open(sums, 'rb') as f:
+                content = f.read(1024 * 1024)
+            mark = None
+            if os.path.isfile(signature):
+                with open(signature, 'rb') as f:
+                    mark = f.read(1024 * 1024)
+            checked = engine.check_archive(archive, content, mark)
+        else:
+            say('x', f'There is no {engine.SUMS_NAME} next to the file: download it from the same release '
+                     '(or name it with --sums, or give the checksum with --sha256). Without it nothing '
+                     'says that the file is the one that was published.')
+            return 1
+        say('+', 'Checksum verified' + (' and the list is signed with this installation\'s key'
+                                        if checked['trust'] == 'signed' else
+                                        ' (the list itself is not signed: it is as trustworthy as where you got it)'))
+        manifest = engine.stage(archive, root)
+    except engine.UpdateError as e:
+        say('x', str(e))
+        return 1
+    say('+', f'WebDAQ {manifest["version"]} unpacked next to {here["current"]}')
+    return _switch(engine, root, manifest['version'], 'update', args)
+
+
+def installed(args) -> int:
+    """What the installers run after copying a version (scripts/webdaq_installed.py)."""
+    import webdaq_installed
+    if args.log:
+        # The installer shows no console: everything said here, and by the
+        # commands started from here, goes to a file it can point at.
+        try:
+            log = open(args.log, 'a', encoding='utf-8', errors='replace')
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os.dup2(log.fileno(), 1)
+            os.dup2(log.fileno(), 2)
+            sys.stdout = sys.stderr = log
+        except OSError:
+            pass
+    return webdaq_installed.configure(args.root, args.version, args.kind, args.home, args.experiments,
+                                      port=args.port, lan=args.lan, user=args.user, name=args.name,
+                                      service=not args.no_service, start=not args.no_start,
+                                      self_update=not args.no_self_update)
+
+
+def uninstall(args) -> int:
+    """What the uninstallers run before deleting the program folder."""
+    import webdaq_installed
+    engine, root = _engine_and_root()
+    root = args.root or root
+    if not root:
+        say('x', 'This is not an installed package: there is nothing to uninstall here.')
+        return 2
+    return webdaq_installed.remove(root, purge=args.purge)
+
+
+def caen(args) -> int:
+    """
+    Build the CAEN acquisition module on this computer, against CAEN's
+    libraries (CAENVMELib, CAENComm, CAENDigitizer), which must be installed
+    first and which no release of WebDAQ may contain. Needs a C++ compiler.
+
+    In an installed package the module is built into <root>/local/…, outside
+    the versions, so that an update keeps it; build it again after an update
+    that says so on the System page.
+    """
+    source = os.path.join(SERVER, 'native', 'caendaq')
+    if not os.path.isfile(os.path.join(source, 'pyproject.toml')):
+        say('x', f'The source of the CAEN module is not here ({source}).')
+        return 1
+    if not _need_environment():
+        return 1
+    engine, root = _engine_and_root()
+    command = [venv_python(), '-m', 'pip', 'install', '--disable-pip-version-check', '--no-deps']
+    if root:
+        target = engine.local_packages(root, create=True)
+        command += ['--upgrade', '--target', target]
+    else:
+        command += ['--force-reinstall']
+    say('·', 'Building the CAEN module (a few minutes)')
+    if not run(command + [source], env=engine.compiler_environment()):
+        say('x', 'The CAEN module could not be built. It needs a C++ compiler, CMake (pip fetches it '
+                 'when this computer is online) and CAEN\'s libraries with their headers.')
+        return 1
+    environment = dict(os.environ)
+    if root:
+        environment['PYTHONPATH'] = target + os.pathsep + environment.get('PYTHONPATH', '')
+    real = subprocess.run([venv_python(), '-c', 'import caendaq, sys; sys.exit(0 if caendaq.HAS_CAEN else 1)'],
+                          env=environment).returncode == 0
+    say('+' if real else '!', 'CAEN module built ' + (
+        'with CAEN hardware support. Restart the server to use it.' if real else
+        'for simulated boards only: CAEN\'s libraries were not found. Install them and run this again.'))
+    return 0 if real else 1
+
+
 def main(argv=None) -> int:
     # A console or a pipe in a legacy code page must not turn a message into
     # a traceback: what it cannot show becomes "?".
@@ -391,6 +674,11 @@ def main(argv=None) -> int:
             stream.reconfigure(errors='replace')
         except (AttributeError, ValueError):
             pass
+    try:
+        # An installed package: where its data is, as the installer was told.
+        deploy.update_engine().apply_environment(deploy.update_engine().managed_root(REPO))
+    except Exception:
+        pass
     parser = argparse.ArgumentParser(prog='standalone.py', description=__doc__.split('\n\n')[0])
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('setup', help='create the environment, install, build the pages').set_defaults(run=setup)
@@ -429,6 +717,40 @@ def main(argv=None) -> int:
     v.add_argument('--print', dest='print_only', action='store_true',
                    help='install, on Linux: only show the unit and the commands, change nothing')
     v.set_defaults(run=service)
+    d = sub.add_parser('update', help='an installed package: install a release from a file, go back, '
+                                      'or say which versions are here')
+    d.add_argument('action', nargs='?', default='status', choices=('status',))
+    d.add_argument('--from', dest='archive', metavar='FILE', help='the release file for this computer')
+    d.add_argument('--sums', metavar='FILE', help='the SHA256SUMS of the same release (default: next to the file)')
+    d.add_argument('--signature', metavar='FILE', help='its SHA256SUMS.sig (default: next to the file)')
+    d.add_argument('--sha256', metavar='HEX', help='the checksum the file must have, instead of --sums')
+    d.add_argument('--go-back', action='store_true', help='switch to the version before the last update')
+    d.add_argument('--no-restart', action='store_true', help='switch at the next start of the service')
+    d.add_argument('--force', action='store_true', help='also during a run (it is closed)')
+    d.set_defaults(run=update)
+    # Run by the installers (scripts/webdaq_installed.py), not by people: not in the list.
+    i = sub.add_parser('installed')
+    i.add_argument('--root', required=True)
+    i.add_argument('--version', required=True)
+    i.add_argument('--kind', required=True)
+    i.add_argument('--home', required=True)
+    i.add_argument('--experiments', required=True)
+    i.add_argument('--port', type=int, default=deploy.DEFAULT_PORT)
+    i.add_argument('--lan', action='store_true')
+    i.add_argument('--user')
+    i.add_argument('--name', default=deploy.SERVICE_NAME)
+    i.add_argument('--no-service', action='store_true')
+    i.add_argument('--no-start', action='store_true')
+    i.add_argument('--no-self-update', action='store_true')
+    i.add_argument('--log')
+    i.set_defaults(run=installed)
+    n = sub.add_parser('uninstall')
+    n.add_argument('--root')
+    n.add_argument('--purge', action='store_true')
+    n.set_defaults(run=uninstall)
+    c = sub.add_parser('caen', help="build the CAEN module against CAEN's libraries, once they are installed")
+    c.add_argument('action', choices=('build',))
+    c.set_defaults(run=caen)
     s = sub.add_parser('serve', help='start the DAQ server in a working directory')
     s.add_argument('directory')
     s.set_defaults(run=serve)

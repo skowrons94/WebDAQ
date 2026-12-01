@@ -622,9 +622,15 @@ def supervise(python: str, arguments: list, first_wait: float = 5.0, longest_wai
         if hasattr(signal, 'SIGHUP'):
             signal.signal(signal.SIGHUP, stop_asked)
 
+    # Updates and going back, in an installation made by an installer (see
+    # "Versions" below); None everywhere else, and nothing changes.
+    versions = versions_step(arguments)
+
     while True:
         started = clock()
-        server = popen(([python] if python else []) + list(arguments), env=environment)
+        command = ([python] if python else []) + list(arguments)
+        server = (_Versioned(versions, command, environment, popen) if versions is not None
+                  else popen(command, env=environment))
         current['server'] = server
         if watchdog is not None:
             watchdog.started()
@@ -661,6 +667,66 @@ def supervise(python: str, arguments: list, first_wait: float = 5.0, longest_wai
         if current['stopping']:
             return 0
         wait = min(wait * 2, longest_wait)
+
+
+class _Versioned:
+    """
+    The server as the version step runs it (it switches to a version that was
+    asked for, watches its first minutes and goes back when it does not come
+    up: server/update_engine.py), with the face of a process, so that the
+    supervisor watches, ends and waits for it like any other.
+    """
+
+    def __init__(self, versions, command, environment, popen):
+        import threading
+        self._server = None
+        self._code = None
+        self._done = threading.Event()
+        self._started = threading.Event()
+
+        def start(arguments, **options):
+            self._server = popen(arguments, **options)
+            self._started.set()
+            return self._server
+
+        versions.popen = start
+        versions.call = lambda arguments, **options: start(arguments, **options).wait()
+
+        def run():
+            try:
+                self._code = versions.run(command, environment)
+            except BaseException as e:               # never leave the supervisor waiting
+                print(f'versions: {type(e).__name__}: {e}', flush=True)
+                self._code = 1
+            finally:
+                self._started.set()
+                self._done.set()
+
+        threading.Thread(target=run, name='versions', daemon=True).start()
+        self._started.wait(10)
+
+    @property
+    def pid(self):
+        return getattr(self._server, 'pid', None)
+
+    def poll(self):
+        return self._code if self._done.is_set() else None
+
+    def wait(self, timeout=None):
+        if not self._done.wait(timeout):
+            raise subprocess.TimeoutExpired('the DAQ server', timeout)
+        return self._code
+
+    def _each(self, how):
+        server = self._server
+        if server is not None and server.poll() is None:
+            getattr(server, how)()
+
+    def terminate(self):
+        self._each('terminate')
+
+    def kill(self):
+        self._each('kill')
 
 
 def _watch(server, watchdog, probe, say_line):
@@ -1259,6 +1325,66 @@ def service(action: str, python: str, directory=None, test=False, port=None, use
     return _linux_do(action, name, timeout)
 
 
+# ── Versions: updates and going back (server/update_engine.py) ───────────────
+#
+# Everything about versions that touches this file is in this section, and
+# two places call into it: `supervise` (versions_step) and `_linux_install`
+# (managed_arguments). Outside an installation made by the Windows installer
+# or the Linux package both do nothing.
+
+def update_engine():
+    """server/update_engine.py: standard library only, like this file."""
+    if SERVER not in sys.path:
+        sys.path.insert(0, SERVER)
+    import update_engine as engine
+    return engine
+
+
+def server_version(port: int, timeout: float = 3.0):
+    """The version the server on this port says it is; None when none answers."""
+    try:
+        with _open(urllib.request.Request(_url(port, '/api/server-control')), timeout) as r:
+            body = json.loads(r.read(65536).decode('utf-8', 'replace'))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(body, dict) or body.get('running') is not True:
+        return None
+    return body.get('version') if isinstance(body.get('version'), str) else ''
+
+
+def versions_step(arguments, root=None, **options):
+    """
+    What `supervise` runs the server through where versions are installed
+    next to each other: it switches to a version that was asked for, watches
+    whether it comes up, and goes back to the one before when it does not.
+    None outside such an installation.
+    """
+    try:
+        engine = update_engine()
+        root = root or engine.managed_root(REPO)
+        if not root:
+            return None
+        port = installed_port(subprocess.list2cmdline([str(a) for a in arguments]))
+        return engine.Supervision(root, health=lambda expected: server_version(port) == expected, **options)
+    except Exception as e:
+        print(f'versions: not available ({type(e).__name__}: {e})', flush=True)
+        return None
+
+
+def managed_arguments(arguments: list) -> list:
+    """
+    What a systemd unit runs in an installed package: the supervisor in front
+    of the server, as the Windows task always has, because it is the
+    supervisor that switches versions and goes back. Unchanged elsewhere.
+    """
+    try:
+        if not update_engine().managed_root(REPO):
+            return arguments
+    except Exception:
+        return arguments
+    return [os.path.abspath(__file__), 'supervise'] + list(arguments)
+
+
 # ── pages: the pages of a release, checked before they are unpacked ──────────
 
 class PagesError(Exception):
@@ -1400,5 +1526,11 @@ def unpack_pages(archive: str, destination: str, sha256=None, sums_file=None) ->
 if __name__ == '__main__':
     # What the service runs:  python webdaq_deploy.py supervise --as service <the server's arguments>
     if sys.argv[1:2] == ['supervise']:
+        try:
+            # An installed package: where its data is (WEBDAQ_HOME), which
+            # address it listens on — what the installer was told.
+            update_engine().apply_environment()
+        except Exception as e:
+            print(f'versions: {type(e).__name__}: {e}', flush=True)
         sys.exit(supervise_command(sys.argv[2:]))
     sys.exit('This file is used through scripts/standalone.py (stop, service, pages).')

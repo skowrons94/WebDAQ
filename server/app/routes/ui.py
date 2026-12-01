@@ -120,6 +120,17 @@ def healthz():
     return Response('ok\n', mimetype='text/plain', headers={'Cache-Control': 'no-store'})
 
 
+def _version() -> str:
+    # Public like the rest of this answer: the pages show it in their footer,
+    # and the supervisor that installed an update reads here whether the
+    # version it started is the one that answers (server/update_engine.py).
+    try:
+        from ..services import updates
+        return updates.running_version()
+    except Exception:
+        return 'unknown'
+
+
 @bp.route('/api/server-control', methods=['GET'])
 def server_status():
     """
@@ -128,7 +139,7 @@ def server_status():
     more: it is for an operator.
     """
     body = {'running': True, 'currentDirectory': os.getcwd(), 'testMode': _test_mode(),
-            'instance': _INSTANCE}
+            'instance': _INSTANCE, 'version': _version()}
     if request.args.get('logs') == '1':
         user = _session_account()
         if not _operates(user):
