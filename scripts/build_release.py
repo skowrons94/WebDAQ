@@ -132,7 +132,7 @@ def install_packages(tree: str, native, wheels=()) -> None:
             say(f'{name} is not checked out (git submodule update --init): this release is built without it')
             continue
         say(f'Building {name}')
-        run(pip + [source])
+        run(pip + [source], env=engine.compiler_environment())
 
 
 def compile_tree(tree: str) -> None:

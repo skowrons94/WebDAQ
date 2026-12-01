@@ -377,6 +377,25 @@ def local_packages(root: str, create: bool = False, tree: Optional[str] = None) 
     return path
 
 
+def compiler_environment(environment=None, which=shutil.which) -> Dict[str, str]:
+    """
+    The environment for building a compiled module with a packaged Python.
+    That Python was built with clang and says so to every build tool; a
+    laboratory's computer has gcc. So, unless the person chose (CC, CXX), the
+    compilers that are there are named. Windows needs nothing: CMake finds
+    Visual Studio's by itself.
+    """
+    environment = dict(os.environ if environment is None else environment)
+    if WINDOWS:
+        return environment
+    for variable, candidates in (('CC', ('gcc', 'cc', 'clang')), ('CXX', ('g++', 'c++', 'clang++'))):
+        if not environment.get(variable):
+            found = next((which(name) for name in candidates if which(name)), None)
+            if found:
+                environment[variable] = found
+    return environment
+
+
 def with_local_packages(root: str, environment) -> None:
     """Put this installation's own packages in front of the version's, in
     `environment`, when there are any."""

@@ -626,7 +626,7 @@ def caen(args) -> int:
     else:
         command += ['--force-reinstall']
     say('·', 'Building the CAEN module (a few minutes)')
-    if not run(command + [source]):
+    if not run(command + [source], env=engine.compiler_environment()):
         say('x', 'The CAEN module could not be built. It needs a C++ compiler, CMake (pip fetches it '
                  'when this computer is online) and CAEN\'s libraries with their headers.')
         return 1
