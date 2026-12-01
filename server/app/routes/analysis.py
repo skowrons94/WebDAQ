@@ -5,8 +5,7 @@ is refused while a run is going, and one already going stops (at its next
 chunk of events, or before its next conversion) as soon as a run starts.
 
 Workflows are stored in conf/ of the working directory, which is the
-experiment's directory: the page's launcher starts the server there
-(frontend/src/app/api/server-control), so each experiment keeps its own.
+experiment's directory, so each experiment keeps its own.
 """
 import copy
 import hashlib

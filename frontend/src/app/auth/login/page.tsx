@@ -9,6 +9,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { safeNextPath } from '@/lib/safe-redirect';
 import { useSite } from '@/store/site-store';
 import { SiteLogo } from '@/components/site-logo';
+import { ServerGate } from '@/components/server-gate';
 
 /** What the server said, for a refusal it worded for the person at the screen. */
 const said = (error: unknown): string | undefined =>
@@ -39,8 +40,8 @@ export default function LoginPage() {
         setNext(safeNextPath(params.get('next'), window.location.origin));
     }, []);
 
-    // Asked again every few seconds: the DAQ server is often started from this
-    // very page (the DAQ Server badge), and only then can it answer.
+    // Asked again every few seconds: a server that was away when the page
+    // opened answers once it is back.
     useEffect(() => {
         let stopped = false;
         const ask = async () => {
@@ -48,7 +49,7 @@ export default function LoginPage() {
                 const status = await getAuthStatus();
                 if (!stopped) setSetup({ required: status.setup_required, code: status.setup_code_required });
             } catch {
-                /* the server is not up (yet): the badge above says so */
+                /* the server does not answer: the page says so as a whole (ServerGate) */
             }
         };
         ask();
@@ -77,7 +78,7 @@ export default function LoginPage() {
                 title: 'Login failed',
                 description: status === 429 ? said(error)
                     : status ? 'Please check your credentials and try again.'
-                    : 'The DAQ server does not answer. Start it with the DAQ Server button above.',
+                    : 'The DAQ server is not answering. Try again when this page says it is connected.',
                 variant: 'destructive',
             });
         }
@@ -93,13 +94,14 @@ export default function LoginPage() {
             if (status === 409) setSetup({ required: false, code: false });
             toast({
                 title: 'The administrator was not created',
-                description: said(error) ?? 'The DAQ server does not answer. Start it with the DAQ Server button above.',
+                description: said(error) ?? 'The DAQ server is not answering. Try again when this page says it is connected.',
                 variant: 'destructive',
             });
         }
     };
 
     return (
+        <ServerGate>
         <main className="flex min-h-screen items-center justify-center px-4 py-8">
             <div className="w-full max-w-md">
                 {site.logo && (
@@ -134,5 +136,6 @@ export default function LoginPage() {
                     : <AuthForm key="login" onSubmit={handleLogin} type="login" />}
             </div>
         </main>
+        </ServerGate>
     );
 }

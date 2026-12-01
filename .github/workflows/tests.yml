@@ -80,8 +80,9 @@ jobs:
           path: frontend/out
           retention-days: 3
 
-  # Not a unit test: the server is started on its own, with the pages just
-  # built, the way an installation without the launcher runs it, and used.
+  # Not a unit test: the server is started with the pages just built, the way
+  # an installation runs it, and used; then under the supervisor every service
+  # runs, where it is restarted from the page, killed, hung (Linux) and stopped.
   standalone:
     name: standalone (${{ matrix.os }})
     needs: frontend
@@ -149,9 +150,10 @@ jobs:
           call webdaq.bat check
           .venv\Scripts\python.exe server\tests\smoke_standalone.py --pages frontend\out --simulated-run
       # Started by the system instead of from a terminal: installed as the
-      # documentation says, started, stopped cleanly in the middle of a run by
-      # the stop command, killed and started again by the service manager, and
-      # removed (server/tests/smoke_service.py). The only place where the
+      # documentation says, started, asked for its status and its log,
+      # restarted from the page and from the command line, stopped cleanly in
+      # the middle of a run by the stop command, killed and started again by
+      # its supervisor, and uninstalled (server/tests/smoke_service.py). The only place where the
       # schtasks and systemctl commands are run for real.
       - name: As a service — a systemd unit (Linux)
         if: runner.os != 'Windows'

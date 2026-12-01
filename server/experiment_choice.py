@@ -22,7 +22,7 @@ installer (scripts/webdaq_deploy.py) uses this module too.
 How the server is told where to start (main.py):
 
     --dir X           always X. The page cannot switch: someone pinned it.
-    --open X          X now, and remembered as the choice (the launchers: the
+    --open X          X now, and remembered as the choice (serve, lunadaq: the
                       person named a directory on the command line).
     --default-dir X   the remembered choice; X where there is none, or where
                       its directory is gone (the services: what starts with the

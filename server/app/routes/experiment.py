@@ -906,7 +906,7 @@ def next_free_run():
 def check_run_directory():
     return jsonify(daq_mgr.check_run_directory())
 
-# Whether a run is going, without a login: the launcher script asks before it
+# Whether a run is going, without a login: scripts/lunadaq asks before it
 # stops the server (stopping it ends the run). Says nothing more than the run
 # bar any visitor of the login page sees.
 @bp.route("/experiment/run_active", methods=['GET'])

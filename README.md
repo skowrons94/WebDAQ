@@ -63,34 +63,36 @@ frontend build → the `LunaDAQ` shell command.
 
 ## Run it
 
+The DAQ server runs as a **service**: it starts with the computer and is
+started again by itself if it fails. On the DAQ computer (Windows: `webdaq
+service …` as administrator):
+
 ```bash
-LunaDAQ            # start the web app, then open http://localhost:3000
-LunaDAQ stop       # stop the web app (3000) and the DAQ server (5001)
-LunaDAQ status     # show what is holding each port
-LunaDAQ restart    # stop both, start the web app again
-LunaDAQ backend    # start the DAQ server in this terminal, without the UI
+python scripts/standalone.py service install <working directory>   # once
+python scripts/standalone.py service start                         # then open http://localhost:5001
+python scripts/standalone.py service status                        # installed? running? since when? where?
+python scripts/standalone.py service logs | restart | stop | uninstall
 ```
 
-`stop` asks each process to exit and forces it only if it refuses; a port held
-by an unrelated program is reported, never killed. Use it when a start fails
-with *address already in use* after a crash. The commands live in
-`scripts/lunadaq`, so fixes arrive with a `git pull`.
+The web pages neither start nor stop it. They show whether it answers, wait
+for it and reconnect by themselves when it does not, and let an administrator
+restart it from the *System* page. To try it first, in a terminal:
+`python scripts/standalone.py serve <working directory> --test`.
 
-You do **not** need to create a database by hand. Click **Start an
-Experiment**, choose a working directory, and the DAQ server is launched there
-with its database and `conf/`, `calib/`, `data/` folders created for you.
+You do **not** need to create a database by hand: the working directory is
+created with its database and `conf/`, `calib/`, `data/` folders, and further
+experiments are made from *Settings → Experiments*.
 
 There is no built-in account: the first time, the page asks you to create the
 **administrator**, who adds everyone else under *Settings → Users* as viewer
 (read-only), operator or administrator. From a terminal: `lunadaq users add
 <name>`. See [installation](doc/installation.md#accounts).
 
-It can also run as **one process**, with the DAQ server serving the pages
-itself — for a service, a container, or a computer without Node.js at run
-time: `lunadaq serve <working directory>`; on any system, Windows included,
-`python scripts/standalone.py setup` then `serve <working directory>`; or
-`docker compose up`. See
-[As one process](doc/installation.md#43-as-one-process-a-service-a-container-windows).
+It is **one process**: the DAQ server serves the pages itself, with no
+Node.js at run time. Without conda, on any system, Windows included:
+`python scripts/standalone.py setup`, then `service install`; in a container:
+`docker compose up -d`. For development with the Next.js server there is
+`lunadaq start`. See [Running it](doc/installation.md#4-running-it).
 
 Nothing about one laboratory is built in. The name, the modules in use, the
 current module (or none), the run types and the parameters recorded with each

@@ -271,9 +271,9 @@ export function BackupSettings() {
 lunadaq backup restore <archive.zip> <new directory>`}
           </pre>
           <p className="text-sm text-muted-foreground">
-            (Without the launcher: <code>python scripts/standalone.py backup …</code>.) Then copy the
-            raw data files into its <code>data/run&lt;N&gt;/</code> directories and start the server
-            in the new directory. The accounts are not part of an experiment: they are copied on the
+            (On Windows: <code>webdaq backup …</code>; anywhere: <code>python scripts/standalone.py backup …</code>.) Then copy the
+            raw data files into its <code>data/run&lt;N&gt;/</code> directories and open the
+            new directory as an experiment (Settings, Installation). The accounts are not part of an experiment: they are copied on the
             same schedule into <code>backups/</code> of the installation directory.
           </p>
         </CardContent>

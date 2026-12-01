@@ -262,23 +262,48 @@ expected a stream of alerts and got one, that is why.
 | `No module named caendaq` | The acquisition module is not in the active environment: activate the one WebDAQ was installed in (`conda activate luna`, unless `WEBDAQ_CONDA_ENV` named another), then `pip install server/native/caendaq`. |
 | The database will not open | Check which working directory the server was started in. The schema is upgraded automatically at every start; there is nothing to migrate by hand. |
 
-### It stops when the interface does
+### Every page says "The DAQ server is not answering"
 
-That is deliberate. The backend watches the launcher that started it and exits
-when it disappears, so killing the web interface always takes the DAQ server with
-it rather than leaving a process holding the digitizers.
+The server is stopped, is starting, or cannot be reached from your computer.
+The page retries by itself and carries on when the server is back; you are not
+logged out. If it stays for more than a minute, on the DAQ computer:
+
+```bash
+python scripts/standalone.py service status     # Windows: webdaq service status
+python scripts/standalone.py service logs
+python scripts/standalone.py service start
+```
+
+`service status` says whether the service is installed, whether the server
+runs, how the last server ended and how often it was started again. *Not
+installed* means the server was started in a terminal and ended with it:
+install the service (`service install <working directory>`). If the status
+says it runs and the page still cannot reach it, the problem is between the
+two computers: the network, a VPN, a firewall on port 5001.
+
+### It was restarted by itself
+
+That is the service doing its work. A server that crashes is started again
+after five seconds, and one that has not answered for two minutes is ended and
+started again (the watchdog; `service status` then says *did not answer*). A
+run that was going is closed at the next start with the time of its last data;
+start the next run by hand. The reason is in `server.log` just before the line
+`Starting WebDAQ server`; if it happens again, send a support bundle. The
+watchdog can be switched off (`service install … --no-watchdog`) if a server
+that is only slow is being ended.
 
 ### Something looks "missing" — no boards, no histograms
 
 Almost always the **working directory**. Everything the server reads is relative
 to the directory it was started in, so a server started somewhere else shows a
-different configuration: not a broken one, a different one. The DAQ Server panel
-names the directory it is running in.
+different configuration: not a broken one, a different one. The header names
+the experiment that is open, and `service status` its directory.
 
 ### The log
 
-`server.log` in the working directory the server was started in. **DAQ Server →
-Show logs** shows the last 200 kB of it without leaving the browser. The clean
+`server.log` in the working directory of the experiment. `service logs` shows
+its end on the DAQ computer; **System → Recent warnings and errors → Details**
+shows it in the browser. The clean
 shutdown path stops the acquisition, stores the charge, closes the current log,
 writes `roi.json` and closes the boards — a server stopped properly leaves no run
 half-written.

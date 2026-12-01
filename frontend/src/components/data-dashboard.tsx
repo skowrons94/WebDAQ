@@ -25,6 +25,7 @@ import {
   getRuns, getRunDetail, getRunCurrent, getRunStats, getConversionStatus, startConversion,
   type RunSummary, type RunDetail, type CurrentData, type RunStatsData,
   type ConversionStatus, type ConversionOptions, type AlertEvent,
+  serverAddress,
 } from "@/lib/api"
 import { parameterText, runTypeLabel, useRunTypes } from "@/components/run-parameters"
 import { RunIdentity } from "@/components/run-identity"
@@ -1115,7 +1116,7 @@ function LogbookRunHeader({
 
 /**
  * The run directory as a path someone can paste into a shell: the server's
- * working directory (from the server-control route, read only) plus the
+ * working directory (the server says it, read only) plus the
  * run's relative "data/runN". When the working directory is not an absolute
  * path, the relative one is shown as it is.
  */
@@ -1123,7 +1124,7 @@ function useRunPath(directory: string): string {
   const [cwd, setCwd] = useState<string | null>(null)
   useEffect(() => {
     let active = true
-    fetch("/api/server-control")
+    fetch(serverAddress("/api/server-control"))
       .then((r) => r.json())
       .then((d) => { if (active && typeof d?.currentDirectory === "string") setCwd(d.currentDirectory) })
       .catch(() => { /* the relative path is still right */ })

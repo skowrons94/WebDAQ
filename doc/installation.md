@@ -1,8 +1,8 @@
 # Installation
 
-Getting WebDAQ onto a machine, and starting it the way the control room expects.
-If the machine is already set up and you only need to start the application, skip
-to [section 4](#4-starting-it).
+Getting WebDAQ onto a machine, and running it the way the control room expects:
+as a service that starts with the computer. If the machine is already set up,
+skip to [section 4](#4-running-it).
 
 ---
 
@@ -18,7 +18,7 @@ to [section 4](#4-starting-it).
 
 A DAQ computer needs no Docker: acquisition happens inside the server process
 through CaenDAQ. (There is a container image for trying WebDAQ and for
-simulated or network-only set-ups; see section 4.3.)
+simulated or network-only set-ups; see section 4.4.)
 
 ```{note}
 Versions before 4.0 ran acquisition as XDAQ inside a Docker container, with a
@@ -46,10 +46,10 @@ so running it again after an update is safe. It:
 4. creates the `luna` environment from `environment.yml`;
 5. builds RUReader and installs the `caendaq` Python module into the environment;
 6. writes `frontend/.env` and builds the web interface;
-7. adds a `LunaDAQ` launcher to your `~/.bashrc`.
+7. adds the `LunaDAQ` command (`scripts/lunadaq`) to your `~/.bashrc`.
 
-Open a new terminal afterwards, or `source ~/.bashrc`, so the launcher is on your
-PATH.
+Open a new terminal afterwards, or `source ~/.bashrc`, so the command is on your
+PATH. Then install the service (section 4.1).
 
 **The API address is baked into the frontend at build time.** `frontend/.env`
 holds `NEXT_PUBLIC_API_URL`, and Next.js compiles it into the bundle. If the DAQ
@@ -157,7 +157,7 @@ of the experiment template: the next experiment starts open, with no members.
   screen: *"You have an account on this installation, but not access to the
   experiment … Ask …"*, naming the experiment's administrators. They can log
   out and change their own password, nothing else; every other request is
-  refused (`403`, code `not_member`), the launcher's start and stop included.
+  refused (`403`, code `not_member`).
 - If `conf/access.json` is edited by hand into something that cannot be read,
   the experiment is treated as restricted with no members — only
   administrators of the installation get in — until one of them saves the
@@ -325,7 +325,7 @@ no server name. What a laboratory sets is in three places, all in the pages.
   template (see [Monitoring](monitoring-and-alerts.md#2-the-stats-page)).
 - The conda environment `install.sh` makes is called `luna` unless
   `WEBDAQ_CONDA_ENV` names another (the name is only a name): set it before
-  `./install.sh` and wherever `lunadaq` or the pages' launcher are started
+  `./install.sh` and wherever `lunadaq` is started
   (`~/.bashrc`). Settings read from the environment have
   `WEBDAQ_` names; the older `LUNA_…` and `LUNADAQ_…` ones still work.
 
@@ -361,90 +361,208 @@ it until you do.
 
 ---
 
-## 4. Starting it
+## 4. Running it
 
-### 4.1 With the launcher
+**The DAQ server runs as a service.** It starts with the computer, with nobody
+logged in, and is started again by itself if it fails. The web pages neither
+start nor stop it: they show whether it answers, and wait for it when it does
+not. Everything about its running is done on the DAQ computer, with one
+command that has the same words on Linux and on Windows.
 
-```bash
-LunaDAQ            # start the web interface in the background (freeing its port first)
-LunaDAQ status     # what is holding each port
-LunaDAQ stop       # stop both parts, politely then firmly (--port N: a server on another port)
-LunaDAQ restart    # stop both, start the interface, and the DAQ server again in its folder
-LunaDAQ logs       # follow the interface's log (Ctrl-C to leave)
-LunaDAQ run        # start the interface in this terminal instead
-LunaDAQ backend    # run the DAQ server in this terminal, for debugging
-```
-
-`LunaDAQ` (or `LunaDAQ start`) returns once the interface answers, and the
-interface keeps running after the terminal or the SSH connection is closed. Its
-output goes to `~/.local/state/lunadaq/frontend.log`. Typed again while the
-interface runs, it leaves it alone. Stopping the interface also stops the DAQ
-server it started, and with it a run in progress, so `stop` and `restart`
-refuse while a run is going: stop the run first, or add `--force`.
-
-Then open <http://localhost:3000> and log in. The **DAQ Server** badge at the top
-right starts the server itself: pick the working directory for the campaign and
-press **Start**. The badge is also on the login page, so the server can be
-started before anyone logs in.
-
-`LunaDAQ stop` only ever stops processes that look like ours — an unrelated
-program on port 3000 is reported and left alone, which is why it is a better
-answer to a busy port than killing whatever holds it.
-
-### 4.2 Running it inside tmux
-
-`LunaDAQ` already runs in the background. To watch its output live instead, run
-it in the foreground inside **tmux**, a session that keeps running on the
-machine whether or not anyone is attached to it:
+### 4.1 As a service
 
 ```bash
-tmux new -s daq        # create a session called "daq" and attach to it
-LunaDAQ run            # start the interface inside it, in the foreground
+python scripts/standalone.py service install <working directory> [--test] [--port N] [--user NAME]
+python scripts/standalone.py service start
+python scripts/standalone.py service status
+python scripts/standalone.py service logs [-f] [--lines 50]
+python scripts/standalone.py service restart
+python scripts/standalone.py service stop        # a clean stop: the run is closed first
+python scripts/standalone.py service uninstall   # the working directory and the accounts stay
 ```
 
-Now detach and leave it running: press **Ctrl-b**, release both keys, then press
-**d**. You are back at your own shell; the session is still running.
+On Windows the same, as `webdaq service …` in a Command Prompt opened with *Run
+as administrator*. Then open `http://<the computer>:5001`.
 
-| What you want | How |
+| Command | What it does |
 |---|---|
-| List the sessions on the machine | `tmux ls` |
-| Attach to the session again | `tmux attach -t daq` |
-| Detach and leave it running | **Ctrl-b** then **d** |
-| Scroll back through the output | **Ctrl-b** then **[**, then the arrow keys or PageUp; **q** leaves scroll mode |
-| Open a second window in the session | **Ctrl-b** then **c**; switch with **Ctrl-b** then **0**, **1**, … |
-| Close the current window | type `exit` in it |
-| Stop the whole session | attach, stop the application with `LunaDAQ stop`, then `exit` |
+| `service install <dir>` | Installs the service for the experiment in `<dir>` (created if missing) and enables it: from now on it starts with the computer. `--test`: simulated hardware. `--port N`. `--pin`: this experiment only (see *More than one experiment*). `--no-watchdog`: see below. To change any of these, install again. |
+| `service start` | Starts it now and waits until the server answers. |
+| `service status` | Says whether it is installed, whether the server runs and since when, in which experiment directory and on which port, how the last server ended and how often it was started again. Exit code 0 when it runs, 3 when not. |
+| `service logs` | The end of the server's log (`<working directory>/server.log`); `-f` keeps showing what is added. |
+| `service restart` | A clean stop, then a start. |
+| `service stop` | Asks the server to stop cleanly — a run in progress is closed first — and leaves it stopped until `service start` or the next start of the computer. |
+| `service uninstall` | Stops it and removes the service. Nothing of the experiment or the accounts is touched. (`service remove` is the same.) |
 
-Every tmux command is the prefix **Ctrl-b** followed by one key; that is the only
-thing worth memorising. If a session is already attached somewhere else —
-somebody left it open — `tmux attach -d -t daq` takes it over.
+```text
+$ python scripts/standalone.py service status
+  + Service: installed (/etc/systemd/system/webdaq.service; it starts with the computer)
+  + Server: running since 2026-12-01 08:03:11 (6 h)
+  · Experiment directory: /data/experiments/2026-12C
+  · Port: 5001  (http://localhost:5001)
+  · Last exit: 2026-12-01 08:03:05, ended unexpectedly (exit code -9)
+  · Started again 1 time(s) since 2026-11-28 17:40:02
+```
 
-A detached session survives a dropped SSH connection, but not a reboot of the DAQ
-machine. After a reboot, attach to a new session and start it again.
+**What keeps it running.** The service does not run the server directly but a
+small supervisor (`scripts/webdaq_deploy.py supervise`), the same on every
+system, which runs the server and looks after three things:
 
----
+- *A server that ends badly* — a crash, the process ended from outside — is
+  started again after five seconds. If it keeps failing straight away the
+  pause grows, up to a minute, so a server that cannot start does not spin.
+- *A restart that was asked for* — an administrator pressed **Restart server**
+  on the System page, or opened another experiment — is done at once.
+- *A server that hangs* — still there, but answering nothing — is ended and
+  started again. The supervisor asks the server every 15 seconds whether it
+  answers (`GET /healthz`, which says nothing but "ok"); after two minutes
+  without any answer it ends the server. Nothing counts during the first five
+  minutes after a start. `WEBDAQ_WATCHDOG_MINUTES` and
+  `WEBDAQ_WATCHDOG_GRACE_MINUTES` change the two times;
+  `service install … --no-watchdog` (or `WEBDAQ_WATCHDOG=off`) switches it off.
 
-### 4.3 As one process (a service, a container, Windows)
+A server that was *stopped on purpose* (`service stop`, the stop command,
+Ctrl+C) exits with code 0 and stays stopped. A run that was open when a server
+was killed, hung or lost power is closed by the next server at its start: it
+gets the time of its last data as its end, and the run number moves on.
 
-The launcher above is two programs: the Next.js web server, which serves the
-pages and starts the DAQ server in the directory you pick on the page. The DAQ
-server can also do everything by itself — one process, one port, no Node.js at
-run time:
+**What the pages show.** The dot at the top right (and on the login page) says
+*DAQ server connected*; it turns red with a count when the server's own checks
+found a problem, and leads to the **System** page. When the server does not
+answer, every open page gives way to one message — *The DAQ server is not
+answering. If it runs as a service it restarts by itself — this page
+reconnects automatically* — with a countdown to the next try and, folded away,
+these commands. Nobody is logged out, and the page carries on by itself when
+the server is back. An administrator of the installation can **restart** the
+server from the System page (during a run only after confirming: the run is
+closed properly first); that is offered where the server runs under the
+supervisor, which is every way of starting it described here except
+`python server/main.py` by hand.
+
+The service runs `<environment's python> scripts/webdaq_deploy.py supervise
+--as service -X utf8 server/main.py --default-dir <working directory>`; its
+log is the server's own, `<working directory>/server.log`.
+`--name` gives the service another name, for a second installation on one
+computer. Environment variables are not part of a service: `WEBDAQ_HOME`,
+`WEBDAQ_UI_DIR`, `WEBDAQ_HOST`, `WEBDAQ_BEHIND_PROXY` and the watchdog's are
+copied into the systemd unit if they are set when it is installed; on Windows
+set them for the whole system (`setx /M`).
+
+*Linux (systemd).* Root is not needed. The unit is made from `scripts/webdaq.service` with this
+installation's paths. Run with `sudo`, it is a system unit
+(`/etc/systemd/system/webdaq.service`) that runs the server as the account
+that called sudo, or as `--user NAME`, and starts with the computer. Run
+without, it is a unit of your own systemd (`~/.config/systemd/user/`), which
+starts when you log in **and stops when your last session ends** — logging out
+of the SSH session that installed it would end a run. To keep it running, and
+to start it with the computer, an administrator runs `sudo loginctl
+enable-linger <account>` once; or install it as a system unit. Under `sudo`
+the environment is reset: to keep `WEBDAQ_HOME` and the like in the unit, pass
+them through (`sudo --preserve-env=WEBDAQ_HOME,WEBDAQ_PORT …`). `service install --print` only shows
+the unit and the commands; where systemd is not there, or refuses, the command
+says exactly what to write and run by hand. Stopping goes through `systemctl
+stop`: its SIGTERM goes to the supervisor, which passes it to the server, and
+the server takes it as Ctrl+C. `journalctl -u webdaq` (`--user` for a unit of
+your own) has what the supervisor and the server printed.
+
+
+*Windows (Task Scheduler).* The service is a scheduled task named `WebDAQ`,
+installed and controlled from a Command Prompt opened with *Run as
+administrator* (`webdaq service install C:\experiments\run1`). The Task
+Scheduler is part of Windows; nothing else is installed.
+
+- **Account.** The task runs as the SYSTEM account unless `--user NAME` names
+  another. SYSTEM starts at boot with nobody logged in and has no password to
+  store or to expire — a task under a person's account stops starting,
+  silently, the day that password changes. What follows from it: the runs,
+  `server.log`, and the accounts and session key in `server\instance\` are
+  written by SYSTEM and take the permissions of the folder they are in.
+  Administrators can always read them; other accounts only where the folder
+  lets them, so put the working directory where the people who analyse the
+  data may read. SYSTEM reaches the network as the computer, not as a person:
+  for a working directory on a network share use `--user NAME` (Windows then
+  asks for that account's password once; WebDAQ never sees or stores it).
+  And git does not answer SYSTEM about a checkout that belongs to someone
+  else, so the version recorded with each run would be `unknown`: once, as
+  administrator, `git config --system --add safe.directory C:/path/to/WebDAQ`.
+- **Stopping.** `webdaq service stop` (and `webdaq stop`) asks the server to
+  stop cleanly with the control token — which is in the installation
+  directory, not in anyone's profile, exactly so that the administrator finds
+  the one the SYSTEM-run server wrote — and only then ends the task. *End* in
+  the Task Scheduler's own window ends the process without closing the run.
+- **Restart.** The task runs the supervisor, as on every system: a server
+  that ends with an error, is ended from outside or stops answering is started
+  again within seconds, as often as needed; the start closes the run that was
+  open. A clean stop is left stopped. Should the supervisor itself fail, the
+  Task Scheduler starts the task again after one minute.
+- **Settings of the task.** No time limit (the default would end it after 72
+  hours), normal priority (tasks default to below normal), not stopped on
+  battery power, one instance at a time, started 30 seconds after boot.
+- **Shutting Windows down** with the service running has not been confirmed to
+  be a clean stop:
+  stop the service first, or let the next start close the run.
+
+
+*macOS.* Not supported yet: `service` says so. Use `serve` (section 4.2) and
+`stop`.
+
+*In a container.* `docker compose up -d` (section 4.4): the container is the
+service. `restart: unless-stopped` starts it with the computer, and inside it
+the server runs under the same supervisor.
+
+### 4.2 In a terminal: trying it, or a computer that is not a DAQ computer yet
+
+```bash
+python scripts/standalone.py serve <working directory> [--test] [--port N]     # Windows: webdaq serve …
+```
+
+The server runs in that window, under the same supervisor: it is started again
+if it fails or hangs, and can be restarted from the System page. But it ends
+when the window is closed or the person who started it logs out, and it does
+not start with the computer — so the System page shows *How the server runs* in
+amber, with the command that installs the service. Ctrl+C in the window stops
+it cleanly.
+
+On Linux with the conda installation, `lunadaq serve <working directory>` does
+the same in the background (it survives the terminal being closed, not a
+restart of the computer; `lunadaq stop` stops it), and builds the pages first
+if they are not built:
 
 ```bash
 lunadaq serve /data/experiments/2026-12C --test     # --test: simulated hardware
 # open http://<the computer>:5001
-lunadaq stop
+lunadaq status
+lunadaq stop       # refused while a run is going: stop the run first, or add --force
 ```
 
-`lunadaq serve` builds the pages once if they are not built (`npm run
-build:static` in `frontend/`, written to `frontend/out/`) and starts the server
-in the background. What it runs is plain Python, and that is all a service or
-another operating system needs:
+### 4.3 For development
+
+The pages can also be served by the Next.js server (`npm run dev` or `npm run
+start` in `frontend/`, port 3000) talking to a DAQ server on port 5001
+(`NEXT_PUBLIC_API_URL`). `lunadaq` starts both, the DAQ server under the
+supervisor as above:
+
+```bash
+lunadaq start <working directory> [--test]   # both in the background (the directory can be left out once an experiment was opened)
+lunadaq run <working directory> [--test]     # the frontend in this terminal instead (tmux, debugging)
+lunadaq backend <working directory>          # only the DAQ server, in this terminal
+lunadaq restart                              # stop both, start them again in the same experiment
+lunadaq logs                                 # follow the frontend's log
+```
+
+The Next.js server does not start or stop the DAQ server. `lunadaq stop` only
+ever stops processes that look like ours — an unrelated program on port 3000
+is reported and left alone.
+
+By hand, with nothing around it:
 
 ```bash
 python server/main.py --dir <working directory> [--test] [--port 5001] [--host 127.0.0.1]
 ```
+
+That works on any system and is what a developer runs under a debugger. Nothing
+starts such a server again, so the System page shows it in amber and does not
+offer **Restart server**.
 
 ### More than one experiment
 
@@ -456,10 +574,10 @@ existing folder on the list, archive one (nothing is ever deleted from there),
 and **open** another. The name of the open experiment is shown in the header.
 
 Opening another experiment restarts the DAQ server in it: the server stops
-cleanly and starts again in the other directory, which takes about half a
-minute. It is refused while a run is going. Nobody is logged out — accounts and
-sessions belong to the installation, not to an experiment — and the page that
-asked reloads by itself when the server is back.
+cleanly and is started again in the other directory, which takes some seconds.
+It is refused while a run is going. Nobody is logged out — accounts and
+sessions belong to the installation, not to an experiment — and every open page
+waits and loads afresh when the server is back.
 
 Whether the page can do this depends on how the server was started:
 
@@ -468,30 +586,26 @@ Whether the page can do this depends on how the server was started:
 | `main.py --dir X` | always `X` | No: the server is pinned to `X`, and the page says so. |
 | `main.py --open X` (what `lunadaq serve X` and `standalone.py serve X` run) | `X`, which is remembered | Yes. |
 | `main.py --default-dir X` (the systemd unit, the Windows task, the container) | the experiment opened last; `X` where there is none yet | Yes. |
-| by the web interface's launcher | the directory chosen with the DAQ Server button | No: choose the directory there. |
 
 `serve <dir> --pin` and `service install <dir> --pin` use `--dir`, for a
-computer that must stay on one experiment. On Linux the server restarts as the
-same process, so systemd, a container or a terminal keeps seeing its server; on
-Windows it is started again by `standalone.py serve` or by the service, and a
-server started by hand with `python server\main.py` cannot be switched. If the
+computer that must stay on one experiment. The server exits asking its
+supervisor to start it again, which it does at once in the experiment chosen.
+A server started by hand with `python server/main.py --open X` replaces itself
+on Linux; on Windows it cannot be switched. If the
 experiment opened last is not there at a start (a disk that is not mounted),
 the server starts in `X` and says so in its log. A run database set with
 `DATABASE_URL` does not follow the directory, so switching is off there too.
 
 - The working directory is created if it does not exist; its log is
-  `<working directory>/server.log`, readable from the page (the DAQ Server
-  badge → *Show logs*).
-- A server started this way is not the page's to start or stop: the DAQ Server
-  badge shows where it runs and says so. To work in another directory, stop it
-  and start it there.
+  `<working directory>/server.log`. `service logs` shows its end; so does the
+  System page (*Recent warnings and errors → Details → Show the end of the
+  server log*, for operators).
 - `WEBDAQ_UI_DIR` points at the built pages if they are not in `frontend/out/`
   (for a packaged installation); `WEBDAQ_HOME` at the accounts and the session
   key; `WEBDAQ_PORT` and `WEBDAQ_HOST` do what the options do.
-- **Stopping it.** Ctrl+C in its window, *Stop server* on the page (the DAQ
-  Server badge; operators and administrators), the stop command below,
-  `lunadaq stop`, or stopping its service: all of them close a run in progress
-  properly. On Windows, closing the console window does too, but Windows gives
+- **Stopping it.** `service stop`, Ctrl+C in its window, the stop command
+  below or `lunadaq stop`: all of them close a run in progress properly, and
+  the server then stays stopped. It is not stopped from a page. On Windows, closing the console window does too, but Windows gives
   it only a few seconds; ending the process from the Task Manager does not. A
   run left open that way — or by a power cut — is closed at the next start: it
   gets the time of its last data as its end, and the run number moves on.
@@ -563,9 +677,11 @@ are on Linux, in plain Python:
 ```bash
 git submodule update --init server/native/caendaq server/native/sis3316daq
 python scripts/standalone.py setup                       # .venv/, the modules, the pages
-python scripts/standalone.py serve <working directory> --test
+python scripts/standalone.py serve <working directory> --test     # try it, in this terminal
 python scripts/standalone.py users add <name>
 python scripts/standalone.py check                       # what is and is not in place
+python scripts/standalone.py service install <working directory>  # then: run it as a service
+python scripts/standalone.py service start
 ```
 
 ### Trying it without hardware: demo mode
@@ -601,80 +717,12 @@ is installed; otherwise take them from the project's releases
 python scripts/standalone.py pages --from webdaq-pages-v6.1.zip --sums SHA256SUMS
 ```
 
-**As a service** — started with the computer, in one working directory, with
-nobody logged in, and started again if it fails:
+**As a service.** Section 4.1: `service install` works the same from this environment.
 
-```bash
-python scripts/standalone.py service install <working directory> [--test] [--port N] [--user NAME]
-python scripts/standalone.py service start
-python scripts/standalone.py service status
-python scripts/standalone.py service stop        # a clean stop: the run is closed first
-python scripts/standalone.py service remove      # the working directory and the accounts stay
-```
+### 4.4 In a container
 
-It runs what `serve` runs (`<environment's python> -X utf8 server/main.py
---dir <working directory>`); its log is the server's own, `<working
-directory>/server.log`. To change the directory or the port, install again.
-`--name` gives the service another name, for a second installation on one
-computer. Environment variables are not part of a service: `WEBDAQ_HOME`,
-`WEBDAQ_UI_DIR`, `WEBDAQ_HOST` and `WEBDAQ_BEHIND_PROXY` are copied into the
-systemd unit if they are set when it is installed; on Windows set them for the
-whole system (`setx /M`).
-
-*Linux (systemd).* The unit is made from `scripts/webdaq.service` with this
-installation's paths. Run with `sudo`, it is a system unit
-(`/etc/systemd/system/webdaq.service`) that runs the server as the account
-that called sudo, or as `--user NAME`, and starts with the computer. Run
-without, it is a unit of your own systemd (`~/.config/systemd/user/`), which
-starts when you log in **and stops when your last session ends** — logging out
-of the SSH session that installed it would end a run. To keep it running, and
-to start it with the computer, an administrator runs `sudo loginctl
-enable-linger <account>` once; or install it as a system unit. Under `sudo`
-the environment is reset: to keep `WEBDAQ_HOME` and the like in the unit, pass
-them through (`sudo --preserve-env=WEBDAQ_HOME,WEBDAQ_PORT …`). `service install --print` only shows
-the unit and the commands; where systemd is not there, or refuses, the command
-says exactly what to write and run by hand. Stopping goes through `systemctl
-stop`, whose SIGTERM the server takes as Ctrl+C; a server that fails is started
-again after 5 seconds. `journalctl -u webdaq` has what it printed.
-
-*Windows (Task Scheduler).* The service is a scheduled task named `WebDAQ`,
-installed and controlled from a Command Prompt opened with *Run as
-administrator* (`webdaq service install C:\experiments\run1`). The Task
-Scheduler is part of Windows; nothing else is installed.
-
-- **Account.** The task runs as the SYSTEM account unless `--user NAME` names
-  another. SYSTEM starts at boot with nobody logged in and has no password to
-  store or to expire — a task under a person's account stops starting,
-  silently, the day that password changes. What follows from it: the runs,
-  `server.log`, and the accounts and session key in `server\instance\` are
-  written by SYSTEM and take the permissions of the folder they are in.
-  Administrators can always read them; other accounts only where the folder
-  lets them, so put the working directory where the people who analyse the
-  data may read. SYSTEM reaches the network as the computer, not as a person:
-  for a working directory on a network share use `--user NAME` (Windows then
-  asks for that account's password once; WebDAQ never sees or stores it).
-  And git does not answer SYSTEM about a checkout that belongs to someone
-  else, so the version recorded with each run would be `unknown`: once, as
-  administrator, `git config --system --add safe.directory C:/path/to/WebDAQ`.
-- **Stopping.** `webdaq service stop` (and `webdaq stop`) asks the server to
-  stop cleanly with the control token — which is in the installation
-  directory, not in anyone's profile, exactly so that the administrator finds
-  the one the SYSTEM-run server wrote — and only then ends the task. *End* in
-  the Task Scheduler's own window ends the process without closing the run.
-- **Restart.** A server that ends with an error, or is ended from outside, is
-  started again after one minute, as often as needed; the start closes the
-  run that was open. A clean stop is left stopped.
-- **Settings of the task.** No time limit (the default would end it after 72
-  hours), normal priority (tasks default to below normal), not stopped on
-  battery power, one instance at a time, started 30 seconds after boot.
-- **Shutting Windows down** with the service running has not been confirmed to
-  be a clean stop:
-  stop the service first, or let the next start close the run.
-
-*macOS.* Not supported yet: `service` says so. Use `serve` and `stop`.
-
-**In a container.** For trying WebDAQ, for simulated set-ups and for
-instruments reached over the network:
+For trying WebDAQ, for simulated set-ups and for instruments reached over the
+network:
 
 ```bash
 git submodule update --init server/native/caendaq server/native/sis3316daq
@@ -682,13 +730,18 @@ docker compose up --build -d
 docker compose logs webdaq          # a new installation prints its setup code here
 ```
 
-then open `http://localhost:5001`. The experiment is in `./experiment`, the
-accounts in the `webdaq-home` volume. The image has no CAEN libraries (they
+then open `http://localhost:5001`. The container is the service: it starts
+with the computer (`restart: unless-stopped`), `docker compose stop` stops it
+cleanly, `docker compose logs webdaq` shows what it printed, and inside it the
+server runs under the supervisor of section 4.1. The experiment is in
+`./experiment`, the accounts in the `webdaq-home` volume. The image has no CAEN libraries (they
 cannot be redistributed), so CAEN boards are simulated only, and no ROOT, so
 runs are not converted to ROOT files in it. A DAQ computer with CAEN boards on
 USB or an optical link is installed with `install.sh`.
 
-**Windows.** What it needs: Python 3.10 or later (python.org, with "Add
+### 4.5 On Windows
+
+What it needs: Python 3.10 or later (python.org, with "Add
 python.exe to PATH" ticked), Git, Node.js (to build the pages; or unpack the
 pages of a release), and — to build the CAEN backend — Microsoft's C++ Build
 Tools. Then, in a Command Prompt in the checkout:
@@ -697,6 +750,14 @@ Tools. Then, in a Command Prompt in the checkout:
 git submodule update --init server\native\caendaq server\native\sis3316daq
 webdaq setup
 webdaq serve C:\experiments\test --test
+```
+
+and, once it works, in a Command Prompt opened with *Run as administrator*:
+
+```bat
+webdaq service install C:\experiments\run1
+webdaq service start
+webdaq service status
 ```
 
 `webdaq.bat` is `scripts\standalone.py` for a Windows prompt. The first start
@@ -709,9 +770,10 @@ can read.
 The server, the pages and the simulated hardware run on Windows this way. At every change the tests are run on a
 Windows machine, and the server is started there and used (first
 administrator, login, settings, the pages), also as a scheduled task that is
-stopped cleanly in the middle of a simulated run. No DAQ has been run on Windows
-with real instruments yet: treat that part as new. Not available there: `lunadaq` and `install.sh` (shell scripts), the
-launcher of section 4.1, and RUReader/ROOT. Real CAEN boards need `caendaq`
+stopped cleanly in the middle of a simulated run, killed, and restarted from the
+page. No DAQ has been run on Windows
+with real instruments yet: treat that part as new. Not available there: `lunadaq` and `install.sh` (shell scripts),
+and RUReader/ROOT. Real CAEN boards need `caendaq`
 built against CAEN's Windows libraries, which has not been tried.
 
 **The same versions everywhere.** `frontend/package-lock.json` is committed and
@@ -721,11 +783,10 @@ you create; `server/requirements.txt` gives minimum versions.
 ## 5. Without hardware
 
 ```bash
-TEST_FLAG=True LunaDAQ backend
+python scripts/standalone.py serve <working directory> --test      # or: service install <working directory> --test
 ```
 
-or tick **Test Mode** in the DAQ Server panel before starting the server. Test
-mode fabricates CAEN-style data for simulated boards and simulates the
+Test mode (`--test`, or `TEST_FLAG=True` in the environment) fabricates CAEN-style data for simulated boards and simulates the
 picoammeter, so the whole chain — readout, data file, spectra, rates, run
 metadata — works on a laptop with no digitizers attached.
 
@@ -741,14 +802,16 @@ With the server running and a login in hand:
 
 | Check | Where |
 |---|---|
-| The server answers | The **DAQ Server** badge reads *DAQ Server Online*. |
+| The server answers | The dot at the top right reads *DAQ server connected*; on the DAQ computer, `service status`. |
+| It runs as a service | **System → How the server runs** is green and says *as a service*. |
 | The boards answer | **Settings → Boards**: each board shows *Connected*. Use **Scan for boards** to find them rather than typing their settings from memory. |
 | The acquisition module is installed | **DAQ → Hardware Info** names the CaenDAQ version, and says `hardware` rather than `mock / test mode`. |
 | A run works | Take a short run with saving on, then open it in the Logbook: there should be a `.caendat` file and, with a current module configured, a `current.txt`. |
 | The converter is installed | **Logbook → the run → Convert** offers options instead of *RUReader is not installed*. |
 
-The server's own log is `server.log` **in the working directory it was started
-in**, and the interface can show it: **DAQ Server → Show logs**.
+The server's own log is `server.log` **in the working directory of the
+experiment**: `service logs` shows its end, and so does the System page
+(**Recent warnings and errors → Details**).
 
 The **System** page shows all of this at once, and more: free disk space and how
 long it lasts, the run database, the backups, the clock and the recent errors
@@ -767,14 +830,14 @@ git pull
 git submodule update --init --recursive
 conda activate luna   # the environment install.sh made; another name if WEBDAQ_CONDA_ENV was set
 pip install server/native/caendaq     # only if the submodule moved
-cd frontend && npm run build
-LunaDAQ restart
+python scripts/standalone.py pages                # builds the pages again if the checkout changed
+python scripts/standalone.py service restart      # between runs: a clean stop, then a start
 ```
 
-An installation that runs as one process (section 4.3) builds its pages
-differently: `lunadaq serve` and `standalone.py setup` notice that the checkout
-changed and build them again; by hand it is `npm run build:static` in
-`frontend/`.
+`lunadaq serve` and `standalone.py setup` also notice that the checkout
+changed and build the pages again; by hand it is `npm run build:static` in
+`frontend/`. (For the Next.js development server of section 4.3: `cd frontend
+&& npm run build`, then `LunaDAQ restart`.)
 
 The database schema is brought up to date every time the server starts, so there
 is nothing to migrate by hand. `migrations/` is part of the repository — do not

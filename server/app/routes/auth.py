@@ -112,15 +112,14 @@ def protected():
     """
     Is this session good — and, with ?role=operator|admin, good for that?
 
-    The web interface's launcher asks before it starts or stops the DAQ server
-    (frontend/src/lib/launcher-auth.ts): a viewer must not be able to.
+    For whatever stands in front of the server and must decide by the role
+    before passing something on.
     """
     wanted = request.args.get('role')
     if wanted:
         if wanted not in ROLES:
             return jsonify({'message': f'Unknown role {wanted!r}'}), 400
-        # The role in this experiment: the launcher starts and stops the server
-        # of the experiment it is running, not the installation.
+        # The role in this experiment, not the one in the installation.
         if not has_experiment_role(wanted):
             return jsonify({'message': f'This needs the {wanted} role', 'code': 'role'}), 403
     return jsonify({'message': 'This is a protected route'}), 200

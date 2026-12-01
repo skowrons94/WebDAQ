@@ -2,20 +2,26 @@
 """
 The pages, served by the DAQ server itself.
 
-The web interface can run as its own Next.js server, which also launches the
-DAQ server in the directory chosen on the page. Or it can be built once into
-plain files (`npm run build:static` in frontend/, written to frontend/out/) and
-served from here: one process, one port, nothing but Python at run time. That
-is what a packaged installation, a service, a container or a Windows computer
-runs.
+The web interface is built once into plain files (`npm run build:static` in
+frontend/, written to frontend/out/) and served from here: one process, one
+port, nothing but Python at run time. That is what an installation, a service,
+a container or a Windows computer runs. (A developer can run the Next.js
+development server next to it instead; it then answers /api/cache and
+/api/jsroot itself.)
 
 When those files are there (frontend/out/, or the directory WEBDAQ_UI_DIR
-names), this blueprint serves them and answers the three addresses the pages
-otherwise ask the Next.js server for:
+names), this blueprint serves them. With or without them it answers:
 
-    /api/server-control   is the DAQ server up, and where; its log. It cannot
-                          start or stop anything here: this *is* the server,
-                          started by whoever runs the computer.
+    /healthz              200 and nothing else: is the server answering. What
+                          the supervisor's watchdog and a container's health
+                          check ask.
+    /api/server-control   GET: the server is up, and in which directory; its
+                          log for operators. POST: a clean stop, for this
+                          computer only, with the control token (the service
+                          being stopped, `standalone.py stop`). The pages
+                          neither start nor stop the server: it runs as a
+                          service. Restarting it is on the System page
+                          (routes/diagnostics.py).
     /api/cache            small per-installation view preferences
     /api/jsroot           the JSROOT library the plots are drawn with
 
@@ -28,6 +34,7 @@ import logging
 import mimetypes
 import os
 import re
+import secrets
 import threading
 import time
 
@@ -99,18 +106,29 @@ def _log_tail():
         return '', 0
 
 
+# Changes when the server is started again and says nothing else: a page that
+# lost the server for a moment uses it to tell "the same server is back" (it
+# carries on as it was) from "another one" (it loads everything afresh).
+_INSTANCE = secrets.token_hex(8)
+
+
+@bp.route('/healthz', methods=['GET'])
+def healthz():
+    """Is the server answering. Says nothing about it, needs no session and
+    touches nothing — neither the database nor the hardware — so that it
+    answers for as long as the web server itself does."""
+    return Response('ok\n', mimetype='text/plain', headers={'Cache-Control': 'no-store'})
+
+
 @bp.route('/api/server-control', methods=['GET'])
 def server_status():
     """
     Running, and in which directory — nothing an operator at the screen could
     not see, so it needs no session (the login page shows it). The log may hold
     more: it is for an operator.
-
-    `standalone` tells the page that this server was not launched by it, so it
-    offers no Start or Stop.
     """
     body = {'running': True, 'currentDirectory': os.getcwd(), 'testMode': _test_mode(),
-            'standalone': True}
+            'instance': _INSTANCE}
     if request.args.get('logs') == '1':
         user = _session_account()
         if not _operates(user):
@@ -157,47 +175,36 @@ def _stop_from_this_computer() -> bool:
 @bp.route('/api/server-control', methods=['POST'])
 def server_control():
     """
-    start: nothing to do — a server that answers is started.
-    stop:  for an operator, or for this computer itself showing the server's
-           control token. The server stops itself the way Ctrl+C would,
-           closing a run in progress, and has to be started again on the DAQ
-           computer: this page cannot do that.
+    stop: for this computer itself, showing the server's control token. The
+    server stops the way Ctrl+C would, closing a run in progress, and stays
+    stopped (exit code 0) until its service is started again.
+
+    Nobody stops the server from a page: it runs as a service, and a page that
+    could stop it could not start it again. An administrator can restart it
+    from the System page.
     """
     data = request.get_json(silent=True)
     action = data.get('action') if isinstance(data, dict) else None
-    if action == 'start':
-        return jsonify({'success': True}), 200
-    if action == 'stop':
-        # Either this computer, showing the token the server wrote for it
-        # (`standalone.py stop`, a service being stopped), or someone who
-        # operates this experiment.
-        local = _stop_from_this_computer()
-        user = None if local else _session_account()
-        if not local and not _operates(user):
-            return jsonify({'success': False,
-                            'error': 'Log in first: this needs a valid WebDAQ session.'}), 401
-        if shutdown is None:
-            return jsonify({'success': False, 'standalone': True,
-                            'error': 'This server cannot be stopped from the page.'}), 409
-        if local:
-            logger.warning('The DAQ server is being stopped from this computer (the stop command)')
-        else:
-            logger.warning(f'The DAQ server is being stopped from the page by {user.username}')
+    if action != 'stop':
+        return jsonify({'success': False, 'error': 'Unknown action.'}), 400
+    if not _stop_from_this_computer():
+        return jsonify({'success': False,
+                        'error': 'The DAQ server is stopped on the DAQ computer (its service, or '
+                                 'standalone.py stop), not from a page.'}), 401
+    if shutdown is None:
+        return jsonify({'success': False, 'error': 'This server cannot be stopped this way.'}), 409
+    logger.warning('The DAQ server is being stopped from this computer (the stop command)')
 
-        def later():
-            time.sleep(0.5)          # let this answer reach the page first
-            shutdown()
-        threading.Thread(target=later, name='stop-from-page', daemon=True).start()
-        return jsonify({'success': True, 'standalone': True}), 200
-    return jsonify({'success': False, 'standalone': True, 'error': 'Unknown action.'}), 400
+    def later():
+        time.sleep(0.5)          # let this answer reach the caller first
+        shutdown()
+    threading.Thread(target=later, name='stop-command', daemon=True).start()
+    return jsonify({'success': True}), 200
 
 
 _CACHE_DEFAULTS = {
     'visualization-channels': {'selectedBoardsChannelsPSD': [], 'selectedBoardsChannelsWaveform': []},
     'wave-config': {'selectedWaveform': {}},
-    # The directories the page offers to start an experiment in: only a
-    # launcher has use for them.
-    'working-directories': {'directories': []},
 }
 
 

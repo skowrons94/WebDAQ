@@ -17,8 +17,9 @@ WebDAQ without conda and without a shell: set up and start it on any system.
                                                        one file to send when asking for help
     python scripts/standalone.py stop [--port N]       stop the running server cleanly
     python scripts/standalone.py service install <directory> [--test] [--port N]
-    python scripts/standalone.py service start|stop|status|remove
-                                                       start it with the computer
+    python scripts/standalone.py service start|stop|restart|status|logs|uninstall
+                                                       the service: it starts with the computer
+                                                       and is started again if it fails
     python scripts/standalone.py pages --from <zip> --sums SHA256SUMS
                                                        the pages of a release, checked
 
@@ -301,67 +302,35 @@ def serve(args) -> int:
         print('NOTE: the pages were built from an earlier version of WebDAQ than this checkout.\n'
               '      Run  python scripts/standalone.py setup  to build them again.\n', flush=True)
     print('Starting WebDAQ in', os.path.abspath(args.directory))
-    print('Stop it with Ctrl+C in this window, with "Stop server" on the page, or from another window\n'
-          'with  standalone.py stop : all close a run in progress properly. Closing the window does\n'
-          'too, but gives it only a few seconds.\n', flush=True)
-    return _serve_until_stopped(first, again)
+    print('Stop it with Ctrl+C in this window, or from another window with  standalone.py stop :\n'
+          'both close a run in progress properly. Closing the window does too, but gives it only a\n'
+          'few seconds. It is started again by itself if it fails, for as long as this window is open;\n'
+          'to have it start with the computer and keep running, install the service:\n'
+          '   standalone.py service install <working directory>\n', flush=True)
+    watch = '--no-watchdog' not in args.options
+    first = [o for o in first if o != '--no-watchdog']
+    again = [o for o in again if o != '--no-watchdog']
+    return _serve_until_stopped(first, again, watchdog=deploy.watchdog_from() if watch else None, record=True)
 
 
-def _serve_until_stopped(first, again, popen=subprocess.Popen, sleep=time.sleep) -> int:
+def _serve_until_stopped(first, again, popen=subprocess.Popen, sleep=time.sleep, watchdog=None,
+                         record=False) -> int:
     """
-    Run the server and keep it running, as the service does (deploy.supervise):
+    Run the server and keep it running, as the service does — it is the same
+    supervisor (deploy.supervise):
 
     - it exits asking to be started again (told from the page to open another
-      experiment): started again at once;
+      experiment, or to restart): started again at once;
     - it was stopped on purpose (exit code 0, or Ctrl+C in this window): done;
     - anything else is a crash or a kill: started again after a pause that
       grows while it keeps failing straight away, so a server that cannot
-      start does not spin.
+      start does not spin;
+    - it stops answering for minutes: ended, and started again.
     """
-    environment = dict(os.environ, **{deploy.SUPERVISED_ENV: '1'})
-    command = first
-    wait = 5.0
-    while True:
-        started = time.monotonic()
-        code, interrupted = _wait_for(popen(command, env=environment))
-        if code == deploy.RESTART_EXIT_CODE:
-            print('\nThe server is opening another experiment…', flush=True)
-            command = again
-            wait = 5.0
-            continue
-        if code == 0 or interrupted:
-            return code
-        if time.monotonic() - started > 120:
-            wait = 5.0                   # it ran for a while: not a start that keeps failing
-        print(f'\n{time.strftime("%Y-%m-%d %H:%M:%S")} the server ended unexpectedly (code {code}); '
-              f'starting it again in {wait:.0f} s. Ctrl+C to give up.', flush=True)
-        try:
-            sleep(wait)
-        except KeyboardInterrupt:
-            return code
-        wait = min(wait * 2, 60.0)
-        command = again
-
-
-def _wait_for(server):
-    """The server's exit code, and whether Ctrl+C was pressed in this window."""
-    interrupted = False
-    while True:
-        try:
-            return server.wait(), interrupted
-        except KeyboardInterrupt:
-            interrupted = True
-            # Ctrl+C reached the server as well: it is stopping the run and
-            # releasing the hardware. Wait for it rather than cut it short.
-            print('\nStopping (closing the run, releasing the hardware)…', flush=True)
-            try:
-                return server.wait(timeout=60), True
-            except subprocess.TimeoutExpired:
-                print('The server did not stop within a minute: ending it.', flush=True)
-                server.kill()
-                return 1, True
-            except KeyboardInterrupt:
-                continue                 # a second Ctrl+C: keep waiting
+    def say_line(text):
+        print(f'\n{time.strftime("%Y-%m-%d %H:%M:%S")} {text}. Ctrl+C to give up.', flush=True)
+    return deploy.supervise(None, first, after_restart=again, marker='terminal',
+                            watchdog=watchdog, popen=popen, sleep=sleep, record=record, say_line=say_line)
 
 
 def stop(args) -> int:
@@ -390,7 +359,7 @@ def service(args) -> int:
     python = venv_python() if os.path.isfile(venv_python()) else sys.executable
     return deploy.service(args.action, python, directory=args.directory, test=args.test, port=args.port,
                           user=args.user, name=args.name, timeout=args.timeout, print_only=args.print_only,
-                          pin=args.pin)
+                          pin=args.pin, watchdog=not args.no_watchdog, lines=args.lines, follow=args.follow)
 
 
 def users(args) -> int:
@@ -437,8 +406,11 @@ def main(argv=None) -> int:
     t.add_argument('--port', type=int, help='the port it serves on (default 5001)')
     t.add_argument('--timeout', type=float, default=60, help='seconds to wait for it (default 60)')
     t.set_defaults(run=stop)
-    v = sub.add_parser('service', help='start the server with the computer (Windows task, systemd unit)')
-    v.add_argument('action', choices=('install', 'start', 'stop', 'status', 'remove'))
+    v = sub.add_parser('service', help='the service that runs the server: it starts with the computer and is '
+                                       'started again if it fails (Windows task, systemd unit)')
+    v.add_argument('action', choices=('install', 'uninstall', 'start', 'stop', 'restart', 'status', 'logs',
+                                      'remove'),
+                   help='uninstall and remove are the same')
     v.add_argument('directory', nargs='?', help='install: the working directory of the experiment')
     v.add_argument('--test', action='store_true', help='install: simulated boards and current module')
     v.add_argument('--pin', action='store_true',
@@ -450,6 +422,10 @@ def main(argv=None) -> int:
     v.add_argument('--name', default=deploy.SERVICE_NAME,
                    help='the name of the task or unit, for a second installation on one computer (default WebDAQ)')
     v.add_argument('--timeout', type=float, default=60, help='stop: seconds to wait for a clean stop')
+    v.add_argument('--no-watchdog', action='store_true',
+                   help='install: do not end and restart a server that has stopped answering')
+    v.add_argument('--lines', type=int, default=50, help='logs: how many lines of the log to show (default 50)')
+    v.add_argument('-f', '--follow', action='store_true', help='logs: keep showing what is added')
     v.add_argument('--print', dest='print_only', action='store_true',
                    help='install, on Linux: only show the unit and the commands, change nothing')
     v.set_defaults(run=service)

@@ -20,12 +20,6 @@ import path from "path"
 const CACHE_DIR = path.join(process.cwd(), "cache")
 const VIS_CHANNELS_FILE = path.join(CACHE_DIR, "visualization-channels.json")
 const WAVE_CONFIG_FILE = path.join(CACHE_DIR, "wave-config.json")
-const WORKING_DIRS_FILE = path.join(CACHE_DIR, "working-directories.json")
-
-const DEFAULT_WORKING_DIRS = {
-  directories: [] as Array<{ id: string; label: string; path: string }>,
-}
-
 const DEFAULT_VIS_CHANNELS = {
   selectedBoardsChannelsPSD: [] as Array<{ boardId: string; channels: number[] }>,
   selectedBoardsChannelsWaveform: [] as Array<{ boardId: string; channels: number[] }>,
@@ -38,7 +32,6 @@ const DEFAULT_WAVE_CONFIG = {
 const FILES: Record<string, { file: string; fallback: unknown }> = {
   "visualization-channels": { file: VIS_CHANNELS_FILE, fallback: DEFAULT_VIS_CHANNELS },
   "wave-config": { file: WAVE_CONFIG_FILE, fallback: DEFAULT_WAVE_CONFIG },
-  "working-directories": { file: WORKING_DIRS_FILE, fallback: DEFAULT_WORKING_DIRS },
 }
 
 /** Types this route used to own, now served by the DAQ server. */

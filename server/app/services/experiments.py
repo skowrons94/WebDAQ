@@ -57,13 +57,11 @@ _restart: Optional[Callable[[], None]] = None
 _pinned: Optional[str] = 'not_serving'
 
 PINNED = {
-    'pinned': 'This server was started for this experiment only (with --dir). To work on another '
-              'experiment, stop the server and start it in the other directory, or start it '
-              'without --dir (standalone.py serve, or the service) so that it can be switched here.',
-    'launcher': 'This server was started by the web interface. To work on another experiment, stop '
-                'it with the DAQ Server button in the header and start it in the other directory.',
+    'pinned': 'This server was started for this experiment only (--dir, or a service installed with '
+              '--pin). To work on another experiment, install the service again for the other '
+              'directory, or without --pin so that it can be switched here.',
     'no_directory': 'This server was started by hand in its directory. To switch experiments from '
-                    'this page, start it with standalone.py serve or as a service.',
+                    'this page, run it as a service (standalone.py service install).',
     'database': 'The run database of this server is set from outside (DATABASE_URL), so it does not '
                 'change with the experiment. Opening another experiment is switched off.',
     'unsupervised': 'On Windows the server can only restart itself when it was started with '

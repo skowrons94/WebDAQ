@@ -15,8 +15,12 @@ Open the address of the DAQ computer in a browser. You see the **Log in** screen
 2. Press **Log in**. You land on the **Overview**.
 
 The small coloured dot at the top says whether the DAQ server answers. Green
-means it does. If it is red, nothing else on the page can work: ask whoever
-looks after the computer to start the server.
+means it does. If the server does not answer, the whole page says so — **The
+DAQ server is not answering** — and tries again by itself every few seconds.
+The server runs as a service and normally comes back within seconds; you do not
+need to do anything, and you stay logged in. If the message stays for more than
+a minute, ask whoever looks after the DAQ computer: the message has a section
+**What to do on the DAQ computer** with the commands to type there.
 
 If the screen says **Create the administrator** instead of **Log in**, nobody
 has an account yet. See [The very first start](#the-very-first-start).

@@ -118,7 +118,8 @@ installation.
 This is worth knowing when something looks \emph{missing}. A dashboard with no
 histograms, or an empty board list, usually means the server was started somewhere
 other than where the campaign was configured. That is a different setup, not a
-broken one, and the \ui{DAQ Server} panel names the directory it is running in.
+broken one. The header names the experiment that is open, and
+\cmd{service status} on the DAQ computer its directory.
 
 % ============================================================================
 \chapter{Installing and starting}
@@ -143,8 +144,8 @@ The installer is idempotent: every step checks whether the work is already done,
 so running it again after an update is safe. It installs the build tools, checks
 out the CaenDAQ and RUReader submodules, installs Miniforge if conda is missing,
 creates the \cmd{luna} environment, builds RUReader and the \cmd{caendaq} module,
-writes \file{frontend/.env}, builds the interface, and adds a \cmd{LunaDAQ}
-launcher to \file{\textasciitilde/.bashrc}.
+writes \file{frontend/.env}, builds the interface, and adds the \cmd{LunaDAQ}
+command to \file{\textasciitilde/.bashrc}.
 
 \paragraph{The API address is compiled in.} \file{frontend/.env} holds
 \cmd{NEXT\_PUBLIC\_API\_URL}, and Next.js bakes it into the bundle at build time.
@@ -153,20 +154,28 @@ machines can resolve --- not \cmd{127.0.0.1} --- and rebuild with
 \cmd{npm run build} in \file{frontend/}. Forgetting the rebuild is the most common
 deployment mistake: the interface loads, then fails every request.
 
-\section{Starting it}
+\section{Running it}
+
+The DAQ server runs as a service: it starts with the computer and is started
+again by itself if it fails. The web pages neither start nor stop it.
 
 \begin{shell}
-LunaDAQ            # start the web interface (freeing its port first)
-LunaDAQ status     # what is holding each port
-LunaDAQ stop       # stop both parts, politely then firmly
-LunaDAQ restart    # stop, then start the interface
-LunaDAQ backend    # run the DAQ server in this terminal, for debugging
+python scripts/standalone.py service install <working directory>   # once
+python scripts/standalone.py service start
+python scripts/standalone.py service status    # installed? running? since when? where?
+python scripts/standalone.py service logs      # the end of the server's log
+python scripts/standalone.py service restart
+python scripts/standalone.py service stop      # a clean stop: the run is closed first
+python scripts/standalone.py service uninstall
 \end{shell}
 
-Open \url{http://localhost:3000} and log in. The \ui{DAQ Server} badge at the top
-right starts the server itself: choose the working directory for the campaign and
-press \ui{Start}. The badge is also on the login page, so the server can be
-started before anyone logs in.
+On Windows the same as \cmd{webdaq service ...}, in a Command Prompt opened as
+administrator. Open \url{http://localhost:5001} and log in. The dot at the top
+right says whether the server answers. When it does not, every page shows one
+message --- \emph{The DAQ server is not answering} --- and reconnects by itself
+when the server is back; nobody is logged out. An administrator can restart the
+server from the \ui{System} page. To try the program first, in a terminal:
+\cmd{python scripts/standalone.py serve <working directory> --test}.
 
 \cmd{LunaDAQ stop} only stops processes that look like ours. An unrelated program
 on port~3000 is reported and left alone, which is why it is a better answer to a
@@ -213,10 +222,10 @@ session.
 \section{Without hardware}
 
 \begin{shell}
-TEST_FLAG=True LunaDAQ backend
+python scripts/standalone.py serve <working directory> --test
 \end{shell}
 
-or tick \ui{Test Mode} in the \ui{DAQ Server} panel before starting. Test mode
+(or \cmd{service install <working directory> --test}). Test mode
 fabricates CAEN-style data for simulated boards and simulates the picoammeter, so
 the whole chain works on a laptop. Set the variable or leave it unset;
 \textbf{never set it to \cmd{False}} --- most of the code reads any value at all
@@ -303,7 +312,8 @@ $\rightarrow$ Write up a run} drafts a logbook entry from the run's own record.
 
 The navigation is the same everywhere: \ui{Dashboard}, \ui{Logbook}, \ui{Stats},
 \ui{DAQ}, \ui{Tuner}, \ui{Troubleshoot}, \ui{Alerts}, \ui{Settings}. The header
-carries the run state with an elapsed clock, the \ui{DAQ Server} badge, the alert
+carries the run state with an elapsed clock, the dot that says whether the DAQ
+server answers (it leads to the \ui{System} page), the alert
 bell, and a \ui{Search} palette that jumps to any page or tab.
 
 Logging in is per browser and the session does not expire on its own. If it is
@@ -832,9 +842,10 @@ stopped.
 
 \section{The log}
 
-\file{server.log}, in the working directory the server was started in.
-\ui{DAQ Server $\rightarrow$ Show logs} shows the last 200~kB of it in the
-browser.
+\file{server.log}, in the working directory of the experiment.
+\cmd{service logs} shows its end on the DAQ computer;
+\ui{System $\rightarrow$ Recent warnings and errors $\rightarrow$ Details} shows
+it in the browser.
 
 % ============================================================================
 \appendix

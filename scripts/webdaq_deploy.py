@@ -5,6 +5,8 @@ What `scripts/standalone.py` does for a WebDAQ that runs unattended:
                the hardware), from this computer, without a session
     service    start it with the computer: a Task Scheduler task on Windows, a
                systemd unit on Linux
+    supervise  what every supported way of starting runs: the server, started
+               again when it ends badly or stops answering
     pages      unpack the pages of a release, after checking their checksum
 
 Only the standard library: `stop` must work for whoever administers the
@@ -163,7 +165,7 @@ def clean_stop(port: int, timeout: float = 60.0):
             f'Something is running on port {port}, but there is no control token for it in '
             f'{instance_dir()}. Either it is not a WebDAQ server of this installation (another '
             f'checkout, or another WEBDAQ_HOME), or it was started by a version without this command. '
-            f'Stop it with Ctrl+C in its window or with "Stop server" on the page.')
+            f'Stop it with Ctrl+C in its window.')
     request = urllib.request.Request(
         _url(port, '/api/server-control'), method='POST',
         data=json.dumps({'action': 'stop'}).encode(),
@@ -215,7 +217,7 @@ def server_arguments(directory: str, test: bool = False, port=None, how: str = '
 
     how 'default'  what a service runs: the experiment last opened from the
                    page, and `directory` where none was (--default-dir)
-        'open'     what a launcher runs first: `directory`, remembered (--open)
+        'open'     what serve runs first: `directory`, remembered (--open)
         'pin'      `directory` and no other, whatever the page says (--dir)
     """
     option = {'default': '--default-dir', 'open': '--open', 'pin': '--dir'}[how]
@@ -255,10 +257,11 @@ def installed_port(definition: str) -> int:
 #   a per-user place, exactly so that the administrator who runs `service
 #   stop` finds the token the SYSTEM-run server wrote.
 #
-# Restart. If the server ends with an error (a crash, the process ended from
-#   outside) the task starts it again after a minute, any number of times. A
-#   clean stop exits with 0 and is left stopped. The start-up of a server after
-#   a crash closes the run that was open.
+# Restart. The task runs the supervisor (see supervise), which starts the
+#   server again when it ends with an error or stops answering; should the
+#   supervisor itself fail, the task starts it again after a minute. A clean
+#   stop exits with 0 and is left stopped. The start-up of a server after a
+#   crash closes the run that was open.
 #
 # No time limit (the default ends a task after 72 hours), normal priority (the
 #   default for tasks is below normal, with low disk priority), not stopped on
@@ -413,59 +416,330 @@ def remember_experiment(directory: str) -> bool:
         return False
 
 
-def supervise(python: str, arguments: list, first_wait: float = 5.0, longest_wait: float = 60.0,
-              sleep=time.sleep, after_restart=None) -> int:
+# ── The supervisor: what keeps the server running ────────────────────────────
+#
+# Every supported way of starting the server runs it under this: the systemd
+# unit, the Windows task, the container, `standalone.py serve` and `lunadaq`.
+# One mechanism on every system, for three things no service manager does the
+# same way everywhere:
+#
+# * a server that ends badly (a crash, a kill) is started again;
+# * a server that exits with RESTART_EXIT_CODE asked for it (another
+#   experiment, "Restart server" on the System page) and is started at once;
+# * a server that is still there but no longer answers is ended and started
+#   again (the watchdog below). systemd's own WatchdogSec was the alternative:
+#   it needs the server to send sd_notify from a thread, which keeps beating
+#   while the web server is the part that hangs, and it exists on Linux only.
+#   Asking the server over HTTP, as a browser would, tests what matters and
+#   is the same on Windows, in a container and in a terminal.
+#
+# The supervisor says how it was started in WEBDAQ_SUPERVISED, so the System
+# page can tell a service from a server in a terminal window.
+
+# 'service': the systemd unit or the Windows task (starts with the computer).
+# 'container': the image's entry point. 'terminal': standalone.py serve, in a
+# window that ends it when closed. 'background': lunadaq, detached from the
+# terminal but not started with the computer. '1': an earlier version's.
+MARKERS = ('service', 'container', 'terminal', 'background', '1')
+HEALTH_PATH = '/healthz'
+
+
+class Watchdog:
     """
-    Keep the server running: start it, and start it again when it ends badly.
+    Decides when a server that does not answer is to be ended.
 
-    What a service manager does, for the one that does not: the Windows Task
-    Scheduler's "restart on failure" was seen (in this project's CI) not to
-    restart a server whose process had been killed. So the task runs this
-    instead of the server itself.
-
-    A server that exits with 0 was stopped on purpose — the stop command, the
-    page, Ctrl+C — and stays stopped. Anything else is a crash or a kill: it
-    is started again after a pause that grows while it keeps failing straight
-    away, so a server that cannot start does not spin.
-
-    A server that exits with RESTART_EXIT_CODE was asked from the page to open
-    another experiment: it is started again at once (it reads which one from
-    the installation directory). `after_restart`, where given, are the
-    arguments for every start after such an exit.
+    Conservative on purpose: ending a server ends its run. Nothing counts
+    during the first `grace` seconds after a start (the database upgrade, the
+    boards being opened); after that it takes `failures` checks in a row
+    without an answer, the first of them at least `window` seconds ago.
     """
-    wait = first_wait
-    environment = dict(os.environ, **{SUPERVISED_ENV: '1'})
-    while True:
-        started = time.monotonic()
+
+    def __init__(self, grace: float = 300.0, window: float = 120.0, failures: int = 6,
+                 every: float = 15.0, clock=time.monotonic):
+        self.grace, self.window, self.failures, self.every = grace, window, max(1, int(failures)), every
+        self.clock = clock
+        self.started()
+
+    def started(self) -> None:
+        """A server was just started: begin again."""
+        self.since = self.clock()
+        self.next_check = self.since + self.every
+        self.missed = 0
+        self.first_miss = None
+
+    def due(self) -> bool:
+        return self.clock() >= self.next_check
+
+    def note(self, answered: bool) -> bool:
+        """The result of one check. True: end the server and start it again."""
+        now = self.clock()
+        self.next_check = now + self.every
+        if answered or now - self.since < self.grace:
+            self.missed, self.first_miss = 0, None
+            return False
+        if self.first_miss is None:
+            self.first_miss = now
+        self.missed += 1
+        return self.missed >= self.failures and now - self.first_miss >= self.window
+
+
+def watchdog_from(environment=None, clock=time.monotonic):
+    """The watchdog as the environment sets it, None when switched off.
+
+    WEBDAQ_WATCHDOG=off              no watchdog
+    WEBDAQ_WATCHDOG_MINUTES=2        how long without an answer (at least half a minute)
+    WEBDAQ_WATCHDOG_GRACE_MINUTES=5  how long after a start nothing counts
+    """
+    environment = os.environ if environment is None else environment
+    if str(environment.get('WEBDAQ_WATCHDOG', '')).strip().lower() in ('off', '0', 'no', 'false'):
+        return None
+
+    def minutes(name, default, least):
         try:
-            code = subprocess.call([python] + list(arguments), env=environment)
-        except KeyboardInterrupt:
-            return 0
-        if code == 0:
-            return 0
-        if code == RESTART_EXIT_CODE:
-            print(f'{time.strftime("%Y-%m-%d %H:%M:%S")} the DAQ server is opening another experiment',
-                  flush=True)
-            if after_restart is not None:
-                arguments = after_restart
+            return max(least, float(environment.get(name) or default))
+        except ValueError:
+            return default
+    window = minutes('WEBDAQ_WATCHDOG_MINUTES', 2.0, 0.5) * 60
+    every = 15.0
+    return Watchdog(grace=minutes('WEBDAQ_WATCHDOG_GRACE_MINUTES', 5.0, 0.0) * 60, window=window,
+                    failures=max(2, int(window // every) - 2), every=every, clock=clock)
+
+
+def healthy(port: int, timeout: float = 5.0) -> bool:
+    """Whether the server answers at all. Any answer counts, also an error:
+    what is looked for is a server that has stopped answering."""
+    try:
+        with _open(urllib.request.Request(_url(port, HEALTH_PATH)), timeout) as response:
+            response.read(1024)
+        return True
+    except urllib.error.HTTPError:
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def state_path(port: int) -> str:
+    """Where the supervisor of the server on this port writes what it did, for
+    `service status`. Nothing secret: start times and exit codes."""
+    return os.path.join(instance_dir(), f'supervisor-{int(port)}.json')
+
+
+def read_state(port: int) -> dict:
+    try:
+        with open(state_path(port), 'r', encoding='utf-8') as f:
+            state = json.load(f)
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_state(port: int, state: dict) -> None:
+    """Never a reason to stop supervising: a directory that cannot be written
+    only leaves `service status` with less to say."""
+    path = state_path(port)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + '.tmp', 'w', encoding='utf-8') as f:
+            json.dump(state, f, indent=2)
+        os.replace(path + '.tmp', path)
+    except OSError:
+        pass
+
+
+def _stamp() -> str:
+    return time.strftime('%Y-%m-%dT%H:%M:%S')
+
+
+def supervised_port(arguments, environment=None) -> int:
+    """The port of the server these arguments start."""
+    environment = os.environ if environment is None else environment
+    found = re.search(r'--port[ =]+"?(\d{1,5})\b', ' '.join(str(a) for a in arguments))
+    if found:
+        return int(found.group(1))
+    try:
+        return int(environment.get('WEBDAQ_PORT') or DEFAULT_PORT)
+    except ValueError:
+        return DEFAULT_PORT
+
+
+def supervise(python: str, arguments: list, first_wait: float = 5.0, longest_wait: float = 60.0,
+              sleep=time.sleep, after_restart=None, marker: str = '1', watchdog=None, probe=None,
+              popen=subprocess.Popen, clock=time.monotonic, handle_signals: bool = False,
+              record: bool = False, say_line=None) -> int:
+    """
+    Keep the server running: start it, and start it again when it ends badly
+    or stops answering.
+
+    A server that exits with 0 was stopped on purpose — the stop command,
+    Ctrl+C, the service being stopped — and stays stopped. Anything else is a
+    crash or a kill: it is started again after a pause that grows while it
+    keeps failing straight away, so a server that cannot start does not spin.
+
+    A server that exits with RESTART_EXIT_CODE asked to be started again
+    (another experiment was opened from the page, or an administrator pressed
+    "Restart server"): at once. `after_restart`, where given, are the
+    arguments for every start after the first.
+
+    `watchdog` (a Watchdog) and `probe` (a function answering whether the
+    server answers) end a server that hangs; the run it had open is closed by
+    the next one at its start. `record` writes what happened where
+    `service status` reads it. `python` None: `arguments` and `after_restart`
+    are whole command lines. `handle_signals`: pass a SIGTERM on to the
+    server, which stops cleanly, and end with it (a service being stopped).
+    Returns the exit code of the last server, 0 for a stop that was asked for.
+    """
+    if say_line is None:
+        def say_line(text):
+            print(f'{time.strftime("%Y-%m-%d %H:%M:%S")} {text}', flush=True)
+    wait = first_wait
+    environment = dict(os.environ, **{SUPERVISED_ENV: marker})
+    port = supervised_port(arguments)
+    if probe is None:
+        def probe():
+            return healthy(port)
+    state = {'supervisor_pid': os.getpid(), 'marker': marker, 'port': port,
+             'supervisor_since': _stamp(), 'restarts': 0, 'last_exit': None,
+             'watchdog': watchdog is not None, 'running': False}
+    current = {'server': None, 'stopping': False}
+
+    def stop_asked(signum=None, frame=None):
+        # A service manager stopping the service: the server closes its run
+        # and releases the hardware, then this ends with it.
+        current['stopping'] = True
+        server = current['server']
+        if server is None or server.poll() is not None:
+            return
+        if WINDOWS:
+            # Ending the process here would leave the run open.
+            import threading
+            threading.Thread(target=clean_stop, args=(port, 30.0), daemon=True).start()
+        else:
+            server.terminate()
+
+    if handle_signals:
+        import signal
+        signal.signal(signal.SIGTERM, stop_asked)
+        if hasattr(signal, 'SIGHUP'):
+            signal.signal(signal.SIGHUP, stop_asked)
+
+    while True:
+        started = clock()
+        server = popen(([python] if python else []) + list(arguments), env=environment)
+        current['server'] = server
+        if watchdog is not None:
+            watchdog.started()
+        state.update(running=True, since=_stamp(), server_pid=getattr(server, 'pid', None))
+        if record:
+            _write_state(port, state)
+        code, interrupted, hung = _watch(server, watchdog, probe, say_line)
+        current['server'] = None
+        reason = ('stopped' if code == 0 or interrupted or current['stopping'] else
+                  'asked to restart' if code == RESTART_EXIT_CODE else
+                  'did not answer' if hung else 'ended unexpectedly')
+        state.update(running=False, last_exit={'code': code, 'at': _stamp(), 'why': reason})
+        if code == 0 or interrupted or current['stopping']:
+            if record:
+                _write_state(port, state)
+            return 0 if current['stopping'] else code
+        state['restarts'] += 1
+        if record:
+            _write_state(port, state)
+        if after_restart is not None:
+            arguments = after_restart
+        if code == RESTART_EXIT_CODE and not hung:
+            say_line('the DAQ server asked to be started again')
             wait = first_wait
             continue
-        if time.monotonic() - started > 120:
+        if hung or clock() - started > 120:
             wait = first_wait                # it ran for a while: not a start that keeps failing
-        print(f'{time.strftime("%Y-%m-%d %H:%M:%S")} the DAQ server ended with code {code}; '
-              f'starting it again in {wait:.0f} s', flush=True)
-        sleep(wait)
+        say_line(f'the DAQ server {"did not answer and was ended" if hung else f"ended with code {code}"}; '
+                 f'starting it again in {wait:.0f} s')
+        try:
+            sleep(wait)
+        except KeyboardInterrupt:
+            return code
+        if current['stopping']:
+            return 0
         wait = min(wait * 2, longest_wait)
 
 
-def _windows_install(python, directory, test, port, user, name, pin=False) -> int:
+def _watch(server, watchdog, probe, say_line):
+    """Wait for the server to end. (exit code, whether Ctrl+C was pressed here,
+    whether it was ended because it did not answer)."""
+    interrupted = False
+    while True:
+        try:
+            if watchdog is None:
+                return server.wait(), interrupted, False
+            try:
+                return server.wait(timeout=1.0), interrupted, False
+            except subprocess.TimeoutExpired:
+                pass
+            if watchdog.due() and watchdog.note(probe()):
+                say_line(f'the DAQ server has not answered for {watchdog.window / 60:.0f} minutes: ending it')
+                return _end(server), interrupted, True
+        except KeyboardInterrupt:
+            interrupted = True
+            # Ctrl+C reached the server as well: it is stopping the run and
+            # releasing the hardware. Wait for it rather than cut it short.
+            print('\nStopping (closing the run, releasing the hardware)…', flush=True)
+            try:
+                return server.wait(timeout=60), True, False
+            except subprocess.TimeoutExpired:
+                print('The server did not stop within a minute: ending it.', flush=True)
+                server.kill()
+                return 1, True, False
+            except KeyboardInterrupt:
+                continue                 # a second Ctrl+C: keep waiting
+
+
+def _end(server, patience: float = 20.0) -> int:
+    """End a server that hangs: asked first (it may still be able to close
+    its run), then by force. Never 0: this was not a stop someone asked for."""
+    try:
+        server.terminate()
+        try:
+            code = server.wait(timeout=patience)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            code = server.wait()
+    except OSError:
+        code = server.poll()
+    return code if code else 1
+
+
+def supervise_command(argv) -> int:
+    """`python webdaq_deploy.py supervise [--as KIND] [--no-watchdog] <the server's arguments>`"""
+    argv = list(argv)
+    marker, watch = '1', True
+    while argv and argv[0] in ('--as', '--no-watchdog'):
+        if argv.pop(0) == '--as':
+            marker = argv.pop(0) if argv else '1'
+            if marker not in MARKERS:
+                marker = '1'
+        else:
+            watch = False
+    # Started with --open (this directory, and remember it): every later start
+    # is in the experiment that is open then, which the page may have changed.
+    again = ['--default-dir' if a == '--open' else a for a in argv] if '--open' in argv else None
+    return supervise(sys.executable, argv, marker=marker, watchdog=watchdog_from() if watch else None,
+                     handle_signals=True, record=True, after_restart=again)
+
+
+def supervisor_arguments(server_args: list, marker: str, watchdog: bool = True) -> list:
+    """What follows the interpreter to run a server under the supervisor."""
+    return ([os.path.abspath(__file__), 'supervise', '--as', marker]
+            + ([] if watchdog else ['--no-watchdog']) + list(server_args))
+
+
+def _windows_install(python, directory, test, port, user, name, pin=False, watchdog=True) -> int:
     if not _need_administrator():
         return 1
     # Not the server itself but its supervisor (see supervise), which restarts
     # it after a crash. The server's own arguments follow, so the port can
     # still be read back from the task's definition.
-    arguments = [os.path.abspath(__file__), 'supervise'] + server_arguments(directory, test, port,
-                                                                              'pin' if pin else 'default')
+    arguments = supervisor_arguments(server_arguments(directory, test, port, 'pin' if pin else 'default'),
+                                     'service', watchdog)
     if not pin:
         remember_experiment(directory)
     fd, xml_file = tempfile.mkstemp(prefix='webdaq-task.', suffix='.xml')
@@ -492,6 +766,7 @@ def _windows_install(python, directory, test, port, user, name, pin=False) -> in
                  'account\'s). To have it recorded with the runs:\n'
                  f'      git config --system --add safe.directory "{REPO.replace(os.sep, "/")}"')
     say('·', 'Start it now with:  webdaq service start')
+    say('·', 'Then: webdaq service status, logs, restart, stop, uninstall.')
     return 0
 
 
@@ -535,10 +810,11 @@ def _windows_stop(name, timeout) -> int:
 
 def _windows_status(name) -> int:
     definition = _task_definition(name)
-    port = installed_port(definition)
-    say('+' if definition else '-', f'Task "{name}": ' + ('installed' if definition else 'not installed'))
-    running = answers(port)
-    say('+' if running else '-', f'Server on port {port}: ' + ('running' if running else 'not answering'))
+    lines, running = status_report(installed_port(definition), definition,
+                                   f'installed (the Task Scheduler task "{name}": it starts with Windows)'
+                                   if definition else 'not installed')
+    for mark, text in lines:
+        say(mark, text)
     return 0 if running else 3
 
 
@@ -620,8 +896,12 @@ def systemctl(action: str, system: bool, name: str = SERVICE_NAME) -> list:
         return [base + ['start', unit]]
     if action == 'stop':
         return [base + ['stop', unit]]
+    if action == 'restart':
+        return [base + ['restart', unit]]
     if action == 'status':
         return [base + ['status', '--no-pager', unit]]
+    if action == 'enabled':
+        return [base + ['is-enabled', unit]]
     if action == 'remove':
         return [base + ['disable', '--now', unit]]
     if action == 'reload':
@@ -634,7 +914,9 @@ def _is_root() -> bool:
 
 
 def _kept_environment() -> dict:
-    return {key: os.environ[key] for key in ('WEBDAQ_HOME', 'WEBDAQ_UI_DIR', 'WEBDAQ_HOST', 'WEBDAQ_BEHIND_PROXY')
+    return {key: os.environ[key] for key in ('WEBDAQ_HOME', 'WEBDAQ_UI_DIR', 'WEBDAQ_HOST', 'WEBDAQ_BEHIND_PROXY',
+                                             'WEBDAQ_WATCHDOG', 'WEBDAQ_WATCHDOG_MINUTES',
+                                             'WEBDAQ_WATCHDOG_GRACE_MINUTES')
             if os.environ.get(key)}
 
 
@@ -649,7 +931,8 @@ def _by_hand(text: str, path: str, commands: list, why: str) -> int:
     return 1
 
 
-def _linux_install(python, directory, test, port, user, name, print_only=False, pin=False) -> int:
+def _linux_install(python, directory, test, port, user, name, print_only=False, pin=False,
+                   watchdog=True) -> int:
     system = _is_root()
     me = os.environ.get('USER') or ''
     if not system and user and user != me:
@@ -668,7 +951,10 @@ def _linux_install(python, directory, test, port, user, name, print_only=False, 
     except OSError as e:
         say('x', f'scripts/webdaq.service could not be read: {e}')
         return 1
-    arguments = server_arguments(directory, test, port, 'pin' if pin else 'default')
+    # The supervisor, which runs the server (see supervise): what restarts it
+    # is then the same on every system.
+    arguments = supervisor_arguments(server_arguments(directory, test, port, 'pin' if pin else 'default'),
+                                     'service', watchdog)
     text = unit_text(template, python, arguments, user if system else None, _kept_environment())
     path = unit_path(system, name)
     commands = systemctl('install', system, name)
@@ -710,6 +996,7 @@ def _linux_install(python, directory, test, port, user, name, print_only=False, 
                  f'      sudo loginctl enable-linger {me or "<account>"}\n'
                  '      (or install it as a system service: run this command with sudo)')
     say('·', 'Start it now with:  python scripts/standalone.py service start')
+    say('·', 'Then: service status, service logs, service restart, service stop, service uninstall.')
     return 0
 
 
@@ -728,25 +1015,36 @@ def _linux_scope(name):
 
 def _linux_do(action, name, timeout) -> int:
     system, text = _linux_scope(name)
+    if system is None and action == 'status':
+        lines, running = status_report(DEFAULT_PORT, '', 'not installed (install it with  python '
+                                       'scripts/standalone.py service install <working directory>)')
+        for mark, line in lines:
+            say(mark, line)
+        return 0 if running else 3
     if system is None:
         say('-' if action == 'remove' else 'x',
             f'There is no {unit_name(name)}' + ('.' if action == 'remove' else
                                                  ': install it with  python scripts/standalone.py service install <working directory>'))
         return 0 if action == 'remove' else 1
     port = installed_port(text)
-    if system and not _is_root() and action != 'status':
+    if action == 'status':
+        enabled, _ = _run(systemctl('enabled', system, name)[0], show=False)
+        what = (f'installed ({unit_path(system, name)}; ' +
+                ('it starts with the computer' if system else _user_unit_starts()) +
+                ('' if enabled else '; NOT enabled: it does not start by itself') + ')')
+        lines, running = status_report(port, text, what)
+        for mark, line in lines:
+            say(mark, line)
+        say('·', 'More from systemd:  ' + ' '.join(systemctl('status', system, name)[0]))
+        return 0 if running else 3
+    if system and not _is_root():
         say('x', f'{unit_name(name)} is a system service: run this with sudo.')
         return 1
-    if action == 'status':
-        subprocess.run(systemctl('status', system, name)[0])
-        running = answers(port)
-        say('+' if running else '-', f'Server on port {port}: ' + ('running' if running else 'not answering'))
-        return 0 if running else 3
     for command in systemctl(action, system, name):
         ok, _ = _run(command)
         if not ok:
             return 1
-    if action == 'start':
+    if action in ('start', 'restart'):
         return _report_started(port)
     if action == 'stop':
         # systemd sends SIGTERM, which the server takes as Ctrl+C: it closes
@@ -767,6 +1065,144 @@ def _linux_do(action, name, timeout) -> int:
     return 0
 
 
+def _user_unit_starts() -> str:
+    """When a user's own unit starts: with the computer only where the account
+    lingers (loginctl enable-linger), otherwise with its first login."""
+    me = os.environ.get('USER') or ''
+    ok, output = _run(['loginctl', 'show-user', me, '--property=Linger'], show=False) if me else (False, '')
+    if ok and 'Linger=yes' in output:
+        return 'it starts with the computer and keeps running when you log out'
+    return (f'it starts when {me or "this account"} logs in and STOPS at log out; to keep it running: '
+            f'sudo loginctl enable-linger {me or "<account>"}')
+
+
+def _age(stamp, now=None) -> str:
+    """'3 h' for a time written by _stamp(), '' when it is not one."""
+    try:
+        seconds = (now or time.time()) - time.mktime(time.strptime(stamp, '%Y-%m-%dT%H:%M:%S'))
+    except (TypeError, ValueError, OverflowError):
+        return ''
+    if seconds < 0:
+        return ''
+    for size, word in ((86400, 'd'), (3600, 'h'), (60, 'min')):
+        if seconds >= size:
+            return f'{seconds / size:.0f} {word}'
+    return f'{seconds:.0f} s'
+
+
+def experiment_directory(port: int, definition: str = '', running=None) -> str:
+    """Which experiment the service's server is in, or will start in: what the
+    running server says; else the directory it is tied to (--dir); else the
+    experiment last opened; else the one it was installed with."""
+    if running is None:
+        try:
+            with _open(urllib.request.Request(_url(port, '/api/server-control')), 3) as r:
+                running = json.loads(r.read(65536).decode('utf-8', 'replace'))
+        except (OSError, ValueError):
+            running = {}
+    if isinstance(running, dict) and isinstance(running.get('currentDirectory'), str):
+        return running['currentDirectory']
+
+    def named(option):
+        found = re.search(option + r'[ =]+(?:"((?:[^"\\]|\\.)*)"|(\S+))', definition or '')
+        if not found:
+            return ''
+        # As the task's XML holds it: with &amp; and friends.
+        text = found.group(1) if found.group(1) is not None else found.group(2)
+        return text.split('<')[0].replace('&amp;', '&').replace('&quot;', '"')
+    pinned = named('--dir')
+    if pinned:
+        return pinned
+    try:
+        with open(os.path.join(instance_dir(), 'experiments.json'), 'r', encoding='utf-8-sig') as f:
+            chosen = json.load(f).get('open')
+        if isinstance(chosen, str) and chosen:
+            return chosen
+    except (OSError, ValueError, AttributeError):
+        pass
+    return named('--default-dir') or named('--open')
+
+
+def status_report(port: int, definition: str, installed: str, running=None, state=None, directory=None,
+                  now=None):
+    """
+    What `service status` says, the same on every system: installed or not,
+    running or not and since when, how the last server ended and how often it
+    was started again, which experiment and which port. Returns
+    ([(mark, line)], whether the server is running).
+    """
+    running = answers(port) if running is None else running
+    state = read_state(port) if state is None else state
+    directory = experiment_directory(port, definition) if directory is None else directory
+    lines = [('+' if definition else '-', f'Service: {installed}')]
+    since = state.get('since') if running and state.get('running') else None
+    if running:
+        lines.append(('+', 'Server: running' + (f' since {since.replace("T", " ")} ({_age(since, now)})' if since else '')))
+    else:
+        lines.append(('-', 'Server: not running'))
+    lines.append(('·', f'Experiment directory: {directory or "not known"}'))
+    lines.append(('·', f'Port: {port}' + (f'  (http://localhost:{port})' if running else '')))
+    last = state.get('last_exit')
+    if isinstance(last, dict):
+        code = last.get('code')
+        lines.append(('·', f"Last exit: {str(last.get('at', '')).replace('T', ' ')}, {last.get('why', 'ended')}"
+                           + ('' if code in (0, None) else f' (exit code {code})')))
+    elif state:
+        lines.append(('·', 'Last exit: none since the service was started'))
+    else:
+        lines.append(('·', 'Last exit: not known (this server was not started by the service, '
+                           'or has not been started yet)'))
+    if state:
+        lines.append(('·', f"Started again {state.get('restarts', 0)} time(s) since "
+                           f"{str(state.get('supervisor_since', '?')).replace('T', ' ')}"
+                           + ('' if state.get('watchdog', True) else '; the watchdog is switched off')))
+    return lines, running
+
+
+def tail(path: str, lines: int = 50, follow: bool = False, out=None, sleep=time.sleep) -> int:
+    """`service logs`: the end of the server's log, and what is added to it."""
+    out = out or sys.stdout
+    try:
+        with open(path, 'rb') as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - 64 * 1024 * max(1, lines // 100 + 1)))
+            text = f.read().decode('utf-8', 'replace').splitlines()[-lines:]
+            out.write('\n'.join(text) + ('\n' if text else ''))
+            out.flush()
+            while follow:
+                block = f.read()
+                if block:
+                    out.write(block.decode('utf-8', 'replace'))
+                    out.flush()
+                    continue
+                try:
+                    if os.path.getsize(path) < f.tell():
+                        f.seek(0)            # the log was rolled over
+                        continue
+                    sleep(1)
+                except KeyboardInterrupt:
+                    return 0
+                except OSError:
+                    sleep(1)
+    except KeyboardInterrupt:
+        return 0
+    except OSError as e:
+        say('x', f'{path} could not be read: {e}')
+        return 1
+    return 0
+
+
+def service_logs(port: int, definition: str, lines: int = 50, follow: bool = False) -> int:
+    directory = experiment_directory(port, definition)
+    if not directory:
+        say('x', 'Which experiment the service runs in is not known: its log is server.log in that directory.')
+        return 1
+    path = os.path.join(directory, 'server.log')
+    say('·', path + ('  (Ctrl+C to leave)' if follow else ''))
+    return tail(path, lines, follow)
+
+
 def _report_started(port) -> int:
     if wait_until(lambda: answers(port), 120, every=1):
         say('+', f'The server is running: http://localhost:{port}')
@@ -785,7 +1221,7 @@ NOT_ON_MACOS = ('Starting WebDAQ with the computer is not supported on macOS yet
 
 def service(action: str, python: str, directory=None, test=False, port=None, user=None,
             name: str = SERVICE_NAME, timeout: float = 60.0, print_only: bool = False,
-            pin: bool = False) -> int:
+            pin: bool = False, watchdog: bool = True, lines: int = 50, follow: bool = False) -> int:
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,40}', name or ''):
         say('x', 'The name of the service is 1 to 40 letters, digits, - or _.')
         return 2
@@ -798,16 +1234,28 @@ def service(action: str, python: str, directory=None, test=False, port=None, use
             return 2
         directory = os.path.abspath(os.path.expanduser(directory))
         if WINDOWS:
-            return _windows_install(python, directory, test, port, user, name, pin)
-        return _linux_install(python, directory, test, port, user, name, print_only, pin)
+            return _windows_install(python, directory, test, port, user, name, pin, watchdog)
+        return _linux_install(python, directory, test, port, user, name, print_only, pin, watchdog)
+    if action == 'uninstall':
+        action = 'remove'                    # the same thing; both words are accepted
     if WINDOWS:
         if action == 'start':
             return _windows_start(name)
         if action == 'stop':
             return _windows_stop(name, timeout)
+        if action == 'restart':
+            if not _task_definition(name):
+                return _windows_start(name)  # says there is none, and how to install it
+            return _windows_stop(name, timeout) or _windows_start(name)
         if action == 'status':
             return _windows_status(name)
+        if action == 'logs':
+            definition = _task_definition(name)
+            return service_logs(installed_port(definition), definition, lines, follow)
         return _windows_remove(name, timeout)
+    if action == 'logs':
+        _, text = _linux_scope(name)
+        return service_logs(installed_port(text), text, lines, follow)
     return _linux_do(action, name, timeout)
 
 
@@ -950,7 +1398,7 @@ def unpack_pages(archive: str, destination: str, sha256=None, sums_file=None) ->
 
 
 if __name__ == '__main__':
-    # What the Windows task runs:  python webdaq_deploy.py supervise <the server's arguments>
+    # What the service runs:  python webdaq_deploy.py supervise --as service <the server's arguments>
     if sys.argv[1:2] == ['supervise']:
-        sys.exit(supervise(sys.executable, sys.argv[2:]))
+        sys.exit(supervise_command(sys.argv[2:]))
     sys.exit('This file is used through scripts/standalone.py (stop, service, pages).')

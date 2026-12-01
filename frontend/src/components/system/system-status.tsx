@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { ChevronDown, Download, ExternalLink, Loader2, RefreshCw } from 'lucide-react'
+import { ChevronDown, Download, ExternalLink, Loader2, RefreshCw, RotateCw } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ConfirmAction } from '@/components/ui/confirm-action'
 import { EmptyState, ErrorState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -14,7 +15,8 @@ import { toast } from '@/components/ui/use-toast'
 import { PageHeader } from '@/components/page-header'
 import { useAccount } from '@/hooks/use-account'
 import {
-  checkDatabases, downloadSupportBundle, getDiagnostics, getSupportBundlePlan, runRecoveryAction, setDiskWarning,
+  checkDatabases, downloadSupportBundle, getDiagnostics, getRestartState, getServerLog, getSupportBundlePlan,
+  restartServer, runRecoveryAction, setDiskWarning, type RestartState,
 } from '@/lib/api'
 import {
   badgeOf, bundleFileName, headline, itemsOf, logTime, parseDiskWarning,
@@ -144,6 +146,7 @@ export function SystemStatus() {
         )
       })}
 
+      {isInstallationAdmin && <RestartServer />}
       {isInstallationAdmin && <SupportBundle />}
       {!isInstallationAdmin && (
         <p className="text-sm text-muted-foreground">
@@ -262,6 +265,7 @@ function Line({ item, canOperate, canSet, busy, onRecover, onChanged }: {
               </p>
             )
           )}
+          {item.id === 'log' && canOperate && <LogTail />}
         </div>
       )}
     </div>
@@ -346,6 +350,182 @@ function DatabaseCheckButton({ canRun, onDone }: { canRun: boolean; onDone: () =
         </ul>
       )}
     </div>
+  )
+}
+
+/** The end of server.log as it is on the DAQ computer: read-only, on request. */
+function LogTail() {
+  const [text, setText] = useState<string | null>(null)
+  const [truncated, setTruncated] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const load = async () => {
+    try {
+      setLoading(true)
+      setError('')
+      const data = await getServerLog()
+      setText(data.log ?? '')
+      setTruncated(Boolean(data.truncated))
+    } catch {
+      setError('The log could not be read.')
+    } finally {
+      setLoading(false)
+    }
+  }
+  return (
+    <div className="space-y-2" data-log-tail>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" onClick={load} disabled={loading}>
+          {loading && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+          {text === null ? 'Show the end of the server log' : 'Read it again'}
+        </Button>
+        {text !== null && (
+          <Button variant="ghost" size="sm" onClick={() => setText(null)}>Hide</Button>
+        )}
+      </div>
+      {error && <p className="text-xs text-destructive">{error}</p>}
+      {text !== null && (
+        <>
+          <p className="text-xs text-muted-foreground">
+            {truncated ? 'The last part of server.log, every line as it was written.' : 'server.log, every line as it was written.'}
+          </p>
+          <pre tabIndex={0} className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded border bg-muted/40 p-2 font-mono text-xs leading-tight [overflow-wrap:anywhere]">
+            {text || 'The log is empty.'}
+          </pre>
+        </>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Restart the DAQ server: the one thing about its running that is done from a
+ * page. It runs as a service; starting and stopping it is done on the DAQ
+ * computer. Offered only where the server knows something starts it again —
+ * otherwise the page says why not, and how to install the service.
+ */
+function RestartServer() {
+  const [state, setState] = useState<RestartState | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [confirm, setConfirm] = useState<RestartState | null>(null)
+  const [asking, setAsking] = useState(false)
+
+  const load = useCallback(async () => {
+    try {
+      const found = await getRestartState()
+      setState(found)
+      setFailed(false)
+      return found
+    } catch {
+      setFailed(true)
+      return null
+    }
+  }, [])
+  useEffect(() => { load() }, [load])
+
+  // Asked again at the click: whether a run is going decides what the
+  // confirmation says, and it may have started since the page was opened.
+  const ask = async () => {
+    setAsking(true)
+    const found = await load()
+    setAsking(false)
+    if (found?.possible) setConfirm(found)
+  }
+
+  const restart = async (duringRun: boolean) => {
+    try {
+      // The pages wait for the server by themselves from here (ServerGate):
+      // "restarting", then everything loaded afresh. Nobody is logged out.
+      await restartServer(duringRun)
+    } catch (e: any) {
+      const data = e?.response?.data
+      if (data?.code === 'run_going') {
+        // A run started between the question and the answer: ask again, with the warning.
+        const found = await load()
+        if (found?.possible) setConfirm(found)
+        return
+      }
+      toast({
+        title: 'The server was not restarted',
+        description: data?.message ?? 'The server did not answer.',
+        variant: 'destructive',
+      })
+      load()
+    }
+  }
+
+  return (
+    <Card id="restart-server" data-restart={state ? (state.possible ? 'possible' : 'not-possible') : 'unknown'}>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">Restart the DAQ server</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        <p className="text-muted-foreground">
+          The DAQ server runs as a service on the DAQ computer: it starts with the computer and is started again
+          if it fails. It is not started or stopped from these pages. An administrator can restart it here, for
+          example after a change on the DAQ computer.
+        </p>
+        {failed && !state && <p className="text-muted-foreground">The server did not say whether it can be restarted from here.</p>}
+        {state?.possible && (
+          <>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant="outline" onClick={ask} disabled={asking}>
+                {asking ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <RotateCw className="mr-1.5 h-4 w-4" />}
+                Restart server
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                It is away for about ten seconds. Every page waits and carries on; nobody is logged out.
+              </span>
+            </div>
+            {state.run_going && (
+              <p className="text-sm">
+                <span className="font-medium">A run is going.</span> Restarting closes it first; you are asked to confirm.
+              </p>
+            )}
+          </>
+        )}
+        {state && !state.possible && (
+          <div className="space-y-2 rounded-md border border-warning/50 bg-warning/5 p-3">
+            <p className="font-medium">It cannot be restarted from here</p>
+            <p>{state.message}</p>
+            {state.command && (
+              <>
+                <p className="text-muted-foreground">Between runs, stop it where it was started and, on the DAQ computer, run:</p>
+                <code className="block break-words rounded border bg-background px-2 py-1 font-mono text-xs [overflow-wrap:anywhere]">
+                  {state.command}
+                </code>
+              </>
+            )}
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">
+          A restart is noted in <Link href="/troubleshoot?view=audit" className="underline underline-offset-2">Who did what</Link>.
+        </p>
+      </CardContent>
+      {confirm && (
+        <ConfirmAction
+          open
+          onOpenChange={(open) => { if (!open) setConfirm(null) }}
+          title={confirm.run_going ? 'Restart the DAQ server during the run?' : 'Restart the DAQ server?'}
+          description={
+            <>
+              {confirm.run_going && (
+                <span className="mb-2 block font-semibold text-destructive">
+                  A run is going. It is closed properly first — its data are kept and its end time recorded — but
+                  nothing is acquired until someone starts the next run.
+                </span>
+              )}
+              <span className="block">
+                The server stops cleanly and is started again by its service. For about ten seconds nothing is
+                acquired, monitored or alerted, and every open page waits. Nobody is logged out.
+              </span>
+            </>
+          }
+          confirmLabel={confirm.run_going ? 'Close the run and restart' : 'Restart server'}
+          onConfirm={() => restart(confirm.run_going)}
+        />
+      )}
+    </Card>
   )
 }
 

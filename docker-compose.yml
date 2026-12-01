@@ -29,7 +29,11 @@ services:
       - webdaq-experiments:/experiments
       # The installation: accounts, session key, name, modules, template.
       - webdaq-home:/var/lib/webdaq
+    # It starts with the computer and after a failure; "docker compose stop"
+    # is the only thing that keeps it stopped.
     restart: unless-stopped
+    # Time for a run in progress to be closed properly.
+    stop_grace_period: 90s
 
 volumes:
   webdaq-experiment:

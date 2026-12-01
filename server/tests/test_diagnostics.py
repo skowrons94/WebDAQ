@@ -358,16 +358,43 @@ class HowItWasStarted(unittest.TestCase):
                                   return_value={'possible': False, 'reason': reason, 'message': ''}):
             return diagnostics.check_start()
 
-    def test_a_service_and_a_supervisor_are_green(self):
-        for reason, environment, kind in (('pinned', {'INVOCATION_ID': 'abc'}, 'service'),
-                                          (None, {'WEBDAQ_SUPERVISED': '1'}, 'supervisor'),
+    def test_a_service_and_a_container_are_green(self):
+        from app.utils import supervision
+        for reason, environment, kind in (('pinned', {'WEBDAQ_SUPERVISED': 'service'}, 'service'),
+                                          # A unit written by hand that runs main.py itself.
+                                          ('pinned', {'INVOCATION_ID': 'abc'}, 'service'),
+                                          (None, {'WEBDAQ_SUPERVISED': 'container'}, 'container'),
                                           ('pinned', {'container': 'podman'}, 'container')):
-            found = self.start(reason, **environment)
+            with mock.patch.object(supervision, '_parent_is_systemd', return_value=True):
+                found = self.start(reason, **environment)
             self.assertEqual(found['start']['kind'], kind)
             if os.name != 'nt':
                 self.assertEqual(found['status'], diagnostics.OK, kind)
                 self.assertEqual(found['advice'], '')
             self.assertNotIn('Install the service', found['admin'])
+
+    def test_a_terminal_is_not_a_service_whatever_it_inherited(self):
+        from app.utils import supervision
+        # A desktop's terminal can hand INVOCATION_ID down: systemd did not start this.
+        with mock.patch.object(supervision, '_parent_is_systemd', return_value=False):
+            found = self.start('pinned', INVOCATION_ID='abc')
+        self.assertEqual(found['start']['kind'], 'hand')
+
+    def test_serve_in_a_window_and_lunadaq_are_restarted_but_amber(self):
+        for marker, kind, said in (('terminal', 'terminal', 'window is closed'),
+                                   ('1', 'terminal', 'window is closed'),      # a supervisor of an earlier version
+                                   ('background', 'background', 'power cut')):
+            found = self.start(None, WEBDAQ_SUPERVISED=marker)
+            self.assertEqual((found['start']['kind'], found['status']), (kind, diagnostics.WARN))
+            self.assertIn(said, found['advice'])
+            self.assertIn('service install', found['advice'])
+            self.assertTrue(found['start']['can_restart'])
+
+    def test_only_a_supervised_server_can_be_restarted_from_the_page(self):
+        self.assertFalse(self.start('pinned')['start']['can_restart'])
+        self.assertTrue(self.start('pinned', WEBDAQ_SUPERVISED='service')['start']['can_restart'])
+        # A container without the supervisor: only its runtime knows.
+        self.assertFalse(self.start('pinned', container='podman')['start']['can_restart'])
 
     def test_started_by_hand_is_amber_with_the_command_for_this_experiment(self):
         found = self.start('pinned', WEBDAQ_PORT='5010', TEST_FLAG='True')
@@ -381,9 +408,9 @@ class HowItWasStarted(unittest.TestCase):
         self.assertNotIn(os.getcwd(), found['advice'] + json.dumps(found['details']))
         self.assertIn('by hand', found['summary'])
 
-    def test_started_from_the_pages_is_amber_too(self):
-        found = self.start('launcher', WEBDAQ_LAUNCHER_PID='123', TEST_FLAG='')
-        self.assertEqual((found['start']['kind'], found['status']), ('launcher', diagnostics.WARN))
+    def test_the_command_follows_the_hardware_mode(self):
+        found = self.start('no_directory', TEST_FLAG='')
+        self.assertEqual((found['start']['kind'], found['status']), ('hand', diagnostics.WARN))
         self.assertNotIn('--test', found['admin']['Install the service'])
 
     def test_a_command_or_a_test_is_not_a_server_to_complain_about(self):

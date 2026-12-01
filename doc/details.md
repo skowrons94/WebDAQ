@@ -46,17 +46,20 @@ version of WebDAQ convert with the same [RUReader](https://github.com/skowrons94
 
 You do not create a database, a user, or a directory layout by hand.
 
-1. Run `LunaDAQ` and open `http://localhost:3000`.
-2. Click **Start an Experiment** and choose a working directory.
-3. The DAQ server is launched *in that directory* and creates what it needs:
+1. On the DAQ computer, install the service for a working directory and start
+   it: `python scripts/standalone.py service install <working directory>`, then
+   `service start` (to try it first: `serve <working directory> --test`).
+2. Open `http://localhost:5001`.
+3. The DAQ server runs *in that directory* and creates what it needs:
    `conf/`, `calib/`, `data/` and an `app.db` database. (On a new installation
-   the page first asks you to create the administrator account.)
+   the page first asks you to create the administrator account.) Further
+   experiments are made from *Settings → Experiments*.
 
 **The working directory is the experiment.** Everything the server reads and
 writes is relative to it — board configurations, calibrations, run data, the
 histogram dashboard, the accumulated charge. Two working directories are two
-independent experiments that happen to share an installation. Starting the
-server from a different directory gives you a different setup, not a broken one.
+independent experiments that happen to share an installation. Opening another
+experiment gives you a different setup, not a broken one.
 
 This is worth knowing when something looks "missing": a dashboard with no
 histograms, or a board list that is empty, usually means the server was started

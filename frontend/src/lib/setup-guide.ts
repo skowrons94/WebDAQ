@@ -194,7 +194,7 @@ export function hardwareAdvice(choice: HardwareChoice, demoOn: boolean, boards: 
   const real = boards.length - simulated
   if (choice === 'demo') {
     if (real > 0) {
-      return 'This experiment already has real boards. Demo mode is for an experiment of its own: start the server in a new, empty directory to try it.'
+      return 'This experiment already has real boards. Demo mode is for an experiment of its own: make a new one under Settings, Installation to try it.'
     }
     return null
   }

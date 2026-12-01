@@ -278,7 +278,7 @@ class ClosedByDefaultTests(FreshInstallation):
     def test_the_public_list_is_only_what_it_says(self):
         self.assertEqual(PUBLIC_ENDPOINTS, {'auth.login', 'auth.status', 'auth.setup',
                                             'experiment.run_active', 'site.get_site', 'site.get_logo', 'static',
-                                            'ui.page', 'ui.server_status', 'ui.server_control',
+                                            'ui.page', 'ui.healthz', 'ui.server_status', 'ui.server_control',
                                             'ui.read_cache', 'ui.write_cache'})
 
     def test_a_session_signed_with_the_key_that_used_to_be_in_the_source_is_refused(self):
@@ -340,7 +340,7 @@ class RoleTests(FreshInstallation):
         self.assertEqual(response.status_code, 403)
         self.assertIsNone(self.account('mallory'))
 
-    def test_the_launcher_can_ask_whether_a_session_may_operate(self):
+    def test_whether_a_session_may_operate_can_be_asked(self):
         ask = lambda auth, role: self.client.get(f'/protected?role={role}', headers=auth).status_code
         self.assertEqual([ask(self.viewer, 'operator'), ask(self.operator, 'operator'),
                           ask(self.admin, 'operator'), ask(self.operator, 'admin')],
