@@ -15,9 +15,10 @@
  * boards that do not share a clock with what is already picked, and says why.
  */
 
+import { hasHitStream } from '@/lib/daq-drivers'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  alignCoincGate, getBoardConfiguration, getCoincConfig, getCoincDt, getCoincMatrix,
+  alignCoincGate, getBoardsWithDrivers, getCoincConfig, getCoincDt, getCoincMatrix,
   getCoincSpectrum, getCoincStatus, getCoincSum, getIntervalHistogram, putCoincConfig, resetCoincidences,
   type CoincChannel, type CoincConfig, type CoincGate, type CoincStatus,
 } from '@/lib/api'
@@ -538,8 +539,10 @@ export default function CoincidencesDashboard() {
 
   const load = useCallback(async () => {
     try {
-      const [b, cfg] = await Promise.all([getBoardConfiguration(), getCoincConfig()])
-      setBoards((b.data ?? []).map((x: any) => ({ ...x, id: String(x.id) })))
+      const [b, cfg] = await Promise.all([getBoardsWithDrivers(), getCoincConfig()])
+      // Coincidences are built from the hit stream of CAEN and SIS3316 boards:
+      // a board of an added driver has none, so it is not offered.
+      setBoards((b.data ?? []).filter((x) => hasHitStream(x)).map((x: any) => ({ ...x, id: String(x.id) })))
       setSaved(cfg)
       setDraft(cfg)
       setLoadError(null)

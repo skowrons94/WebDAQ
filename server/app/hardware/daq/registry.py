@@ -140,7 +140,8 @@ def _info_from_class(driver_class: Any, source: str, builtin: bool = False) -> D
         raise ValueError(f'{name}() could not be created: {type(e).__name__}: {e}')
     return DriverInfo(key=key, label=driver_class.label.strip(),
                       description=str(driver_class.description or '').strip(),
-                      version=str(driver_class.version or ''), driver=driver,
+                      # The object's: a built-in reads it from its library when made.
+                      version=str(driver.version or ''), driver=driver,
                       builtin=builtin, source=source)
 
 

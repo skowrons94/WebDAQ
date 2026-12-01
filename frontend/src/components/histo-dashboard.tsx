@@ -3,7 +3,8 @@
 import { ConfirmAction } from '@/components/ui/confirm-action'
 import Link from "next/link"
 import { useState, useEffect, useMemo, useRef, useCallback } from "react"
-import { getBoardConfiguration, getCalibStatus, getExperimentStats, getHistogram, setRebinFactor, type CalibStatus } from "@/lib/api"
+import { isCaen, offersPsd, type DriverBoard } from "@/lib/daq-drivers"
+import { getBoardsWithDrivers, getCalibStatus, getExperimentStats, getHistogram, setRebinFactor, type CalibStatus } from "@/lib/api"
 import { CalibrationDialog } from "@/components/calibration-dialog"
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
@@ -124,13 +125,15 @@ function ROIMarker({ onMark, frame }: {
 
 // Sortable Histogram Card Component
 const SortableHistogramCard = ({
-  config, title, roiIntegrals, stats, counts, running, expanded, calibrated, markingROIs, onMarkROI, frameRect,
+  config, title, caenRegisters, roiIntegrals, stats, counts, running, expanded, calibrated, markingROIs, onMarkROI, frameRect,
   onAddROI, onROIFromView, onCalibrate, onResetZoom, onEditHistogram, onEditROI, onToggleExpand, onHide,
   onZoomToROI, onToggleROI, dashboardSettings, getHistogramSize, histogramRefs,
 }: {
   config: HistogramConfig
   /** What the header calls it: the custom label, or "V1725S 0 · ch 3". */
   title: string
+  /** A CAEN board: its energy-scale warning can be fixed in the register editor. */
+  caenRegisters: boolean
   /** Energy-calibrated channel (axis in keV); undefined while unknown. */
   calibrated: boolean | undefined
   /** ROI marking mode: a drag across the plot marks an ROI instead of zooming. */
@@ -251,7 +254,7 @@ const SortableHistogramCard = ({
             <span>
               {stats.energyWarning}
               {/* A PHA energy scale out of range is worked out in DAQ settings. */}
-              {/Trapezoid Rescaling/.test(stats.energyWarning) && (
+              {caenRegisters && /Trapezoid Rescaling/.test(stats.energyWarning) && (
                 <>
                   {" "}
                   <Link href={`/DAQ?trapezoid=${encodeURIComponent(config.boardId)}:${config.channel}`}
@@ -458,7 +461,7 @@ type BoardData = {
   link_num: string
   dpp: string
   chan: string
-}
+} & DriverBoard
 
 // ROOT color palette presets. The hex values are the exact ones convertColorToRoot
 // recognizes — keeping the picker locked to this list guarantees ROI overlays render
@@ -1466,7 +1469,7 @@ export default function EnhancedHistogramDashboard() {
   // API calls
   const fetchBoardConfiguration = async () => {
     try {
-      const response = await getBoardConfiguration()
+      const response = await getBoardsWithDrivers() as unknown as { data: BoardData[] }
       // Ids arrive as numbers and are compared against the strings the Select
       // and the saved histogram configurations use. Normalise once here.
       const boardList = (response.data ?? []).map((board: BoardData) => ({
@@ -2028,6 +2031,7 @@ export default function EnhancedHistogramDashboard() {
                     key={config.id}
                     config={config}
                     title={titleOf(config)}
+                    caenRegisters={isCaen(boards.find((b) => String(b.id) === config.boardId))}
                     roiIntegrals={roiIntegrals}
                     stats={statsFor(config.boardId, config.channel)}
                     counts={entries[config.id]}
@@ -2084,7 +2088,7 @@ export default function EnhancedHistogramDashboard() {
             boardId={calibrating.boardId}
             channel={calibrating.channel}
             label={titleOf(calibrating)}
-            psd={String(boards.find((b) => String(b.id) === calibrating.boardId)?.dpp ?? "").toUpperCase().endsWith("PSD")}
+            psd={offersPsd(boards.find((b) => String(b.id) === calibrating.boardId))}
             running={running}
             zoom={zoomOf(calibrating)}
             zoomInKeV={!!calibStatus?.[calibrating.boardId]?.[calibrating.channel]?.calibrated}

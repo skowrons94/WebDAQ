@@ -21,6 +21,7 @@ import { ExperimentsSettings } from '@/components/experiments-settings';
 import { AccessSettings } from '@/components/access-settings';
 import { DemoSettings } from '@/components/demo-settings';
 import { RepositorySettings } from '@/components/export/repository-settings';
+import { DriverSettings } from '@/components/driver-settings';
 import { useSite, type SiteModule } from '@/store/site-store';
 import { useAccount } from '@/hooks/use-account';
 import { HelpButton } from '@/components/help/help-panel';
@@ -47,6 +48,9 @@ const ALL_SECTIONS: { id: string; group: string; label: string; description: str
       description: 'Try the program with a simulated board and beam, without hardware', Component: DemoSettings },
     { id: 'current', group: 'Hardware', label: 'Current module',
       description: 'The picoammeter that measures the beam current and charge', Component: CurrentModuleSettings },
+    { id: 'drivers', group: 'Hardware', label: 'Digitizer drivers',
+      description: 'The kinds of board this installation can read, and plug-in files for your own hardware',
+      Component: DriverSettings, adminOnly: true },
     { id: 'monitoring', group: 'Services', label: 'Monitoring (trends, Grafana)',
       description: 'Where rates and beam current are written, metrics read, and alerts evaluated', Component: MonitoringSettings, module: 'monitoring' },
     { id: 'elog', group: 'Services', label: 'Logbook (ELOG)',

@@ -2,7 +2,8 @@
 
 import { useRunStatus } from '@/hooks/use-run-status'
 import React, { useState, useEffect, useRef, useCallback } from 'react'
-import { getBoardConfiguration, getExperimentStats, getWaveform1, getWaveform2, getProbe1, getProbe2, getBoardSettings, setSetting, type WaveformKind } from '@/lib/api'
+import { hasPage, isCaen, offersWaveforms } from '@/lib/daq-drivers'
+import { getBoardsWithDrivers, getExperimentStats, getWaveform1, getWaveform2, getProbe1, getProbe2, getBoardSettings, setSetting, type WaveformKind } from '@/lib/api'
 import { pickChannel } from '@/components/tuner/use-channel-rates'
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Pause, Play } from 'lucide-react'
@@ -30,6 +31,11 @@ type BoardData = {
   dpp: string;
   chan: string;
   vendor?: string;   // 'sis3316': raw ADC samples, no CAEN probes or trace registers
+  // The board's driver, from /daq/boards: only a CAEN board has probes and trace registers.
+  driver?: string;
+  pages?: string[];
+  generic?: boolean;
+  capabilities?: import('@/lib/api').DaqCapabilities | null;
 }
 
 const KIND_LABELS: Record<WaveformKind, string> = {
@@ -227,7 +233,9 @@ export default function WaveformDashboard() {
 
   const fetchBoardConfiguration = async () => {
     try {
-      const response = await getBoardConfiguration()
+      // A board whose driver records no waveforms has nothing to show here.
+      const all = await getBoardsWithDrivers()
+      const response = { data: (all.data as unknown as BoardData[]).filter((board) => offersWaveforms(board)) }
       setBoards(response.data)
 
       // Initialize waveform selection for each board, preserving any loaded values
@@ -252,9 +260,10 @@ export default function WaveformDashboard() {
   }
 
   const fetchAllBoardSettings = async (boardList: BoardData[]) => {
-    // CAEN register settings drive the trace/probe controls; an SIS3316 has none.
+    // CAEN register settings drive the trace/probe controls; an SIS3316 or a
+    // board of an added driver has none.
     const settingsPromises = boardList.map(async (board) => {
-      if (board.vendor === 'sis3316') return { boardId: board.id, settings: {} }
+      if (!isCaen(board)) return { boardId: board.id, settings: {} }
       try {
         const settings = await getBoardSettings(board.id)
         return { boardId: board.id, settings }
@@ -442,8 +451,9 @@ export default function WaveformDashboard() {
 
         try {
           const waveformNum = selectedWaveform[board.id] || 1
-          // An SIS3316 records raw samples only: no CAEN probes to overlay.
-          const sis = board.vendor === 'sis3316'
+          // Only a CAEN board has probes to overlay: an SIS3316 or a board of
+          // an added driver delivers its samples and nothing else.
+          const sis = !isCaen(board)
           const [waveData, p1Data, p2Data] = await Promise.all([
             waveformNum === 1
               ? getWaveform1(board.id, channelIndex.toString(), eventKind)
@@ -830,13 +840,18 @@ export default function WaveformDashboard() {
                     <Badge variant="outline" className="font-normal text-muted-foreground">Waveform 1</Badge>
                   )}
                 </CardTitle>
-                {board.vendor === 'sis3316' && (
+                {!isCaen(board) && !hasPage(board, 'sis3316') && (
+                  <p className="text-sm text-muted-foreground">
+                    Samples as this board&apos;s driver delivers them, one trace for each channel.
+                  </p>
+                )}
+                {hasPage(board, 'sis3316') && (
                   <p className="text-sm text-muted-foreground">
                     Raw ADC samples, as recorded with each event. Their length is set in the SIS3316
                     settings (DAQ page). The SIS3316 has no saturation flag, so “Saturated” stays empty.
                   </p>
                 )}
-                {config && board.vendor !== 'sis3316' && (
+                {config && isCaen(board) && (
                   <div className="text-sm text-muted-foreground space-y-2">
                     <div className="flex items-center space-x-4">
                       <div className="flex items-center space-x-2">

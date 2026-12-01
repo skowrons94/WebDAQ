@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { ReloadIcon } from "@radix-ui/react-icons"
 import { getBoardInfo, type CaenBoardInfo, type BoardInfoResponse } from "@/lib/api"
+import { driverLine } from "@/lib/daq-drivers"
 
 /**
  * Hardware and software provenance for the running acquisition.
@@ -48,7 +49,7 @@ function Field({ label, value, mono = false }: { label: string; value?: React.Re
 
 const hex = (v: number) => `0x${(v >>> 0).toString(16).toUpperCase().padStart(4, "0")}`
 
-type SisBoardInfo = {
+type SisBoardInfo = DriverNamed & {
   vendor: 'sis3316'
   board_id: string
   name?: string
@@ -62,6 +63,85 @@ type SisBoardInfo = {
   temperature_c?: number
 }
 
+/** Which driver read the board: recorded with the run, shown on every card. */
+type DriverNamed = { driver?: string; driver_label?: string; driver_version?: string }
+
+function DriverNote({ board }: { board: DriverNamed }) {
+  const line = driverLine(board)
+  return line ? <p className="text-xs font-normal text-muted-foreground">{line}</p> : null
+}
+
+/** A board of a driver without a card of its own: what its driver reports. */
+type GenericBoardInfo = DriverNamed & {
+  board_id?: string | number
+  configured_name?: string
+  model?: string | null
+  serial?: string | number | null
+  firmware?: string | null
+  channels?: number | null
+  simulated?: boolean
+  connection?: Record<string, unknown> | null
+  settings?: { board?: Record<string, unknown>; channels?: unknown[] } | null
+  files?: string[]
+  data_formats?: { name?: string; pattern?: string }[]
+}
+
+const said = (value: unknown): string =>
+  value === true ? 'yes' : value === false ? 'no' : value == null ? '' : String(value)
+
+function GenericCard({ board }: { board: GenericBoardInfo }) {
+  const connection = Object.entries(board.connection ?? {})
+  const settings = Object.entries(board.settings?.board ?? {})
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 flex-wrap">
+          {board.configured_name ?? board.model ?? 'Board'}
+          {board.simulated && <Badge variant="secondary" className="text-xs">simulated</Badge>}
+        </CardTitle>
+        <DriverNote board={board} />
+      </CardHeader>
+      <CardContent className="grid grid-cols-1 lg:grid-cols-2 gap-x-8">
+        <div>
+          <h4 className="text-xs font-semibold text-muted-foreground mb-2">Identity</h4>
+          <Field label="Model" value={board.model ?? undefined} />
+          <Field label="Serial number" value={said(board.serial)} />
+          <Field label="Board ID" value={said(board.board_id)} />
+          <Field label="Firmware" value={board.firmware ?? undefined} mono />
+          <Field label="Channels" value={said(board.channels)} />
+          {settings.length > 0 && (
+            <>
+              <h4 className="text-xs font-semibold text-muted-foreground mb-2 mt-4">Board settings</h4>
+              {settings.map(([key, value]) => <Field key={key} label={key} value={said(value)} mono />)}
+            </>
+          )}
+        </div>
+        <div className="min-w-0">
+          <h4 className="text-xs font-semibold text-muted-foreground mb-2 lg:mt-0 mt-4">Connection</h4>
+          {connection.length === 0 && <p className="text-xs text-muted-foreground">Nothing recorded.</p>}
+          {connection.map(([key, value]) => <Field key={key} label={key} value={said(value)} mono />)}
+          {(board.files?.length ?? 0) > 0 && (
+            <>
+              <h4 className="text-xs font-semibold text-muted-foreground mb-2 mt-4">Files of this run</h4>
+              <ul className="grid gap-0.5">
+                {board.files!.map((name) => <li key={name} className="break-all font-mono text-xs">{name}</li>)}
+              </ul>
+            </>
+          )}
+          {(board.data_formats?.length ?? 0) > 0 && (
+            <>
+              <h4 className="text-xs font-semibold text-muted-foreground mb-2 mt-4">Data formats</h4>
+              {board.data_formats!.map((format, index) => (
+                <Field key={index} label={format.name ?? 'Format'} value={format.pattern} mono />
+              ))}
+            </>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
 function Sis3316Card({ board }: { board: SisBoardInfo }) {
   return (
     <Card>
@@ -70,6 +150,7 @@ function Sis3316Card({ board }: { board: SisBoardInfo }) {
           Struck SIS3316
           <Badge variant="outline" className="text-xs font-mono">{board.adc_type}</Badge>
         </CardTitle>
+        <DriverNote board={board} />
       </CardHeader>
       <CardContent className="grid grid-cols-1 lg:grid-cols-2 gap-x-8">
         <div>
@@ -101,6 +182,7 @@ function BoardCard({ board }: { board: CaenBoardInfo }) {
           <Badge variant="outline" className="text-xs font-mono">{board.dpp_type}</Badge>
           <Badge variant={roleVariant} className="text-xs">{board.sync_role}</Badge>
         </CardTitle>
+        <DriverNote board={board as DriverNamed} />
       </CardHeader>
       <CardContent className="grid grid-cols-1 lg:grid-cols-2 gap-x-8">
         <div>
@@ -227,23 +309,48 @@ export default function BoardInfoPanel() {
             <Field label="Platform" value={sw.platform} mono />
             <Field label="Synchronisation" value={data.sync_mode} />
           </div>
+          {/* The drivers that read the boards of this run, with their versions. */}
+          {Object.keys(sw.drivers ?? {}).length > 0 && (
+            <div className="mt-3 md:col-span-2">
+              <h4 className="text-xs font-semibold text-muted-foreground mb-2">Digitizer drivers</h4>
+              {Object.entries(sw.drivers ?? {}).map(([key, driver]) => (
+                <Field key={key} label={driver?.label || key} value={driver?.version ? `driver ${driver.version}` : undefined} mono />
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
 
       {/* Board details are only readable while the digitizers are open. */}
+      {data.mixed_drivers_notice && (
+        <p className="rounded-md border border-warning/50 bg-warning/5 px-3 py-2 text-sm" role="note">
+          <span className="font-medium">Boards are not time-synchronised.</span> {data.mixed_drivers_notice}
+        </p>
+      )}
+
       {data.boards.length === 0 ? (
         <Alert>
           <AlertTitle>No board details available</AlertTitle>
           <AlertDescription>
-            The CAEN API only reports a board&apos;s identity and registers while the digitizers
+A board&apos;s identity and registers are only read while the digitizers
             are open — that is, during a run. Start a run to see model, serial number, firmware
             and the acquisition registers as actually programmed.
           </AlertDescription>
         </Alert>
       ) : (
-        data.boards.map(board => (board as unknown as { vendor?: string }).vendor === 'sis3316'
-          ? <Sis3316Card key={board.board_id} board={board as unknown as SisBoardInfo} />
-          : <BoardCard key={board.board_id} board={board} />)
+        data.boards.map((board, index) => {
+          // Which card: the SIS3316's, the CAEN one (the entry is what the CAEN
+          // API reports), or what any other driver says about its board.
+          const entry = board as unknown as DriverNamed & { vendor?: string; model_name?: string }
+          const key = `${board.board_id ?? ''}-${index}`
+          if (entry.vendor === 'sis3316' || entry.driver === 'sis3316') {
+            return <Sis3316Card key={key} board={board as unknown as SisBoardInfo} />
+          }
+          if ((entry.driver ?? 'caen') === 'caen' && entry.model_name !== undefined) {
+            return <BoardCard key={key} board={board} />
+          }
+          return <GenericCard key={key} board={board as unknown as GenericBoardInfo} />
+        })
       )}
     </div>
   )
