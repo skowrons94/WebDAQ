@@ -11,6 +11,7 @@ import {
   Card, CardContent,
 } from '@/components/ui/card'
 import { useToast } from '@/components/ui/use-toast'
+import { StatusBadge } from '@/components/ui/status-badge'
 import {
   getElogSettings, setElogSettings, testElogConnection, type ElogSettings as ElogSettingsData,
 } from '@/lib/api'
@@ -49,7 +50,7 @@ export function ElogSettings() {
       setPassword('')
     } catch (error) {
       console.error('Failed to fetch ELOG settings:', error)
-      toast({ title: 'Error', description: 'Failed to load ELOG settings', variant: 'destructive' })
+      toast({ title: 'ELOG settings not loaded', description: 'The DAQ server did not answer.', variant: 'destructive' })
     } finally {
       setLoading(false)
     }
@@ -63,10 +64,10 @@ export function ElogSettings() {
       setPassword('')
       setTestResult(null)
       await fetchSettings()
-      toast({ title: 'Saved', description: 'ELOG settings updated.' })
+      toast({ title: 'ELOG settings saved' })
     } catch (error) {
       console.error('Failed to save ELOG settings:', error)
-      toast({ title: 'Error', description: 'Failed to save ELOG settings', variant: 'destructive' })
+      toast({ title: 'ELOG settings not saved', description: 'The server did not accept them.', variant: 'destructive' })
     } finally {
       setSaving(false)
     }
@@ -84,7 +85,7 @@ export function ElogSettings() {
       })
     } catch (error) {
       console.error('Failed to update ELOG settings:', error)
-      toast({ title: 'Error', description: 'Failed to update ELOG settings', variant: 'destructive' })
+      toast({ title: 'Not changed', description: 'The server did not accept it.', variant: 'destructive' })
     }
   }
 
@@ -110,13 +111,21 @@ export function ElogSettings() {
   }
 
   return (
-    // No card title: the section heading above ("Logbook (ELOG)") says it.
+    // No card title: the section heading above ("External logbook (ELOG)") says it.
     <Card>
       <CardContent className="space-y-6 pt-6">
-        <p className="text-sm text-muted-foreground">
-          Connect the DAQ to your group&apos;s ELOG logbook (the PSI ELOG server). One shared account is used for
-          the connection; each entry is signed with the DAQ user who writes it.
-        </p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          {!settings?.configured
+            ? <StatusBadge state="off" label="Not set up" />
+            : settings.enabled
+              ? <StatusBadge state="ready" label="Posting on" />
+              : <StatusBadge state="off" label="Posting off" />}
+          <span className="text-muted-foreground">
+            {settings?.configured
+              ? 'One shared ELOG account; each entry is signed with the WebDAQ user who writes it.'
+              : 'Enter the logbook URL and press Save.'}
+          </span>
+        </div>
         {settings && !settings.available && (
           <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
             The <code>py_elog</code> package is not installed on the server, so reading and posting
@@ -133,9 +142,6 @@ export function ElogSettings() {
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://elog.example.org/elogs/Experiment/"
           />
-          <p className="text-xs text-muted-foreground">
-            The full address of the logbook, as it appears in the browser.
-          </p>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -192,6 +198,7 @@ export function ElogSettings() {
                   size="sm"
                   className="h-9 text-destructive"
                   onClick={() => setAttributes(a => a.filter((_, i) => i !== index))}
+                  aria-label={`Remove the attribute ${name || index + 1}`}
                 >
                   <Trash2 className="h-4 w-4" />
                 </Button>
@@ -214,7 +221,7 @@ export function ElogSettings() {
             checked={settings?.enabled ?? false}
             onCheckedChange={(checked) => handleEnabledChange(checked === true)}
           />
-          <Label htmlFor="elog-enabled">Allow the DAQ to post entries</Label>
+          <Label htmlFor="elog-enabled">Allow WebDAQ to post entries</Label>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

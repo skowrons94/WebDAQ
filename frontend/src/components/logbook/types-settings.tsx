@@ -20,7 +20,7 @@ type Row = LogbookType
 const SELECT = 'flex h-10 w-full rounded-md border border-input bg-background px-2 text-sm'
 
 /**
- * Settings → Logbook entries: the kinds of entry this experiment's logbook
+ * Settings → Entry types: the kinds of entry this experiment's logbook
  * tells apart — their names and colours, and which can be marked done — and
  * the largest file an entry may carry. Saved with the experiment
  * (conf/logbook.json) and part of the template for new experiments.
@@ -95,18 +95,10 @@ export function LogbookTypesSettings() {
   return (
     <Card>
       <CardContent className="space-y-4 pt-6">
-        <div>
-          <h3 className="text-sm font-semibold">Kinds of entry</h3>
-          <p className="text-sm text-muted-foreground">
-            What a new logbook entry can be. The first is the one offered. Renaming a kind renames it
-            on the entries already written; removing one leaves those entries as they are.
-          </p>
-          {!canManage && (
-            <p className="mt-2 text-sm text-muted-foreground">
-              Only an administrator of this experiment can change them.
-            </p>
-          )}
-        </div>
+        <p className="text-sm text-muted-foreground">
+          The first is offered for a new entry. Renaming a type renames it on entries already
+          written; removing one leaves those entries as they are.
+        </p>
         <ul className="space-y-2">
           {rows.map((row, index) => (
             <li key={index} className="flex flex-wrap items-end gap-3 rounded-md border p-3">
@@ -136,12 +128,12 @@ export function LogbookTypesSettings() {
               {canManage && (
                 <div className="flex h-10 items-center">
                   <Button variant="ghost" size="sm" disabled={index === 0} onClick={() => move(index, -1)}
-                          aria-label={`Move ${row.label || 'this kind'} up`}><ArrowUp className="h-4 w-4" /></Button>
+                          aria-label={`Move ${row.label || 'this type'} up`}><ArrowUp className="h-4 w-4" /></Button>
                   <Button variant="ghost" size="sm" disabled={index === rows.length - 1} onClick={() => move(index, 1)}
-                          aria-label={`Move ${row.label || 'this kind'} down`}><ArrowDown className="h-4 w-4" /></Button>
+                          aria-label={`Move ${row.label || 'this type'} down`}><ArrowDown className="h-4 w-4" /></Button>
                   <Button variant="ghost" size="sm" className="text-destructive" disabled={rows.length === 1}
                           onClick={() => { setDirty(true); setRows((all) => all.filter((_, i) => i !== index)) }}
-                          aria-label={`Remove ${row.label || 'this kind'}`}><Trash2 className="h-4 w-4" /></Button>
+                          aria-label={`Remove ${row.label || 'this type'}`}><Trash2 className="h-4 w-4" /></Button>
                 </div>
               )}
             </li>
@@ -152,22 +144,23 @@ export function LogbookTypesSettings() {
             setDirty(true)
             setRows((all) => [...all, { value: '', label: '', color: 'slate', trackable: false }])
           }}>
-            <Plus className="mr-1.5 h-4 w-4" />Add a kind of entry
+            <Plus className="mr-1.5 h-4 w-4" />Add an entry type
           </Button>
         )}
         <p className="text-xs text-muted-foreground">
-          Entries that can be marked done (a problem, a to-do) are listed at the top of the Logbook
-          until someone marks them.
+          Entries that can be marked done stay at the top of the Logbook until marked.
         </p>
 
-        <div className="max-w-xs space-y-1.5 border-t pt-4">
-          <Label htmlFor="lb-max-mb">Largest attachment (MB)</Label>
-          <Input id="lb-max-mb" value={maxMb} inputMode="numeric" disabled={!canManage} aria-invalid={mbProblem}
-                 onChange={(e) => { setDirty(true); setMaxMb(e.target.value) }} />
-          <p className="text-xs text-muted-foreground">
-            Per file, 1 to {settings.max_attachment_mb_limit}. Attachments are kept in the experiment
-            directory (logbook/attachments) and go into its backups.
-          </p>
+        <div className="space-y-1.5 border-t pt-4">
+          <Label htmlFor="lb-max-mb">Largest attachment</Label>
+          <div className="flex items-center gap-2">
+            <Input id="lb-max-mb" className="w-24" value={maxMb} inputMode="numeric" disabled={!canManage}
+                   aria-invalid={mbProblem} aria-describedby="lb-max-mb-limit"
+                   onChange={(e) => { setDirty(true); setMaxMb(e.target.value) }} />
+            <span id="lb-max-mb-limit" className="text-sm text-muted-foreground">
+              MB per file, 1 to {settings.max_attachment_mb_limit}
+            </span>
+          </div>
         </div>
 
         {canManage && (
@@ -175,7 +168,7 @@ export function LogbookTypesSettings() {
             <Button onClick={save} disabled={saving || !dirty || mbProblem || nameless}>
               {saving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}Save
             </Button>
-            {nameless && <span className="text-xs text-destructive">Every kind needs a name.</span>}
+            {nameless && <span className="text-xs text-destructive">Every type needs a name.</span>}
             {mbProblem && <span className="text-xs text-destructive">The size is a whole number in that range.</span>}
           </div>
         )}

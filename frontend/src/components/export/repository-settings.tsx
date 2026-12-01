@@ -131,8 +131,8 @@ export function RepositorySettings() {
           <div>
             <h3 className="text-sm font-semibold">Where runs are deposited</h3>
             <p className="text-sm text-muted-foreground">
-              A repository keeps a copy of the data for good and gives it a DOI, so that it can be cited.
-              WebDAQ makes a draft there and sends the files; publishing is always done by a person.
+              WebDAQ only makes a draft deposit and uploads the files. Publishing, which makes the
+              DOI and the record public, is done by a person on the repository.
             </p>
           </div>
           <fieldset className="grid gap-2">
@@ -175,9 +175,8 @@ export function RepositorySettings() {
                 placeholder={settings.has_token && !moved ? `Set (${settings.token_hint}). Leave empty to keep it.` : 'Paste the token here'}
                 className="font-mono" />
               <p className="text-xs text-muted-foreground">
-                Made on the repository, in your account there (on Zenodo: Applications, Personal access tokens,
-                with the scopes deposit:write and deposit:actions). Deposits are made in the name of that
-                account. The token is kept on the acquisition computer and is never shown again.
+                Made in your account on the repository (on Zenodo: Applications, Personal access tokens,
+                scopes deposit:write and deposit:actions). Drafts are made in that account's name.
                 {moved && settings.has_token ? ' The token set now belongs to the other address and is not carried over.' : ''}
               </p>
             </div>
@@ -216,14 +215,14 @@ export function RepositorySettings() {
           )}
           <p className="text-xs text-muted-foreground">
             Now: {repositoryName(settings.base_url)}{settings.test ? ' (test)' : ''}, {settings.has_token ? 'with a token' : 'no token yet'}.
-            To deposit: Logbook, Runs, tick the runs, Export data, Deposit in a repository.
+            Drafts are made from Logbook, Runs, Export data.
           </p>
         </CardContent>
       </Card>
 
       <Card>
         <CardContent className="space-y-3 pt-6">
-          <h3 className="text-sm font-semibold">Exports on the acquisition computer</h3>
+          <h3 className="text-sm font-semibold">Exported data on the acquisition computer</h3>
           <div className="flex flex-wrap items-end gap-2">
             <div className="grid gap-1.5">
               <Label htmlFor="export-keep-days">Remove an export after (days)</Label>
@@ -232,8 +231,8 @@ export function RepositorySettings() {
             <Button variant="outline" onClick={saveKeepDays}>Save</Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            Exports are copies and are not part of the backups. Other folders they may be written to (an
-            archive disk) are listed by whoever looks after the computer, in <code>export_locations.json</code> of the installation directory.
+            Exports are copies, not part of the backups. Other folders for them are listed in{' '}
+            <code>export_locations.json</code> of the installation directory.
           </p>
         </CardContent>
       </Card>

@@ -57,12 +57,12 @@ export function CurrentPluginSettings({ module, onSaved }: { module: CurrentModu
       setValues(moduleFormValues(schema, res.settings))
       // Saved, but the instrument did not take them: said, not hidden behind "Success".
       if (res.warning) toast({ title: 'Saved', description: res.warning, variant: 'destructive' })
-      else toast({ title: 'Success', description: `${module.label} settings updated` })
+      else toast({ title: `${module.label} settings saved` })
       onSaved?.()
     } catch (error: any) {
       toast({
-        title: 'Error',
-        description: error.response?.data?.error || `Failed to save ${module.label} settings`,
+        title: `${module.label} settings not saved`,
+        description: error.response?.data?.error || 'The server did not accept them.',
         variant: 'destructive',
       })
     } finally {
@@ -73,11 +73,13 @@ export function CurrentPluginSettings({ module, onSaved }: { module: CurrentModu
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{module.label} configuration</CardTitle>
-        <CardDescription>
-          {module.description && module.description !== module.label ? `${module.description}. ` : ''}
-          A module added to this installation, from <span className="break-all font-mono text-xs">{module.source}</span>.
-        </CardDescription>
+        <CardTitle className="text-base">{module.label} settings</CardTitle>
+        {/* Where a plug-in comes from matters for diagnosis; a built-in one needs no line. */}
+        {!module.builtin && module.source && !/^built in/i.test(module.source) && (
+          <CardDescription>
+            Plug-in from <span className="break-all font-mono text-xs">{module.source}</span>.
+          </CardDescription>
+        )}
       </CardHeader>
       <CardContent className="space-y-4">
         {schema.length === 0 && (
@@ -92,8 +94,8 @@ export function CurrentPluginSettings({ module, onSaved }: { module: CurrentModu
           </p>
         )}
         {schema.length > 0 && (
-          <Button onClick={save} className="w-full" disabled={!loaded || saving || !!problem}>
-            Save {module.label} settings
+          <Button onClick={save} disabled={!loaded || saving || !!problem}>
+            Save
           </Button>
         )}
       </CardContent>

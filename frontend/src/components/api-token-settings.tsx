@@ -182,11 +182,10 @@ export function MyApiTokens() {
     <Card>
       <CardContent className="space-y-5 pt-6">
         <div>
-          <h3 className="text-sm font-semibold">API tokens</h3>
+          <h3 className="text-sm font-semibold">Your API tokens</h3>
           <p className="text-sm text-muted-foreground">
-            For scripts and other systems: an analysis job, a slow-control system, a cron job. A token
-            is used instead of your password. It acts as you, with the role you give it, and you can
-            take it away at any time. It cannot change passwords, accounts or the installation.
+            For scripts, used instead of your password. A token acts as you, with the role you give
+            it, and cannot change passwords, accounts or the installation.
           </p>
         </div>
 
@@ -322,8 +321,7 @@ export function AllApiTokens() {
             API tokens of every account
           </h3>
           <p className="text-sm text-muted-foreground">
-            What scripts and other systems use instead of a password. Each person makes their own
-            under My account; here you can see them all and revoke any of them.
+            Each person makes their own under My account; any of them can be revoked here.
           </p>
         </div>
         {failed ? (

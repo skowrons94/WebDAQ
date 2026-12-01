@@ -156,8 +156,7 @@ export function ExperimentInfoSettings() {
           <div>
             <h3 className="text-sm font-semibold">Identifier</h3>
             <p className="text-sm text-muted-foreground">
-              What this experiment is called outside this directory. It was made once and never
-              changes; every run says it belongs to it.
+              Made once, never changes; every run refers to it.
             </p>
           </div>
           {info.identifier_uri ? (
@@ -213,10 +212,7 @@ export function ExperimentInfoSettings() {
         <CardContent className="space-y-4 pt-6">
           <div>
             <h3 className="text-sm font-semibold">Creators</h3>
-            <p className="text-sm text-muted-foreground">
-              The people to be named when the data are cited, in the order they are to be named.
-              An ORCID iD says which person of that name is meant.
-            </p>
+            <p className="text-sm text-muted-foreground">In the order they are to be cited.</p>
           </div>
           {draft.creators.length === 0 && (
             <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">
@@ -332,8 +328,7 @@ export function ExperimentInfoSettings() {
                 onChange={(e) => change({ doi: e.target.value })} placeholder="10.5281/zenodo.1234567"
                 aria-describedby="experiment-doi-hint" />
               <p id="experiment-doi-hint" className="text-xs text-muted-foreground">
-                Given by the repository the data were deposited in (Zenodo, for instance). WebDAQ
-                records it; it does not make DOIs or publish anything. A single run&apos;s DOI is
+                Given by the repository the data were deposited in. A single run&apos;s DOI is
                 entered on that run&apos;s page.
               </p>
             </div>
@@ -349,9 +344,8 @@ export function ExperimentInfoSettings() {
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Written into every run directory, in <code>metadata.json</code> and in{' '}
-            <code>ro-crate-metadata.json</code>, which repositories and other tools read. Runs
-            already taken get it the next time their record changes.
+            Used in each run&apos;s <code>metadata.json</code> and <code>ro-crate-metadata.json</code>,
+            and in deposits to a repository. Earlier runs get it when their record next changes.
           </p>
         </CardContent>
       </Card>

@@ -5,7 +5,8 @@ import { CheckCircle, Loader2, Plug, Plus, Trash2, XCircle } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { DestinationCard } from '@/components/alarms/destination-card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -102,11 +103,6 @@ function Result({ result }: { result?: TestResult | null }) {
   )
 }
 
-function ConfiguredBadge({ configured }: { configured: boolean }) {
-  return configured
-    ? <Badge variant="secondary" className="whitespace-nowrap">Configured</Badge>
-    : <Badge variant="outline" className="whitespace-nowrap">Not configured</Badge>
-}
 
 // ── E-mail ───────────────────────────────────────────────────────────────────
 
@@ -145,20 +141,11 @@ function EmailCard({ settings, canEdit, busy, act }: {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>E-mail</CardTitle>
-        <CardDescription>
-          Alarms by mail, through the mail server of your laboratory or provider. Who receives them is
-          chosen per severity.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <DestinationCard title="E-mail" configured={settings.configured} enabled={settings.enabled} canEdit={canEdit}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Switch id="email-enabled" checked={settings.enabled} disabled={!canEdit || !settings.configured || busy}
                   onCheckedChange={(checked) => act('email-enabled', () => setEmailTransport({ enabled: checked }))} />
           <Label htmlFor="email-enabled" className="min-w-0 flex-1">Send alarms by e-mail</Label>
-          <ConfiguredBadge configured={settings.configured} />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
@@ -255,8 +242,7 @@ function EmailCard({ settings, canEdit, busy, act }: {
             <Result result={result} />
           </div>
         )}
-      </CardContent>
-    </Card>
+    </DestinationCard>
   )
 }
 
@@ -302,20 +288,11 @@ function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }:
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Webhooks</CardTitle>
-        <CardDescription>
-          Alarms posted to a web address: a channel in Slack, Mattermost or Microsoft Teams, an ntfy
-          topic for phones, or a program of your own. Only http and https addresses are used.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <DestinationCard title="Webhooks" configured={settings.configured} enabled={settings.enabled} canEdit={canEdit}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Switch id="webhook-enabled" checked={settings.enabled} disabled={!canEdit || !settings.configured || busy}
                   onCheckedChange={(checked) => act('webhook-enabled', () => setWebhookTransport({ enabled: checked }))} />
           <Label htmlFor="webhook-enabled" className="min-w-0 flex-1">Post alarms to the webhooks</Label>
-          <ConfiguredBadge configured={settings.configured} />
         </div>
 
         {endpoints.length === 0 && (
@@ -442,12 +419,13 @@ function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }:
             {dirty && <span className="text-xs text-muted-foreground">Not saved yet.</span>}
           </div>
         )}
-      </CardContent>
-    </Card>
+    </DestinationCard>
   )
 }
 
 // ── Routing ──────────────────────────────────────────────────────────────────
+
+const OFF = ' off'
 
 function RoutingCard({ delivery, canEdit, busy, act }: {
   delivery: DeliveryInfo; canEdit: boolean; busy: boolean; act: Act
@@ -456,21 +434,10 @@ function RoutingCard({ delivery, canEdit, busy, act }: {
   const save = (name: string, changes: Partial<TransportRoute>) =>
     act(`route-${name}`, () => setRouting({ transports: { [name]: changes } }))
 
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Which alarm goes where</CardTitle>
-        <CardDescription>
-          Each rule names where it is sent; here each way of sending says which severities it takes,
-          when it stays quiet, and how many messages an hour it accepts before the rest are held back
-          and summed up in one line.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {names.map((name) => {
-          const route = delivery.routing.transports[name]
-          const ready = delivery.ready[name]
-          return (
+  function routeBlock(name: string) {
+    const route = delivery.routing.transports[name]
+    const ready = delivery.ready[name]
+    return (
             <div key={name} className="space-y-3 rounded-lg border p-3 sm:p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="font-medium">{delivery.labels[name] ?? name}</p>
@@ -543,6 +510,29 @@ function RoutingCard({ delivery, canEdit, busy, act }: {
               )}
             </div>
           )
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Which alarm goes where</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {[...names.filter((name) => delivery.ready[name]), ...(names.some((name) => !delivery.ready[name]) ? [OFF] : [])].map((name) => {
+          // The destinations that are off fold into one line: their routes
+          // matter once they are switched on.
+          if (name === OFF) {
+            const off = names.filter((n) => !delivery.ready[n])
+            return (
+              <details key={OFF} className="text-sm">
+                <summary className="cursor-pointer text-muted-foreground">
+                  Off or not set up: {off.map((n) => delivery.labels[n] ?? n).join(', ')}
+                </summary>
+                <div className="mt-3 space-y-4">{off.map((n) => routeBlock(n))}</div>
+              </details>
+            )
+          }
+          return routeBlock(name)
         })}
         <div className="flex items-start gap-3 border-t pt-4">
           <Switch id="alarm-logbook" checked={delivery.routing.logbook} disabled={!canEdit || busy}

@@ -135,44 +135,46 @@ export function BackupSettings() {
     )
   }
 
+  const latest = list.backups.filter((b) => b.readable)
+    .reduce<BackupInfo | null>((a, b) => (!a || b.created > a.created ? b : a), null)
+
   return (
     <>
       <Card>
         <CardContent className="space-y-3 pt-6">
-          <div>
-            <h3 className="text-sm font-semibold">What a backup is</h3>
-            <p className="text-sm text-muted-foreground">
-              One archive with the run database (the logbook), every settings file, the calibrations
-              and the small record files of each run (metadata, ROIs, current, rates). The server
-              writes one when it starts and one a day while it runs, unless nothing changed, and
-              keeps the newest {list.keep_automatic}; the ones made here stay until removed.
-              The trends on the Stats page (months of rates and monitored values) are not in
-              it unless you tick the box below: what a run needs of them is in its own record files.
-            </p>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Files attached to logbook entries are kept once for all the automatic archives, in
-              the <code>attachments</code> folder next to them, and not in each archive: copy the
-              whole backups folder to keep them together. A backup made here holds everything in
-              the one file, attachments included — that is the one to hand to someone.
-            </p>
-          </div>
+          {/* Before any control: the latest good archive, where it is, and
+              what a restore touches. */}
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm" data-testid="backup-summary">
+            <dt className="text-muted-foreground">Latest</dt>
+            <dd>
+              {latest
+                ? <>{when(latest.created)} ({latest.kind === 'auto' ? 'automatic' : 'manual'}, {formatBackupSize(latest.size)})</>
+                : <span className="text-warning">None yet</span>}
+            </dd>
+            <dt className="text-muted-foreground">Kept in</dt>
+            <dd className="break-all font-mono text-xs leading-5">{list.directory}</dd>
+            <dt className="text-muted-foreground">Restore</dt>
+            <dd>Into a new directory, from a terminal; never over an experiment (see below).</dd>
+          </dl>
+          <p role="note" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
+            <strong>Raw data files (.caendat, .h5, .root) are not in a backup,</strong> and the
+            archives are on the same disk as the experiment: copy both elsewhere, the whole backups folder (logbook attachments sit beside the automatic archives).
+          </p>
+          <p className="text-sm text-muted-foreground">
+            An archive holds the run database, the settings, the calibrations and each run&apos;s record
+            files. The server makes one at start and one a day if something changed, and keeps the
+            newest {list.keep_automatic}; those made here stay until removed.
+          </p>
           <div className="flex items-start gap-2">
             <Checkbox id="backup-automatic" className="mt-0.5" disabled={busy} checked={list.automatic !== false}
               onCheckedChange={(checked) => automatic(checked === true)} />
             <Label htmlFor="backup-automatic" className="grid gap-0.5 font-normal">
               <span>Make a backup every day</span>
               <span className="text-xs text-muted-foreground">
-                Switched off, archives are only made with the button below. The accounts of the
-                installation are still copied every day.
+                The installation&apos;s accounts are copied every day regardless.
               </span>
             </Label>
           </div>
-          <p role="note" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-            <strong>The raw data are not in a backup.</strong> The data files of the runs
-            (.caendat, .h5, .root) have to be copied separately. And the archives are on the same
-            disk as the experiment (<code className="break-all">{list.directory}</code>): download
-            them, or have that directory copied to another computer, or a disk failure takes both.
-          </p>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
             <Button onClick={backUpNow} disabled={busy}>
               {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Archive className="mr-1.5 h-4 w-4" />}
@@ -184,7 +186,7 @@ export function BackupSettings() {
               <Label htmlFor="backup-without-credentials" className="grid gap-0.5 font-normal">
                 <span>Leave out the passwords</span>
                 <span className="text-xs text-muted-foreground">
-                  Without the logbook, Grafana, Telegram and Zulip settings: for an archive that is handed to someone.
+                  For an archive handed to someone: no logbook, Grafana, Telegram or Zulip credentials.
                 </span>
               </Label>
             </div>
@@ -195,8 +197,7 @@ export function BackupSettings() {
                 <Label htmlFor="backup-with-trends" className="grid gap-0.5 font-normal">
                   <span>Include trends</span>
                   <span className="text-xs text-muted-foreground">
-                    Everything the built-in store of rates and monitored values holds, now {formatBackupSize(list.trends_bytes)}.
-                    Takes longer and makes a larger archive.
+                    The monitored trends, now {formatBackupSize(list.trends_bytes)}; a larger archive.
                   </span>
                 </Label>
               </div>
@@ -263,8 +264,7 @@ export function BackupSettings() {
         <CardContent className="space-y-3 pt-6">
           <h3 className="text-sm font-semibold">Restoring one</h3>
           <p className="text-sm text-muted-foreground">
-            From a terminal on the DAQ computer, into a directory that does not exist yet — never
-            over an experiment, so nothing can be overwritten:
+            On the DAQ computer, into a directory that does not exist yet:
           </p>
           <pre className="overflow-x-auto rounded-md border bg-muted/30 p-3 text-xs">
 {`lunadaq backup verify  <archive.zip>

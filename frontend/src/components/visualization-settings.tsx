@@ -4,138 +4,80 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
-import { useToast } from '@/components/ui/use-toast'
 import { useTheme } from 'next-themes'
+
+type Flag = 'showStats' | 'showHistograms' | 'showWaveforms' | 'showPSD' | 'showStatus' | 'showCurrent' | 'showROIs' | 'showMetrics'
+
+// Grouped by the part of the program they change. Every switch is kept in this
+// browser at once: there is nothing to save.
+const DASHBOARD_VIEWS: [Flag, string][] = [
+    ['showStats', 'Monitored trends'], ['showHistograms', 'Histograms'],
+    ['showWaveforms', 'Waveforms'], ['showPSD', 'PSD'],
+]
+const OVERVIEW_METRICS: [Flag, string][] = [
+    ['showStatus', 'Run status'], ['showCurrent', 'Beam current and accumulated charge'],
+    ['showROIs', 'Monitored ROIs'], ['showMetrics', 'Monitored metrics'],
+]
+
+function SwitchRow({ id, label, checked, onChange, hint }: {
+    id: string; label: string; checked: boolean; onChange: (on: boolean) => void; hint?: string
+}) {
+    return (
+        <div className="flex min-h-9 items-center justify-between gap-4">
+            <Label htmlFor={id} className="grid gap-0.5 font-normal">
+                <span>{label}</span>
+                {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+            </Label>
+            <Switch id={id} checked={checked} onCheckedChange={onChange} />
+        </div>
+    )
+}
 
 export function VisualizationSettings() {
     const { settings, updateSettings, resetSettings } = useVisualizationStore()
-    const { toast } = useToast()
-    const { setTheme } = useTheme()
+    const { theme, setTheme } = useTheme()
+    const flag = (key: Flag) => settings[key] ?? true
 
     return (
         // No card title: the section heading above ("Appearance") says it.
         <Card>
-            <CardContent className="space-y-6 pt-6">
-
-                <div className="grid gap-4">
-
-                    <div className="space-y-2 p-2">
-                        <Label htmlFor="theme">Theme</Label>
-                        <Select
-                            value={settings.theme}
-                            onValueChange={(value) => setTheme(value)}
-                        >
-                            <SelectTrigger id="theme">
-                                <SelectValue placeholder="Select theme" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="light">Light</SelectItem>
-                                <SelectItem value="dark">Dark</SelectItem>
-                                <SelectItem value="system">System</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </div>
-                    <div className="flex items-center justify-between p-2">
-                        <div className="flex flex-col">
-                            <Label htmlFor="currentEnabled">Enable current acquisition</Label>
-                            <span className="text-xs text-muted-foreground">
-                                When off, the current plot, device card and charge cards are hidden and the picoammeter is not started with a run
-                            </span>
-                        </div>
-                        <Switch
-                            id="currentEnabled"
-                            aria-label="Enable current acquisition"
-                            checked={settings.currentEnabled !== false}
-                            onCheckedChange={(checked) => updateSettings({ currentEnabled: checked })}
-                        />
-                    </div>
-                    <h3 className="px-2 pt-2 text-base font-semibold">Dashboard views</h3>
-                    <div className="flex items-center justify-between p-2">
-                        <Label htmlFor="showStats">Show stats</Label>
-                        <Switch
-                            id="showStats"
-                            aria-label="Show stats"
-                            checked={settings.showStats}
-                            onCheckedChange={(checked) => updateSettings({ showStats: checked })}
-                        />
-                    </div>
-
-                    <div className="flex items-center justify-between p-2">
-                        <Label htmlFor="showHistograms">Show histograms</Label>
-                        <Switch
-                            id="showHistograms"
-                            aria-label="Show histograms"
-                            checked={settings.showHistograms}
-                            onCheckedChange={(checked) => updateSettings({ showHistograms: checked })}
-                        />
-                    </div>
-
-                    <div className="flex items-center justify-between p-2">
-                        <Label htmlFor="showWaveforms">Show waveforms</Label>
-                        <Switch
-                            id="showWaveforms"
-                            aria-label="Show waveforms"
-                            checked={settings.showWaveforms}
-                            onCheckedChange={(checked) => updateSettings({ showWaveforms: checked })}
-                        />
-                    </div>
-
-                    <div className="flex items-center justify-between p-2">
-                        <Label htmlFor="showPSD">Show PSD</Label>
-                        <Switch
-                            id="showPSD"
-                            aria-label="Show PSD"
-                            checked={settings.showPSD ?? true}
-                            onCheckedChange={(checked) => updateSettings({ showPSD: checked })}
-                        />
-                    </div>
-                    <h3 className="px-2 pt-2 text-base font-semibold">Overview cards</h3>
-
-                    <div className="flex items-center justify-between p-2">
-                        <Label htmlFor="showStatus">Show run status</Label>
-                        <Switch
-                            id="showStatus"
-                            aria-label="Show run status"
-                            checked={settings.showStatus}
-                            onCheckedChange={(checked) => updateSettings({ showStatus: checked })}
-                        />
-                    </div>
-                    <div className="flex items-center justify-between p-2">
-                        <Label htmlFor="showCurrent">Show current and accumulated charge</Label>
-                        <Switch
-                            id="showCurrent"
-                            aria-label="Show current and accumulated charge"
-                            checked={settings.showCurrent}
-                            onCheckedChange={(checked) => updateSettings({ showCurrent: checked })}
-                        />
-                    </div>
-                    <div className="flex items-center justify-between p-2">
-                        <Label htmlFor="showROIs">Show monitored ROIs</Label>
-                        <Switch
-                            id="showROIs"
-                            aria-label="Show monitored ROIs"
-                            checked={settings.showROIs}
-                            onCheckedChange={(checked) => updateSettings({ showROIs: checked })}
-                        />
-                    </div>
-                    <div className="flex items-center justify-between p-2">
-                        <Label htmlFor="showMetrics">Show monitored metrics</Label>
-                        <Switch
-                            id="showMetrics"
-                            aria-label="Show monitored metrics"
-                            checked={settings.showMetrics}
-                            onCheckedChange={(checked) => updateSettings({ showMetrics: checked })}
-                        />
-                    </div>
+            <CardContent className="grid gap-5 pt-6">
+                <div className="grid max-w-xs gap-1.5">
+                    <Label htmlFor="theme">Theme</Label>
+                    <Select value={theme ?? 'system'} onValueChange={setTheme}>
+                        <SelectTrigger id="theme"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="light">Light</SelectItem>
+                            <SelectItem value="dark">Dark</SelectItem>
+                            <SelectItem value="system">As the computer</SelectItem>
+                        </SelectContent>
+                    </Select>
                 </div>
+                {/* Not only how a page looks: a run started from this browser
+                    then does not start the beam-current log. */}
+                <SwitchRow id="currentEnabled" label="Record the beam current with a run"
+                           hint="Off: runs started from this browser have no current log or charge, and the current is hidden."
+                           checked={settings.currentEnabled !== false}
+                           onChange={(on) => updateSettings({ currentEnabled: on })} />
 
-                <div className="flex justify-end space-x-2">
-                    <Button variant="outline" onClick={resetSettings}>
-                        Reset to defaults
-                    </Button>
-                    <Button onClick={() => toast({ title: 'Settings saved successfully' })}>
-                        Save changes
-                    </Button>
+                <section className="grid gap-1 border-t pt-4" aria-labelledby="appearance-dashboard">
+                    <h3 id="appearance-dashboard" className="text-sm font-semibold">Dashboard views</h3>
+                    {DASHBOARD_VIEWS.map(([key, label]) => (
+                        <SwitchRow key={key} id={key} label={label} checked={flag(key)}
+                                   onChange={(on) => updateSettings({ [key]: on })} />
+                    ))}
+                </section>
+
+                <section className="grid gap-1 border-t pt-4" aria-labelledby="appearance-overview">
+                    <h3 id="appearance-overview" className="text-sm font-semibold">Overview metrics</h3>
+                    {OVERVIEW_METRICS.map(([key, label]) => (
+                        <SwitchRow key={key} id={key} label={label} checked={flag(key)}
+                                   onChange={(on) => updateSettings({ [key]: on })} />
+                    ))}
+                </section>
+
+                <div className="border-t pt-4">
+                    <Button variant="outline" onClick={resetSettings}>Reset to defaults</Button>
                 </div>
             </CardContent>
         </Card>

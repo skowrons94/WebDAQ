@@ -11,7 +11,7 @@ Names in **bold** are the words you see on the screen. Everything here is under
 There are two kinds of administrator. An **administrator of the installation**
 manages the accounts, the experiments, the backups and the installation's own
 settings. An **administrator of one experiment** only decides who may open that
-experiment. The sections **Users**, **Name, modules and template**,
+experiment. The sections **Users**, **Installation**,
 **Experiments** and **Backups** are shown to administrators of the installation
 only.
 
@@ -127,12 +127,12 @@ was started for one experiment only, or in a way that cannot restart itself.
 The page gives the reason. Stop the server and start it in the other directory
 instead.
 
-To make new experiments start like this one, open **Settings**, **Name, modules
-and template** and press **Use this experiment's settings as the template**.
+To make new experiments start like this one, open **Settings**, **Installation**,
+card **Defaults**, and press **Save this experiment as the template**.
 
 ## Updates
 
-Open **Settings**, **Name, modules and template**, card **Updates**. The
+Open **Settings**, **Installation**, card **Maintenance**. The
 version that runs is shown there, on the System page and at the foot of every
 page.
 
