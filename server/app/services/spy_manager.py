@@ -23,6 +23,7 @@ import logging
 from typing import Dict, List, Optional, Any, Tuple
 
 from ..utils.spy import ru_spy
+from ..hardware.daq import registry as daq_drivers
 from ..utils.board_files import BOARD_FILE_LOCK, write_json_atomic
 
 logger = logging.getLogger(__name__)
@@ -143,6 +144,10 @@ class SpyManager:
                 for board in boards:
                     if str(board['id']) == str(board_id):
                         dpp = board.get('dpp', 'DPP-PHA')
+                        # A driver's board has an energy spectrum, whatever
+                        # its firmware is called.
+                        if daq_drivers.is_plugin_board(board):
+                            dpp = "DPP-PHA"
                         break
                 histogram_type = "energy" if dpp in ("DPP-PHA", "SIS3316") else "qlong"
 
@@ -339,6 +344,12 @@ class SpyManager:
             True if successful, False otherwise
         """
         try:
+            if daq_drivers.is_plugin_board(board):
+                driver = daq_drivers.driver_for(board)
+                if driver is None or not driver.capabilities.waveform_switch:
+                    # Nothing to switch: it records them always, or never.
+                    return driver is not None and driver.capabilities.waveforms == bool(enabled)
+                return bool(driver.set_waveforms(board, bool(enabled)))
             if str(board.get('vendor', '')).lower() == 'sis3316':
                 return self._set_sis3316_waveforms(board, enabled)
 
@@ -388,6 +399,9 @@ class SpyManager:
             True if waveforms are enabled for the board, False otherwise
         """
         try:
+            if daq_drivers.is_plugin_board(board):
+                driver = daq_drivers.driver_for(board)
+                return bool(driver is not None and driver.waveforms_enabled(board))
             if str(board.get('vendor', '')).lower() == 'sis3316':
                 from .sis3316_acquisition import get_sis3316_acquisition
                 settings = get_sis3316_acquisition().load_settings(board)

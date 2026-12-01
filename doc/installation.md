@@ -584,8 +584,11 @@ Demo mode is a property of the experiment directory (`conf/demo.json`), so a dem
 real one can exist side by side. Every page says "Demo mode — simulated data" while it is on; real and
 simulated boards cannot take data together; each run taken this way has `"Simulated": true` in its
 `metadata.json`, says so in its RO-Crate and is marked in the run list. Switching demo mode off deletes
-nothing and un-marks nothing. The event file of a simulated run holds the acquisition backend's own
-test events, not the spectrum shown on the pages. (`--test` is the developers' switch: it simulates
+nothing and un-marks nothing. The simulated board has two channels (a germanium detector and a
+scintillator). The event file of a demo run (`run_<N>_Demo_<id>.wdlm`) holds the very events its
+spectra were filled from, in a simple list-mode format that [Adding your own
+hardware](hardware-plugins.md) describes with a three-line reader; its header says `"simulated": true`.
+(`--test` is the developers' switch: it simulates
 every board of any directory and is what the tests use.)
 
 

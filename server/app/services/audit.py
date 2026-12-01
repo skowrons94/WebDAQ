@@ -76,6 +76,8 @@ NOT_RECORDED = {
     'calib.fit': 'fits a peak of the live spectrum and returns it; the calibration is '
                  'only stored by calib.put_channel, which is recorded',
     'sis3316.probe': 'asks a board at an address what it is, without adding it',
+    'daq.probe': 'asks a driver what is at an address, without adding the board',
+    'daq.scan': 'asks a driver which boards it can find, without adding any',
     'elog.test_connection': 'checks that the logbook server answers; changes nothing',
     'grafana.test_connection': 'checks that Grafana answers; changes nothing',
     'ui.write_cache': "a page's own view preferences (which channels are shown), "
@@ -387,7 +389,7 @@ def record_server_event(action: str, summary: str, **details) -> None:
 # A coarse grouping for the page's "kind of action" filter.
 _KIND_BY_BLUEPRINT = {
     'auth': 'accounts', 'site': 'installation', 'experiments': 'installation', 'backup': 'backup',
-    'digitizer': 'boards', 'sis3316': 'boards', 'current': 'current',
+    'digitizer': 'boards', 'sis3316': 'boards', 'daq': 'boards', 'current': 'current',
     'calib': 'calibration', 'histograms': 'histograms', 'coincidences': 'histograms',
     'stats': 'settings', 'elog': 'settings', 'grafana': 'settings',
     'notifications': 'settings', 'monitoring': 'settings',
@@ -621,6 +623,7 @@ SENTENCES: Dict[str, Any] = {
     'digitizer.start_board_scan': 'Started a scan for boards',
     'digitizer.cancel_board_scan': 'Cancelled the scan for boards',
     'sis3316.set_settings': 'Changed the settings of SIS3316 board {board_id}',
+    'daq.set_board_settings': 'Changed the settings of board {board_id}',
     'sis3316.clear_onboard_histograms': 'Cleared the on-board histograms of SIS3316 board {board_id}',
     # Beam current
     'current.set_module_type': 'Chose the current module {module_type}',
@@ -738,6 +741,8 @@ SENTENCES: Dict[str, Any] = {
                                         f" of {a.get('target', 'an account that is gone')}"),
     'site.set_settings': "Changed the installation's settings",
     'site.set_logo': "Changed the installation's logo",
+    'site.install_plugin': 'Installed a plug-in file ({kind})',
+    'site.remove_plugin': 'Removed the plug-in file {name} ({kind})',
     'site.delete_logo': "Removed the installation's logo",
     'updates.check_updates': 'Asked whether a newer version of WebDAQ exists',
     'access.set_access': 'Changed who may open this experiment',

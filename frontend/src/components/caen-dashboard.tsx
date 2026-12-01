@@ -15,7 +15,7 @@ import { Separator } from "@/components/ui/separator"
 import { ReloadIcon } from "@radix-ui/react-icons"
 import { useToast } from "@/components/ui/use-toast"
 import {
-  getBoardConfiguration, getBoardSettings, getRunRegisters, setSetting, updateJSON,
+  getBoardsWithDrivers, getBoardSettings, getRunRegisters, setSetting, updateJSON,
   getChannelEnabled, setChannelEnabled, getSyncSettings,
   START_MODE_SW, START_MODE_FIRST_TRIGGER,
   type SyncSettings,
@@ -31,6 +31,8 @@ import { ScrollFade } from "@/components/ui/scroll-fade"
 import Link from "next/link"
 import { Calculator, Plus } from "lucide-react"
 import { Sis3316Dashboard } from "@/components/sis3316/sis3316-dashboard"
+import { GenericBoardSettings } from "@/components/generic-board-settings"
+import { hasPage, isGeneric } from "@/lib/daq-drivers"
 import { useIsPhone } from "@/hooks/use-is-phone"
 import { boardLabel } from "@/lib/board-label"
 import { TrapezoidScaleDialog, type ChannelEnergyRegs, type ScaleReference } from "@/components/trapezoid-scale-dialog"
@@ -274,6 +276,10 @@ interface BoardData {
   dpp: string
   chan: string
   vendor?: string   // 'sis3316' for a Struck SIS3316 (not a CAEN register board)
+  // The board's driver, from /daq/boards: which of the three editors it gets.
+  driver?: string
+  pages?: string[]
+  generic?: boolean
 }
 
 interface RegisterData {
@@ -396,7 +402,7 @@ export default function Dashboard() {
     setLoading(true)
     setError(null)
     try {
-      const response = await getBoardConfiguration()
+      const response = await getBoardsWithDrivers() as unknown as { data: BoardData[] }
       // The server sends numeric ids; the Select hands back strings. Normalise
       // here so board 0 — which is falsy as a number — behaves like any other.
       const boardList = (response.data ?? []).map((board: BoardData) => ({
@@ -497,8 +503,12 @@ export default function Dashboard() {
             </div>
           ) : null}
 
-          {selectedBoard && (selectedBoard.vendor === "sis3316"
+          {/* Three editors: the SIS3316's own, the CAEN registers, and for a
+              board of any other driver the settings its driver declares. */}
+          {selectedBoard && (selectedBoard.vendor === "sis3316" || hasPage(selectedBoard, "sis3316")
             ? <Sis3316Dashboard key={selectedBoard.id} board={selectedBoard} />
+            : isGeneric(selectedBoard)
+            ? <GenericBoardSettings key={selectedBoard.id} boardId={selectedBoard.id} />
             : <BoardComponent key={selectedBoard.id} boardData={selectedBoard}
                               openScaleFor={scaleLink?.board === selectedBoard.id ? scaleLink.channel : undefined}
                               onScaleLinkUsed={() => setScaleLink(null)} />)}
@@ -545,6 +555,15 @@ function RegisterLabel({
 // ============================================================
 // Acquisition Control — multi-board synchronisation
 // ============================================================
+
+/** Boards of different drivers share no clock, whatever the chain says. */
+function MixedDriversNotice({ text }: { text: string }) {
+  return (
+    <p className="rounded-md border border-warning/50 bg-warning/5 px-3 py-2 text-sm" role="note">
+      <span className="font-medium">Boards are not time-synchronised.</span> {text}
+    </p>
+  )
+}
 
 /**
  * Board synchronisation, front and centre.
@@ -650,6 +669,23 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
   }
   if (!sync) return null
 
+  // The chain is made of CAEN boards. With none, the registers below have
+  // nothing to act on: say so instead of an empty card.
+  if (sync.chain.length === 0) {
+    return (
+      <div className="space-y-3">
+        {sync.mixed_drivers_notice && <MixedDriversNotice text={sync.mixed_drivers_notice} />}
+        <Alert>
+          <AlertTitle>No CAEN board to synchronise</AlertTitle>
+          <AlertDescription>
+            Synchronisation chains CAEN boards together so that they share one time origin. Boards of
+            other kinds each count time from their own start.
+          </AlertDescription>
+        </Alert>
+      </div>
+    )
+  }
+
   const chained = sync.mode === "daisy-chain"
   const master = sync.chain.find(e => e.role === "master")
   const chainMembers = sync.chain.filter(e => e.synchronised)
@@ -678,6 +714,7 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
       </CardHeader>
 
       <CardContent className="space-y-5">
+        {sync.mixed_drivers_notice && <MixedDriversNotice text={sync.mixed_drivers_notice} />}
         {/* Per-board start mode + clock source */}
         <div className="space-y-2">
           <div className="hidden md:flex items-center gap-4 px-3 text-xs font-semibold text-muted-foreground">

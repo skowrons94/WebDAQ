@@ -55,6 +55,100 @@ def call(base, path, method='GET', body=None, token=None, accept=None):
         return status, text
 
 
+def upload(base, path, name, content, token):
+    """(status, parsed JSON) of a form upload of one file under "file"."""
+    boundary = 'webdaq-smoke-boundary'
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+            f'Content-Type: text/x-python\r\n\r\n').encode() + content + f'\r\n--{boundary}--\r\n'.encode()
+    request = urllib.request.Request(base + path, method='POST', data=body, headers={
+        'Content-Type': f'multipart/form-data; boundary={boundary}', 'Authorization': f'Bearer {token}'})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            status, raw = response.status, response.read()
+    except urllib.error.HTTPError as e:
+        status, raw = e.code, e.read()
+    try:
+        return status, json.loads(raw.decode('utf-8', 'replace'))
+    except ValueError:
+        return status, raw.decode('utf-8', 'replace')
+
+
+def driver_run(check, base, token, work, scratch) -> None:
+    """A laboratory's own digitizer: the example driver is installed through
+    the Settings route, a board of it is added, and a run is taken with it
+    next to the CAEN board — two drivers, each on its own clock."""
+    example_path = os.path.join(os.path.dirname(SERVER), 'doc', 'examples', 'daq_driver_example.py')
+    with open(example_path, 'rb') as f:
+        source = f.read()
+    status, body = upload(base, '/site/plugins/daq', 'daq_driver_example.py', source, token)
+    provides = (body.get('installed') or {}).get('provides') if isinstance(body, dict) else None
+    check('driver: the example driver is installed from a file and loaded without a restart',
+          status == 200 and provides == [{'key': 'example_listmode', 'label': 'Example list-mode reader'}],
+          str(body)[:300])
+    events = os.path.join(scratch, 'events.txt')
+    subprocess.run([sys.executable, example_path, 'make', events], check=True, stdout=subprocess.DEVNULL,
+                   env=dict(os.environ, PYTHONPATH=SERVER))
+    status, body = call(base, '/experiment/add_board', 'POST', {
+        'id': 7, 'driver': 'example_listmode', 'connection': {'source': 'file', 'path': events}}, token=token)
+    mine = [b for b in body if b.get('id') == 7] if status == 200 else []
+    check('driver: a board of it is added, with the driver and its version',
+          bool(mine) and mine[0].get('driver') == 'example_listmode' and mine[0].get('driver_version') == '1.0',
+          str(body)[:300])
+    status, body = call(base, '/daq/boards/7/settings', 'PUT', {'board': {'replay_rate': 2000}}, token=token)
+    check('driver: its settings are changed through its schema',
+          status == 200 and body.get('settings', {}).get('board', {}).get('replay_rate') == 2000, str(body)[:300])
+    status, body = call(base, '/daq/boards', token=token)
+    check('driver: the page is told the boards are not time-synchronised',
+          status == 200 and 'not synchronised' in str(body.get('mixed_drivers_notice')), str(body)[:300])
+    run = call(base, '/experiment/get_run_number', token=token)[1]
+    status, body = call(base, '/experiment/start_run', 'POST', token=token)
+    check('driver: a run starts with both kinds of board', status == 200, str(body)[:300])
+    time.sleep(4)
+    status, histogram = call(base, '/histograms/7/0/energy?raw=1', token=token)
+    shown = histogram.get('fArray', [])[1:-1] if isinstance(histogram, dict) else []
+    check("driver: the example board's spectrum fills", status == 200 and sum(shown) > 500, f'{sum(shown)} counts')
+    status, body = call(base, '/experiment/stats', token=token)
+    rates = {str(b.get('webdaq_id')): b for b in body} if status == 200 else {}
+    check('driver: the statistics have both boards', '0' in rates and '7' in rates
+          and rates['7']['channels'][0].get('event_rate', 0) > 100, str(body)[:300])
+    status, body = call(base, '/experiment/stop_run', 'POST', token=token)
+    check('driver: the run stops', status == 200, str(body)[:300])
+    run_dir = os.path.join(work, 'data', f'run{run}')
+    names = sorted(os.listdir(run_dir)) if os.path.isdir(run_dir) else []
+    listmode = [n for n in names if n.endswith('.wdlm')]
+    check('driver: the run holds the files of both drivers and the settings of both boards',
+          len(listmode) == 1 and any(n.endswith('.caendat') for n in names) and 'ListFile_7.json' in names,
+          str(names))
+    try:
+        # Read as the documentation says, with nothing of WebDAQ.
+        import numpy
+        with open(os.path.join(run_dir, listmode[0]), 'rb') as f:
+            magic = f.readline().strip()
+            header = json.loads(f.readline())
+            saved = numpy.fromfile(f, dtype=[('timestamp', '<u8'), ('channel', '<u2'),
+                                             ('flags', '<u2'), ('energy', '<u4')])
+        status, histogram = call(base, '/histograms/7/0/energy?raw=1', token=token)
+        shown = [int(v) for v in histogram.get('fArray', [])[1:-1]]
+        from_file = numpy.bincount(saved['energy'][saved['channel'] == 0], minlength=len(shown)).tolist()
+        check('driver: the saved events are the ones the spectrum showed',
+              magic == b'WDLM1' and header.get('driver') == 'example_listmode' and len(saved) > 500
+              and shown == from_file, f'{len(saved)} events, {sum(shown)} shown')
+        with open(os.path.join(run_dir, 'metadata.json'), encoding='utf-8') as f:
+            boards = json.load(f)['Acquisition']['Boards']
+        drivers = {str(b.get('board_id')): (b.get('driver'), b.get('driver_version')) for b in boards}
+        check("driver: the run's record names each board's driver and version",
+              drivers.get('7') == ('example_listmode', '1.0') and (drivers.get('0') or ('',))[0] == 'caen',
+              str(drivers))
+        with open(os.path.join(run_dir, 'ro-crate-metadata.json'), encoding='utf-8') as f:
+            crate = f.read()
+        check('driver: and its RO-Crate describes the list-mode file',
+              'WDLM1' in crate and 'WebDAQ driver' in crate, crate[:200])
+    except Exception as e:
+        check('driver: the run can be read back', False, f'{type(e).__name__}: {e}')
+    status, body = call(base, '/experiment/remove_board', 'POST', {'id': 7}, token=token)
+    check('driver: the board is removed again', status == 200 and all(b.get('id') != 7 for b in body), str(body)[:200])
+
+
 def demo_mode(check, env, scratch) -> None:
     """
     The product's own switch, without TEST_FLAG: `main.py --demo` in a new
@@ -127,6 +221,25 @@ def demo_mode(check, env, scratch) -> None:
         except (OSError, ValueError) as e:
             said = str(e)
         check('demo: and so does its metadata.json', said is True, str(said))
+        try:
+            # The saved events are the ones the screen showed, in the
+            # list-mode format the documentation gives a reader for.
+            import numpy
+            run_dir = os.path.join(work, 'data', f'run{run}')
+            names = [n for n in os.listdir(run_dir) if n.endswith(('.wdlm', '.caendat'))]
+            with open(os.path.join(run_dir, names[0]), 'rb') as f:
+                magic = f.readline().strip()
+                header = json.loads(f.readline())
+                saved = numpy.fromfile(f, dtype=[('timestamp', '<u8'), ('channel', '<u2'),
+                                                 ('flags', '<u2'), ('energy', '<u4')])
+            status, histogram = call(base, '/histograms/0/0/energy?raw=1', token=token)
+            shown = [int(v) for v in histogram.get('fArray', [])[1:-1]]
+            from_file = numpy.bincount(saved['energy'][saved['channel'] == 0], minlength=len(shown)).tolist()
+            check('demo: the saved events are the ones the spectrum showed, and are marked simulated',
+                  len(names) == 1 and magic == b'WDLM1' and header.get('simulated') is True
+                  and len(saved) > 500 and shown == from_file, f'{names}, {len(saved)} events')
+        except Exception as e:
+            check('demo: the saved events can be read back', False, f'{type(e).__name__}: {e}')
         status, body = call(base, '/experiment/demo', 'PUT', {'enabled': False}, token=token)
         check('demo: switched off, the board stays and its runs do not start',
               status == 200 and body.get('simulated_boards') == 1
@@ -349,6 +462,8 @@ def main() -> int:
                   metadata.get('User') == 'ana' and parameters.get('gas_pressure', {}).get('Value') == 0.35
                   and parameters.get('gas_pressure', {}).get('Unit') == 'mbar' and bool(metadata.get('Stop Time')),
                   json.dumps(metadata)[:400])
+
+            driver_run(check, base, token, work, scratch)
 
         if args.simulated_run:
             # A server that is killed, or a computer that loses power, in the

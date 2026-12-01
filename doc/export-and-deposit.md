@@ -20,7 +20,7 @@ before anything is written:
 
 | | |
 |---|---|
-| Raw data files | `.caendat`, `.h5` — most of the size |
+| Raw data files | `.caendat`, `.h5`, `.wdlm` (list-mode events of a board read through a driver, and of demo runs) — most of the size |
 | Converted files | the ROOT file of each run that was converted |
 | Run records | `metadata.json` and `ro-crate-metadata.json` of each run |
 | Calibration | the `.cal` files and `calib_history.jsonl` |

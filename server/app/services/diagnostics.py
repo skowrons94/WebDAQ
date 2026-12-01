@@ -237,6 +237,46 @@ def _simulated_only(live: bool) -> bool:
         return False
 
 
+def check_plugins() -> List[Dict[str, Any]]:
+    """A laboratory's own drivers and current modules (app/hardware): which
+    were loaded, and which could not be — with the reason, since the person
+    who installed one otherwise only sees that it is not offered. Also a
+    board whose driver is not there: it cannot take data."""
+    from ..hardware.current import registry as current_modules
+    from ..hardware.daq import registry as daq_drivers
+    drivers = daq_drivers.drivers()
+    modules = current_modules.modules()
+    broken = [(f'digitizer driver "{i.key}"', i) for i in drivers if not i.available] + \
+             [(f'current module "{i.key}"', i) for i in modules if not i.available]
+    added = [f'{i.label} (driver, version {i.version or "?"})' for i in drivers if i.available and not i.builtin] + \
+            [f'{i.label} (current module)' for i in modules if i.available and not i.builtin]
+    orphans = []
+    try:
+        from . import recovery
+        orphans = [b for b in recovery._daq().get_boards() if daq_drivers.driver_for(b) is None]
+    except Exception:
+        pass
+    details = {'Added': ', '.join(added) or 'none'}
+    admin = {'Driver files': daq_drivers.plugins_dir(), 'Current-module files': current_modules.plugins_dir()}
+    for what, info in broken:
+        details[f'Not loaded: {what}'] = f'{info.error} (from {info.source})'
+    if orphans:
+        ids = ', '.join(str(b.get('id')) for b in orphans)
+        return [item('plugins', 'installation', 'Plug-ins', BAD,
+                     f'Board {ids} needs a driver that is not installed: a run cannot start.',
+                     'Install the driver under Settings, Digitizer drivers (or copy its file into the '
+                     'folder below and restart the server), or remove the board.', details, admin)]
+    if broken:
+        names = ', '.join(what for what, _ in broken)
+        return [item('plugins', 'installation', 'Plug-ins', WARN,
+                     f'{len(broken)} plug-in{"" if len(broken) == 1 else "s"} could not be loaded: {names}.',
+                     'The reason is under "details". Correct the file and restart the server; everything '
+                     'else works meanwhile.', details, admin)]
+    return [item('plugins', 'installation', 'Plug-ins', OK,
+                 (f'{len(added)} added and loaded.' if added else 'None added; the built-in hardware only.'),
+                 '', details, admin)]
+
+
 def check_modules(live: bool = True) -> List[Dict[str, Any]]:
     """The acquisition modules: the compiled one for CAEN boards, and whether
     it found the vendor's libraries; the one for Struck boards."""
@@ -1055,6 +1095,7 @@ def build(directory: str = '.', live: bool = True, browser_ms: Optional[float] =
     items += _safe(lambda: check_backup(directory, live), 'backup', 'storage', 'Backups')
     items += _safe(lambda: check_version(live), 'version', 'installation', 'Version')
     items += _safe(lambda: check_modules(live), 'caendaq', 'installation', 'Acquisition modules')
+    items += _safe(check_plugins, 'plugins', 'installation', 'Plug-ins')
     if live:
         items += _safe(check_start, 'start', 'installation', 'How the server runs')
     else:

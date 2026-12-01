@@ -31,6 +31,8 @@ from typing import Callable, Dict, List, Optional, Any
 from .digitizer_container import DigitizerContainer
 from .telegram_notifier import TelegramNotifier
 from . import demo
+from . import driver_runs
+from ..hardware.daq import registry as daq_drivers
 from ..utils.board_files import BOARD_FILE_LOCK, write_json_atomic
 from ..utils.safe_registers import is_online_safe
 from ..utils.board_defaults import default_board_config
@@ -111,6 +113,8 @@ class DAQManager:
         self.restart_pending = False  # Flag to indicate restart is in progress
         self.last_restart_info = None  # Info about the last auto-restart event
         self._claimed_run: Optional[int] = None   # see claim_run_directory
+        # Why the last add_board() answered False, when a driver said why.
+        self.last_add_error: Optional[str] = None
         # Held while a run is started, stopped, restarted or reset.
         self.run_lock = threading.Lock()
         # Held by every read-modify-write of a run's notes (editor, quick
@@ -136,8 +140,8 @@ class DAQManager:
             board_id = str(board['id'])
             if str(board.get('vendor', '')).lower() == 'sis3316':
                 continue
-            if demo.is_simulated(board):
-                continue      # demo mode: there is no digitizer to open
+            if daq_drivers.is_plugin_board(board):
+                continue      # its driver opens it (demo mode: there is nothing to open)
             if not self.digitizer_container.add_board(board):
                 self.logger.warning(f"Failed to create persistent connection for board {board_id}")
 
@@ -373,6 +377,18 @@ class DAQManager:
         """
         from .sis3316_acquisition import get_sis3316_acquisition, is_sis3316
         for board in self.daq_state.get('boards', []):
+            if daq_drivers.is_plugin_board(board):
+                # Its settings are the driver's own: a missing file is
+                # recreated with the defaults of its schema.
+                driver = daq_drivers.driver_for(board)
+                try:
+                    if driver is not None:
+                        driver_runs.ensure_settings_file(driver, board)
+                    else:
+                        self.logger.error(daq_drivers.missing_reason(board))
+                except Exception as e:
+                    self.logger.error(f"Could not create settings for board {board.get('id')}: {e}")
+                continue
             if is_sis3316(board):
                 # Not a CAEN register dump: a missing settings file is simply
                 # recreated with the SIS3316 defaults.
@@ -471,7 +487,14 @@ class DAQManager:
         if board_id < 0:
             raise BoardConfigError(f"Board ID must not be negative (got {board_id}).")
         from .sis3316_acquisition import is_sis3316
-        if board_id > 31 and not is_sis3316(board_config):
+        if self._wants_driver(board_config):
+            driver = daq_drivers.driver_for(self._driver_request(board_config))
+            if driver is None:
+                raise BoardConfigError(daq_drivers.missing_reason(self._driver_request(board_config)))
+            if board_id > driver.max_board_id:
+                raise BoardConfigError(f"A Board ID of {driver.label} must be between 0 and "
+                                       f"{driver.max_board_id} (got {board_id}).")
+        elif board_id > 31 and not is_sis3316(board_config):
             # The CAEN board id (0xEF08) is 5 bits in every data aggregate header:
             # a larger one would be cut and collide with another board's data.
             raise BoardConfigError(f"A CAEN Board ID must be between 0 and 31 (got {board_id}).")
@@ -521,7 +544,11 @@ class DAQManager:
                 another board already uses). Raised before anything is written
                 or opened, so a rejected board leaves no trace.
         """
+        self.last_add_error = None
         self._validate_new_board(board_config)
+
+        if self._wants_driver(board_config):
+            return self._add_driver_board(board_config)
 
         from .sis3316_acquisition import is_sis3316
         if is_sis3316(board_config):
@@ -531,19 +558,7 @@ class DAQManager:
             # Test mode: no hardware. Register a mock board with sensible defaults
             # so the whole flow (add board -> start run -> mock data) works. The
             # MockDigitizer answers for any board added here.
-            simulated = demo.wants_simulated(board_config)
-            if simulated:
-                # A board of demo mode: marked for good, so that its runs are
-                # (services/demo.py), and with nothing a form needs to ask.
-                board_config["simulated"] = True
-                board_config["link_type"] = demo.SIMULATED_LINK
-                board_config["link_num"] = str(board_config.get("link_num") or "0")
-                board_config["vme"] = str(board_config.get("vme") or "0")
-                if board_config.get("dpp") not in ("DPP-PHA", "DPP-PSD"):
-                    board_config["dpp"] = "DPP-PHA"
-                if not str(board_config.get("name") or "").strip():
-                    board_config.pop("name", None)
-            if self.test_flag or simulated:
+            if self.test_flag:
                 board_config.setdefault("name", "V1730")   # decodable default (PHA & PSD)
                 board_config["chan"] = int(board_config.get("chan", 16))
                 os.makedirs("conf", exist_ok=True)
@@ -638,6 +653,84 @@ class DAQManager:
                 self.digitizer_container.remove_board(board_id)
             return False
     
+    @staticmethod
+    def _driver_request(board_config: Dict[str, Any]) -> Dict[str, Any]:
+        """The board being added, as far as choosing its driver goes: a
+        simulated board is the demo driver's whatever else the form sent."""
+        if demo.wants_simulated(board_config):
+            return {'driver': daq_drivers.DEMO, 'id': board_config.get('id')}
+        return board_config
+
+    def _wants_driver(self, board_config: Dict[str, Any]) -> bool:
+        """Whether a board being added is reached through a driver alone
+        (hardware/daq): every kind but CAEN and SIS3316."""
+        return daq_drivers.is_plugin_board(self._driver_request(board_config))
+
+    def _add_driver_board(self, board_config: Dict[str, Any]) -> bool:
+        """Add a board of a driver: check how it is reached against the
+        driver's connection schema, ask the driver what is there (a wrong
+        address is refused here rather than at the first run), and create its
+        settings and calibration files."""
+        from ..hardware.current.base import SettingError, changed_settings, default_settings
+        key = daq_drivers.driver_key(self._driver_request(board_config))
+        info = daq_drivers.get(key)
+        driver = info.driver
+        try:
+            connection = changed_settings(driver.connection_schema,
+                                          default_settings(driver.connection_schema),
+                                          board_config.get('connection') or {})
+        except SettingError as e:
+            raise BoardConfigError(str(e))
+        board: Dict[str, Any] = {
+            'id': board_config['id'], 'driver': key, 'driver_version': info.version,
+            'connection': connection, 'vme': '0',
+            # What the older pages show in their columns for any board.
+            'link_type': demo.SIMULATED_LINK if driver.capabilities.simulated else info.label,
+            'link_num': ', '.join(str(v) for v in connection.values() if str(v) != '')[:80] or '0',
+        }
+        if driver.capabilities.simulated:
+            board['simulated'] = True
+        try:
+            found = driver_runs.guarded(lambda: driver.probe(dict(board)), driver.probe_timeout_s,
+                                        'probe') or {}
+        except Exception as e:
+            self.logger.error(f"{info.label}: board {board['id']} did not answer: {e}")
+            self.last_add_error = str(e) or type(e).__name__
+            return False
+        name = ''.join(c if c.isalnum() or c == '-' else '-' for c in str(found.get('model') or info.label))
+        name = name.strip('-')[:40] or 'Board'
+        board['name'] = name if name[0].isalpha() else f'B{name}'
+        try:
+            board['chan'] = max(1, min(256, int(found.get('channels') or driver.default_channels)))
+        except (TypeError, ValueError):
+            board['chan'] = driver.default_channels
+        variant = str(board_config.get('dpp') or found.get('variant') or '')
+        board['dpp'] = variant if variant in driver.capabilities.variants else info.label
+        for extra in ('serial', 'firmware'):
+            if found.get(extra) is not None:
+                board[extra] = str(found[extra])
+        try:
+            os.makedirs("conf", exist_ok=True)
+            os.makedirs("calib", exist_ok=True)
+            driver_runs.ensure_settings_file(driver, board)
+            calib_file = f"calib/{board['name']}_{board['id']}.cal"
+            if not os.path.exists(calib_file):
+                with open(calib_file, 'w') as f:
+                    for _ in range(board['chan']):
+                        f.write("0.0 1.0\n")
+            driver.board_added(dict(board))
+        except Exception as e:
+            self.logger.error(f"Error adding board {board['id']} of {info.label}: {e}")
+            self.last_add_error = str(e) or type(e).__name__
+            return False
+        # The caller's dict becomes the entry, as for the other kinds.
+        board_config.clear()
+        board_config.update(board)
+        self._insert_board_sorted(board_config)
+        self._update_project()
+        self.logger.info(f"Added {info.label} board {board['name']} (ID {board['id']})")
+        return True
+
     def _add_sis3316_board(self, board_config: Dict[str, Any]) -> bool:
         """Add a Struck SIS3316 reached over Ethernet (UDP).
 
@@ -698,7 +791,20 @@ class DAQManager:
                 
                 # Remove persistent digitizer connection
                 from .sis3316_acquisition import get_sis3316_acquisition, is_sis3316
-                if is_sis3316(board):
+                if daq_drivers.is_plugin_board(board):
+                    driver = daq_drivers.driver_for(board)
+                    if driver is not None:
+                        try:
+                            driver.board_removed(dict(board))
+                        except Exception as e:
+                            self.logger.warning(f"{driver.key}.board_removed({board_id}): {e}")
+                    # Its settings go with it, like its calibration below: a
+                    # board added later under this id may be another device,
+                    # and must not inherit them unseen.
+                    settings_file = self.board_config_path(board)
+                    if os.path.exists(settings_file):
+                        os.remove(settings_file)
+                elif is_sis3316(board):
                     get_sis3316_acquisition(self.test_flag).forget(board_id)
                 else:
                     self.digitizer_container.remove_board(board_id)
@@ -805,7 +911,7 @@ class DAQManager:
                 files = []
                 for board in self.daq_state['boards']:
                     # Fixed before the copy, so the run keeps the settings it ran with.
-                    if not is_sis3316(board):
+                    if daq_drivers.driver_key(board) == daq_drivers.CAEN:
                         ensure_recording_bits(board, self.logger)
                     files.append(f"conf/{board['name']}_{board['id']}.json")
                     files.append(f"calib/{board['name']}_{board['id']}.cal")
@@ -899,7 +1005,7 @@ class DAQManager:
         from .sis3316_acquisition import is_sis3316
         snapshot: Dict[str, Dict[str, Any]] = {}
         for board in self.daq_state.get('boards', []):
-            if is_sis3316(board):
+            if is_sis3316(board) or daq_drivers.is_plugin_board(board):
                 continue
             try:
                 with open(f"conf/{board['name']}_{board['id']}.json") as f:
@@ -996,6 +1102,10 @@ class DAQManager:
             return {'written': False, 'via': '', 'reason': (
                 "CAEN registers do not apply to the SIS3316; change its settings on "
                 "its own settings page.")}
+        if daq_drivers.is_plugin_board(board):
+            return {'written': False, 'via': '', 'reason': (
+                "This board has no CAEN registers; change its settings on its own "
+                "settings page.")}
 
         allowed, reason = is_online_safe(int(address), board.get('dpp', 'DPP-PSD'))
         if not allowed:
@@ -1012,8 +1122,7 @@ class DAQManager:
                 "The running acquisition did not accept the write. The configuration has "
                 "been saved and applies at the next run.")}
 
-        if demo.is_simulated(board) or \
-                self.digitizer_container.write_register(str(board_id), int(address), int(value)):
+        if self.digitizer_container.write_register(str(board_id), int(address), int(value)):
             return {'written': True, 'reason': '', 'via': 'probe'}
         return {'written': False, 'via': 'probe', 'reason': (
             "The board did not accept the write — it may be disconnected. The configuration "
@@ -1647,7 +1756,11 @@ class DAQManager:
                 'failed': self.board_status.get(board_id, {}).get('failed', False)
             }
             
-            if self.test_flag or demo.is_simulated(board):
+            if daq_drivers.is_plugin_board(board) and not demo.is_simulated(board):
+                connectivity_status['connected'] = self._driver_board_connected(board)
+                connectivity_status['ready'] = (connectivity_status['connected']
+                                                and not self.is_running())
+            elif self.test_flag or demo.is_simulated(board):
                 # In test mode, simulate connectivity
                 connectivity_status['connected'] = True
                 connectivity_status['ready'] = not self.is_running()
@@ -1668,6 +1781,28 @@ class DAQManager:
         
         return board_connectivity
     
+    def _driver_board_connected(self, board: Dict[str, Any]) -> bool:
+        """A driver's board is connected when its driver says so. During a run
+        the acquisition holds it, and its failure flag is the answer."""
+        driver = daq_drivers.driver_for(board)
+        if driver is None:
+            return False
+        board_id = str(board['id'])
+        if self.is_running():
+            try:
+                from .caen_acquisition import get_caen_acquisition
+                acq = get_caen_acquisition(self.test_flag)
+                return acq.board_index(board_id) is not None and \
+                    not acq.board_health().get(board_id, {}).get('failed', False)
+            except Exception:
+                return False
+        try:
+            return bool(driver_runs.guarded(lambda: driver.connected(dict(board)),
+                                            driver.probe_timeout_s, 'connected'))
+        except Exception as e:
+            self.logger.debug(f"Board {board_id} not reachable: {e}")
+            return False
+
     def _sis3316_connected(self, board: Dict[str, Any]) -> bool:
         """An SIS3316 is connected when it answers over UDP. During a run the
         acquisition owns the link, so its failure flag is the answer instead."""
@@ -1708,6 +1843,16 @@ class DAQManager:
             return self._sis3316_connected(board_config)
         if demo.is_simulated(board_config):
             return True
+        if daq_drivers.is_plugin_board(board_config):
+            driver = daq_drivers.driver_for(board_config)
+            if driver is None:
+                return False
+            try:
+                return bool(driver_runs.guarded(lambda: driver.reconnect(dict(board_config)),
+                                                driver.probe_timeout_s, 'reconnect'))
+            except Exception as e:
+                self.logger.warning(f"Board {board_id} did not come back: {e}")
+                return False
         return self.digitizer_container.refresh_board_connection(board_id, board_config)
     
     def cleanup(self) -> None:

@@ -39,7 +39,7 @@ def _isoformat(value: Optional[datetime]) -> Optional[str]:
 
 
 def _artifact_role(name: str) -> str:
-    if name.endswith(".caendat") or name.endswith(".h5"):   # .h5: SIS3316 run files
+    if run_data.is_raw_data(name):   # .caendat, the SIS3316's .h5, a driver's files
         return "raw-data"
     if name.endswith(".root"):
         return "root"

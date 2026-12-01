@@ -88,3 +88,105 @@ def save_template():
 def clear_template():
     site.clear_template()
     return jsonify({'template': []}), 200
+
+
+# ── Plug-ins: a laboratory's own instruments (app/hardware) ──────────────────
+# A plug-in is code the server runs with its own rights, so installing one is
+# for the administrators of the installation alone, never for an API token
+# (this blueprint is closed to tokens), and every change is in the audit trail.
+
+PLUGIN_WARNING = ('A plug-in is a program. It runs inside the DAQ server with all of the '
+                  "server's rights: it can read and change every file the server can. Install "
+                  'only files you wrote or trust.')
+
+
+def _plugin_listing():
+    """Both kinds: where the files go, which are there, and what became of each."""
+    import os
+    from ..hardware import plugins
+    from ..hardware.current import registry as current_registry
+    from ..hardware.daq import registry as daq_registry
+    found = {
+        'current': [(info.source, info.key, info.label, info.available, info.error)
+                    for info in current_registry.modules()],
+        'daq': [(info.source, info.key, info.label, info.available, info.error)
+                for info in daq_registry.drivers()],
+    }
+    kinds = {}
+    for kind, what in plugins.KINDS.items():
+        files = []
+        for path in plugins.plugin_files(kind):
+            mine = [entry for entry in found[kind] if entry[0] == path]
+            try:
+                size, modified = os.path.getsize(path), os.path.getmtime(path)
+            except OSError:
+                size, modified = 0, 0
+            files.append({
+                'name': os.path.basename(path), 'size': size, 'modified': modified,
+                # Not in the list at all: installed since the server last looked.
+                'loaded': bool(mine),
+                'provides': [{'key': key, 'label': label} for _, key, label, ok, _ in mine if ok],
+                'errors': [error for _, _, _, ok, error in mine if not ok and error],
+            })
+        kinds[kind] = {'what': what, 'directory': plugins.plugins_dir(kind), 'files': files}
+    return {'kinds': kinds, 'warning': PLUGIN_WARNING}
+
+
+def _plugin_error(error):
+    return jsonify({'message': str(error)}), 400
+
+
+@bp.route('/site/plugins', methods=['GET'])
+@jwt_required_custom
+@installation_admin_required
+def list_plugins():
+    return jsonify(_plugin_listing()), 200
+
+
+@bp.route('/site/plugins/<kind>', methods=['POST'])
+@jwt_required_custom
+@installation_admin_required
+def install_plugin(kind):
+    """Install a plug-in file: a form upload under "file" (and "replace" = 1
+    to overwrite one of the same name). A new file is loaded at once; one that
+    replaces a loaded file takes effect when the server is restarted."""
+    from ..hardware import plugins
+    from ..hardware.current import registry as current_registry
+    from ..hardware.daq import registry as daq_registry
+    upload = request.files.get('file') if request.files else None
+    if upload is None:
+        return jsonify({'message': 'Choose the plug-in file to install.'}), 400
+    if request.content_length is not None and request.content_length > plugins.MAX_PLUGIN_BYTES + 64 * 1024:
+        return jsonify({'message': 'The file is larger than 1 MB: a plug-in is one source file.'}), 400
+    data = upload.stream.read(plugins.MAX_PLUGIN_BYTES + 1)
+    replace = str(request.form.get('replace', '')).strip().lower() in ('1', 'true', 'yes', 'on')
+    try:
+        installed = plugins.install_file(kind, upload.filename, data, replace=replace)
+    except plugins.PluginFileError as e:
+        return _plugin_error(e)
+    registry = daq_registry if kind == 'daq' else current_registry
+    if not installed['replaced']:
+        registry.load_new_files()
+    listing = _plugin_listing()
+    entry = next((f for f in listing['kinds'][kind]['files'] if f['name'] == installed['name']), None)
+    listing['installed'] = {
+        'name': installed['name'], 'replaced': installed['replaced'],
+        'restart_needed': bool(installed['replaced']),
+        'provides': entry['provides'] if entry else [],
+        'errors': entry['errors'] if entry else [],
+    }
+    return jsonify(listing), 200
+
+
+@bp.route('/site/plugins/<kind>/<name>', methods=['DELETE'])
+@jwt_required_custom
+@installation_admin_required
+def remove_plugin(kind, name):
+    """Delete a plug-in file. What it provided stays loaded, and usable,
+    until the server is restarted."""
+    from ..hardware import plugins
+    try:
+        plugins.remove_file(kind, name)
+    except plugins.PluginFileError as e:
+        return _plugin_error(e)
+    return jsonify(_plugin_listing()), 200

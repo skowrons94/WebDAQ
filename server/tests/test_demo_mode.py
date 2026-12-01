@@ -262,75 +262,6 @@ class SpectrumTests(unittest.TestCase):
         self.assertEqual(board._events[0], before)
 
 
-class _Backend:
-    """What caendaq.DAQ answers, as far as DemoDaq asks."""
-
-    def __init__(self):
-        self.started = self.stopped = False
-
-    def start(self):
-        self.started = True
-        return True
-
-    def stop(self):
-        self.stopped = True
-
-    def energy(self, board, channel):
-        return np.full(4, 7, dtype=np.uint32)
-
-    def qlong(self, board, channel):
-        return np.full(4, 9, dtype=np.uint32)
-
-    def channel_events(self, board, channel):
-        return 1234
-
-    def waveform(self, board, channel):
-        return 'the backend waveform'
-
-    def stats(self):
-        return [{'board_id': 0, 'channels': [{'channel': 0, 'event_rate': 1.0, 'pileup_rate': 0.5},
-                                             {'channel': 1, 'event_rate': 1.0, 'pileup_rate': 0.5}]},
-                {'board_id': 1, 'channels': [{'channel': 0, 'event_rate': 2.0, 'pileup_rate': 0.5}]}]
-
-
-class DemoDaqTests(unittest.TestCase):
-    def setUp(self):
-        demo_source.set_mean_current(10.0)
-        self.backend = _Backend()
-        self.model = demo_source.SimulatedBoard(32768, seed=3)
-        self.daq = demo_source.DemoDaq(self.backend, {0: (self.model, 'energy')})
-
-    def test_the_modelled_board_shows_the_model_and_the_rest_the_backend(self):
-        self.assertTrue(self.daq.start())
-        self.assertTrue(self.backend.started)
-        time.sleep(0.3)
-        spectrum = self.daq.energy(0, 0)
-        self.assertEqual(len(spectrum), 32768)
-        # Counts keep arriving between two questions.
-        self.assertGreater(int(spectrum.sum()), 50)
-        self.assertLessEqual(int(spectrum.sum()), self.daq.channel_events(0, 0))
-        # A board that is not modelled, and what the model does not replace.
-        self.assertEqual(list(self.daq.energy(1, 0)), [7, 7, 7, 7])
-        self.assertEqual(list(self.daq.qlong(0, 0)), [9, 9, 9, 9])
-        self.assertEqual(self.daq.channel_events(1, 0), 1234)
-        self.assertEqual(self.daq.waveform(0, 0), 'the backend waveform')
-        self.daq.stop()
-        self.assertTrue(self.backend.stopped)
-        self.assertEqual(int(self.daq.energy(0, 0).sum()), self.daq.channel_events(0, 0))
-
-    def test_the_rates_of_the_modelled_board_follow_the_beam(self):
-        self.daq.start()
-        stats = self.daq.stats()
-        self.assertGreater(stats[0]['channels'][0]['event_rate'], 500)
-        self.assertGreater(stats[0]['channels'][1]['event_rate'], 800)
-        self.assertEqual(stats[1]['channels'][0]['event_rate'], 2.0)
-        self.daq.stop()
-
-    def test_what_the_backend_does_not_have_the_view_does_not_have(self):
-        self.assertFalse(hasattr(self.daq, 'waveform_of'))
-        self.assertTrue(hasattr(self.daq, 'waveform'))
-
-
 class CurrentModuleTests(InAScratchExperiment):
     def test_the_simulated_beam_is_offered_in_demo_mode_only(self):
         self.assertIsNone(registry.get('simulated'))
@@ -526,8 +457,9 @@ class RouteTests(unittest.TestCase):
         board = boards[0]
         self.assertIs(board['simulated'], True)
         self.assertEqual(board['link_type'], 'Simulated')
-        self.assertEqual((board['name'], board['dpp'], board['chan']), ('V1730', 'DPP-PHA', 16))
-        self.assertTrue(os.path.exists('conf/V1730_5.json'))
+        # A board of the demo driver: two detectors, its own settings file.
+        self.assertEqual((board['driver'], board['name'], board['chan']), ('demo', 'Demo', 2))
+        self.assertTrue(os.path.exists('conf/Demo_5.json'))
         status, connectivity = self.call('GET', '/digitizer/connectivity')
         self.assertTrue(connectivity['5']['connected'])
         status, body = self.call('GET', '/experiment/demo')
@@ -551,7 +483,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertIn('Demo mode is off', body['message'])
         self.assertFalse(self.mgr.is_running())
-        self.assertTrue(os.path.exists('conf/V1730_5.json'))
+        self.assertTrue(os.path.exists('conf/Demo_5.json'))
 
     # ── a run ────────────────────────────────────────────────────────────────
 
@@ -571,7 +503,7 @@ class RouteTests(unittest.TestCase):
             counts = np.array(histogram['fArray'][1:-1])
             self.assertEqual(len(counts), 32768)
             self.assertGreater(counts.sum(), 600)
-            # The model's spectrum, not the backend's bump around bin 9500.
+            # The model's spectrum: its line at 1014 keV.
             line = int(1014.4 / demo_source.FULL_SCALE_KEV * 32768)
             self.assertGreater(counts[line - 12:line + 12].sum(), 20)
             self.assertLess(counts[9000:10500].sum(), counts.sum() * 0.1)
@@ -583,6 +515,18 @@ class RouteTests(unittest.TestCase):
             status, body = self.call('POST', '/experiment/stop_run')
         self.assertEqual(status, 200, body)
         self.addCleanup(shutil.rmtree, 'data/run7301', True)
+
+        # The saved events are the ones the spectrum showed: one list-mode
+        # file, marked simulated, and no file of another source next to it.
+        from app.hardware.daq import listmode
+        self.assertEqual([n for n in os.listdir('data/run7301') if n.endswith(('.caendat', '.wdlm'))],
+                         ['run_7301_Demo_5.wdlm'])
+        header, saved = listmode.read_list_mode('data/run7301/run_7301_Demo_5.wdlm')
+        self.assertIs(header['simulated'], True)
+        status, histogram = self.call('GET', '/histograms/5/0/energy?raw=1')
+        shown = np.array(histogram['fArray'][1:-1]).astype(int)
+        from_file = np.bincount(saved['energy'][saved['channel'] == 0], minlength=32768)
+        self.assertEqual(shown.tolist(), from_file.tolist())
 
         def listed():
             status, runs = self.call('GET', '/experiment/get_run_metadata')

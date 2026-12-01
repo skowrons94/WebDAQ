@@ -97,6 +97,8 @@ class SettingField:
         help     one sentence under the field
         choices  for a choice
         minimum, maximum   for a number
+        group    a heading the field is drawn under, for a long list (the
+                 settings of a digitizer); fields without one come first
     """
     key: str
     label: str
@@ -107,6 +109,7 @@ class SettingField:
     choices: Tuple[str, ...] = ()
     minimum: Optional[float] = None
     maximum: Optional[float] = None
+    group: str = ''
 
     def __post_init__(self):
         # A wrong definition is the author's mistake: said at once, when the
@@ -173,6 +176,8 @@ class SettingField:
             described['minimum'] = self.minimum
         if self.maximum is not None:
             described['maximum'] = self.maximum
+        if self.group:
+            described['group'] = self.group
         return described
 
 

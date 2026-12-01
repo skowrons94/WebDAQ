@@ -4,7 +4,8 @@ import { useRunStatus } from '@/hooks/use-run-status'
 import { useRunBadge } from '@/hooks/use-run-badge'
 import { StatusBadge } from '@/components/ui/status-badge'
 import React, { useState, useEffect, useRef, useCallback } from 'react'
-import { getBoardConfiguration, getPsd } from '@/lib/api'
+import { getBoardsWithDrivers, getPsd } from '@/lib/api'
+import { offersPsd } from '@/lib/daq-drivers'
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -107,12 +108,13 @@ export default function PSDDashboard() {
 
   const fetchBoardConfiguration = async () => {
     try {
-      const response = await getBoardConfiguration()
+      const response = await getBoardsWithDrivers() as unknown as { data: BoardData[] }
       // Ids arrive as numbers; everything downstream compares them as strings.
       // Only DPP-PSD firmware records the two charges a PSD plot is made of:
-      // a DPP-PHA board or the SIS3316 would only show an empty plot here.
+      // a DPP-PHA board, the SIS3316 or a board whose driver has no pulse
+      // shape would only show an empty plot here (lib/daq-drivers offersPsd).
       setBoards((response.data ?? [])
-        .filter((board: BoardData) => board.vendor !== 'sis3316' && String(board.dpp ?? '').toUpperCase() === 'DPP-PSD')
+        .filter((board: BoardData) => offersPsd(board))
         .map((board: BoardData) => ({
           ...board,
           id: String(board.id),
@@ -258,9 +260,9 @@ export default function PSDDashboard() {
         </div>
         )}
         {boardsLoaded && boards.length === 0 && (
-          <EmptyState title="No board runs DPP-PSD firmware">
-            PSD plots need a DPP-PSD board: they show the long-gate charge against
-            1 − Q<sub>short</sub>/Q<sub>long</sub>, which DPP-PHA firmware and the SIS3316 do not record.
+          <EmptyState title="No board records pulse shape">
+            PSD plots need a CAEN board on DPP-PSD firmware: they show the long-gate charge against
+            1 − Q<sub>short</sub>/Q<sub>long</sub>, which DPP-PHA firmware, the SIS3316 and other boards do not record.
           </EmptyState>
         )}
         {boards.map((board: BoardData) => {

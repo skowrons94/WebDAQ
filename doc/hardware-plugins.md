@@ -1,9 +1,8 @@
 # Adding your own hardware
 
 WebDAQ was written around the instruments of one laboratory. This chapter is
-for the next one: how to add **your own beam-current instrument** as a plug-in,
-without changing WebDAQ, and what it would take to add **a digitizer of
-another make**, which is not a plug-in yet.
+for the next one: how to add **your own beam-current instrument** and **your
+own digitizer** as plug-ins, without changing WebDAQ.
 
 ---
 
@@ -125,7 +124,9 @@ from its schema.
 
 A plug-in is code the server runs with all its rights. The plug-in directory is
 inside the installation directory for that reason: only somebody who administers
-the computer can write there, and there is no page that uploads one.
+the computer can write there. An administrator of the installation can also
+install the file from the Settings page (§3), where a new file is loaded
+without a restart.
 
 **When it does not load** — a syntax error, a package that is not installed, a
 key already in use — the server starts as always, the reason is in the server
@@ -192,115 +193,406 @@ hand-written settings cards are unchanged.
 
 ---
 
-## 2. Digitizers: where things stand
+## 2. Writing a driver for your digitizer
 
-Digitizers are **not** plug-ins. Two makes are supported, CAEN (through the
-`caendaq` C++ module) and Struck SIS3316 (through `sis3316daq`), and the second
-was added by branching on `board["vendor"] == "sis3316"` where the two differ.
-This section records the contract the two fulfil today, every place a third
-make would have to be added, and how to get from here to a registry. The
-acquisition code was not changed for it.
+A *driver* is what reads one kind of digitizer: another vendor's board, a
+list-mode MCA, a sound-card-like ADC, an oscilloscope. Three are built in —
+CAEN boards (through the `caendaq` module), the Struck SIS3316, and the
+simulated board of demo mode. Anything else is a Python file, added without
+changing WebDAQ.
 
-### 2.1 How a run reaches a board
+A board of an added driver is a board like any other: it is added on the
+Boards page, takes part in runs, shows its spectra, rates and (if it has them)
+waveforms, raises the board-failure alert, and its data, its settings and the
+name and version of its driver are recorded with every run.
 
-There is one front: `CaenAcquisition` (`services/caen_acquisition.py`,
-`get_caen_acquisition()`). Routes and services talk only to it; it splits the
-board list by vendor and hands the SIS3316 boards to `Sis3316Acquisition`
-(`services/sis3316_acquisition.py`). A board is a dict in
-`conf/settings.json`: `{id, name, chan, dpp, link_type, link_num, vme}` plus
-`vendor` for anything that is not CAEN.
+### 2.1 What you write
 
-Start (`routes/experiment.py`, `_start_run` and the auto-restart):
+For almost every device, a class with four methods, derived from
+`EventDriver`. Everything else — one reader thread per board, the energy
+spectra, the count rates, the list-mode file of a saved run, the failure flag
+behind the alerts and the automatic restart, reconnecting after a fault, the
+settings page — is inherited.
 
-1. `daq_mgr.prepare_run_start()` — run directory, register snapshot, the CAEN
-   recording bits.
-2. `current.start_run_recording()`, `stats_manager.start_run()`.
-3. `daq_mgr.release_digitizers()` — the CAEN probe connections are closed so
-   the acquisition can open the boards.
-4. `caen_acq.configure(boards, run, out_dir, max_file_bytes, write)` — SIS3316
-   boards first (`sis.configure(...)`), then a fresh `caendaq.DAQ` with one
-   `add_board` per CAEN board.
-5. `caen_acq.start()` — SIS3316 first (it samples at once; a synchronised CAEN
-   chain may still wait for its start signal), then `caendaq`; then the
-   coincidence builder and the rate history.
-6. `daq_mgr.set_running_state(True)`, `spy_mgr.start_spy()`,
-   `daq_mgr.start_board_monitoring()`, the run record.
+```python
+from app.hardware.daq import EventDriver, SettingField
 
-Stop: `stop_board_monitoring()`, `spy_mgr.stop_spy()`, `caen_acq.stop()`
-(`caendaq` first, then SIS3316, then coincidences and rate history), the run
-record, `set_running_state(False)`, `reacquire_digitizers()`.
+class MyDigitizer(EventDriver):
+    key = 'mydigitizer'               # what conf/settings.json calls it
+    label = 'My digitizer'            # what the pages call it
+    version = '1.0'                   # recorded with every run
+    energy_bins = 16384               # the energy axis: 0 .. 16383
+    default_channels = 8
 
-### 2.2 What a backend must do
+    connection_schema = [             # how a board is reached: the "add a board" form
+        SettingField('address', 'IP address', 'text', default='192.168.0.20'),
+    ]
+    channel_schema = [                # one value per channel: the settings page
+        SettingField('threshold', 'Threshold', 'number', default=50, unit='mV',
+                     minimum=0, maximum=2000),
+    ]
 
-What `Sis3316Acquisition` provides — the contract a third backend would have to
-meet, as it is called today:
+    def probe(self, board):           # is it there, and what is it? raise if not
+        dev = mylib.open(board['connection']['address'], timeout=2)
+        try:
+            return {'model': dev.model, 'serial': dev.serial, 'channels': dev.channels}
+        finally:
+            dev.close()
 
-| Called | By | Must |
-|---|---|---|
-| `is_available()` | status | Say whether the vendor module imported. |
-| `configure(boards, run, out_dir, max_file_bytes, write, graphite, stats_interval_ms, software)` → bool | front, start | Open the boards, load their settings from `conf/<name>_<id>.json`; never raise. |
-| `start()` → bool, `stop()` → bool | front | Start and stop sampling. After a failed start nothing may be left running. |
-| `is_running()` | front | |
-| `stats()` → one dict per board: `board_id`, `channels` (a list of `{channel, <rates per second>}`), `write_rate`, `failed`, `board_failures` | Stats page, bandwidth, alerts, `stats.csv` | Rates per channel since the last sample; empty outside a run. |
-| `diagnostics()` → `{board_id: {buffers_read, bytes_read, bytes_written, blocks_dropped, comm_errors, events_decoded, board_failures, failed}}` | Board Health, stall watch | Cumulative for the run. |
-| `health()` → `{board_id: {failed, failures}}` | board monitor → notifications and auto-restart | |
-| `board_info(board_id)` → dict | run record (`boards_snapshot`), Board info | Model, serial, firmware, as read from the hardware. |
-| `software_version()` | run record | |
-| `array(local_index, kind, channel, wave_kind)` for `energy`, `waveform`, `interval` (CAEN also `qshort`, `qlong`, `psd`) | spy, through `_MixedDaq` | The live spectrum or waveform as an array. |
-| `take_hits` on the vendor DAQ object | coincidences | Time-stamped hits per channel. |
-| `set_graphite(host, port, prefix)`, `set_stats_interval(ms)` | Settings → Monitoring, live | Push its own rates to Carbon. |
-| `local_index(board_id)`, `forget(board_id)` | spy, board removal | |
-| `load_settings`, `save_settings`, `ensure_settings_file`, `apply_settings` | its settings page, board add | Own its settings file format and validate it. |
+    def connect(self, board):         # open it for a run; raise if it cannot be opened
+        self.dev = mylib.open(board['connection']['address'])
+        for ch, values in enumerate(self.settings_of(board)['channels']):
+            self.dev.set_threshold(ch, values['threshold'])
 
-And what it must **write**: its data files in `data/run<N>/` (`.caendat` for
-CAEN, `.h5` for the SIS3316 — `run_data.py` lists both), stopping at
-`max_file_bytes` per file, with nothing written when `write` is false; and its
-rates to Graphite under the configured prefix.
+    def read(self, board):            # the next events; wait a second at most
+        return [(e.time_ns, e.channel, e.energy) for e in self.dev.read(timeout=0.5)]
 
-### 2.3 Every place a third vendor would be added
+    def disconnect(self, board):      # let go of it
+        self.dev.close()
+```
 
-| Where | What is there now |
+`doc/examples/daq_driver_example.py` is a complete, commented driver that
+reads events from a text file or a TCP socket, so it runs anywhere. Start from
+a copy of it.
+
+| You declare | Meaning |
 |---|---|
-| `services/caen_acquisition.py` — `_caen_boards`, `_sis_boards`, `configure`, `start`, `stop`, `stats`, `board_info`, `board_diagnostics`, `board_health`, `sync_mode`, `_MixedDaq._route` | The front splits by `is_sis3316` and calls one backend or the other. The main seam. |
-| `services/daq_manager.py` `__init__` | No persistent probe connection for an SIS3316. |
-| `daq_manager._repair_board_configs` | The settings file is recreated by the vendor's own defaults. |
-| `daq_manager.add_board` | Board ids above 31 allowed only for SIS3316; `_add_sis3316_board` identifies it over UDP. |
-| `daq_manager.remove_board` | `sis.forget(board_id)`. |
-| `daq_manager.prepare_run_start`, `_snapshot_run_registers` | CAEN recording bits and register snapshot skipped for SIS3316. |
-| `daq_manager` register read/write | Refused for SIS3316 with a message. |
-| `daq_manager.check_board_connectivity`, `is_board_connected`, `_sis3316_connected` | "Connected" asked of the vendor backend. |
-| `services/spy_manager.py` — histogram type (`"energy" if dpp in ("DPP-PHA", "SIS3316")`), `_set_sis3316_waveforms`, waveform state | Which spectrum a board has; how waveforms are switched on. |
-| `routes/histograms.py` | `available_histograms` by `dpp`. |
-| `services/coincidences.py` | Hit export and clock domains per vendor. |
-| `routes/experiment.py` | The CAEN sync chain excludes SIS3316 boards. |
-| `routes/sis3316.py` | The vendor's own blueprint: probe, settings, on-board histograms, counters, scalers. A new vendor brings its own. |
-| `services/run_data.py` | Which file endings are run data. |
-| `services/board_scanner.py`, `routes/digitizer.py` | The scan finds CAEN boards only; an SIS3316 is added by address. |
-| Frontend: `board.tsx`, `board-info.tsx`, `board-health.tsx`, `param-tuner.tsx`, `histo-`, `wave-`, `psd-`, `caen-`, `coincidences-dashboard.tsx`, `components/sis3316/` | Vendor checks for what to show, and the vendor's own settings pages. |
+| `key` | The driver's name in `conf/settings.json`: lower-case letters, digits and `_`, starting with a letter. Do not change it once experiments use it. Not `caen`, `sis3316` or `demo`. |
+| `label`, `description` | What the pages show. |
+| `version` | Recorded with every run (in the run's metadata, its RO-Crate and the list-mode file). Raise it when the data change meaning. |
+| `energy_bins` | The length of the energy axis. An energy beyond it is counted in the last bin. |
+| `default_channels` | Channels of a board when `probe()` does not say. |
+| `capabilities` | What the driver offers (§2.3). |
+| `connection_schema`, `board_schema`, `channel_schema` | How a board is reached; one value per board; one value per channel (§2.4). |
+| `max_board_id` | The largest board id (default 9999). |
+| `probe_timeout_s`, `start_timeout_s`, `stop_timeout_s` | How long the pages wait for `probe()`/`scan()`, for a start and for a stop (5, 15 and 15 s). |
 
-### 2.4 Recommendation
+| You implement | Contract |
+|---|---|
+| `probe(board)` | Return `{'model', 'serial', 'firmware', 'channels'}` (any may be missing) or **raise** with a message for the operator. `board['connection']` holds the checked values of `connection_schema`. The model becomes part of the board's file names. |
+| `connect(board)` | Open the device for a run and program it from `self.settings_of(board)`. **Raise** if it cannot be opened: at a start the run is refused with your message. |
+| `read(board)` | The next events, or `None` when there are none yet. **Raise** when the device failed: the board is flagged *failed* (alert, auto-restart if enabled), closed, and `connect()` is tried again every 5 s. |
+| `disconnect(board)` | Let go of the device. Also called after a fault, and possibly twice. |
+| `scan()` | Optional (`capabilities.scan`): find boards without being told where; return `[{'label', 'connection': {...}, 'model', 'serial', 'channels'}]`. |
+| `settings_changed(board, settings)` | Optional: the operator saved settings. Between runs, and during one only if `capabilities.online_settings`. |
+| `board_added(board)`, `board_removed(board)` | Optional hooks. |
 
-In this order, each step shippable by itself and checked on the simulated
-boards and then on hardware before the next:
+**Events** are `(timestamp in ns, channel, energy in ADC channels[, flags])`.
+`read()` returns a list of such rows, a tuple of columns
+`(timestamps, channels, energies[, flags])` (numpy arrays: use this for high
+rates), or a record array from `listmode.events_array`. Flags:
+`listmode.FLAG_PILEUP` (1), `listmode.FLAG_SATURATED` (2). Timestamps count
+from any origin that stays fixed during the run; hardware without a clock
+uses `self.run_elapsed_ns()`. An event with energy 0 is counted but not filled
+into the spectrum.
 
-1. **One question, one place.** Replace the inline
-   `str(board.get('vendor', '')).lower() == 'sis3316'` comparisons (three in
-   `daq_manager.py`, two in `spy_manager.py`) and the `is_sis3316` calls by one
-   `vendor_of(board)` and a table `vendor → backend accessor`. No behaviour
-   changes; it only makes the branches findable.
-2. **A backend base class** with the methods of §2.2, and a `CaenBackend` that
-   wraps the present `caendaq.DAQ` handling. `CaenAcquisition` becomes the
-   vendor-neutral front that loops over the backends of the run instead of
-   naming two. `_MixedDaq` becomes the only spy view.
-3. **Capabilities instead of names**: a backend declares `spectra`
-   (`energy`, `qlong`, …), `has_registers`, `has_probe_connection`,
-   `synchronisable`, `data_suffixes`, `max_board_id`. The `daq_manager`,
-   spy and histogram branches of §2.3 then ask the capability.
-4. **Discovery** like the current modules: entry points
-   `webdaq.digitizer_backends`, a blueprint and a settings page supplied by
-   the backend.
+**Waveforms**: set `capabilities = Capabilities(waveforms=True)` and call
+`self.add_waveform(board, channel, samples, kind)` from `read()` with the
+latest trace (`kind` is `'good'`, `'pileup'` or `'saturated'`).
 
-Step 1 was considered for this change and **not done**: it touches the
-acquisition core in five places for no functional gain, and that code takes
-data. It should be done together with step 2, with a run on hardware as its
-test.
+A device that is not a stream of events (a scope, an MCA that only returns
+histograms) derives from `DaqDriver` instead and implements the whole
+interface of `server/app/hardware/daq/base.py` itself: `open`, `configure`,
+`arm`, `start`, `stop`, `close`, `health`, `stats`, `counters`, `spectrum`,
+`waveform`, `events`, `board_info`. The text at the top of that file is the
+reference.
+
+### 2.2 The threading rules
+
+Three kinds of caller, and what each may do:
+
+| Called from | Methods | Rule |
+|---|---|---|
+| **A web request** (somebody's page is waiting) | `probe`, `scan`, `connected`, `reconnect`, `settings_changed`; and, inherited: `spectrum`, `waveform`, `events`, `stats`, `health`, `counters`, `board_info` | Must answer quickly. `probe` and `scan` within `probe_timeout_s`: the server gives up on them after that and tells the operator the driver did not answer. The inherited ones answer from memory — if you override one, **never ask the device in it**. |
+| **The run lock** (a start or a stop, one at a time) | `connect` (through `open`), `disconnect` (through `close`), and for a `DaqDriver`: `open`, `configure`, `arm`, `start`, `stop`, `close` | May take what the hardware needs, within `start_timeout_s` / `stop_timeout_s`. |
+| **The board's own thread** | `read`, and `connect`/`disconnect` when reconnecting after a fault | The only place that waits for the device. Wait **at most about a second** per call, or a Stop is held up; use `self.wait(seconds)` instead of `time.sleep` (it wakes at once on a stop) and `self.stopping()` in a loop of your own. |
+
+A `read()` that never returns is waited for until `stop_timeout_s` at a stop
+and then left to end by itself; the run stops regardless. Give your device a
+timeout.
+
+`stop()` and `close()` must be harmless when called twice, before a start, or
+after the device disappeared. `EventDriver` sees to that; a `DaqDriver` of
+your own has to.
+
+Do not touch the device when the file is imported or in `__init__`: one driver
+object is made when the server starts, for all its boards, and a plug-in that
+has not finished loading within 10 s is given up on.
+
+### 2.3 Capabilities
+
+```python
+from app.hardware.daq import Capabilities
+capabilities = Capabilities(waveforms=True, online_settings=True)
+```
+
+The pages show only what a driver offers.
+
+| Capability | Default | Meaning |
+|---|---|---|
+| `energy_spectra` | yes | `spectrum(board, channel, 'energy')`. |
+| `psd` | no | Also `'qshort'`, `'qlong'` and the two-dimensional `'psd'`. |
+| `time_between_hits` | no | The `'interval'` spectrum. |
+| `waveforms`, `waveform_switch` | no | Traces; and whether recording them can be switched on and off. |
+| `list_mode_files` | yes | A saved run gets event files. |
+| `rates`, `timestamps` | yes | Count rates; events carry a time. |
+| `online_settings` | no | Settings may be changed during a run. Otherwise a change made during a run is saved and applies from the next one. |
+| `scan` | no | `scan()` finds boards. |
+| `free_running` | yes | Its boards can take data next to boards of **other** drivers, each kind on its own clock. |
+| `synchronisation` | no | Its own boards can share one time origin. |
+| `simulated` | no | The events are generated: its runs are marked *simulated* for good. |
+| `variants` | none | Firmware variants a board can be. |
+
+**Mixing drivers in one run.** Boards of different drivers have no common
+start signal and no common clock. Such a run is allowed only when every driver
+in it says `free_running`, and the run page then says, in so many words, that
+the boards are not time-synchronised. Coincidences across kinds of board are
+not built.
+
+### 2.4 Settings
+
+Described with the same `SettingField` as a current module's (§1.2), plus
+`group=` — a heading the field is drawn under on a long page:
+
+```python
+SettingField('gain', 'Gain', 'choice', default='1', choices=('1', '2', '4'), group='Input')
+```
+
+* `connection_schema` — asked when a board is added, stored with the board in
+  `conf/settings.json` as `"connection"`.
+* `board_schema`, `channel_schema` — the board's settings page: the board's
+  fields, then a table with one row per channel. Stored in
+  `conf/<model>_<id>.json`:
+
+  ```json
+  { "driver": "mydigitizer", "driver_version": "1.0",
+    "board": { "gain": "2" },
+    "channels": [ { "threshold": 50 }, { "threshold": 80 } ] }
+  ```
+
+  The file is copied into every saved run next to the data, is part of every
+  backup and of the experiment template, and is checked against the schema
+  every time it is read: a value that no longer fits (a hand edit, an older
+  version of the driver) falls back to its default.
+
+In the driver they are `self.settings_of(board)['board']['gain']` and
+`self.settings_of(board)['channels'][3]['threshold']`.
+
+### 2.5 The list-mode file
+
+A saved run of an `EventDriver` board holds
+`run_<N>_<model>_<board id>.wdlm` (with `_0001`, `_0002` … when the size limit
+splits it). The format is as simple as could be made and is described in the
+run's metadata, so the data can be read without WebDAQ:
+
+```
+WDLM1                                   the text "WDLM1" and a line feed
+{"format": "webdaq-listmode", ...}      one line of JSON (UTF-8)
+<16-byte records until the end>         little-endian:
+    uint64  timestamp   in ns, counted from the header's "time_origin"
+    uint16  channel
+    uint16  flags       bit 0 pile-up, bit 1 saturated
+    uint32  energy      in ADC channels, 0 .. energy_bins - 1
+```
+
+The header names the run, the board, the driver and its version, the number of
+channels, `energy_bins`, `time_origin` (ISO 8601), the record layout again
+(`record`), the part number, and `simulated` (true for generated events).
+Reading it:
+
+```python
+import json, numpy as np
+
+with open('run_12_ListFile_3.wdlm', 'rb') as f:
+    assert f.readline().strip() == b'WDLM1'
+    header = json.loads(f.readline())
+    events = np.fromfile(f, dtype=[('timestamp', '<u8'), ('channel', '<u2'),
+                                   ('flags', '<u2'), ('energy', '<u4')])
+
+spectrum = np.bincount(events['energy'][events['channel'] == 0],
+                       minlength=header['energy_bins'])
+```
+
+That `spectrum` is, count for count, what the Histograms page showed for
+channel 0 when the run stopped. **A demo run is saved in this format too**: the
+simulated board is a driver like yours, and its file holds the very events its
+spectra were filled from (`"simulated": true` in the header, and in every
+record of the run).
+
+Calibrations (`calib/<model>_<id>.cal`), ROIs and the run's `metadata.json`
+work as for any board. Conversion to ROOT (RUReader) is for CAEN data only.
+
+### 2.6 Testing a driver: the conformance kit
+
+`server/app/hardware/daq/testing.py` walks a driver through what the server
+does with it and checks what comes back. Run it against the device (or its
+simulator) before you install the driver. In `server/`:
+
+```
+python -m app.hardware.daq.testing path/to/my_digitizer.py address=192.168.0.20
+```
+
+(the `name=value` pairs are the values of `connection_schema`), or from a test
+of your own, where more can be said:
+
+```python
+from app.hardware.daq.testing import conformance_case
+from my_digitizer import MyDigitizer
+
+class MyDigitizerConforms(conformance_case(
+        MyDigitizer, {'address': '192.168.0.20'},
+        missing_connection={'address': '192.168.0.99'},   # nothing answers there
+        break_device=simulator.kill, restore_device=simulator.start)):
+    pass                                                  # python -m unittest
+```
+
+| It checks | |
+|---|---|
+| Identity and schemas | Key, label, version; every default is a value its field accepts; the data formats are described. |
+| `probe()` | Answers within `probe_timeout_s`; with `missing_connection`, raises — in time — when nothing is there. |
+| The lifecycle | `open → configure → arm → start → stop → close` within the stated timeouts; `start()` before `open()` is refused; a second run starts clean. |
+| Idempotent stop | `stop()` and `close()` twice, without a start, and after `open()` alone. |
+| Shapes | `stats()` (one entry per board, `board_id`, `channels` with `channel` and `event_rate`), `health()`, spectra (one-dimensional, not negative; `events()` at least their sum; `None` for a channel or board that does not exist), waveforms. |
+| Files | A saved run leaves files matching `data_formats`; an unsaved one leaves nothing. |
+| No blocking | Everything a page asks during a run answers within a second. |
+| The device disappears | With `break_device`: the board is flagged failed within 15 s, the pages' questions still answer, and the stop still works in time. |
+
+`expect_events=False` is for hardware with no source connected. The server's
+own tests run the kit on the three built-in drivers and on the example
+(`server/tests/test_daq_drivers.py`), and on a deliberately careless driver to
+see that it is caught.
+
+### 2.7 Shipping it
+
+* **A file**: installed from the Settings page (§3), or copied into
+  `plugins/daq/` of the installation directory (`server/instance/plugins/daq/`
+  unless `WEBDAQ_HOME` says otherwise). Files whose name starts with `_` are
+  not loaded, so a driver can keep helpers next to itself.
+* **A package**, for a driver that needs more than one file or is shared
+  between laboratories: install it into the server's Python environment with
+  an entry point in the group `webdaq.daq_drivers` naming the class (or a list
+  of classes, or a module containing them):
+
+  ```toml
+  [project.entry-points."webdaq.daq_drivers"]
+  mydigitizer = "lab_daq.mydigitizer:MyDigitizer"
+  ```
+
+A vendor library the driver imports must be installed in that environment too;
+if it is not, the driver is listed as *not loaded* with the import error, and
+everything else works.
+
+**Test mode** (`TEST_FLAG`) replaces CAEN and SIS3316 boards by their mock
+sources. A plug-in is not replaced: it runs as itself (its `RunContext` says
+`test_mode`, should it want to know).
+
+---
+
+## 3. Installing a plug-in from the Settings page
+
+*Settings → Digitizer drivers* (administrators of the installation only) lists
+the drivers there are — built in, added, and those that could not be loaded,
+with the reason — and the plug-in files of both kinds, digitizer drivers and
+current modules.
+
+**Install a plug-in** takes a `.py` file. Read the warning there before you
+tick the box: **a plug-in is a program. It runs inside the DAQ server with all
+of the server's rights — it can read and change every file the server can.**
+Install only files you wrote or trust. For that reason installing is closed to
+API tokens and to everyone who does not administer the installation, and every
+installation and removal is in the audit trail.
+
+* A **new** file is loaded at once (it is checked to be valid Python first):
+  the driver can be chosen on the Boards page straight away.
+* A file that **replaces** one already loaded takes effect when the DAQ server
+  is restarted — the code that takes data is never exchanged under a running
+  acquisition. The same holds for **removing** a file: what it provided stays
+  usable until the restart.
+* A file that does not load — a syntax error inside a function is found only
+  when it runs, a package that is not installed, a key already in use — is
+  listed with the reason, here and on the *System* page. The server itself is
+  never stopped by a plug-in.
+
+A board whose driver is missing (the file was removed, or the experiment was
+copied to an installation without it) stays in the board list with its
+settings; the Boards page and the System page say which driver it needs, and a
+run does not start until the driver is back or the board is removed.
+
+---
+
+## 4. Boards of an added driver on the pages
+
+* **Boards** — *Add a board* asks which driver, then draws that driver's
+  connection fields, with *Check connection* (its `probe()`) and, if the
+  driver can, *Find boards* (its `scan()`). Every board shows its driver's
+  name and version.
+* **Its settings page** is drawn from the driver's schemas: the board's
+  fields under their group headings, then one row per channel. A value outside
+  its range is refused with a sentence and nothing is changed. During a run the
+  page says whether the change is in effect or waits for the next run.
+* **Histograms, Rates, Board health, Waveforms** show the board like any
+  other, as far as its driver offers them. The CAEN register editor, the tuner
+  and the pulse-shape page are for CAEN boards; the SIS3316 page for that
+  board.
+* **Hardware info** and every run's record (`metadata.json`, the RO-Crate, a
+  dataset export) name the driver, its version, the board as `probe()`
+  described it, its settings, and the format of its files.
+* **The run page** says so when the boards of the run are read by different
+  drivers: they are not time-synchronised.
+
+The simulated board of **demo mode** is such a board: two channels, an energy
+spectrum each, waveforms, a count rate and a threshold as settings, and a
+list-mode file per saved run.
+
+---
+
+## 5. CAEN and SIS3316 behind the interface: where things stand
+
+The driver interface was drawn from what the two existing acquisition paths
+and the rest of the program need from "a board". The registry lists `caen`
+and `sis3316` next to the others, the pages ask the registry what each offers
+and which pages it has, and the conformance kit runs against both (on their
+mock sources). **Their acquisition code, however, was not moved**: the two
+built-in driver classes (`server/app/hardware/daq/builtin.py`) present
+`services/caen_acquisition.py` and `services/sis3316_acquisition.py` through
+the interface, while the core still calls that code directly for their boards.
+That code takes data at running laboratories; moving it is worth doing only
+with a run on hardware as its test.
+
+How a run reaches a board today: routes and services talk to one front,
+`CaenAcquisition` (`get_caen_acquisition()`). It splits the board list three
+ways — CAEN boards to a `caendaq.DAQ` of its own, SIS3316 boards to
+`Sis3316Acquisition`, and **every other board to `services/driver_runs.py`,
+which reaches it through the driver interface alone** — and merges what the
+three report (`stats`, `board_health`, `board_diagnostics`, `board_info_all`,
+and the spy's arrays through `_MixedDaq`), so no caller needs to know which
+board is which.
+
+What remains to be moved, in the order it should be done:
+
+1. **`CaenAcquisition` → a neutral front.** Move its `caendaq` half
+   (`_construct_daq`, the `add_board` loop, register read/write, the scaling
+   of the lost-trigger rates, the energy warnings, the diagnostic counters)
+   into `CaenDriver.open/start/stop/stats/counters/...`, and its SIS3316 calls
+   into `Sis3316Driver` (which then owns `Sis3316Acquisition`). The front
+   keeps only the loop over the drivers of the run that `DriverRuns` already
+   is. Tests that reach into `acq.daq`, `acq._caendaq`, `acq._sis()`
+   (`test_board_diagnostics`, `test_coincidences`, `test_sis3316_routes`)
+   move with it.
+2. **`daq_manager`.** `add_board`, `remove_board`, `_repair_board_configs`,
+   `check_board_connectivity`, `refresh_board_connection`,
+   `release_digitizers`/`reacquire_digitizers` and the register snapshot still
+   branch on CAEN / SIS3316 / driver board. They become `board_added`,
+   `board_removed`, `connected`, `reconnect` and two new hooks (*before a
+   run*, *after a run*) of the two drivers; `DigitizerContainer` becomes
+   private to `CaenDriver`.
+3. **Hit streams.** `services/coincidences.py` takes hits from the vendor
+   objects (`take_hits`). An optional `hits(board)` on the interface would let
+   any driver feed coincidences within its own clock domain.
+4. **Rates to the metric store.** `caendaq` and `sis3316daq` push their own
+   rates to Carbon. A driver board's rates are shown live and kept in the
+   run's rate history, but are not pushed; a push from `DriverRuns` would
+   close that gap for every driver at once.
+5. **Vendor pages as driver pages.** `routes/digitizer.py`, `routes/sis3316.py`
+   and the board scanner stay CAEN- and SIS3316-specific blueprints; they
+   refuse boards of other drivers.

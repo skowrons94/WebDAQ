@@ -26,17 +26,15 @@ listed as unavailable, with the reason, so the person who put it there finds
 out on the Settings page why it is not offered.
 """
 
-import importlib.util
 import logging
 import os
 import re
-import sys
 import threading
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .base import MAX_CHANNELS, CurrentModule, SettingField, stored_settings
-from ...utils import instance
+from .. import plugins as plugin_files
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +83,7 @@ _lock = threading.RLock()
 _builtins: Dict[str, ModuleInfo] = {}
 _plugins: Dict[str, ModuleInfo] = {}
 _unavailable: List[ModuleInfo] = []
+_seen_files: set = set()
 _loaded = False
 
 
@@ -163,12 +162,7 @@ _register_builtins()
 
 def plugins_dir() -> str:
     """Where a laboratory puts its own current modules (created on first use)."""
-    path = os.path.join(instance.instance_dir(), 'plugins', 'current')
-    try:
-        os.makedirs(path, exist_ok=True)
-    except OSError as e:
-        logger.warning(f'The plug-in directory {path} could not be created: {e}')
-    return path
+    return plugin_files.plugins_dir('current')
 
 
 def _refuse(name: str, source: str, reason: str) -> None:
@@ -254,38 +248,12 @@ def _register_all(found: Any, name: str, source: str) -> None:
 
 def _load_file(path: str) -> None:
     stem = os.path.splitext(os.path.basename(path))[0]
-    # Its own name, so that two plug-ins, or a plug-in and a package called
-    # the same, cannot be mistaken for each other.
-    module_name = f'webdaq_current_plugin_{re.sub(r"[^0-9A-Za-z_]", "_", stem)}'
+    _seen_files.add(os.path.basename(path))
     try:
-        spec = importlib.util.spec_from_file_location(module_name, path)
-        if spec is None or spec.loader is None:
-            raise ImportError('not a Python file that can be loaded')
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[module_name] = module       # dataclasses and pickling look it up
-        # In a thread, and not waited for beyond a limit: a plug-in that hangs
-        # while being loaded (waiting for its instrument, say) would otherwise
-        # keep the whole server from starting, whatever module is in use.
-        logger.info(f'Loading the current-module plug-in {path}')
-        failure = []
-
-        def load():
-            try:
-                spec.loader.exec_module(module)
-            except BaseException as e:               # noqa: BLE001 — reported below
-                failure.append(e)
-
-        loader = threading.Thread(target=load, name=f'load-plugin-{stem}', daemon=True)
-        loader.start()
-        loader.join(PLUGIN_LOAD_TIMEOUT_S)
-        if loader.is_alive():
-            sys.modules.pop(module_name, None)
-            raise ImportError(f'it did not finish loading within {PLUGIN_LOAD_TIMEOUT_S:.0f} s '
-                              f'(a plug-in must not wait for its instrument while it is being '
-                              f'loaded: do that in connect())')
-        if failure:
-            sys.modules.pop(module_name, None)
-            raise failure[0]
+        # In a thread and with a time limit (hardware/plugins.py, shared with
+        # the digitizer drivers): a plug-in that hangs while being loaded would
+        # otherwise keep the whole server from starting.
+        module = plugin_files.load_file(path, 'current', PLUGIN_LOAD_TIMEOUT_S, 'do that in connect()')
     except (Exception, SystemExit) as e:
         # Anything at all: a syntax error, a missing package, a sys.exit().
         _refuse(stem, path, f'{type(e).__name__}: {e}')
@@ -294,16 +262,7 @@ def _load_file(path: str) -> None:
 
 
 def _load_entry_points() -> None:
-    try:
-        from importlib import metadata
-        found = metadata.entry_points()
-        # Python 3.10 and later select by group; before that it is a dict.
-        points = (found.select(group=ENTRY_POINT_GROUP) if hasattr(found, 'select')
-                  else found.get(ENTRY_POINT_GROUP, []))
-    except Exception as e:
-        logger.warning(f'Installed current-module plug-ins could not be listed: {e}')
-        return
-    for point in sorted(points, key=lambda p: p.name):
+    for point in plugin_files.entry_points(ENTRY_POINT_GROUP, logger):
         source = f'the installed package entry point "{point.name}"'
         try:
             found_object = point.load()
@@ -330,15 +289,26 @@ def load_plugins() -> None:
         from .simulated import SimulatedBeamCurrent
         register(SimulatedBeamCurrent, 'built in (demo mode)')
         _load_entry_points()
-        directory = plugins_dir()
-        try:
-            names = sorted(os.listdir(directory))
-        except OSError:
-            names = []
-        for name in names:
-            # "_helpers.py" is a plug-in's own business, not a plug-in.
-            if name.endswith('.py') and not name.startswith(('_', '.')):
-                _load_file(os.path.join(directory, name))
+        _seen_files.clear()
+        # "_helpers.py" is a plug-in's own business, not a plug-in.
+        for path in plugin_files.plugin_files('current'):
+            _load_file(path)
+
+
+def load_new_files() -> List[str]:
+    """
+    Load the plug-in files that appeared since the last look (one installed
+    from the Settings page), and return their names. A file that was already
+    loaded is left alone even when it changed: see load_plugins.
+    """
+    _ensure_loaded()
+    loaded = []
+    with _lock:
+        for path in plugin_files.plugin_files('current'):
+            if os.path.basename(path) not in _seen_files:
+                _load_file(path)
+                loaded.append(os.path.basename(path))
+    return loaded
 
 
 def _ensure_loaded() -> None:

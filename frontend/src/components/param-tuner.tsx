@@ -1,5 +1,6 @@
 'use client'
 
+import { hasPage, type DriverBoard } from '@/lib/daq-drivers'
 import { useRunStatus, noteRunAction } from '@/hooks/use-run-status'
 import useRunControlStore from '@/store/run-control-store'
 import { forgetTunerSaveFlag, markTunerRunStarted, rememberTunerSaveFlag, restoreTunerSaveFlag, tunerOwnsRun, tunerRunRecordStarted, tunerRunStartUnknown } from '@/lib/tuner-save'
@@ -7,7 +8,7 @@ import { getStartTime } from '@/lib/api'
 import { StatusBadge } from '@/components/ui/status-badge'
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import {
-  getBoardConfiguration,
+  getBoardsWithDrivers,
   getBoardSettings,
   applySetting,
   getOnlineRegisters,
@@ -68,7 +69,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 export default function ParamTuner() {
   const [boards, setBoards] = useState<BoardData[]>([])
-  // SIS3316 boards have no CAEN registers to tune; they are left out here.
+  // Boards without CAEN registers to tune (SIS3316, added drivers) are left out; how many.
   const [sisBoards, setSisBoards] = useState(0)
   const [selectedBoardId, setSelectedBoardId] = useState<string>('')
   const [selectedChannel, setSelectedChannel] = useState<number>(0)
@@ -192,15 +193,17 @@ export default function ParamTuner() {
   useEffect(() => {
     const init = async () => {
       try {
-        const res = await getBoardConfiguration()
+        const res = await getBoardsWithDrivers() as unknown as { data: (BoardData & DriverBoard)[] }
         // The server sends the id as a number, and board 0 is the usual case.
         // Left as a number it is falsy, so every "no board selected yet" guard
         // below treats a perfectly good board as no board and the page stays
         // empty; it also never matches the string the Select hands back. Make
         // every id a string at the boundary and the rest can stop caring.
-        const all: (BoardData & { vendor?: string })[] = res.data ?? []
+        // Only a CAEN board has the registers the Tuner edits (the 'tuner' page
+        // of its driver): an SIS3316 or a board of an added driver is left out.
+        const all: (BoardData & DriverBoard)[] = res.data ?? []
         const boardList: BoardData[] = all
-          .filter((board) => board.vendor !== 'sis3316')
+          .filter((board) => hasPage(board, 'tuner'))
           .map((board) => ({ ...board, id: String(board.id) }))
         setSisBoards(all.length - boardList.length)
         setBoards(boardList)
@@ -616,8 +619,8 @@ export default function ParamTuner() {
     <div className="flex flex-col gap-6">
       {sisBoards > 0 && (
         <p className="text-sm text-muted-foreground">
-          The Tuner edits CAEN registers. SIS3316 boards are tuned on the DAQ page
-          (Settings, and the Filter trace tab for the trapezoid).
+          The Tuner is for CAEN boards: it edits their registers. Other boards are set up on the DAQ page
+          (for an SIS3316: Settings, and the Filter trace tab for the trapezoid).
         </p>
       )}
       <AlertDialog open={confirmOnline} onOpenChange={setConfirmOnline}>
@@ -783,7 +786,7 @@ export default function ParamTuner() {
             onBaseline={setMeasuredBaseline}
             onMetrics={setTrace}
           />
-        ) : <Card><CardContent className="py-10 text-sm text-muted-foreground">No board configured: add one on the Boards page.</CardContent></Card>}
+        ) : <Card><CardContent className="py-10 text-sm text-muted-foreground">{sisBoards > 0 ? 'None of the boards is a CAEN board, and the Tuner is for CAEN boards.' : 'No board configured: add one on the Boards page.'}</CardContent></Card>}
 
         {/* Settings panel */}
         <Card>

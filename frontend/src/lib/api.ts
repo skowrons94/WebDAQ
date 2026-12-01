@@ -578,6 +578,189 @@ export const addBoard = (boardData: any) =>
 export const removeBoard = (boardId: string) =>
     api.post('/experiment/remove_board', { id: boardId });
 
+// ── Digitizer drivers ────────────────────────────────────────────────────────
+// Every board belongs to a driver (server/app/hardware/daq): the built-in
+// ones (CAEN, SIS3316, the simulated board of demo mode) or one a laboratory
+// added as a plug-in file. A driver without pages of its own is "generic":
+// its forms are drawn from the schemas it declares. See lib/daq-drivers.ts.
+/** A setting as a driver declares it; `group` is the heading it is drawn under. */
+export type DaqField = CurrentModuleField & { group?: string };
+export type DaqValues = Record<string, number | string | boolean>;
+export interface DaqCapabilities {
+    energy_spectra: boolean;
+    psd: boolean;
+    time_between_hits: boolean;
+    waveforms: boolean;
+    /** Recording waveforms can be switched on and off for a board. */
+    waveform_switch: boolean;
+    list_mode_files: boolean;
+    rates: boolean;
+    timestamps: boolean;
+    /** Settings may be changed while a run is going. */
+    online_settings: boolean;
+    scan: boolean;
+    free_running: boolean;
+    synchronisation: boolean;
+    simulated: boolean;
+    variants: string[];
+}
+export interface DaqDataFormat {
+    name: string;
+    pattern: string;
+    media_type: string;
+    description: string;
+    documentation: string;
+    reader: string;
+}
+export interface DaqDriver {
+    key: string;
+    label: string;
+    description: string;
+    version: string;
+    builtin: boolean;
+    /** "built in", or the plug-in file it came from. */
+    source: string;
+    /** False for a plug-in that could not be loaded; `error` says why. */
+    available: boolean;
+    error: string | null;
+    /** May be chosen in "add a board" in the experiment's present mode. */
+    offered: boolean;
+    // The rest only for a driver that is available.
+    capabilities?: DaqCapabilities;
+    connection_schema?: DaqField[];
+    board_schema?: DaqField[];
+    channel_schema?: DaqField[];
+    data_formats?: DaqDataFormat[];
+    /** Hand-written pages: 'caen-registers', 'tuner', 'sis3316'. */
+    pages?: string[];
+    /** No hand-written pages: everything is drawn from the schemas. */
+    generic?: boolean;
+    max_board_id?: number;
+    demo_only?: boolean;
+}
+export interface DaqDriverList {
+    drivers: DaqDriver[];
+    plugins_dir: string;
+    demo: boolean;
+}
+/** A configured board with what its driver offers, as /daq/boards lists it. */
+export interface DaqBoard {
+    id: string | number;
+    name?: string;
+    chan?: number | string;
+    dpp?: string;
+    link_type?: string;
+    link_num?: string | number;
+    vme?: string;
+    vendor?: string;
+    simulated?: boolean;
+    connection?: DaqValues;
+    serial?: string | number | null;
+    firmware?: string | null;
+    driver: string;
+    driver_label: string;
+    driver_version: string;
+    driver_available: boolean;
+    driver_error: string | null;
+    pages: string[];
+    generic: boolean;
+    capabilities: DaqCapabilities | null;
+}
+export interface DaqBoardList {
+    boards: DaqBoard[];
+    /** Said on the run page when boards of different drivers share no clock. */
+    mixed_drivers_notice: string | null;
+    /** Why a run would be refused as far as the drivers go. */
+    problem: string | null;
+}
+export interface DaqScanResult {
+    label: string;
+    connection: DaqValues;
+    model?: string | null;
+    serial?: string | number | null;
+    channels?: number | null;
+}
+export interface DaqProbeResult {
+    model?: string | null;
+    serial?: string | number | null;
+    firmware?: string | null;
+    channels?: number | null;
+}
+export interface DaqBoardSettings {
+    board: DaqBoard;
+    board_schema: DaqField[];
+    channel_schema: DaqField[];
+    settings: { board: DaqValues; channels: DaqValues[] };
+    running: boolean;
+    /** The driver takes new settings during a run. */
+    online: boolean;
+    data_formats: DaqDataFormat[];
+}
+export interface DaqSettingsChange {
+    board?: DaqValues;
+    /** By channel number. */
+    channels?: Record<string, DaqValues>;
+}
+export const getDaqDrivers = () =>
+    api.get('/daq/drivers').then(res => res.data as DaqDriverList);
+export const scanDaqDriver = (key: string) =>
+    api.post(`/daq/drivers/${encodeURIComponent(key)}/scan`).then(res => res.data as { found: DaqScanResult[] });
+export const probeDaqDriver = (key: string, connection: DaqValues) =>
+    api.post(`/daq/drivers/${encodeURIComponent(key)}/probe`, { connection }).then(res => res.data as DaqProbeResult);
+export const getDaqBoards = () =>
+    api.get('/daq/boards').then(res => res.data as DaqBoardList);
+/** The board list with each board's driver, in the shape getBoardConfiguration
+ *  answers ({ data }), so a page changes one name. The plain list when the
+ *  driver routes cannot be read; lib/daq-drivers.ts then reads the old fields. */
+export const getBoardsWithDrivers = (): Promise<{ data: DaqBoard[] }> =>
+    getDaqBoards().then(res => ({ data: res.boards })).catch(() => getBoardConfiguration());
+export const getDaqBoardSettings = (boardId: string | number) =>
+    api.get(`/daq/boards/${encodeURIComponent(String(boardId))}/settings`).then(res => res.data as DaqBoardSettings);
+export const updateDaqBoardSettings = (boardId: string | number, change: DaqSettingsChange) =>
+    api.put(`/daq/boards/${encodeURIComponent(String(boardId))}/settings`, change)
+        .then(res => res.data as DaqBoardSettings & { applied: boolean; message: string });
+
+// Plug-in files of the installation (its administrators only): the Python
+// files that add a digitizer driver ('daq') or a current module ('current').
+export type PluginKind = 'daq' | 'current';
+export interface PluginFile {
+    name: string;
+    size: number;
+    /** Unix seconds. */
+    modified: number;
+    /** False for a file installed since the server last looked. */
+    loaded: boolean;
+    provides: { key: string; label: string }[];
+    errors: string[];
+}
+export interface PluginKindListing {
+    what: string;
+    directory: string;
+    files: PluginFile[];
+}
+export interface PluginListing {
+    warning: string;
+    kinds: Record<PluginKind, PluginKindListing>;
+}
+export interface PluginInstalled {
+    name: string;
+    replaced: boolean;
+    restart_needed: boolean;
+    provides: { key: string; label: string }[];
+    errors: string[];
+}
+export const getPlugins = () =>
+    api.get('/site/plugins').then(res => res.data as PluginListing);
+export const installPlugin = (kind: PluginKind, file: File, replace = false) => {
+    const form = new FormData();
+    form.append('file', file);
+    if (replace) form.append('replace', '1');
+    return api.post(`/site/plugins/${kind}`, form)
+        .then(res => res.data as PluginListing & { installed: PluginInstalled });
+};
+export const removePlugin = (kind: PluginKind, name: string) =>
+    api.delete(`/site/plugins/${kind}/${encodeURIComponent(name)}`).then(res => res.data as PluginListing);
+
 // ── Struck SIS3316 (Ethernet) ────────────────────────────────────────────────
 // A board dict with vendor 'sis3316' carries its IP address in link_num. Its
 // settings are sis3316daq's model (board / channel_defaults / sparse channels),
@@ -750,6 +933,8 @@ export interface SyncSettings {
      * and the two differ when a board's register id is not its link number.
      */
     master_from?: 'board register id' | 'configured id' | 'none'
+    /** Boards of different drivers share no clock. */
+    mixed_drivers_notice?: string | null
 }
 
 export const getSyncSettings = (): Promise<SyncSettings> =>
@@ -803,13 +988,17 @@ export interface SoftwareVersions {
     caendaq: string | null
     caendaq_has_caen: boolean | null
     acquisition_mode: string
+    /** The digitizer drivers of this installation, by key. */
+    drivers?: Record<string, { label?: string; version?: string }>
 }
 
 export interface BoardInfoResponse {
+    /** Each entry also names its driver (driver, driver_label, driver_version). */
     boards: CaenBoardInfo[]
     software: SoftwareVersions
     sync_mode: string
     running: boolean
+    mixed_drivers_notice?: string | null
 }
 
 /** Live board identity + acquisition registers. `boards` is only populated

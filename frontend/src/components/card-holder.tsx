@@ -1,5 +1,6 @@
 'use client'
 
+import { hasWaveformSwitch, isGeneric, type DriverBoard } from '@/lib/daq-drivers'
 import {
   useState,
   useEffect,
@@ -58,7 +59,7 @@ import {
   getPortCurrent,
   getMetricData,
   getBoardStatus,
-  getBoardConfiguration,
+  getBoardsWithDrivers,
   getBoardConnectivity,
   getStatsPaths,
   getStatsMetricLastValue,
@@ -136,7 +137,7 @@ type BoardInfo = {
   vme: string;
   dpp: string;
   chan: number;
-}
+} & DriverBoard
 
 
 // What each beam-current source is called on screen. An unrecognised one keeps
@@ -623,7 +624,7 @@ export function CardHolder({
 
   const fetchBoardConfiguration = async () => {
     try {
-      const response = await getBoardConfiguration()
+      const response = await getBoardsWithDrivers() as unknown as { data: BoardInfo[] }
       setBoards(response.data || [])
       setBoardsLoaded(true)
     } catch (error) {
@@ -892,8 +893,13 @@ export function CardHolder({
             )}
           </div>
           <p className="text-xs text-muted-foreground truncate">
-            {[board.dpp, `${board.chan} ch`, board.link_type].filter(Boolean).join(' · ')}
+            {/* A board of an added driver has no firmware or link to name: its driver instead. */}
+            {(isGeneric(board) && board.driver_label
+              ? [board.driver_label, `${board.chan} ch`]
+              : [board.dpp, `${board.chan} ch`, board.link_type]).filter(Boolean).join(' · ')}
           </p>
+          {/* Only where recording waveforms can be switched for this board. */}
+          {hasWaveformSwitch(board) && (
           <div className="flex items-center justify-between border-t pt-2">
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <AudioWaveform className="h-3.5 w-3.5" />
@@ -911,6 +917,7 @@ export function CardHolder({
               />
             </div>
           </div>
+          )}
         </CardContent>
       </Card>
     )

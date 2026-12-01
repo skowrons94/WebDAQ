@@ -7,17 +7,14 @@
 import { useEffect, useState } from 'react'
 import { useRunStatus } from '@/hooks/use-run-status'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Label } from '@/components/ui/label'
-import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { Switch } from '@/components/ui/switch'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { SchemaFields } from '@/components/schema-fields'
 import { useToast } from '@/components/ui/use-toast'
 import {
   getCurrentPluginSettings, updateCurrentPluginSettings,
   type CurrentModuleField, type CurrentModuleInfo,
 } from '@/lib/api'
-import { moduleFieldLabel, moduleFormPayload, moduleFormProblem, moduleFormValues } from '@/lib/current-modules'
+import { moduleFormPayload, moduleFormProblem, moduleFormValues } from '@/lib/current-modules'
 
 export function CurrentPluginSettings({ module, onSaved }: { module: CurrentModuleInfo; onSaved?: () => void }) {
   const { toast } = useToast()
@@ -86,44 +83,7 @@ export function CurrentPluginSettings({ module, onSaved }: { module: CurrentModu
         {schema.length === 0 && (
           <p className="text-sm text-muted-foreground">This module has no settings.</p>
         )}
-        {schema.map((field) => {
-          const id = `plugin-${module.key}-${field.key}`
-          const value = values[field.key]
-          return (
-            <div key={field.key} className="space-y-2">
-              {field.type === 'boolean' ? (
-                <div className="flex items-center gap-3">
-                  <Switch id={id} checked={value === true} onCheckedChange={(on) => set(field.key, on)} />
-                  <Label htmlFor={id}>{moduleFieldLabel(field)}</Label>
-                </div>
-              ) : (
-                <>
-                  <Label htmlFor={id}>{moduleFieldLabel(field)}</Label>
-                  {field.type === 'choice' ? (
-                    <Select value={String(value ?? '')} onValueChange={(v) => set(field.key, v)}>
-                      <SelectTrigger id={id}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {(field.choices ?? []).map((choice) => (
-                          <SelectItem key={choice} value={choice}>{choice}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  ) : (
-                    <Input
-                      id={id}
-                      inputMode={field.type === 'number' ? 'decimal' : undefined}
-                      value={String(value ?? '')}
-                      onChange={(e) => set(field.key, e.target.value)}
-                    />
-                  )}
-                </>
-              )}
-              {field.help && <p className="text-xs text-muted-foreground">{field.help}</p>}
-            </div>
-          )
-        })}
+        <SchemaFields schema={schema} values={values} onChange={set} idPrefix={`plugin-${module.key}`} />
 
         {problem && <p className="text-xs text-destructive" role="alert">{problem}</p>}
         {isRunning && schema.length > 0 && (

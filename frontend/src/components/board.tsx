@@ -12,9 +12,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import * as z from "zod"
-import { getBoardConfiguration, addBoard, removeBoard, getBoardConnectivity, type DiscoveredBoard } from '@/lib/api'
+import {
+  getBoardConfiguration, getDaqBoards, getDaqDrivers, addBoard, removeBoard, getBoardConnectivity,
+  type DaqBoard, type DaqDriver, type DiscoveredBoard,
+} from '@/lib/api'
 import { useToast } from "@/components/ui/use-toast"
-import { Cpu, Plus, Trash2 } from 'lucide-react'
+import { Cpu, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { GenericAddBoard } from '@/components/generic-add-board'
+import { Label } from "@/components/ui/label"
+import { brokenDrivers, connectionRows, driverLine, hasPage, isGeneric, offeredDrivers } from '@/lib/daq-drivers'
 import { BoardScan } from '@/components/board-scan'
 import { Sis3316AddBoard } from '@/components/sis3316/sis3316-add-board'
 import { useSite } from '@/store/site-store'
@@ -42,7 +48,17 @@ type ConfiguredBoard = Omit<BoardData, 'link_type' | 'dpp'> & {
   simulated?: boolean
   /** Model, e.g. "V1725S", once the board has been opened. */
   name?: string
-}
+} & Partial<Pick<DaqBoard, 'driver' | 'driver_label' | 'driver_version' | 'driver_available' | 'driver_error'
+  | 'pages' | 'generic' | 'capabilities' | 'connection' | 'chan'>>
+
+// What "add a board" offers when the server's list of drivers cannot be read:
+// the two kinds of board this page has always had a form for.
+const KNOWN_DRIVERS: DaqDriver[] = [
+  ['caen', 'CAEN digitizer', ['caen-registers', 'tuner']], ['sis3316', 'Struck SIS3316', ['sis3316']],
+].map(([key, label, pages]) => ({
+  key: key as string, label: label as string, description: '', version: '', builtin: true, source: 'built in',
+  available: true, error: null, offered: true, pages: pages as string[], generic: false,
+}))
 
 type Connectivity = { connected: boolean; ready: boolean; failed: boolean }
 
@@ -51,6 +67,9 @@ export function Board() {
   // Unknown (no answer yet) counts as running.
   const runActive = useRunStatus((st) => st.isRunning || !st.known || st.unreachable)
   const [boards, setBoards] = useState<ConfiguredBoard[]>([])
+  const [drivers, setDrivers] = useState<DaqDriver[]>(KNOWN_DRIVERS)
+  // The driver whose form "add a board" shows; '' until one is picked (then the first offered).
+  const [driverChoice, setDriverChoice] = useState('')
   const [connectivity, setConnectivity] = useState<Record<string, Connectivity>>({})
   const { toast } = useToast()
   const site = useSite()
@@ -83,13 +102,19 @@ export function Board() {
   useEffect(() => {
     fetchBoardConfiguration()
     fetchConnectivity()
+    // Which kinds of board can be added. Unreadable (an older server): the two
+    // this page knows by itself.
+    getDaqDrivers().then((res) => { if (Array.isArray(res?.drivers)) setDrivers(res.drivers) }).catch(() => {})
     const interval = setInterval(fetchConnectivity, 5000)
     return () => clearInterval(interval)
   }, [fetchConnectivity])
 
   async function fetchBoardConfiguration() {
     try {
-      const response = await getBoardConfiguration()
+      // The list that says, for each board, which driver it belongs to and
+      // what that driver offers; the plain list if that one cannot be read.
+      const response = await getDaqBoards().then((res) => ({ data: res.boards as unknown as ConfiguredBoard[] }))
+        .catch(() => getBoardConfiguration())
       setBoards(response.data)
       // The form starts on the next free ID rather than one already in use;
       // an ID the operator typed (or a scan suggested) is left alone unless
@@ -204,6 +229,10 @@ export function Board() {
     }
   }
 
+  const offered = offeredDrivers(drivers, { sis3316: site.has('sis3316') })
+  const broken = brokenDrivers(drivers)
+  const chosen = offered.find((d) => d.key === driverChoice) ?? offered[0]
+
   return (
     <div className="flex flex-col text-foreground gap-8">
         {/* Added boards — shown first, as a grid of status cards */}
@@ -258,13 +287,27 @@ export function Board() {
                           </div>
                           <div className="min-w-0">
                             <p className="break-words font-semibold leading-tight">{boardLabel(board)}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {board.dpp}{board.simulated ? ' · Simulated' : ''}
-                            </p>
+                            {/* A board of an added driver has no firmware to name: its
+                                "dpp" is the driver's label, said on the next line. */}
+                            {board.dpp && board.dpp !== board.driver_label && (
+                              <p className="text-xs text-muted-foreground">
+                                {board.dpp}{board.simulated && !/simulated/i.test(board.dpp ?? '') ? ' · Simulated' : ''}
+                              </p>
+                            )}
+                            {driverLine(board) && (
+                              <p className="break-words text-xs text-muted-foreground">{driverLine(board)}</p>
+                            )}
                           </div>
                         </div>
                         <StatusBadge state={status.state} label={status.label} />
                       </div>
+
+                      {board.driver_available === false && (
+                        <p className="mt-3 rounded-md border border-warning/50 bg-warning/5 px-2 py-1.5 text-xs" role="alert">
+                          <span className="font-medium">Its driver is not loaded.</span>{' '}
+                          {board.driver_error ?? 'The board cannot take data until the driver is back.'}
+                        </p>
+                      )}
 
                       {board.simulated ? (
                         <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs border-t pt-3">
@@ -273,7 +316,23 @@ export function Board() {
                           <dt className="text-muted-foreground">Detectors</dt>
                           <dd className="text-right">channels 0 and 1</dd>
                         </dl>
-                      ) : board.vendor === "sis3316" ? (
+                      ) : isGeneric(board) && !hasPage(board, 'sis3316') && board.vendor !== "sis3316" ? (
+                        <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs border-t pt-3">
+                          {connectionRows(board.connection, drivers.find((d) => d.key === board.driver)?.connection_schema)
+                            .map((row) => (
+                              <div key={row.key} className="contents">
+                                <dt className="text-muted-foreground">{row.label}</dt>
+                                <dd className="break-all text-right font-mono">{row.value}</dd>
+                              </div>
+                            ))}
+                          {board.chan != null && (
+                            <>
+                              <dt className="text-muted-foreground">Channels</dt>
+                              <dd className="text-right">{board.chan}</dd>
+                            </>
+                          )}
+                        </dl>
+                      ) : board.vendor === "sis3316" || hasPage(board, 'sis3316') ? (
                         <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs border-t pt-3">
                           <dt className="text-muted-foreground">Model</dt>
                           <dd className="text-right">Struck SIS3316</dd>
@@ -295,12 +354,21 @@ export function Board() {
                         </dl>
                       )}
 
+                      {isGeneric(board) && board.driver_available !== false && (
+                        <Button asChild variant="outline" size="sm" className="mt-3 w-full">
+                          <Link href={`/board/settings?id=${encodeURIComponent(String(board.id))}`}>
+                            <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" />
+                            Settings
+                          </Link>
+                        </Button>
+                      )}
+
                       <ConfirmAction
                         trigger={
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="mt-3 w-full text-destructive hover:text-destructive"
+                            className="mt-2 w-full text-destructive hover:text-destructive"
                             disabled={runActive}
                             title={runActive ? "Boards cannot be removed while a run is going" : undefined}
                           >
@@ -334,8 +402,8 @@ export function Board() {
             <CardHeader>
               <CardTitle>Add a simulated board</CardTitle>
               <CardDescription>
-                This experiment is in demo mode. A simulated board behaves like a CAEN digitizer with
-                two detectors, on channels 0 and 1; its data are marked as simulated. To add real
+                This experiment is in demo mode. A simulated board has two detectors,
+                on channels 0 and 1; its data are marked as simulated. To add real
                 boards, switch demo mode off under{' '}
                 <Link href="/settings?view=demo" className="underline underline-offset-2">Settings</Link>.
               </CardDescription>
@@ -350,6 +418,75 @@ export function Board() {
         )}
 
         {!demo.enabled && (<>
+        {/* Which kind of board: asked only when there is more than one kind,
+            or an added driver that could not be loaded has to be explained. */}
+        {(offered.length > 1 || broken.length > 0) && (
+          <Card className="w-full mx-auto">
+            <CardHeader>
+              <CardTitle>Add a board</CardTitle>
+              <CardDescription>
+                Choose the kind of board. Each kind is read by its own driver; a laboratory can add drivers
+                for its own hardware under{' '}
+                <Link href="/settings?view=drivers" className="underline underline-offset-2">Settings, Digitizer drivers</Link>.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {offered.length > 0 && (
+                <div className="max-w-md space-y-2">
+                  <Label htmlFor="board-driver">Kind of board</Label>
+                  <Select value={chosen?.key ?? ''} onValueChange={setDriverChoice}>
+                    <SelectTrigger id="board-driver">
+                      <SelectValue placeholder="Choose the kind of board" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {offered.map((d) => (
+                        <SelectItem key={d.key} value={d.key}>{d.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {chosen && (
+                    <p className="text-xs text-muted-foreground">
+                      {[chosen.description && chosen.description !== chosen.label ? chosen.description : null,
+                        chosen.version ? `Driver ${chosen.version}` : null,
+                        chosen.builtin ? 'built in' : 'added to this installation',
+                      ].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
+                </div>
+              )}
+              {broken.length > 0 && (
+                <div className="rounded-md border border-warning/50 bg-warning/5 px-3 py-2 text-sm">
+                  <p className="font-medium">
+                    {broken.length === 1 ? 'One added driver could not be loaded' : `${broken.length} added drivers could not be loaded`}
+                  </p>
+                  <ul className="mt-1 grid gap-1 text-xs">
+                    {broken.map((d) => (
+                      <li key={d.key} className="break-words">
+                        <span className="font-medium">{d.label || d.key}:</span>{' '}
+                        <span className="text-muted-foreground">{d.error ?? 'no reason given'}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <Link href="/settings?view=drivers" className="mt-1 inline-block text-xs underline underline-offset-2">
+                    See Settings, Digitizer drivers
+                  </Link>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {chosen && chosen.key !== 'caen' && chosen.key !== 'sis3316' && (
+          <GenericAddBoard
+            key={chosen.key}
+            driver={chosen}
+            boards={boards}
+            disabled={runActive}
+            onAdded={() => { fetchBoardConfiguration(); fetchConnectivity() }}
+          />
+        )}
+
+        {chosen?.key === 'caen' && (<>
         {/* Discover what is actually connected */}
         <BoardScan boards={boards as BoardData[]} onUse={handleUseDiscovered} onAdd={handleAddDiscovered} />
 
@@ -480,8 +617,10 @@ export function Board() {
           </CardContent>
         </Card>
 
+        </>)}
+
         {/* Struck SIS3316 over Ethernet: no CAEN link, found by IP address */}
-        {site.has('sis3316') && (
+        {chosen?.key === 'sis3316' && site.has('sis3316') && (
           <Sis3316AddBoard
             existingIds={boards.map((b) => String(b.id))}
             existingHosts={boards.filter((b) => b.vendor === "sis3316").map((b) => String(b.link_num))}

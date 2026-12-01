@@ -36,6 +36,7 @@ const BeamControlPanel = dynamic(
 import { RecentRuns } from '@/components/recent-runs'
 import { RecentLogEntries } from '@/components/logbook/recent-entries'
 import { AlertingStatusStrip } from '@/components/alerting-status-strip'
+import { DriverNotices } from '@/components/driver-notices'
 import { cn } from '@/lib/utils'
 
 /**
@@ -163,6 +164,7 @@ export function RunControl() {
           From md up the desktop layout is unchanged. */}
       <div className="flex flex-1 flex-col gap-4 py-2 md:gap-6 md:p-2">
           <AlertingStatusStrip />
+          <DriverNotices />
 
           {beamSlot('top')}
 

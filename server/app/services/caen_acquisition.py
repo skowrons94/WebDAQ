@@ -14,6 +14,10 @@ Boards with ``"vendor": "sis3316"`` (Struck SIS3316, Ethernet) are not CAEN
 boards: configure() hands them to :mod:`app.services.sis3316_acquisition`, and
 every method here merges the two backends, so callers need not know which
 board is which. Board indices (board_index()) stay global over all boards.
+
+Boards of any other driver (hardware/daq: the demo source, a laboratory's own
+plug-in) are handed to :mod:`app.services.driver_runs` in the same way, and
+reach the hardware only through the driver interface.
 """
 
 import json
@@ -28,6 +32,22 @@ logger = logging.getLogger(__name__)
 
 # CAEN connection-type codes understood by caendaq/CaenDigitizer.
 _CONN_TYPE = {"USB": 0, "Optical": 1, "A4818": 5}
+
+
+
+def _registry():
+    from ..hardware.daq import registry
+    return registry
+
+
+def _driver_key(board: Dict[str, Any]) -> str:
+    return _registry().driver_key(board)
+
+
+def _is_plugin_board(board: Dict[str, Any]) -> bool:
+    """Neither CAEN nor SIS3316: reached through its driver alone."""
+    return _registry().is_plugin_board(board)
+
 
 _STATS_FILE = "conf/stats.json"
 _DEFAULT_CARBON_PORT = 2003   # Graphite/Carbon plaintext ingestion port
@@ -379,8 +399,16 @@ class CaenAcquisition:
     @property
     def _caen_boards(self) -> List[Dict[str, Any]]:
         """The CAEN boards of the run, in caendaq index order."""
-        from .sis3316_acquisition import is_sis3316
-        return [b for b in self._boards if not is_sis3316(b)]
+        return [b for b in self._boards if _driver_key(b) == "caen"]
+
+    @property
+    def _driver_boards(self) -> List[Dict[str, Any]]:
+        """The boards of the run reached through a driver (driver_runs)."""
+        return [b for b in self._boards if _is_plugin_board(b)]
+
+    def _drv(self):
+        from .driver_runs import get_driver_runs
+        return get_driver_runs()
 
     @property
     def _sis_boards(self) -> List[Dict[str, Any]]:
@@ -392,7 +420,7 @@ class CaenAcquisition:
         """The live-data source for the spy: caendaq's DAQ, or, when the run
         includes SIS3316 boards, a view that routes each global board index to
         the right backend."""
-        if self._sis_boards:
+        if self._sis_boards or self._driver_boards:
             return _MixedDaq(self)
         return self.daq
 
@@ -428,10 +456,26 @@ class CaenAcquisition:
         software trigger on the master once every board is armed.
         """
         from .sis3316_acquisition import is_sis3316
-        caen_boards = [b for b in boards if not is_sis3316(b)]
+        caen_boards = [b for b in boards if _driver_key(b) == "caen"]
         sis_boards = [b for b in boards if is_sis3316(b)]
+        driver_boards = [b for b in boards if _is_plugin_board(b)]
         self.daq = None
         self._boards = []
+        if driver_boards:
+            from ..hardware.daq.base import RunContext
+            interval_ms, first_ms = _sampling_from_stats()
+            graphite = _graphite_from_stats()
+            if any(demo.is_simulated(b) for b in boards) or self.test_flag:
+                # Rates that were never measured are not sent to the
+                # laboratory's monitoring server.
+                graphite = ("", graphite[1], graphite[2])
+            context = RunContext(run=int(run), out_dir=out_dir, write=bool(write),
+                                 max_file_bytes=int(max_file_bytes or 0),
+                                 stats_interval_ms=interval_ms, stats_first_interval_ms=first_ms,
+                                 graphite=graphite, software=_webdaq_version(),
+                                 test_mode=self.test_flag)
+            if not self._drv().configure(driver_boards, context):
+                return False
         if sis_boards:
             graphite = _graphite_from_stats()
             interval_ms, _ = _sampling_from_stats()
@@ -442,7 +486,8 @@ class CaenAcquisition:
                 return False
         if not caen_boards:
             self._boards = list(boards)
-            self.logger.info(f"Acquisition configured with {len(sis_boards)} SIS3316 board(s), run {run}")
+            self.logger.info(f"Acquisition configured with {len(sis_boards)} SIS3316 board(s) and "
+                             f"{len(driver_boards)} driver board(s), run {run}")
             return True
         if self._caendaq is None:
             self.logger.error(
@@ -453,10 +498,6 @@ class CaenAcquisition:
             return False
         try:
             graphite_host, graphite_port, graphite_prefix = _graphite_from_stats()
-            if any(demo.is_simulated(b) for b in caen_boards):
-                # Rates that were never measured are not sent to the
-                # laboratory's monitoring server.
-                graphite_host = ""
             stats_interval_ms, stats_first_ms = _sampling_from_stats()
             self.daq = _construct_daq(self._caendaq, out_dir, self.logger,
                                       run=int(run),
@@ -480,7 +521,7 @@ class CaenAcquisition:
                     base=int(str(board.get("vme", "0")), 16),
                     config=config,
                     # hardware-free source: test mode, or a board of demo mode
-                    mock=self.test_flag or demo.is_simulated(board),
+                    mock=self.test_flag,
                     decode=decode,
                     write=bool(write),
                     mock_waveforms=_waveforms_enabled(board),  # mock mirrors the real board
@@ -490,7 +531,6 @@ class CaenAcquisition:
                 if idx < 0:
                     self.logger.error(f"Failed to add board {board.get('id')} to caendaq")
                     return False
-            self._model_simulated_boards(caen_boards)
             self._boards = list(boards)
             self.logger.info(f"Acquisition configured with {len(self._boards)} board(s), run {run}")
             return True
@@ -499,39 +539,32 @@ class CaenAcquisition:
             self.daq = None
             return False
 
-    def _model_simulated_boards(self, caen_boards: List[Dict[str, Any]]) -> None:
-        """Demo mode: the spectra and rates of the simulated boards come from
-        services/demo_source.py rather than from the backend's test source."""
-        from .demo_source import DemoDaq, SimulatedBoard
-        modelled = {}
-        for index, board in enumerate(caen_boards):
-            if demo.is_simulated(board):
-                psd = str(board.get("dpp", "")).upper().endswith("PSD")
-                # The backend's own spectrum lengths (15-bit energy, 16-bit charge).
-                modelled[index] = (SimulatedBoard(65536 if psd else 32768),
-                                   "qlong" if psd else "energy")
-        if modelled:
-            self.daq = DemoDaq(self.daq, modelled)
-
     def simulated(self) -> bool:
         """Whether the configured run is simulated data (test mode, or the
         boards of demo mode)."""
         return demo.run_is_simulated(self._boards)
 
     def start(self) -> bool:
-        if self.daq is None and not self._sis_boards:
+        if self.daq is None and not self._sis_boards and not self._driver_boards:
             self.logger.error("start() called before configure()")
             return False
         try:
+            if self._driver_boards and not self._drv().start():
+                self.logger.error("A driver's boards failed to start")
+                return False
             # SIS3316 boards first: they start sampling at once, while caendaq
             # may still wait for a synchronised CAEN chain's start signal.
             if self._sis_boards and not self._sis().start():
                 self.logger.error("SIS3316 acquisition failed to start")
+                if self._driver_boards:
+                    self._drv().stop()
                 return False
             if self.daq is not None and not self.daq.start():
                 self.logger.error("caendaq DAQ failed to start")
                 if self._sis_boards:
                     self._sis().stop()
+                if self._driver_boards:
+                    self._drv().stop()
                 return False
             self._running = True
             self.logger.info("Acquisition started")
@@ -549,6 +582,8 @@ class CaenAcquisition:
                 self.daq.stop()
             if self._sis_boards:
                 self._sis().stop()
+            if self._driver_boards:
+                self._drv().stop()
             self.logger.info("Acquisition stopped")
             self._finish_coincidences()
             try:
@@ -662,6 +697,8 @@ class CaenAcquisition:
                     out.append(board)
             except Exception as e:
                 self.logger.debug(f"SIS3316 stats() failed: {e}")
+        if self._driver_boards:
+            out.extend(self._drv().stats())
         return out
 
     def _scale_lost_rates(self, index: int, board: Dict[str, Any]) -> None:
@@ -736,6 +773,8 @@ class CaenAcquisition:
         """
         if interval_ms is None:
             interval_ms, _ = _sampling_from_stats()
+        if self._driver_boards:
+            self._drv().set_stats_interval(int(interval_ms))
         if self._sis_boards:
             self._sis().set_stats_interval(int(interval_ms))
             if self.daq is None:
@@ -787,6 +826,16 @@ class CaenAcquisition:
         sis_version = self._sis().software_version() if self._sis_boards else None
         if sis_version:
             info["sis3316daq"] = sis_version
+        # Which driver read which kind of board, and its version: with the
+        # hardware open to plug-ins, "WebDAQ x.y" no longer says what took the data.
+        drivers = self._drv().software_versions() if self._driver_boards else {}
+        for key in ("caen", "sis3316"):
+            if any(_driver_key(b) == key for b in self._boards):
+                found = _registry().get(key)
+                if found is not None:
+                    drivers[key] = {"label": found.label, "version": found.version}
+        if drivers:
+            info["drivers"] = drivers
         if self._caendaq is not None:
             info["caendaq"] = getattr(self._caendaq, "__version__", "unknown")
             # Older builds of the module predate this attribute.
@@ -803,6 +852,8 @@ class CaenAcquisition:
         run is configured (the digitizers are open); None otherwise."""
         if any(str(b["id"]) == str(board_id) for b in self._sis_boards):
             return self._sis().board_info(board_id)
+        if any(str(b["id"]) == str(board_id) for b in self._driver_boards):
+            return self._drv().board_info(board_id)
         idx = self.caen_index(board_id)
         if idx is None or self.daq is None:
             return None
@@ -818,7 +869,7 @@ class CaenAcquisition:
     def board_info_all(self) -> List[Dict[str, Any]]:
         """board_info() for every board, in acquisition (chain) order. Empty when
         no run is configured."""
-        if self.daq is None and not self._sis_boards:
+        if self.daq is None and not self._sis_boards and not self._driver_boards:
             return []
         out: List[Dict[str, Any]] = []
         for b in self._boards:
@@ -829,6 +880,12 @@ class CaenAcquisition:
                 info["configured_name"] = b.get("name")
                 info["configured_dpp"] = b.get("dpp")
                 info["link_type"] = b.get("link_type")
+                # And which driver read it: the data are only as readable as
+                # the record of what produced them.
+                described = _registry().describe_board(b)
+                info["driver"] = described["driver"]
+                info["driver_label"] = described["driver_label"]
+                info["driver_version"] = described["driver_version"]
                 out.append(info)
         return out
 
@@ -838,7 +895,7 @@ class CaenAcquisition:
         cannot drift out of step with what the hardware is actually doing."""
         from .sis3316_acquisition import is_sis3316
         candidates = boards if boards is not None else self._boards
-        candidates = [b for b in candidates if not is_sis3316(b)]
+        candidates = [b for b in candidates if not is_sis3316(b) and not _is_plugin_board(b)]
         return "daisy-chain" if any(is_synchronised(b) for b in candidates) else "independent"
 
     # Per-board readout counters caendaq keeps for the run, in the order the
@@ -869,6 +926,8 @@ class CaenAcquisition:
         if not self._running:
             return {}
         out: Dict[str, Dict[str, Any]] = {}
+        if self._driver_boards:
+            out.update(self._drv().diagnostics())
         if self._sis_boards:
             out.update(self._sis().diagnostics())
         if self.daq is None:
@@ -904,6 +963,8 @@ class CaenAcquisition:
         if not self._running:
             return {}
         out: Dict[str, Dict[str, Any]] = {}
+        if self._driver_boards:
+            out.update(self._drv().health())
         if self._sis_boards:
             out.update(self._sis().health())
         if self.daq is None:
@@ -927,6 +988,8 @@ class _MixedDaq:
 
     def _route(self, board_index: int):
         board = self._acq._boards[board_index]
+        if _is_plugin_board(board):
+            return "drv", self._acq._drv(), str(board["id"])
         sis = self._acq._sis()
         idx = sis.local_index(board["id"])
         if idx is not None and any(str(b["id"]) == str(board["id"]) for b in self._acq._sis_boards):
@@ -937,7 +1000,7 @@ class _MixedDaq:
         backend, obj, idx = self._route(board_index)
         if obj is None or idx is None:
             return None
-        if backend == "sis":
+        if backend in ("sis", "drv"):
             return obj.array(idx, "waveform" if kind == "waveform" else kind, channel)
         return getattr(obj, kind)(idx, channel)
 
@@ -951,7 +1014,7 @@ class _MixedDaq:
         backend, obj, idx = self._route(b)
         if obj is None or idx is None:
             return None
-        if backend == "sis":
+        if backend in ("sis", "drv"):
             return obj.array(idx, "waveform", ch, kind)
         if not hasattr(obj, "waveform_of"):
             raise NotImplementedError("the installed caendaq has no waveform_of")
@@ -971,6 +1034,8 @@ class _MixedDaq:
 
     def channel_events(self, b, ch):
         backend, obj, idx = self._route(b)
+        if backend == "drv":
+            return obj.events(idx, ch)
         if backend == "sis" or obj is None or idx is None:
             return 0          # the SIS3316 spectra keep no zero-energy events apart
         return obj.channel_events(idx, ch)

@@ -64,6 +64,31 @@ def _size(path: str) -> int:
         return 0
 
 
+# The event files the built-in acquisition writes: CAEN aggregates, the
+# SIS3316's HDF5, and the list-mode file of a driver board (hardware/daq).
+RAW_DATA_SUFFIXES = (".caendat", ".h5", ".wdlm")
+
+
+def is_raw_data(name: str) -> bool:
+    """Whether a file of a run directory is event data as the acquisition
+    wrote it: one of the built-in formats, or a file an installed driver
+    says it writes (its data_formats)."""
+    lower = name.lower()
+    if lower.endswith(RAW_DATA_SUFFIXES):
+        return True
+    if lower.endswith((".json", ".jsonl", ".cal", ".txt", ".csv", ".root")):
+        return False                # never taken for data, whatever a driver claims
+    try:
+        import fnmatch
+        from ..hardware.daq import registry
+        return any(fnmatch.fnmatch(name, pattern)
+                   for info in registry.drivers() if info.driver is not None
+                   for pattern in info.driver.run_file_patterns()
+                   if pattern not in ("*", "*.*"))
+    except Exception:
+        return False
+
+
 def list_files(run_number: int) -> Dict[str, Any]:
     """What the run directory holds, split by role."""
     directory = run_dir(run_number)
@@ -81,7 +106,7 @@ def list_files(run_number: int) -> Dict[str, Any]:
         size = _size(path)
         out["total_bytes"] += size
         entry = {"name": name, "bytes": size}
-        if name.endswith(".caendat") or name.endswith(".h5"):   # .h5: SIS3316 run files
+        if is_raw_data(name):
             out["data"].append(entry)
         elif name.endswith(".root"):
             out["root"].append(entry)
@@ -572,7 +597,7 @@ class ConversionManager:
             return False, platform_hints.rureader_missing_hint(RUREADER_BIN)
         if not run_exists(run_number):
             return False, f"Run {run_number} has no data directory."
-        if not list_files(run_number)["data"]:
+        if not any(f["name"].endswith(".caendat") for f in list_files(run_number)["data"]):
             return False, f"Run {run_number} contains no .caendat files to convert."
 
         with self._lock:

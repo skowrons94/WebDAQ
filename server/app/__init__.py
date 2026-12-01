@@ -168,6 +168,9 @@ def create_app(config_class=Config):
     app.register_blueprint(notifications.bp)
     # Struck SIS3316 boards: settings and on-board utilities.
     app.register_blueprint(sis3316.bp)
+    # Digitizer drivers: which there are, and the settings of a driver's board.
+    from app.routes import daq as daq_routes
+    app.register_blueprint(daq_routes.bp)
     # Online coincidences: the gates and their spectra.
     app.register_blueprint(coincidences.bp)
 

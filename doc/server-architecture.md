@@ -202,6 +202,8 @@ If the server is restarted mid-run, the module picks the integration back up at 
 
 Which modules there are is answered by a registry, `app/hardware/current/registry.py`: the built-in ones as listed above, and a laboratory's own, found in `<installation directory>/plugins/current/` or installed as a package. `app/hardware/current/base.py` writes down the interface they share as a base class a plug-in derives from. [Adding your own hardware](hardware-plugins.md) is the guide.
 
+The digitizers have the same arrangement. `app/hardware/daq/registry.py` lists the drivers — CAEN, the Struck SIS3316 and the demo source built in, and a laboratory's own from `<installation directory>/plugins/daq/` or an installed package — and `app/hardware/daq/base.py` is the interface: what a driver declares (capabilities, settings schemas, the files it writes) and the lifecycle of a run (`open`, `configure`, `arm`, `start`, `stop`, `close`). The acquisition front (`services/caen_acquisition.py`) still reads CAEN and SIS3316 boards with its own code and hands every other board to `services/driver_runs.py`, which reaches it through that interface alone; the same guide says what remains to be moved.
+
 ---
 
 ## 12. Rates and trends: the built-in store, or Graphite
