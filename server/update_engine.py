@@ -357,7 +357,38 @@ def apply_environment(root: Optional[str] = None, environment=None) -> Dict[str,
     for name, key in (('WEBDAQ_HOME', 'home'), ('WEBDAQ_EXPERIMENTS_DIR', 'experiments'), ('WEBDAQ_HOST', 'host')):
         if settings.get(key) and not environment.get(name):
             environment[name] = settings[key]
+    with_local_packages(root, environment)
     return settings
+
+
+# What was built on this computer and must outlive an update: the CAEN module
+# built against CAEN's libraries (`standalone.py caen build`). One folder per
+# Python version, because a compiled module only loads in the one it was
+# built for; a version that brings another Python simply does not see it.
+LOCAL = 'local'
+
+
+def local_packages(root: str, create: bool = False, tree: Optional[str] = None) -> str:
+    manifest = read_manifest(tree or os.path.join(root, CURRENT)) or {}
+    python = '.'.join((manifest.get('python') or '%d.%d' % sys.version_info[:2]).split('.')[:2])
+    path = os.path.join(root, LOCAL, f'python{python}')
+    if create:
+        os.makedirs(path, exist_ok=True)
+    return path
+
+
+def with_local_packages(root: str, environment) -> None:
+    """Put this installation's own packages in front of the version's, in
+    `environment`, when there are any."""
+    path = local_packages(root)
+    listed = [p for p in (environment.get('PYTHONPATH') or '').split(os.pathsep)
+              if p and os.path.normcase(os.path.dirname(p)) != os.path.normcase(os.path.join(root, LOCAL))]
+    if os.path.isdir(path):
+        listed.insert(0, path)
+    if listed:
+        environment['PYTHONPATH'] = os.pathsep.join(listed)
+    else:
+        environment.pop('PYTHONPATH', None)
 
 
 # ── The link to the version in use ───────────────────────────────────────────
@@ -502,6 +533,7 @@ def read_state(root: str) -> Dict[str, Any]:
                           'kind': 'go_back' if trial.get('kind') == 'go_back' else 'update',
                           'timeout_s': health_timeout(trial.get('timeout_s')),
                           'started': trial.get('started') if isinstance(trial.get('started'), str) else None,
+                          'previous_before': _name_or_none(trial.get('previous_before')),
                           'requested_by': str(trial.get('requested_by') or '')[:80] or None}
     for entry in stored.get('history') if isinstance(stored.get('history'), list) else []:
         cleaned = _event(entry)
@@ -855,8 +887,8 @@ class Supervision:
                 self.log(f'versions: not switching to {pending["to"]}: {reason}')
                 return
             self.links.point(os.path.join(self.root, CURRENT), target)
+            state['trial'] = dict(request, started=now_text(), previous_before=state['previous'])
             state['previous'] = now
-            state['trial'] = dict(request, started=now_text())
             write_state(self.root, state)
             self._deadline = self.clock() + pending['timeout_s']
             self.log(f'versions: switched from {now} to {pending["to"]}; it has '
@@ -879,6 +911,10 @@ class Supervision:
         # Tells the server that what started it can switch versions
         # (app/services/update_install.py offers "Install" only then).
         environment = dict(environment, **{SUPERVISOR_ENV: '1'})
+        try:
+            with_local_packages(self.root, environment)     # of the version in use now
+        except Exception as e:
+            self.log(f'versions: {type(e).__name__}: {e}')
         try:
             trial = read_state(self.root)['trial']
         except Exception:
@@ -953,8 +989,9 @@ class Supervision:
             self.log(f'versions: {trial["to"]} did not come up ({reason}) and going back to '
                      f'{trial["from"]} failed: {e}')
             return 1
-        # What did not work stays on disk, to be looked at, until the next update.
-        state['previous'] = None
+        # What did not work stays on disk, to be looked at, until the next
+        # update; what could be gone back to before can still be.
+        state['previous'] = trial.get('previous_before')
         self._record(state, 'rolled_back', trial, reason)
         write_state(self.root, state)
         self.log(f'versions: {trial["to"]} did not come up ({reason}): back to {trial["from"]}')
