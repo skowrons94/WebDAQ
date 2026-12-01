@@ -58,7 +58,7 @@ class InItsOwnInstallation(unittest.TestCase):
 class SettingsTests(InItsOwnInstallation):
     def test_an_installation_that_set_nothing_has_everything_on(self):
         settings = site.load()
-        self.assertEqual(settings['name'], 'LUNADAQ')
+        self.assertEqual(settings['name'], 'WebDAQ')        # the program's own, no laboratory's
         self.assertEqual(set(settings['modules']), set(site.MODULES))
         self.assertTrue(all(settings['modules'].values()))
 
@@ -87,7 +87,7 @@ class SettingsTests(InItsOwnInstallation):
         with open(path, 'w') as f:
             f.write('{not json')
         with self.assertLogs('app.services.site', level='ERROR'):
-            self.assertEqual(site.load()['name'], 'LUNADAQ')
+            self.assertEqual(site.load()['name'], 'WebDAQ')
 
 
 class TemplateTests(InItsOwnInstallation):
@@ -253,7 +253,8 @@ class RouteTests(InItsOwnInstallation):
 
     def test_anyone_reads_the_name_and_modules_and_nothing_else(self):
         body = self.client.get('/site').get_json()
-        self.assertEqual(set(body), {'name', 'modules'})
+        self.assertEqual(set(body), {'name', 'modules', 'organisation', 'accent', 'logo',
+                                     'time_zone', 'date_format'})
 
     def test_only_an_administrator_changes_the_installation(self):
         for method, url in (('GET', '/site/settings'), ('PUT', '/site/settings'),
@@ -283,12 +284,13 @@ class RouteTests(InItsOwnInstallation):
     def test_the_run_types_travel_with_the_run_parameters(self):
         got = self.client.get('/experiment/run_fields', headers=self.operator).get_json()
         self.assertEqual(len(got['run_types']), 4)
+        fields_before = got['fields']
         put = self.client.put('/experiment/run_fields', headers=self.operator,
                               json={'run_types': [{'value': 'source', 'label': 'Source', 'beam': False}]})
         self.assertEqual(put.status_code, 200, put.get_json())
         got = self.client.get('/experiment/run_fields', headers=self.operator).get_json()
         self.assertEqual([t['value'] for t in got['run_types']], ['source'])
-        self.assertEqual(len(got['fields']), 2)           # the parameters were not touched
+        self.assertEqual(got['fields'], fields_before)    # the parameters were not touched
         for body in ({}, {'run_types': []}, {'other': 1}):
             self.assertEqual(self.client.put('/experiment/run_fields', headers=self.operator,
                                              json=body).status_code, 400, body)

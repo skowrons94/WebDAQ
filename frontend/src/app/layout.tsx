@@ -7,8 +7,10 @@ import { ThemeProvider } from "@/components/theme-provider"
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "LUNADAQ",
-  description: "Created by J. Skowronski, A. Compagnucci and R. Gesue",
+  // Until the installation's own name is read (store/site-store): each page
+  // then sets "<Page> · <name>".
+  title: "WebDAQ",
+  description: "Data acquisition, run control and logbook for nuclear physics experiments",
 };
 
 export default function RootLayout({

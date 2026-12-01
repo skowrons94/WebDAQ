@@ -22,6 +22,7 @@ import {
   runRecoveryAction,
   type AlertEvent, type AlertEventSummary, type RecoveryAction,
 } from '@/lib/api'
+import { formatDate, formatTime } from '@/lib/datetime'
 
 /**
  * Troubleshoot — what happened, and what to press about it.
@@ -376,8 +377,8 @@ export default function ActivityLog({ headerActions }: {
                       ))}
                     </div>
                     <div className="shrink-0 text-right text-xs text-muted-foreground">
-                      <p>{new Date(event.at * 1000).toLocaleTimeString()}</p>
-                      <p>{new Date(event.at * 1000).toLocaleDateString()}</p>
+                      <p>{formatTime(event.at * 1000)}</p>
+                      <p>{formatDate(event.at * 1000)}</p>
                       <p className="mt-0.5">{relativeTime(event.at)}</p>
                     </div>
                   </div>

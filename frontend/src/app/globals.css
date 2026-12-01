@@ -5,7 +5,8 @@
 /*
  * Colour tokens (HSL triplets, used as hsl(var(--x))).
  *
- * Rose (--primary) is the LUNADAQ brand accent: links, selection, the logo.
+ * Rose (--primary) is the built-in accent: links, selection, the logo. An
+ * installation can set its own (Settings → Installation; lib/accent.ts).
  * It never means "go" or "stop". Run state and alarms have their own tokens:
  *   --success   running / OK / Start          green
  *   --neutral   stopped / off / idle           grey

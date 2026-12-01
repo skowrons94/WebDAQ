@@ -31,7 +31,7 @@ unreachable host give different messages.
 `pip install py_elog` cannot work. Install it from PSI's conda channel:
 
 ```bash
-conda activate luna
+conda activate luna   # the environment install.sh made; another name if WEBDAQ_CONDA_ENV was set
 conda install -c paulscherrerinstitute elog
 ```
 

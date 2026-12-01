@@ -46,11 +46,11 @@ class LinuxTests(unittest.TestCase):
         said = every_hint(LINUX, CONDA)
         self.assertEqual(said['unidentified port'],
                          "Check it with 'ss -tanlp | grep 5001', or use "
-                         "server/scripts/kill-server.sh to clear it by port.")
+                         "server/scripts/kill-server.sh 5001 to clear it by port.")
         self.assertEqual(said['process check'], 'ps -p 4242')
         self.assertEqual(said['forced stop'], 'SIGKILL')
         self.assertEqual(said['stop server'], 'server/scripts/kill-server.sh')
-        self.assertEqual(said['leftover server'], 'server/scripts/kill-server.sh will find it by port.')
+        self.assertEqual(said['leftover server'], 'server/scripts/kill-server.sh 5001 will find it by port.')
         self.assertEqual(said['set-up'], './install.sh')
         self.assertEqual(said['reinstall'], 'install.sh')
         self.assertEqual(said['converter missing'],
@@ -200,7 +200,7 @@ class RefusalTests(unittest.TestCase):
                     mock.patch.object(single_instance, 'port_in_use', return_value=True):
                 return single_instance.refuse_if_already_running(port=5001)
 
-        self.assertTrue(refusal(LINUX).endswith('server/scripts/kill-server.sh will find it by port.'))
+        self.assertTrue(refusal(LINUX).endswith('server/scripts/kill-server.sh 5001 will find it by port.'))
         self.assertIn('netstat -ano | findstr :5001', refusal(WINDOWS))
 
 

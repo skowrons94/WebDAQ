@@ -24,7 +24,7 @@ def examples():
     rebinned = base + [('rebin', 'rebin', {'factor': 2})]
     rebin_links = links + [('spectrum', 'rebin', 'spectrum', 'spectrum')]
     tail = [('db', 'database', {}), ('yield', 'yield', {}),
-            ('beam', 'beam_energy', {'scale': 1, 'offset': 0}), ('plot', 'plot', {})]
+            ('beam', 'beam_energy', {'parameter': '', 'add': '', 'scale': 1, 'offset': 0}), ('plot', 'plot', {})]
     tail_links = [('db', 'yield', 'metadata', 'metadata'), ('runs', 'beam', 'events', 'events'),
                   ('db', 'beam', 'metadata', 'metadata'), ('beam', 'plot', 'values', 'x'),
                   ('yield', 'plot', 'values', 'y')]
@@ -67,14 +67,14 @@ def examples():
     source = 'Choose completed runs in Runs, convert to ROOT, then select the intended Load Run(s) node before applying the selection. Inspect ROOT to check tree and energy branch (Energy for PHA; EnergyLong for PSD).'
     energy = 'Set your detector board/channel and measured calibration. Identity calibration and the 0–2000 keV spectrum / 400–600 keV ROI are illustrative; replace the ranges for your data.'
     bg = 'Assign independent signal and background runs to runs and background_runs. Check both detector/calibration paths and keep histogram ranges, bins and rebin factors identical.'
-    scan = 'Requires positive saved charge and terminal/probe voltages for every signal run. Set Beam Energy for your accelerator and ion charge state; scale 1, offset 0 is only a placeholder.'
+    scan = 'Requires positive saved charge and, for the x axis, a number recorded with every signal run: choose that run parameter in the Run Parameter node (beam). Scale 1, offset 0 use the value as recorded; set them to convert it, for instance a voltage into a beam energy.'
     timestamps = 'Requires ROOT event timestamps and valid run start/end times. Check Timestamp branch, scale (default ps) and offset relative to run start. Stop 0 uses each run duration; choose a suitable bin width.'
 
     rows = [
         ('spectrum', 'Spectrum & ROI counts', 'Inspect one or more spectra and count a peak; no charge or beam metadata needed.', simple, [source, energy, 'ROI counts are available in Summary.']),
         ('background', 'Time-normalised background', 'Subtract a separate background and integrate net peak counts.', background,
          [source, energy, bg, 'Requires valid start/end times for both datasets. Scaling uses elapsed time, not detector live time; use manual scaling if your exposure needs a different correction. Net counts appear in Summary.']),
-        ('complete', 'Background → peak yield', 'Subtract background, fit a peak, normalise by charge and plot against beam energy.', complete,
+        ('complete', 'Background → peak yield', 'Subtract background, fit a peak, normalise by charge and plot against a run parameter.', complete,
          [source, energy, bg, scan, 'Background runs also need positive saved charge. Set fit bounds, initial centroid and width; inspect fit diagnostics before using the total Gaussian area.']),
         ('sidebands', 'Sideband yield scan', 'Estimate a local continuum and plot charge-normalised net peak yield.', sideband,
          [source, energy, scan, 'Choose two non-overlapping sidebands bracketing the peak within the spectrum. This template assumes a locally flat continuum.']),

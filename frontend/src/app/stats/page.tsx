@@ -39,6 +39,7 @@ import { MetricBrowser } from '@/components/stats/metric-browser'
 import { MetricDetailsDialog } from '@/components/stats/metric-details-dialog'
 import { Sparkline } from '@/components/stats/sparkline'
 import { connectionLight, metricFailure, sourceName, type MetricConnection } from '@/lib/metric-store'
+import { formatTime } from '@/lib/datetime'
 
 // How much history the trend line on each card covers. The minute unit is
 // "min", for the built-in store as for Graphite — "-30m" is rejected outright
@@ -432,7 +433,7 @@ function StatsPageContent() {
                         {!pin.enabled
                           ? 'This metric is switched off below'
                           : reading?.timestamp
-                            ? new Date(reading.timestamp as string).toLocaleTimeString()
+                            ? formatTime(reading.timestamp as string)
                             : 'No data in the last readings'}
                       </p>
                       {pin.enabled && (
@@ -525,7 +526,7 @@ function StatsPageContent() {
                     </div>
                     <p className="text-xs text-muted-foreground">
                       {path.enabled && reading?.timestamp
-                        ? new Date(reading.timestamp as string).toLocaleTimeString()
+                        ? formatTime(reading.timestamp as string)
                         : path.enabled ? 'No data in the last readings' : 'Disabled'}
                     </p>
                     {path.enabled && (

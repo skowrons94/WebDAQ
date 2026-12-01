@@ -1,3 +1,5 @@
+import { formatDateTime } from '@/lib/datetime'
+
 /**
  * What a row of the run list is, read from the server's data rather than from
  * what this browser happened to see: Recent runs, the Logbook, the run bar and
@@ -43,17 +45,14 @@ export function runRowNote(row: RunRowLike, now: RunNow): string | null {
 }
 
 /**
- * One date format for runs everywhere: "2026-10-22 09:45", local time. The
- * Logbook used the browser's date ("10/22/2026") and Recent runs its short
- * form ("10/22/26, 9:45 AM"); a lab with people from several countries reads
- * the ISO order without guessing which number is the month.
+ * One date format for runs everywhere: "2026-10-22 09:45". The Logbook used
+ * the browser's date ("10/22/2026") and Recent runs its short form
+ * ("10/22/26, 9:45 AM"); a lab with people from several countries reads the
+ * ISO order without guessing which number is the month. The installation can
+ * choose another order and one time zone for everybody (lib/datetime).
  */
 export function formatRunDate(iso: string | null | undefined): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+  return formatDateTime(iso, { browser: 'iso' })
 }
 
 /** A signed number with a real minus sign ("−0.31", not "-0.31"). */

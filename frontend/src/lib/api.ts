@@ -35,6 +35,9 @@ const api = axios.create({
     baseURL: apiBase(),
 });
 
+/** The full address of something the DAQ server serves by itself (an image). */
+export const serverAddress = (path: string): string => `${apiBase() ?? ''}${path}`;
+
 api.interceptors.request.use((config) => {
     const token = currentToken();
     if (token) {
@@ -324,14 +327,34 @@ export interface SiteSettings {
     update_check: boolean;
     /** The repository whose releases are looked at (owner/name). */
     update_repository: string;
+    /** The laboratory or institute, where it names itself. */
+    organisation: string;
+    /** '#rrggbb', or '' for the built-in colour. */
+    accent: string;
+    /** Where the logo is served, or null when there is none. */
+    logo: string | null;
+    logo_max_bytes: number;
+    /** 'browser', 'UTC' or a zone such as Europe/Rome. */
+    time_zone: string;
+    date_format: 'browser' | 'iso' | 'dmy' | 'mdy';
 }
 
 export const getSiteSettings = () =>
     api.get('/site/settings').then(res => res.data as SiteSettings);
 
 export const setSiteSettings = (change: { name?: string; modules?: Record<string, boolean>;
-                                         update_check?: boolean; update_repository?: string }) =>
+                                         update_check?: boolean; update_repository?: string;
+                                         organisation?: string; accent?: string;
+                                         time_zone?: string; date_format?: string }) =>
     api.put('/site/settings', change).then(res => res.data as SiteSettings);
+
+/** The installation's logo: the image file itself is the body. */
+export const setSiteLogo = (file: File) =>
+    api.put('/site/logo', file, { headers: { 'Content-Type': file.type || 'application/octet-stream' } })
+       .then(res => res.data as SiteSettings);
+
+export const deleteSiteLogo = () =>
+    api.delete('/site/logo').then(res => res.data as SiteSettings);
 
 /** What the server knows about releases (server/app/services/updates.py; administrators). */
 export interface UpdateStatus {
@@ -409,6 +432,8 @@ export interface BackupInfo {
     includes_trends?: boolean | null;
     webdaq_version: string | null;
     included: { database: boolean; conf: number; calib: number; runs: number; run_files: number } | null;
+    /** Logbook attachments kept next to the archive (backups/attachments/), not in it: an automatic one. */
+    attachments_outside?: number;
 }
 
 export interface BackupList {
@@ -994,17 +1019,6 @@ export const getRunStatus = () =>
 export const getStartTime = () => 
     api.get('/experiment/get_start_time').then(res => res.data);
 
-    // Graphite-related functions
-export const getBoardRates = (boardId: string, boardName: string, channel: string, from: string = '-10s', until: string = 'now') =>
-    api.get('/stats/board_rates', { params: { board_id: boardId, board_name: boardName, channel, from, until } }).then(res => res.data);
-export const getBoardRatesP = (boardId: string, boardName: string, channel: string, from: string = '-10s', until: string = 'now') =>
-    api.get('/stats/board_rates_pu', { params: { board_id: boardId, board_name: boardName, channel, from, until } }).then(res => res.data);
-export const getBoardRatesL = (boardId: string, boardName: string, channel: string, from: string = '-10s', until: string = 'now') =>
-    api.get('/stats/board_rates_lost', { params: { board_id: boardId, board_name: boardName, channel, from, until } }).then(res => res.data);
-export const getBoardRatesS = (boardId: string, boardName: string, channel: string, from: string = '-10s', until: string = 'now') =>
-    api.get('/stats/board_rates_satu', { params: { board_id: boardId, board_name: boardName, channel, from, until } }).then(res => res.data);
-export const getBoardRatesD = (boardId: string, boardName: string, channel: string, from: string = '-10s', until: string = 'now') =>
-    api.get('/stats/board_rates_dt', { params: { board_id: boardId, board_name: boardName, channel, from, until } }).then(res => res.data);
 
 export const getRebinFactor = () =>
     api.get(`/histograms/rebin`).then(res => res.data);
@@ -1082,10 +1096,6 @@ export const resetDeviceCurrent = () =>
     api.post('/current/reset');
 export const getDataCurrent = () =>
     api.get('/current/data').then(res => res.data);
-export const getDataCollimator1 = () =>
-    api.get('/current/collimator/1').then(res => res.data);
-export const getDataCollimator2 = () =>
-    api.get('/current/collimator/2').then(res => res.data);
 export const getArrayDataCurrent = () =>
     api.get('/current/data_array').then(res => res.data);
 export interface LiveCurrentHistory {
@@ -1309,7 +1319,7 @@ export const getA4818Pids = () =>
 
 // The series of one metric, for a dashboard card. `entityName` is a metric
 // path ("lab.vacuum.pressure"), read through the generic route; the fixed
-// names of older set-ups ("terminal_voltage") keep their own (seriesRoute).
+// names of older cards ("terminal_voltage") are read as the path they stood for (seriesRoute).
 export const getMetricData = (entityName: string, from: string = '-10s', until: string = 'now') =>
     api.get(seriesRoute(entityName), { params: { from, until } }).then(res => res.data);
 
@@ -1495,18 +1505,6 @@ export const saveMetricSettings = (settings: Partial<Omit<MetricSettings, 'reten
     api.post('/stats/graphite_config', settings).then(res => res.data as {
         graphite_prefix: string; metric_backend: MetricBackend; listener: MetricListenerStatus;
     });
-
-// graphite_prefix is the root of the metric tree caendaq publishes rates under
-// and names the EXPERIMENT, not a board ('ancillary.rates.12c12c'). It is sent
-// with the server so one Save covers both, and the server normalises it — use
-// the graphite_prefix in the response rather than what was typed.
-export const setStatsGraphiteConfig = (
-    graphite_host: string, graphite_port: number, graphite_prefix?: string, carbon_port?: number) =>
-    api.post('/stats/graphite_config',
-             { graphite_host, graphite_port,
-               ...(graphite_prefix !== undefined ? { graphite_prefix } : {}),
-               ...(carbon_port !== undefined ? { carbon_port } : {}) })
-       .then(res => res.data);
 
 // Rate sampling cadence. One caendaq tick samples the counters, differences
 // them and pushes to Graphite, so stats_interval_ms is simultaneously the
@@ -2055,6 +2053,8 @@ export interface AnalysisContext {
     /** Why ROOT files cannot be read (uproot not installed), or null. */
     uproot_missing: string | null
     run_active: boolean
+    /** The experiment's number run parameters, for nodes and filters that read one. */
+    run_parameters?: { key: string; label: string; unit?: string }[]
 }
 export type AnalysisPlot = {
     node: string; title: string; kind: 'histogram'; edges: number[]

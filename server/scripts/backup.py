@@ -82,6 +82,9 @@ def main(argv=None) -> int:
     restore = sub.add_parser('restore', help='unpack an archive as a new experiment directory')
     restore.add_argument('archive')
     restore.add_argument('directory', help='where to; it must not exist yet, or be empty')
+    restore.add_argument('--without-attachments', action='store_true',
+                         help="restore an automatic backup although some of the logbook's attachments, "
+                              'which it keeps next to itself in backups/attachments/, are not there')
     args = parser.parse_args(argv)
 
     try:
@@ -113,17 +116,26 @@ def main(argv=None) -> int:
         elif args.command == 'verify':
             manifest = backup.verify(args.archive)
             print(f"{args.archive} is intact: {len(manifest['files'])} files match their checksums.")
+            outside = manifest.get('attachments_outside') or {}
+            if outside:
+                print(f"  {len(outside)} logbook attachments are kept next to it, in "
+                      f"{os.path.join(os.path.dirname(os.path.abspath(args.archive)), backup.ATTACHMENT_STORE)}, "
+                      f"and match their checksums too. Keep that folder with the archive.")
             print(f"  Experiment {manifest.get('experiment')!r}, made {manifest.get('created')} "
                   f"by WebDAQ {manifest.get('webdaq_version')}")
             print('  ' + _summary(manifest))
         elif args.command == 'restore':
-            done = backup.restore(args.archive, args.directory)
+            done = backup.restore(args.archive, args.directory,
+                                  without_attachments=args.without_attachments)
             manifest = done['manifest']
             print(f"Restored {done['files']} files to {done['directory']}")
             print('  ' + _summary(manifest))
             if manifest.get('includes_credentials') is False:
                 print('  The logbook and notification settings were not in the archive: set them '
                       'again under Settings.')
+            if done.get('attachments_missing'):
+                print(f"  NOT restored: {len(done['attachments_missing'])} logbook attachments that were "
+                      f"not next to the archive. Their entries are there and name them.")
             print('  The raw data are not part of a backup: copy them into data/run<N>/ there.')
             print(f"  Then start the server in that directory.")
     except backup.BackupError as e:

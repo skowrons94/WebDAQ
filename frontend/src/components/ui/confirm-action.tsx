@@ -17,7 +17,7 @@ import { buttonVariants } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
 /**
- * The one confirmation for every destructive action in LUNADAQ.
+ * The one confirmation for every destructive action in WebDAQ.
  *
  * - The title names the action, the description says what will happen
  *   ("the lifetime total is set to zero and cannot be recovered").

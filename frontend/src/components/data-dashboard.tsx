@@ -38,6 +38,7 @@ import {
   currentUnit, maxMagnitude, formatTick, formatValue,
   CHART_MARGIN, LEGEND_PROPS, yAxisLabel, xAxisLabel,
 } from "@/lib/chart-format"
+import { formatDateTime, formatTime as formatClockTime } from '@/lib/datetime'
 
 /**
  * Run details — everything a finished run left behind, in one place.
@@ -68,9 +69,9 @@ const formatDuration = (seconds: number | null): string => {
   return h > 0 ? `${h} h ${m} min` : `${m} min ${s} s`
 }
 
-/** Local wall-clock: the server sends ISO without a zone deliberately. */
+/** A run time, as the installation shows times (lib/datetime). */
 const formatTime = (iso: string | null): string =>
-  iso ? new Date(iso).toLocaleString() : "—"
+  formatDateTime(iso, { seconds: true })
 
 const FLAG_VARIANT: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
   good: "default", bad: "destructive", unknown: "secondary",
@@ -1094,7 +1095,7 @@ function LogbookRunHeader({
               {alerts.slice(0, 5).map((a) => (
                 <li key={a.id} className="flex flex-wrap items-baseline gap-x-2">
                   <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                    {new Date(a.at * 1000).toLocaleTimeString()}
+                    {formatClockTime(a.at * 1000)}
                   </span>
                   <span className="font-medium">{a.title}</span>
                   {a.lines[0] && <span className="text-xs text-muted-foreground">{a.lines[0]}</span>}

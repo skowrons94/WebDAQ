@@ -10,7 +10,11 @@
 #                     first); it keeps running when the terminal is closed
 #   lunadaq run       start the frontend in this terminal instead (tmux, debugging)
 #   lunadaq backend   start the backend in this terminal
-#   lunadaq stop      stop both, escalating from SIGTERM to SIGKILL
+#   lunadaq stop [--port N]
+#                     stop both, escalating from SIGTERM to SIGKILL. The DAQ
+#                     server is looked for on the port it was last started on
+#                     with 'serve' (or WEBDAQ_PORT, or 5001); --port names
+#                     another, also for status and restart
 #
 # stop and restart refuse while a run is going (stopping the server ends it):
 # stop the run first, or add --force. start leaves a running interface alone.
@@ -37,12 +41,21 @@ set -uo pipefail
 # Each setting is read under its WEBDAQ_ name first; the LUNADAQ_ one is the
 # older name and keeps working.
 FRONTEND_PORT="${WEBDAQ_FRONTEND_PORT:-${LUNADAQ_FRONTEND_PORT:-3000}}"
-BACKEND_PORT="${WEBDAQ_BACKEND_PORT:-${LUNADAQ_BACKEND_PORT:-5001}}"
+BACKEND_PORT="${WEBDAQ_BACKEND_PORT:-${LUNADAQ_BACKEND_PORT:-${WEBDAQ_PORT:-5001}}}"
 KILL_TIMEOUT="${WEBDAQ_KILL_TIMEOUT:-${LUNADAQ_KILL_TIMEOUT:-10}}"   # seconds to wait for a clean exit
 
 LOG_DIR="${WEBDAQ_LOG_DIR:-${LUNADAQ_LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/lunadaq}}"
 FRONTEND_LOG="$LOG_DIR/frontend.log"
 START_TIMEOUT="${WEBDAQ_START_TIMEOUT:-${LUNADAQ_START_TIMEOUT:-60}}"   # seconds to wait for the frontend to listen
+
+# 'serve --port N' writes the port down here, so that a later 'stop' or
+# 'status' finds a server that is not on 5001 without being told again. A
+# port named in the environment or on the command line comes first.
+PORT_FILE="$LOG_DIR/server.port"
+if [ -z "${WEBDAQ_BACKEND_PORT:-}${LUNADAQ_BACKEND_PORT:-}${WEBDAQ_PORT:-}" ] && [ -r "$PORT_FILE" ]; then
+    remembered="$(tr -cd '0-9' < "$PORT_FILE" 2>/dev/null | head -c 5)"
+    [ -n "$remembered" ] && BACKEND_PORT="$remembered"
+fi
 
 # The conda environment install.sh built into. One variable for all of WebDAQ
 # (install.sh and the pages' launcher read it too); 'luna' is the default
@@ -422,6 +435,7 @@ cmd_serve() {
     fi
 
     mkdir -p "$LOG_DIR"
+    echo "$BACKEND_PORT" > "$PORT_FILE" 2>/dev/null || true
     local out="$LOG_DIR/server.out"
     info "Starting the DAQ server in ${dir} on port ${BACKEND_PORT}…"
     { echo; echo "── $(date '+%Y-%m-%d %H:%M:%S') lunadaq serve ${dir} ──"; } >> "$out"
@@ -463,6 +477,23 @@ cmd_backup() {
 
 FORCE=0
 for arg in "$@"; do [ "$arg" = "--force" ] && FORCE=1; done
+
+# stop, status and restart on another port than the one found above.
+case "${1:-}" in
+    stop|status|restart)
+        previous=""
+        for arg in "$@"; do
+            if [ "$previous" = "--port" ]; then
+                case "$arg" in
+                    ''|*[!0-9]*) err "--port needs a number"; exit 2 ;;
+                    *) BACKEND_PORT="$arg" ;;
+                esac
+            fi
+            previous="$arg"
+        done
+        [ "$previous" = "--port" ] && { err "--port needs a number"; exit 2; }
+        ;;
+esac
 
 case "${1:-start}" in
     start)   cmd_start ;;

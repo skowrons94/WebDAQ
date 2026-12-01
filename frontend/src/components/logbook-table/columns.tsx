@@ -68,6 +68,8 @@ export type RunMetadata = {
     accumulated_charge: number
     user_id: number
     flag: string
+    /** Taken in demo or test mode: not measured data. */
+    simulated?: boolean
 }
 
 interface EditRunFormData {
@@ -297,7 +299,11 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
             // A run during which an alert fired (a board failure, a stall…) is
             // marked: otherwise it reads as clean as any other.
             const alerts = alertsByRun?.get(row.original.run_number)?.length ?? 0
+            // A run of demo or test mode: no hardware was read. Said in the
+            // list too, where it would otherwise look like any measurement.
+            const simulated = row.original.simulated === true
             const label = `Open logbook entry for run ${row.original.run_number}`
+                + (simulated ? " (simulated, not measured data)" : "")
                 + (alerts ? ` (${alertCount(alerts)} during this run)` : "")
             return (
                 <Button
@@ -309,10 +315,16 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
                     <Link
                         href={runHref(row.original.run_number)}
                         aria-label={label}
-                        title={alerts ? `${alertCount(alerts)} during this run` : undefined}
+                        title={[simulated ? "Simulated: not measured data" : "",
+                                alerts ? `${alertCount(alerts)} during this run` : ""].filter(Boolean).join(" · ") || undefined}
                     >
                         {alerts > 0 && <AlertTriangle className="h-3.5 w-3.5 text-destructive" aria-hidden="true" />}
                         {row.original.run_number}
+                        {simulated && (
+                            <span className="rounded border border-warning/50 bg-warning/10 px-1 font-sans text-[10px] font-medium uppercase leading-4 tracking-wide text-foreground">
+                                sim
+                            </span>
+                        )}
                         <ArrowUpRight className="h-3.5 w-3.5" />
                     </Link>
                 </Button>

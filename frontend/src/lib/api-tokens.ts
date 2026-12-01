@@ -6,6 +6,7 @@
  * from the component so they can be tested on their own.
  */
 import type { Role } from '@/lib/api'
+import { formatDate, formatDateTime } from '@/lib/datetime'
 
 export type TokenRole = Exclude<Role, 'admin'>
 
@@ -103,7 +104,7 @@ export function expiryText(token: Pick<ApiToken, 'expires_at'>, now: Date = new 
   const ends = new Date(token.expires_at)
   if (Number.isNaN(ends.getTime())) return { text: 'Expiry unknown', soon: false }
   const left = ends.getTime() - now.getTime()
-  const date = ends.toLocaleDateString()
+  const date = formatDate(ends)
   if (left <= 0) return { text: `Expired on ${date}`, soon: true }
   const days = Math.ceil(left / DAY_MS)
   if (days <= 1) return { text: 'Expires within a day', soon: true }
@@ -126,6 +127,6 @@ export function stateText(token: Pick<ApiToken, 'state'>): string | null {
 export function lastUsedText(token: Pick<ApiToken, 'last_used_at' | 'last_used_address'>): string {
   if (!token.last_used_at) return 'Never used'
   const when = new Date(token.last_used_at)
-  const at = Number.isNaN(when.getTime()) ? token.last_used_at : when.toLocaleString()
+  const at = Number.isNaN(when.getTime()) ? token.last_used_at : formatDateTime(when, { seconds: true })
   return `Last used ${at}${token.last_used_address ? ` from ${token.last_used_address}` : ''}`
 }

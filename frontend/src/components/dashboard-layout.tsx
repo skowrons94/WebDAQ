@@ -48,6 +48,7 @@ import useAuthStore from '@/store/auth-store'
 import { useAccount } from '@/hooks/use-account'
 import { headerExperiment } from '@/lib/experiments'
 import { useSite } from '@/store/site-store'
+import { SiteLogo } from '@/components/site-logo'
 import { useDemo } from '@/store/demo-store'
 import { useRouter } from 'next/navigation'
 import { ModeToggle } from '@/components/ui/mode-toggle'
@@ -87,7 +88,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
 
     const activeItem = useActiveItem()
 
-    // "<Page> · LUNADAQ" in the browser tab, so a row of tabs in the control
+    // "<Page> · <installation name>" in the browser tab, so a row of tabs in the control
     // room can be told apart.
     useEffect(() => {
         document.title = activeItem ? `${activeItem.label} · ${site.name}` : site.name
@@ -168,7 +169,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                         }}
                     >
                         <SheetTitle className="flex items-center gap-2 text-lg font-semibold">
-                            <MoonStarIcon className="h-7 w-7 text-primary" aria-hidden="true" />
+                            <SiteLogo className="h-7 w-7" />
                             {site.name}
                         </SheetTitle>
                         <NavList wrap={(link, key) => <SheetClose asChild key={key}>{link}</SheetClose>} />
@@ -196,7 +197,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                     className="flex shrink-0 items-center gap-2 text-base font-semibold pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                     aria-label={`${site.name} dashboard`}
                 >
-                    <MoonStarIcon className="h-7 w-7 text-primary" aria-hidden="true" />
+                    <SiteLogo className="h-7 w-7" />
                     <span className="hidden sm:inline">{site.name}</span>
                 </Link>
                 {/* Which experiment this is: always shown, at every width —
@@ -389,32 +390,11 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                         {children}
                     </main>
                     <footer className={`mt-auto flex h-16 items-center justify-center bg-background text-sm text-muted-foreground ${fullHeight ? 'xl:hidden' : ''}`}>
-                        <span>{site.name}</span>
+                        <span>{site.name}{site.organisation ? ` · ${site.organisation}` : ''}</span>
                     </footer>
                 </div>
             </div>
             {phone && <RunBar />}
         </div>
-    )
-}
-
-function MoonStarIcon(props: React.SVGProps<SVGSVGElement>) {
-    return (
-        <svg
-            {...props}
-            xmlns="http://www.w3.org/2000/svg"
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-        >
-            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9" />
-            <path d="M20 3v4" />
-            <path d="M22 5h-4" />
-        </svg>
     )
 }

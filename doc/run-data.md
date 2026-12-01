@@ -56,8 +56,11 @@ Every run has a name and a type. What else is recorded with it is the
 experiment's own choice — a terminal voltage at an accelerator, a gas pressure
 or a source position somewhere else — and is set under *Settings → Run types
 and parameters*. The list belongs to the working directory (`conf/run_fields.json`),
-so each experiment has its own; a new one starts with the terminal and probe
-voltage.
+so each experiment has its own. A new experiment starts with none: choose a
+ready-made set in the setup guide (an accelerator's beam, an electrostatic
+accelerator's terminal and probe voltage, a detector test) or define your own.
+An experiment taken over from before the list existed keeps the terminal and
+probe voltage every run then had.
 
 A parameter is defined, not just named:
 
@@ -94,10 +97,46 @@ FAIR); filling in descriptions and, where one exists, a vocabulary term is what
 makes it so in practice.
 
 `metadata.json` carried `"Schema Version": 2` since the parameters were added,
-and carries `3` since the identifiers were (next section); nothing was removed
-either time. `"Terminal Voltage"` and `"Probe Voltage"` are still written at the
-top level for readers of version 1; both are in kV. `"User"` is the name of the
-account that started the run.
+`3` since the identifiers were (next section) and `4` since the logbook
+entries of a run are in it. Since version `5`:
+
+- `"Terminal Voltage"` and `"Probe Voltage"` (both in kV) are written at the
+  top level, for readers of version 1, **only for a run that recorded them**.
+  An experiment without those parameters has no such keys; every parameter of
+  every run is under `"Parameters"`, with its unit.
+- `"Start Time"`, `"Stop Time"` and `"Updated At"` carry their offset from UTC
+  (see *Times* below).
+- `"Installation"` names the installation the run was taken with, and its
+  laboratory or institute where one is set.
+
+`"User"` is the name of the account that started the run.
+
+### Times
+
+One rule for everything that leaves the server — the pages, `metadata.json`,
+`stats.csv`, a logbook draft, the run list saved as CSV: **a time is written
+with its offset from UTC** (`2026-10-22T09:45:00+02:00`), so it means the same
+moment wherever it is read. Any program reads that form
+(`datetime.fromisoformat`, `pandas.to_datetime`, a browser).
+
+What is kept inside is of two kinds, for historical reasons:
+
+| | Kept as |
+|---|---|
+| A run's start and end, the dates of accounts and API tokens, the histories of settings (calibrations, coincidence gates) | the DAQ computer's local wall-clock time. The run's own files are aligned on that clock: the first line of `current.txt` (`### Start time: … ###`) is local time **without** an offset, as RUReader and the analysis read it. |
+| The logbook's entries, the audit trail, the backups, the built-in metric store | UTC |
+
+Nothing already stored was changed when the offsets were added. Two things to
+know when the DAQ computer's time zone is changed, or an experiment is moved
+to a computer in another zone: its earlier run times are then read on the new
+computer's clock, and the hour that is repeated when summer time ends cannot
+be told apart in a local time. Run the DAQ computer on a fixed zone if either
+matters.
+
+How the pages *show* a time — each person's own time zone, UTC, or one zone
+for everybody, and the order of a date — is set under *Settings →
+Installation → Dates and times* and changes nothing that is stored or
+exported.
 
 ### Identifiers, licence and RO-Crate
 

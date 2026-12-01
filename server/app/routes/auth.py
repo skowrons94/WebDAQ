@@ -12,6 +12,8 @@ from ..services import api_tokens
 from ..utils.jwt_utils import (installation_admin_required, current_account, current_token,
                                generate_token, has_experiment_role, jwt_required_custom)
 
+from ..utils.times import local_iso
+
 bp = Blueprint('auth', __name__)
 
 
@@ -152,8 +154,7 @@ def me():
     if token is not None:
         # A script asking what its token is: `role` above is what it may do here.
         body['token'] = {'name': token.name, 'role': token.role, 'read_only': bool(token.read_only),
-                         'expires_at': token.expires_at.isoformat(timespec='seconds')
-                         if token.expires_at else None}
+                         'expires_at': local_iso(token.expires_at, 'seconds')}
     return jsonify(body), 200
 
 

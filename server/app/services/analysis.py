@@ -37,8 +37,11 @@ CATALOG = {
                       'exclude': field('Exclude runs', '', 'text'),
                       'date_from': field('Start date from (ISO)', '', 'text'),
                       'date_to': field('Start date through (ISO)', '', 'text'),
-                      'voltage_min': field('Minimum terminal voltage (kV)', '', 'text'),
-                      'voltage_max': field('Maximum terminal voltage (kV)', '', 'text'),
+                      # 'voltage_min'/'voltage_max' are the names saved workflows carry:
+                      # the range of whichever run parameter 'parameter' names.
+                      'parameter': field('Run parameter to filter on (its key)', '', 'text'),
+                      'voltage_min': field('Minimum value of that parameter', '', 'text'),
+                      'voltage_max': field('Maximum value of that parameter', '', 'text'),
                       'energy': field('Energy branch', 'Energy', 'text')}},
     'database': {'label': 'Run Database', 'group': 'Inputs', 'description': 'Read metadata from the active experiment database.',
                  'inputs': {}, 'outputs': {'metadata': 'metadata'}, 'params': {}},
@@ -54,16 +57,20 @@ CATALOG = {
                 'min': field('ROI minimum (keV)', 3800), 'max': field('ROI maximum (keV)', 4500)}},
     'yield': {'label': 'Yield', 'group': 'Counting', 'description': 'Normalise counts or extracted peak area by saved charge, propagating the input error.',
               'inputs': {'counts': 'counts', 'metadata': 'metadata'}, 'outputs': {'values': 'series'}, 'params': {}},
-    'beam_energy': {'label': 'Beam Energy', 'group': 'Transform', 'description': 'Editable scan formula: scale × (terminal + probe in kV) + offset.',
+    # Kept under the kind 'beam_energy', which saved workflows name. Which run
+    # parameters go into it is the experiment's choice (services/run_fields.py).
+    'beam_energy': {'label': 'Run Parameter', 'group': 'Transform', 'description': 'One value per run from its run parameters, for the x axis of a scan: scale × (parameter + second parameter) + offset. For a beam energy from voltages, a position, a pressure.',
                     'inputs': {'events': 'events', 'metadata': 'metadata'}, 'outputs': {'values': 'series'}, 'params': {
-                        'scale': field('Voltage scale', 0.9933), 'offset': field('Offset (keV)', -0.41)}},
+                        'parameter': field('Run parameter (its key)', '', 'text'),
+                        'add': field('Second run parameter to add (optional)', '', 'text'),
+                        'scale': field('Scale', 1), 'offset': field('Offset', 0)}},
     'histogram': {'label': 'Histogram', 'group': 'Plots', 'description': 'Overlay calibrated spectra for the selected runs.',
                   'inputs': {'events': 'events'}, 'outputs': {'spectrum': 'spectrum'}, 'params': {
                       'bins': field('Bins', 200), 'min': field('Minimum (keV)', 0), 'max': field('Maximum (keV)', 8192),
                       'title': field('Title', 'Calibrated spectrum', 'text')}},
     'plot': {'label': 'Plot Series', 'group': 'Plots', 'description': 'Join X and Y by run number; plot statistical error bars.',
              'inputs': {'x': 'series', 'y': 'series'}, 'outputs': {}, 'params': {
-                 'title': field('Title', 'Yield scan', 'text'), 'x_label': field('X label', 'Beam energy (keV)', 'text'),
+                 'title': field('Title', 'Yield scan', 'text'), 'x_label': field('X label', 'Run parameter', 'text'),
                  'y_label': field('Y label', 'Yield (counts/µC)', 'text')}},
 }
 
@@ -93,6 +100,31 @@ def parse_runs(value):
     return list(dict.fromkeys(runs))
 
 
+# What a workflow saved before the run parameters were the experiment's to
+# choose meant by "the voltage" and by the beam-energy formula.
+LEGACY_FILTER_PARAMETER = 'terminal_voltage'
+LEGACY_SUM_PARAMETERS = ('terminal_voltage', 'probe_voltage')
+LEGACY_BEAM_ENERGY = {'scale': 0.9933, 'offset': -0.41}
+
+
+def run_parameter(row, key):
+    """A run's recorded number for this run parameter, or None.
+
+    `row` is one run of the metadata snapshot: its parameters under
+    'parameters' ({key: value}); the two voltages every run once had are also
+    read where older snapshots carried them, at the top level.
+    """
+    recorded = row.get('parameters')
+    value = recorded.get(key) if isinstance(recorded, dict) and key in recorded else row.get(key) if key in LEGACY_SUM_PARAMETERS else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
+
+
+def records_parameter(metadata, key):
+    return any(run_parameter(row, key) is not None for row in metadata.values())
+
+
 def resolve_runs(params, metadata):
     """Resolve a source against the execution's frozen database snapshot.
 
@@ -118,9 +150,16 @@ def resolve_runs(params, metadata):
             value = float(text)
             if not math.isfinite(value): raise ValueError()
             return value
-        except ValueError as exc: raise AnalysisError(f'{key}: enter a finite voltage.') from exc
+        except ValueError as exc: raise AnalysisError(f'{key}: enter a finite number.') from exc
     vmin, vmax = number('voltage_min'), number('voltage_max')
-    if vmin is not None and vmax is not None and vmin > vmax: raise AnalysisError('Voltage range must be ascending.')
+    if vmin is not None and vmax is not None and vmin > vmax: raise AnalysisError('The parameter range must be ascending.')
+    parameter = (params.get('parameter') or '').strip()
+    if (vmin is not None or vmax is not None) and not parameter:
+        # A query saved before the parameter could be chosen meant the
+        # terminal voltage; anywhere else there is nothing it could mean.
+        if not records_parameter(metadata, LEGACY_FILTER_PARAMETER):
+            raise AnalysisError('Choose the run parameter the minimum and maximum apply to.')
+        parameter = LEGACY_FILTER_PARAMETER
     excluded = set(parse_runs(params['exclude'])) if params.get('exclude', '').strip() else set()
     queried = filters or lo or hi or vmin is not None or vmax is not None or excluded
     if not queried: return parse_runs(params.get('runs', ''))
@@ -133,7 +172,7 @@ def resolve_runs(params, metadata):
             try: start = datetime.fromisoformat(row['start_time'].replace('Z', '+00:00')).replace(tzinfo=None)
             except (KeyError, TypeError, ValueError): continue
             if (lo and start < lo) or (hi and start >= hi): continue
-        voltage = row.get('terminal_voltage')
+        voltage = run_parameter(row, parameter) if parameter else None
         if vmin is not None and (voltage is None or voltage < vmin): continue
         if vmax is not None and (voltage is None or voltage > vmax): continue
         runs.append(run)
@@ -144,7 +183,7 @@ def resolve_runs(params, metadata):
 
 def validate_graph(graph):
     if not isinstance(graph, dict) or graph.get('version') != 1:
-        raise AnalysisError('Expected a LUNAdaq analysis workflow, version 1.')
+        raise AnalysisError('Expected a WebDAQ analysis workflow, version 1.')
     nodes, edges = graph.get('nodes'), graph.get('edges')
     if not isinstance(nodes, list) or not 1 <= len(nodes) <= 50 or not isinstance(edges, list) or len(edges) > 150:
         raise AnalysisError('A workflow needs 1–50 nodes and at most 150 connections.')
@@ -159,7 +198,13 @@ def validate_graph(graph):
         params = node.get('params', {})
         if not isinstance(params, dict) or set(params) - set(spec['params']):
             raise AnalysisError(f'{ident}: unknown parameters.')
+        given = params
         params = {key: params.get(key, definition['default']) for key, definition in spec['params'].items()}
+        if kind == 'beam_energy' and not any(str(given.get(key) or '').strip() for key in ('parameter', 'add')):
+            # A workflow written when this node was the beam energy of one
+            # accelerator, and that left its calibration to the defaults of
+            # then: it goes on computing what it computed.
+            params.update({key: old for key, old in LEGACY_BEAM_ENERGY.items() if key not in given})
         for key, value in params.items():
             if spec['params'][key]['type'] == 'number':
                 if isinstance(value, bool) or not isinstance(value, (float, int)) or not math.isfinite(value):
@@ -176,7 +221,7 @@ def validate_graph(graph):
         if kind == 'channel' and any(params[k] != int(params[k]) or params[k] < 0 for k in ('board', 'channel')):
             raise AnalysisError(f'{ident}: board and channel must be non-negative integers.')
         if kind == 'load_runs':
-            if params['runs'].strip() or not any(params.get(k, '').strip() for k in ('target', 'run_type', 'flag', 'exclude', 'date_from', 'date_to', 'voltage_min', 'voltage_max')):
+            if params['runs'].strip() or not any(params.get(k, '').strip() for k in ('target', 'run_type', 'flag', 'exclude', 'date_from', 'date_to', 'voltage_min', 'voltage_max')):  # 'parameter' alone selects nothing
                 parse_runs(params['runs'])
             if params['time_scale'] < 0: raise AnalysisError('Timestamp scale must be positive, or 0 to use the unit stored in the file.')
             if params['file'] and (Path(params['file']).name != params['file'] or not params['file'].endswith('.root')):
@@ -563,13 +608,22 @@ def execute(graph, metadata, progress=lambda _: None, should_stop=None):
                 result = {'values': values}
             elif kind == 'beam_energy':
                 values = {}
+                keys = [key.strip() for key in (p['parameter'], p['add']) if key.strip()]
+                if not keys:
+                    # A workflow from before the parameters could be chosen:
+                    # terminal + probe voltage, where runs recorded them.
+                    if not any(records_parameter(args['metadata'], key) for key in LEGACY_SUM_PARAMETERS):
+                        raise AnalysisError(f'{ident}: choose the run parameter this node reads.')
+                    keys = list(LEGACY_SUM_PARAMETERS)
                 for run in args['events'].runs:
                     row = args['metadata'][run]
-                    if row['terminal_voltage'] is None or row['probe_voltage'] is None:
-                        raise AnalysisError(f'Run {run}: terminal and probe voltages are required for beam energy.')
-                    value = p['scale'] * (row['terminal_voltage'] + row['probe_voltage']) + p['offset']
+                    numbers = [run_parameter(row, key) for key in keys]
+                    if any(number is None for number in numbers):
+                        missing = ', '.join(key for key, number in zip(keys, numbers) if number is None)
+                        raise AnalysisError(f'Run {run}: no number recorded for the run parameter {missing}.')
+                    value = p['scale'] * sum(numbers) + p['offset']
                     if not math.isfinite(value):
-                        raise AnalysisError(f'Run {run}: beam energy must be finite.')
+                        raise AnalysisError(f'Run {run}: the value must be finite.')
                     values[run] = {'value': value}
                 result = {'values': values}
             elif kind == 'plot':
@@ -613,4 +667,4 @@ def execute(graph, metadata, progress=lambda _: None, should_stop=None):
                       'Time normalisation (background scaled by time) uses the wall-clock run duration, not the live time.',
                       'An empty count gets the Gehrels 84 % upper limit (1.841 counts) as its error.',
                       'Errors propagate counting and fit variance; efficiency may add a shared systematic. Charge/calibration uncertainties are not propagated. Shared backgrounds correlate different runs.',
-                      'Charge comes from the saved run database in µC; beam energy uses the workflow formula.']}
+                      'Charge comes from the saved run database in µC; the x value is the run parameter the workflow reads, with its scale and offset.']}

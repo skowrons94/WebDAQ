@@ -22,6 +22,7 @@ from ..services import demo
 from app import db
 from ..models.run_metadata import RunMetadata
 from ..utils.jwt_utils import jwt_required_custom
+from ..utils import platform_hints
 
 bp = Blueprint('current', __name__)
 
@@ -590,6 +591,9 @@ def get_run_start_current():
         return jsonify({"current": _run_start_current, "source": "start"})
     return jsonify({"current": None, "source": None})
 
+# Legacy: channels 1 and 2 of a multi-channel module under the name they had
+# at the laboratory this was first written for (two collimators). The pages do
+# not call these; every channel is in /current/data_array. Kept for scripts.
 def _collimator(channel: str):
     """A collimator channel, or zero on the modules that have none.
 
@@ -1251,9 +1255,12 @@ def update_module_settings():
                     reason = controller.last_error or "unknown error"
                     warning = (f"Settings saved, but {settings['rbd9103_port']} "
                                f"could not be opened: {reason}")
-                    if "Permission denied" in reason:
-                        warning += (" — the server's user needs to be in the 'dialout' "
-                                    "group (sudo usermod -aG dialout $USER, then log in again).")
+                    # "Permission denied" on Linux and macOS, "Access is
+                    # denied" on Windows: the port is there and may not be
+                    # opened. What to do about it differs by system.
+                    if any(said in reason.lower() for said in ("permission denied", "access is denied",
+                                                               "permissionerror")):
+                        warning += " — " + platform_hints.serial_permission_hint()
 
             # Update device-specific settings (range, filter, bias, etc.)
             if "device_settings" in data:
@@ -1413,7 +1420,10 @@ def set_graphite_config():
 @jwt_required_custom
 def get_serial_ports():
     """List serial ports detected on the host so the UI can offer a pick-list."""
-    return jsonify({"ports": list_serial_ports()})
+    # 'example': what a port is called on the server's system (COM3,
+    # /dev/ttyUSB0, ...), for the field where one is typed by hand.
+    return jsonify({"ports": list_serial_ports(),
+                    "example": platform_hints.serial_port_example()})
 
 
 @bp.route('/current/status', methods=['GET'])

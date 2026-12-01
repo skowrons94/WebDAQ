@@ -175,7 +175,7 @@ Only needed if you are not using `install.sh` or are working on the server.
 
 ```bash
 conda env create -f environment.yml   # or: conda env update -f environment.yml
-conda activate luna
+conda activate luna   # the environment environment.yml names; another name if WEBDAQ_CONDA_ENV was set
 
 cd server
 python scripts/users.py add <name>    # or create the administrator from the page

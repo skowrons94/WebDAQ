@@ -310,7 +310,9 @@ def note_use(token: ApiToken, address: str, now: Optional[datetime] = None) -> b
 # ── For the pages ────────────────────────────────────────────────────────────
 
 def _iso(when: Optional[datetime]) -> Optional[str]:
-    return when.isoformat(timespec='seconds') if when else None
+    # Kept as the server's local time; sent with its offset (utils/times.py).
+    from ..utils.times import local_iso
+    return local_iso(when, 'seconds')
 
 
 def describe(token: ApiToken, owner: Optional[User] = None, with_owner: bool = False) -> Dict[str, Any]:

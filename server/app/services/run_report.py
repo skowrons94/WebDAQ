@@ -3,18 +3,19 @@ Turn a finished run into a draft ELOG entry.
 
 Everything needed to write up a run is already on disk by the time it stops —
 the database row, the run's ``metadata.json``, the logged beam current, the
-accelerator readings and any ROIs that were defined. Writing that out by hand is
+monitored values and any ROIs that were defined. Writing that out by hand is
 the part of a shift nobody enjoys and the part most likely to be skipped, so this
 assembles it into a body text and a set of ELOG attributes.
 
 The result is a *draft*: the operator sees it in the composer and edits it before
 posting. Nothing here is authoritative — it only reports what the run recorded.
 
-The attribute mapping is deliberately by keyword rather than by exact name. Every
-LUNA logbook names its fields slightly differently ('Probe Voltage (V)' in one,
+The attribute mapping is deliberately by keyword rather than by exact name.
+Logbooks name their fields slightly differently ('Probe Voltage (V)' in one,
 'Extraction Voltage (kV)' in another, 'Run name' vs 'Run Name'), and the composer
 learns the real field list from the logbook itself, so this matches whatever it
-is handed instead of hard-coding one logbook's schema.
+is handed instead of hard-coding one logbook's schema. The experiment's own run
+parameters (services/run_fields.py) are matched by their label or key.
 """
 
 import csv
@@ -45,6 +46,30 @@ def _norm(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
 
 
+# Other names logbooks give a run parameter, by its key: the probe voltage of
+# an ion source is its extraction voltage. Only used for a parameter the run
+# recorded.
+_PARAMETER_ALIASES = {"probe_voltage": ("extraction voltage",)}
+
+
+def _parameter_for(name: str, parameters: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """
+    The recorded run parameter a logbook attribute asks for, or None.
+
+    ``name`` is the attribute's name folded by _norm ('probe voltage v'). It
+    matches a parameter whose label or key it is, or starts with — the rest
+    being a unit ('Terminal Voltage (kV)').
+    """
+    for key, entry in parameters.items():
+        if entry.get("value") in (None, ""):
+            continue
+        names = {_norm(entry.get("label") or ""), _norm(key), *_PARAMETER_ALIASES.get(key, ())}
+        for candidate in names:
+            if candidate and (name == candidate or name.startswith(candidate + " ")):
+                return entry
+    return None
+
+
 def _duration(seconds: Optional[float]) -> str:
     if not seconds or seconds < 0:
         return "-"
@@ -59,7 +84,9 @@ def _duration(seconds: Optional[float]) -> str:
 
 
 def _stamp(value: Optional[datetime]) -> str:
-    return value.strftime("%Y-%m-%d %H:%M:%S") if value else "-"
+    # With the offset from UTC: a logbook is read by people elsewhere too.
+    from ..utils.times import local_stamp
+    return local_stamp(value)
 
 
 def _bytes(n: int) -> str:
@@ -289,12 +316,12 @@ def _build_text(run, facts: Dict[str, Any]) -> str:
         lines.append(f"Accumulated charge  {_number(run.accumulated_charge)} uC")
         lines.append("")
 
-    # ── accelerator ───────────────────────────────────────────────────────
+    # ── monitored values (whatever the experiment logs with a run) ────────
     if stats.get("available"):
         recorded = [m for m in stats["metrics"] if m["recorded"]]
         missing = [m for m in stats["metrics"] if not m["recorded"]]
         if recorded or missing:
-            lines.append("Accelerator")
+            lines.append("Monitored values")
         if recorded:
             rows = [["  Metric", "Min", "Mean", "Max"]]
             for metric in recorded:
@@ -355,7 +382,8 @@ def _build_text(run, facts: Dict[str, Any]) -> str:
         lines += [f"  {line}" for line in str(run.notes).splitlines()]
         lines.append("")
 
-    lines.append(f"-- drafted by WebDAQ from {run_data.run_dir(facts['run_number'])}")
+    from . import site
+    lines.append(f"-- drafted by {site.name()} from {run_data.run_dir(facts['run_number'])}")
     return "\n".join(lines)
 
 
@@ -430,6 +458,7 @@ def _map_attributes(run, facts: Dict[str, Any], fields: Sequence[Dict[str, Any]]
     if target:
         subject += f" on {target}"
 
+    parameters = run_fields.entries(run) if run is not None else {}
     attributes: Dict[str, str] = {}
     for field in fields:
         label = field.get("label") or field.get("name") or ""
@@ -459,12 +488,13 @@ def _map_attributes(run, facts: Dict[str, Any], fields: Sequence[Dict[str, Any]]
             # a current channel actually named for that electrode.
             match = next((c for c in channels if _norm(c["name"]) in name), None)
             value = _number(match["mean_current_uA"]) if match else None
+        elif _parameter_for(name, parameters) is not None:
+            # One of the experiment's run parameters, asked for by its name.
+            recorded = _parameter_for(name, parameters)["value"]
+            value = _number(recorded) if isinstance(recorded, (int, float)) and not isinstance(recorded, bool) \
+                else str(recorded)
         elif "target" in name:
             value = target or None
-        elif "terminal voltage" in name:
-            value = _number(run.terminal_voltage) if run is not None and run.terminal_voltage is not None else None
-        elif "extraction voltage" in name or "probe voltage" in name:
-            value = _number(run.probe_voltage) if run is not None and run.probe_voltage is not None else None
         elif "realtime" in name:
             value = _number(facts["duration_s"], 1) if facts["duration_s"] else None
         elif "charge" in name:

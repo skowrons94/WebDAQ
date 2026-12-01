@@ -23,6 +23,7 @@ import {
   changeOwnPassword, createAccount, deleteAccount, listAccounts, updateAccount,
   type Account, type Role,
 } from '@/lib/api'
+import { formatDateTime } from '@/lib/datetime'
 
 export const MIN_PASSWORD_LENGTH = 8
 
@@ -244,7 +245,7 @@ export function UsersSettings() {
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {account.last_login
-                          ? `Last login ${new Date(account.last_login).toLocaleString()}`
+                          ? `Last login ${formatDateTime(account.last_login, { seconds: true })}`
                           : 'Has not logged in yet'}
                       </p>
                     </div>

@@ -5,6 +5,7 @@
  * The types and the small decisions the page makes, kept apart from the
  * component so they can be tested on their own.
  */
+import { formatDate } from '@/lib/datetime'
 
 export interface Experiment {
   /** What a request names it by: never its path. */
@@ -77,7 +78,7 @@ export function sizeText(e: Pick<Experiment, 'size_bytes' | 'size_complete' | 'm
 function day(text: string | null): string | null {
   if (!text) return null
   const when = new Date(text.replace(' ', 'T'))
-  return Number.isNaN(when.getTime()) ? null : when.toLocaleDateString()
+  return Number.isNaN(when.getTime()) ? null : formatDate(when)
 }
 
 /** "3 runs, 1 Mar 2026 to 9 Mar 2026" / "No runs yet". */

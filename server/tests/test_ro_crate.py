@@ -43,6 +43,12 @@ FILES = {
 }
 
 
+# The example run's start and end as they are written: local time with the
+# offset this computer had on that date (utils/times.py).
+STARTED = datetime(2026, 7, 29, 10, 0, 0).astimezone().isoformat()
+STOPPED = datetime(2026, 7, 29, 10, 1, 2, 345000).astimezone().isoformat()
+
+
 class _ExampleRun:
     """A run record as the snapshot reads it, without a database."""
     run_number = 42
@@ -221,9 +227,11 @@ class CrateTests(InARunDirectory):
         self.assertEqual(root['name'], 'Run 42 — TaN #3')
         self.assertIn('Alpha capture on 14N', root['description'])
         self.assertIn('Beam was stable.', root['description'])
-        self.assertEqual(root['dateCreated'], '2026-07-29T10:00:00')
-        self.assertEqual(root['datePublished'], '2026-07-29T10:01:02.345000')
-        self.assertEqual(root['temporalCoverage'], '2026-07-29T10:00:00/2026-07-29T10:01:02.345000')
+        # The run's times with their offset from UTC, as metadata.json has them.
+        self.assertEqual(root['dateCreated'], STARTED)
+        self.assertEqual(root['datePublished'], STOPPED)
+        self.assertEqual(root['temporalCoverage'], f'{STARTED}/{STOPPED}')
+        self.assertRegex(STARTED, r'^2026-07-29T10:00:00[+-]\d\d:\d\d$')
         self.assertEqual(root['keywords'], 'nuclear astrophysics, CNO cycle')
 
     def test_the_run_is_part_of_its_experiment(self):
@@ -358,7 +366,7 @@ class CrateTests(InARunDirectory):
         action = entities['#acquisition']
         self.assertEqual((action['@type'], action['result']), ('CreateAction', {'@id': './'}))
         self.assertEqual((action['startTime'], action['endTime']),
-                         ('2026-07-29T10:00:00', '2026-07-29T10:01:02.345000'))
+                         (STARTED, STOPPED))
         self.assertEqual(entities[action['agent']['@id']]['name'], 'shifter')
         instruments = [entities[i['@id']] for i in action['instrument']]
         boards = [i for i in instruments if i['@type'] == 'IndividualProduct']

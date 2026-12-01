@@ -8,6 +8,7 @@ import useAuthStore from '@/store/auth-store';
 import { useToast } from '@/components/ui/use-toast';
 import { safeNextPath } from '@/lib/safe-redirect';
 import { useSite } from '@/store/site-store';
+import { SiteLogo } from '@/components/site-logo';
 
 /** What the server said, for a refusal it worded for the person at the screen. */
 const said = (error: unknown): string | undefined =>
@@ -101,9 +102,17 @@ export default function LoginPage() {
     return (
         <main className="flex min-h-screen items-center justify-center px-4 py-8">
             <div className="w-full max-w-md">
+                {site.logo && (
+                    <div className="mb-3 flex justify-center">
+                        <SiteLogo className="h-16 w-auto max-w-[12rem]" />
+                    </div>
+                )}
                 <p className="mb-1 text-center text-sm font-semibold text-primary">
                     {site.name}
                 </p>
+                {site.organisation && (
+                    <p className="mb-1 text-center text-xs text-muted-foreground">{site.organisation}</p>
+                )}
                 <h1 className="mb-6 text-center text-2xl font-bold">
                     {setup.required ? 'Create the administrator' : 'Log in'}
                 </h1>

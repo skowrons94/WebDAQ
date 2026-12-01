@@ -409,6 +409,11 @@ def build(snapshot: Dict[str, Any], directory: Optional[str] = None) -> Dict[str
         'hasPart': _files(graph, snapshot, directory),
         'variableMeasured': _parameters(graph, snapshot),
     }
+    # The laboratory the installation names (Settings → Installation), where
+    # it names one: who makes these data available.
+    organisation = (snapshot.get('Installation') or {}).get('Organisation')
+    if isinstance(organisation, str) and organisation.strip():
+        root['publisher'] = _organization(graph, organisation.strip())
     if snapshot.get('Simulated'):
         root['additionalProperty'] = [graph.add({
             '@id': '#simulated', '@type': 'PropertyValue', 'name': 'simulated', 'value': True,

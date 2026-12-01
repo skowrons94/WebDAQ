@@ -5,7 +5,7 @@ boards, the beam current, a pressure or a voltage your own scripts read — is a
 *metric*: a dotted name, a value and a time.
 
 ```
-ancillary.rates.bo_0.ch_3.totalRate   12874    1785191160
+daq.rates.bo_0.ch_3.totalRate   12874    1785191160
 tetram.ch0                            1.42e-6  1785191160
 lab.vacuum.target_chamber             2.5e-6   1785191160
 ```
@@ -155,14 +155,18 @@ echo "lab.vacuum.target_chamber 2.5e-6 -1" | nc 127.0.0.1 2003
   again every 20 seconds, so stopping the other program is enough.
 * Lines that are not a name, a number and a time are counted and skipped.
 
-### Sending your own values (from any computer, with a login)
+### Sending your own values (from any computer, with an API token)
 
-A script on another computer posts its values to the server, with an account
-that is an operator:
+A script on another computer posts its values to the server and says who it
+is with an **API token** of the operator role — not with a person's password.
+Make one under Settings → My account → API tokens, or with
+`python server/scripts/users.py token create <account> "slow control" --role operator`
+([the API](api.md) has the details). The token is shown once; the script reads
+it from the `WEBDAQ_TOKEN` variable.
 
 ```
 POST /metrics/push
-Authorization: Bearer <token from POST /login>
+Authorization: Bearer wdq_…
 
 {"metrics": [{"name": "lab.vacuum.target_chamber", "value": 2.5e-6},
              {"name": "lab.cooling.water_flow", "value": 3.4, "timestamp": 1785191160}]}
@@ -170,9 +174,15 @@ Authorization: Bearer <token from POST /login>
 
 A value without a timestamp is stamped on arrival. The answer says how many
 were taken and why any was not. `doc/examples/send_values.py` is a complete
-script: it logs in, sends every five seconds, and logs in again when its
-session ends. Plain Graphite lines are accepted too (`Content-Type:
-text/plain`).
+script: it sends every five seconds and stops with a clear message when its
+token is no longer accepted. Plain Graphite lines are accepted too
+(`Content-Type: text/plain`).
+
+A token that only reads, or one of the viewer role, is refused here (`403`):
+sending values changes something. Revoking the token stops the script without
+changing anybody's password. (A session from `POST /login` is accepted as
+well, as for every address; it ends after a limited time and needs a password
+in the script, which is why a token is the way to do this.)
 
 The values go where the experiment keeps its metrics: the built-in store, or
 the Graphite server if that is what is chosen. The script is the same either
@@ -240,7 +250,7 @@ Two differences to know about:
 
 `/stats/terminal_voltage`, `/stats/extraction_voltage`, `/stats/column_current`
 and `/stats/board_rates*` read fixed names (`accelerator.terminal_voltage`, …;
-`ancillary.rates.<board name>.ch_<n>.totalRate`). They are kept for what was
+`ancillary.rates.<board name>.ch_<n>.totalRate`, the prefix of one laboratory's Graphite). They are kept for what was
 set up against them and answer like every other route. Nothing new should use
 them: `/stats/metric/<name>` reads any metric, and the metrics an experiment
 wants on its pages are chosen on the Stats page (and pinned to its top).

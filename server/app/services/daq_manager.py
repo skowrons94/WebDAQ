@@ -14,7 +14,7 @@ Key Features:
 - Board information queries for digitizer control
 
 Author: WebDAQ Refactoring
-Purpose: Centralized DAQ state management for LUNA experiment
+Purpose: Centralized DAQ state management
 """
 
 import os
@@ -1030,7 +1030,7 @@ class DAQManager:
         run_dir = f"data/run{self.daq_state.get('run')}"
         if not os.path.isdir(run_dir):
             return
-        entry = {"time": datetime.now().isoformat(timespec="seconds"),
+        entry = {"time": datetime.now().astimezone().isoformat(timespec="seconds"),
                  "board": str(board.get('id')), "board_name": str(board.get('name')),
                  "address": f"0x{address:04X}", "value": f"0x{value:X}"}
         try:
@@ -1352,7 +1352,7 @@ class DAQManager:
             'board_id': board_id,
             'failure_type': failure_type,
             'failure_value': failure_value,
-            'timestamp': datetime.now().isoformat(),
+            'timestamp': datetime.now().astimezone().isoformat(),
             'run_number': self.daq_state['run']
         }
 

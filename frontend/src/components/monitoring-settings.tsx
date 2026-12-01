@@ -94,7 +94,7 @@ export function MonitoringSettings() {
   const [host, setHost] = useState('localhost')
   const [webPort, setWebPort] = useState('80')
   const [carbonPort, setCarbonPort] = useState('2003')
-  const [prefix, setPrefix] = useState('ancillary.rates')
+  const [prefix, setPrefix] = useState('daq.rates')
   // The built-in store: the port it takes Graphite lines on, and how long
   // it keeps each level of detail.
   const [listenerOn, setListenerOn] = useState(true)
@@ -146,7 +146,7 @@ export function MonitoringSettings() {
       setHost(c.graphite_host || 'localhost')
       setWebPort(String(c.graphite_port || 80))
       setCarbonPort(String(c.carbon_port || 2003))
-      setPrefix(c.graphite_prefix || 'ancillary.rates')
+      setPrefix(c.graphite_prefix || 'daq.rates')
       // A server from before the choice existed only knew Graphite.
       setBackend(c.metric_backend ?? 'graphite')
       setSavedBackend(c.metric_backend ?? 'graphite')
@@ -511,11 +511,11 @@ export function MonitoringSettings() {
           </>}
           <div className="space-y-2">
             <Label htmlFor="graphite-prefix">Metric prefix (experiment)</Label>
-            <Input id="graphite-prefix" value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="ancillary.rates.12c12c" />
+            <Input id="graphite-prefix" value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="daq.rates.my_experiment" />
             <p className="text-xs text-muted-foreground">
               Give each experiment its own subtree so campaigns never share a series: rates land under{' '}
               {/* Broken only after a dot (<wbr>), never inside a word. */}
-              <code className="break-words font-mono">{withBreaks(`${prefix || 'ancillary.rates'}.bo_<board>.ch_<channel>.totalRate`)}</code>.
+              <code className="break-words font-mono">{withBreaks(`${prefix || 'daq.rates'}.bo_<board>.ch_<channel>.totalRate`)}</code>.
               The beam current keeps its own names (<code className="font-mono">tetramm.*</code>,{' '}
               <code className="font-mono">rbd9103.current</code>).
             </p>

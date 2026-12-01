@@ -651,6 +651,8 @@ SENTENCES: Dict[str, Any] = {
     'auth.revoke_any_token': lambda a: (f"Revoked the API token {a.get('api_token', '#' + a.get('token_row_id'))}"
                                         f" of {a.get('target', 'an account that is gone')}"),
     'site.set_settings': "Changed the installation's settings",
+    'site.set_logo': "Changed the installation's logo",
+    'site.delete_logo': "Removed the installation's logo",
     'updates.check_updates': 'Asked whether a newer version of WebDAQ exists',
     'access.set_access': 'Changed who may open this experiment',
     'experiments.create_experiment': 'Made the new experiment {name}',

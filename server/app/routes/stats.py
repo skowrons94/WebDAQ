@@ -101,7 +101,7 @@ def set_graphite_config():
     * 'retention': {'raw_days', 'minute_days', 'ten_minute_days'} of the
       built-in store;
     * 'graphite_prefix': the root of the metric tree caendaq publishes rates
-      under. It names the experiment ('ancillary.rates.12c12c'), not a board.
+      under. It names the experiment ('daq.rates.12c12c'), not a board.
       Sending it alone is allowed, so switching campaign does not mean
       re-entering the server.
     """
@@ -499,7 +499,7 @@ def recent_metrics_route():
     short trend each, leaving out this DAQ's own rates. ?refresh=1 skips the
     one-minute cache."""
     from ..services.metric_discovery import recent_metrics
-    from ..services.caen_acquisition import _graphite_from_stats, _DEFAULT_GRAPHITE_PREFIX
+    from ..services.caen_acquisition import _graphite_from_stats
     window = request.args.get('window', '-1h')
     if not window.startswith('-') or len(window) > 8:
         return jsonify({'error': 'window must look like -1h or -30min'}), 400
@@ -511,7 +511,7 @@ def recent_metrics_route():
     client = _client()
     try:
         _, _, prefix = _graphite_from_stats()
-        return jsonify(recent_metrics(client, [prefix, _DEFAULT_GRAPHITE_PREFIX], window, refresh)), 200
+        return jsonify(recent_metrics(client, [prefix, metrics.DEFAULT_RATE_PREFIX, metrics.LEGACY_RATE_PREFIX], window, refresh)), 200
     except Exception as e:
         return _metric_failure(e, client)
 
@@ -562,13 +562,15 @@ def get_metric_last_value(metric):
         return _metric_failure(e)
 
 
-# Legacy convenience endpoints for backward compatibility
+# ── Legacy routes ────────────────────────────────────────────────────────────
 #
-# The three below read one accelerator's metrics by name. They are kept for
-# what was set up against them (a dashboard card stored in a browser, a script
-# of the laboratory they were written for); nothing new should use them. The
-# way that works for any experiment is /stats/metric/<path>, with the metrics
-# chosen on the Stats page (/stats/paths, /stats/pinned).
+# Everything from here to the error handlers reads metrics by the names ONE
+# laboratory gave them: three readings of its accelerator, and the rates of a
+# board under the prefix and board names its DAQ once published. The pages no
+# longer call any of them (a dashboard card that carries one of the old names
+# is read through /stats/metric, see seriesRoute in the pages' metric-store).
+# They stay only for scripts written against them, and can be removed together.
+# Nothing new goes here: /stats/metric/<path> works for any experiment.
 #
 # All of them go through the experiment's back-end like every other reader,
 # and answer as /stats/metric does: [] when there is no such metric or no
@@ -600,7 +602,7 @@ def _board_rate(leaf, scale=None):
     channel = request.args.get('channel')
     if not all([board_id, board_name, channel]):
         return jsonify({'error': 'Missing required parameters: board_id, board_name, or channel'}), 400
-    return _series(f'ancillary.rates.{board_name}.ch_{channel}.{leaf}', scale)
+    return _series(f'{metrics.LEGACY_RATE_PREFIX}.{board_name}.ch_{channel}.{leaf}', scale)
 
 
 @bp.route('/stats/board_rates', methods=['GET'])

@@ -898,7 +898,7 @@ have insecure defaults; set them on a machine that is reachable from outside. \\
 
 \begin{shell}
 cd server
-conda activate luna
+conda activate luna   # the environment install.sh made; another name if WEBDAQ_CONDA_ENV was set
 ./tests/run_tests.sh            # everything
 ./tests/run_tests.sh alerting   # only modules matching test_*alerting*.py
 \end{shell}

@@ -22,14 +22,19 @@ logger = logging.getLogger(__name__)
 # 3: "Identifier" (and "DOI" once the run has one), and "Experiment": which
 #    experiment the run is of, its creators and its licence. Nothing removed.
 # 4: "Logbook Entries": the logbook entries that refer to the run. Nothing removed.
-METADATA_SCHEMA_VERSION = 4
+# 5: "Terminal Voltage" / "Probe Voltage" only for a run that has them; times
+# with their offset from UTC; "Installation".
+METADATA_SCHEMA_VERSION = 5
 METADATA_FILENAME = "metadata.json"
 # The same description for other people's tools (services/ro_crate.py).
 CRATE_FILENAME = "ro-crate-metadata.json"
 
 
 def _isoformat(value: Optional[datetime]) -> Optional[str]:
-    return value.isoformat() if value else None
+    # Run times are the server's local time; written with their offset from
+    # UTC, so the file says which clock it is (utils/times.py).
+    from ..utils.times import local_iso
+    return local_iso(value)
 
 
 def _artifact_role(name: str) -> str:
@@ -84,6 +89,27 @@ def _started_by(run_metadata) -> Optional[str]:
         return run_username(run_metadata)
     except Exception:
         return None
+
+
+def _installation() -> Dict[str, Any]:
+    try:
+        from . import site
+        settings = site.load()
+    except Exception:
+        return {}
+    out = {"Name": settings.get("name")}
+    if settings.get("organisation"):
+        out["Organisation"] = settings["organisation"]
+    return out
+
+
+def _legacy_voltages(run_metadata) -> Dict[str, Any]:
+    out = {}
+    for name, column in (("Terminal Voltage", "terminal_voltage"), ("Probe Voltage", "probe_voltage")):
+        value = getattr(run_metadata, column, None)
+        if value is not None:
+            out[name] = value
+    return out
 
 
 def _parameters(run_metadata) -> List[Dict[str, Any]]:
@@ -155,7 +181,7 @@ def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -
 
     return {
         "Schema Version": METADATA_SCHEMA_VERSION,
-        "Updated At": datetime.now().isoformat(),
+        "Updated At": datetime.now().astimezone().isoformat(),
         "Run Number": run_metadata.run_number,
         # True for a run of demo or test mode: no hardware was read, and these
         # are not measured data (services/demo.py). Always present, so a
@@ -165,22 +191,29 @@ def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -
         # "Experiment": identifier, title, creators, licence, DOI, funding
         # (services/experiment_info.py).
         **_identity(run_metadata),
+        # The installation the run was taken with, as it names itself
+        # (Settings → Installation); "Organisation" only where one is set.
+        "Installation": _installation(),
         "Start Time": _isoformat(run_metadata.start_time),
         "Stop Time": _isoformat(run_metadata.end_time),
         "Duration (s)": duration,
-        "Terminal Voltage": run_metadata.terminal_voltage,
-        "Probe Voltage": run_metadata.probe_voltage,
+        # The two parameters every run had before the list was the
+        # experiment's own, where readers of the earlier format look for
+        # them. Only for a run that has them: an experiment without a
+        # terminal does not get a "Terminal Voltage" in its files.
+        **_legacy_voltages(run_metadata),
         "Run Type": run_metadata.run_type,
         "Target Name": run_metadata.target_name,
         "Accumulated Charge": run_metadata.accumulated_charge,
         # What the experiment chose to record with each run. Self-describing:
         # every value comes with the definition it was entered under, so this
         # file alone says what the numbers are (services/run_fields.py).
-        # "Terminal Voltage" and "Probe Voltage" above are kept for readers of
-        # the earlier format; their units are here.
+        # "Terminal Voltage" and "Probe Voltage" above, where a run has them,
+        # are kept for readers of the earlier format; their units are here.
         "Parameters": _parameters(run_metadata),
         "Units": {"Duration (s)": "s", "Accumulated Charge": "uC",
-                  "Start Time": "ISO 8601, local time", "Stop Time": "ISO 8601, local time"},
+                  "Start Time": "ISO 8601, local time with its offset from UTC",
+                  "Stop Time": "ISO 8601, local time with its offset from UTC"},
         "User ID": run_metadata.user_id,
         "User": _started_by(run_metadata),
         "Notes": run_metadata.notes,

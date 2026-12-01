@@ -56,7 +56,7 @@ There is no separate list-only node family. Drag library items onto the canvas t
 | Channel Energy | Select **both** board ID and detector channel. Required before ROI/histogram nodes. |
 | ROI Counts | Count events strictly inside `minimum < E < maximum`, matching the reference node editor. |
 | Yield | `Y = N / Q`, `σY = sqrt(N) / Q`, using the saved database charge in µC. For `N = 0` the error is the Gehrels 84 % upper limit, 1.841 counts (also given as `upper_limit_84`). Missing/nonpositive charge is an error. |
-| Beam Energy | `scale × (terminal_voltage + probe_voltage) + offset`, in keV with voltages in kV. Defaults `0.9933` and `−0.41` reproduce the reference app; verify them for your accelerator. Missing voltages are an error. |
+| Run Parameter | One value per run from its [run parameters](run-data.md#run-parameters), for the x axis of a scan: `scale × (parameter + second parameter) + offset`. Choose the parameter (and optionally a second one to add) from the experiment's number parameters; scale 1 and offset 0 use the value as recorded. A beam energy from a terminal and a probe voltage is this node with those two parameters and the accelerator's calibration as scale and offset. A run with no number for a chosen parameter is an error. (Workflows saved when the node was called *Beam Energy* keep working: with no parameter chosen it reads the terminal and probe voltage, where runs recorded them.) |
 | Histogram | One spectrum per run, on shared, explicit bins and energy range. NumPy bin convention: left-inclusive/right-exclusive, final upper edge inclusive. |
 | Plot Series | Match X and Y by run number, sort by X, and show Y error bars. Different run sets are rejected. |
 
@@ -161,7 +161,8 @@ silent time out, and the result counts such bins. Empty count bins get the
 Gehrels error. Current uncertainty is not included. Plot nodes retain run IDs. This analyses recorded runs, not live DAQ.
 
 Richer run queries support ranges, exclusions, flags, start-date bounds and
-terminal-voltage ranges, combined with AND. Date-only upper bounds include the
+the range of one run parameter (chosen from the experiment's number
+parameters), combined with AND. Date-only upper bounds include the
 whole date; timestamp upper bounds are exclusive. Preview matches before applying.
 
 ## Example workflows
@@ -173,8 +174,8 @@ A fresh experiment with no saved workflow starts with **Spectrum & ROI counts**.
 | --- | --- |
 | Spectrum & ROI counts | Measured calibration and chosen energy/ROI ranges; no charge or beam metadata. |
 | Time-normalised background | Independent background runs, matching spectrum bins, valid start/end times. Uses elapsed time, not live time. |
-| Background → peak yield | Independent background, positive signal/background charge, signal terminal/probe voltages, fit settings. |
-| Sideband yield scan | Positive charge, terminal/probe voltages, two sidebands around a locally flat continuum. |
+| Background → peak yield | Independent background, positive signal/background charge, a run parameter for the x axis, fit settings. |
+| Sideband yield scan | Positive charge, a run parameter for the x axis, two sidebands around a locally flat continuum. |
 | Fit energy calibration | At least two measured ADC-centroid / known-energy pairs from the same detector settings. |
 | Counting rate over time | Event timestamps with known unit/origin and valid run start/end times; no current log needed. |
 | Rate, current & yield over time | Rate inputs plus a recorded current column in µA, overlapping time coverage and positive time-bin charge. |
@@ -195,8 +196,9 @@ both paths of a background workflow consistently. Calibration reference points,
 efficiency curves and the current-log column are deliberately blank. The Timestamp
 unit comes from the file; verify the time origin. Time stop 0
 uses each run's duration; narrow it to current-log coverage for time yields.
-Beam Energy uses neutral scale 1 and offset 0 in templates; configure your
-accelerator's voltage calibration and ion charge state. Existing saved workflows
+Run Parameter has no parameter chosen in the templates, and scale 1 and
+offset 0: choose what your scan varies, and set the calibration if the value
+is to be converted (a voltage into a beam energy, with the ion charge state). Existing saved workflows
 and their settings are not migrated or overwritten.
 
 The peak-ratio template assumes independent errors by default. Common efficiency
@@ -221,7 +223,7 @@ so every experiment has its own. A single-workflow
 workflow** and left untouched.
 Drafts may have disconnected nodes. Saving is shared by browsers using that
 experiment (last save wins). Export workflow JSON for portable backups. **Import** accepts
-LUNAdaq version 1 JSON; prototype NucleoFlow JSON is not directly compatible.
+WebDAQ analysis workflow JSON, version 1; prototype NucleoFlow JSON is not directly compatible.
 The source reference application is unchanged.
 
 **Run pipeline** validates ports, required inputs, graph cycles, ranges and

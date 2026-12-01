@@ -64,6 +64,14 @@ RUN_FIELD_SETS = (
          {'key': 'beam_current', 'label': 'Beam current', 'type': 'number', 'unit': 'µA',
           'description': 'Beam current on target at the start of the run', 'carry_over': True},
      ]},
+    {'key': 'electrostatic', 'label': 'Electrostatic accelerator',
+     'description': 'Terminal voltage and ion source probe voltage, from which the beam energy follows.',
+     'fields': [
+         {'key': 'terminal_voltage', 'label': 'Terminal voltage', 'type': 'number', 'unit': 'kV',
+          'description': 'Accelerator terminal voltage during the run', 'carry_over': True},
+         {'key': 'probe_voltage', 'label': 'Probe voltage', 'type': 'number', 'unit': 'kV',
+          'description': 'Ion source probe (extraction) voltage during the run', 'carry_over': True},
+     ]},
     {'key': 'detector', 'label': 'Detector tests',
      'description': 'Source, its distance from the detector and the bias voltage.',
      'fields': [

@@ -14,7 +14,7 @@ import {
 import { cn } from "@/lib/utils"
 
 /**
- * The one way LUNADAQ shows a state: colour AND word AND icon, so it reads in
+ * The one way WebDAQ shows a state: colour AND word AND icon, so it reads in
  * a dim control room, in greyscale and to a screen reader alike.
  *
  *   running  green, filled     acquiring

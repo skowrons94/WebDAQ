@@ -40,6 +40,7 @@ import { ConfirmAction } from '@/components/ui/confirm-action'
 import { useToast } from '@/components/ui/use-toast'
 import { useDashboardTabStore } from '@/store/dashboard-tab-store'
 import { AlertTriangle, ChevronDown, Crosshair, GitMerge, Plus, RotateCcw, Save, Trash2, Undo2, X } from 'lucide-react'
+import { formatTime } from '@/lib/datetime'
 
 type Board = { id: string; name: string; chan: number; dpp?: string; vendor?: string }
 
@@ -480,7 +481,7 @@ function GateResults({ gate, status, boards, onAligned }: {
             </div>
             {status?.sum?.restarted && (
               <p className="mb-1 text-xs text-muted-foreground">
-                Started over at {new Date(status.sum.since * 1000).toLocaleTimeString()}: a calibration of one of its channels changed.
+                Started over at {formatTime(status.sum.since * 1000)}: a calibration of one of its channels changed.
               </p>
             )}
             {status?.sum && status.sum.missing.length > 0 ? (

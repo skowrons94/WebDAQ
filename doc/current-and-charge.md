@@ -85,7 +85,7 @@ Single-channel picoammeter on USB (a serial port). Settings → Current Module.
 
 | Setting | Where | Meaning |
 |---------|-------|---------|
-| Serial port | Settings → Current Module | `/dev/ttyUSB0` on Linux. The page lists the ports it can see. |
+| Serial port | Settings → Current Module | The page lists the ports the DAQ computer has: `/dev/ttyUSB0` on Linux, `COM3` on Windows, `/dev/tty.usbserial-…` on macOS. If the port exists but cannot be opened, the page says what to do on that system (on Linux: the server's account must be in the `dialout` group; on Windows: another program has the port open). |
 | Baud rate | same | `57600`. |
 | High-speed mode | same | Faster sampling, more noise per sample. |
 

@@ -745,7 +745,7 @@ class CoincidenceBuilder:
             run_dir = f"data/run{state.get('run')}"
             if not state.get('save') or not os.path.isdir(run_dir):
                 return
-            entry = {"time": datetime.now().isoformat(timespec="seconds"), "config": cfg}
+            entry = {"time": datetime.now().astimezone().isoformat(timespec="seconds"), "config": cfg}
             with open(os.path.join(run_dir, self.HISTORY_FILE), "a") as f:
                 f.write(json.dumps(entry) + "\n")
         except Exception as e:

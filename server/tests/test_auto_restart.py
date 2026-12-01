@@ -58,6 +58,11 @@ class AutoRestartTests(unittest.TestCase):
             db.create_all()
 
     def setUp(self):
+        # An experiment that records the two voltages with each run.
+        from app.services import run_fields
+        patched = mock.patch.object(run_fields, 'load', return_value=[dict(f) for f in run_fields.LEGACY_FIELDS])
+        patched.start()
+        self.addCleanup(patched.stop)
         self.daq_mgr = experiment.daq_mgr
         self.saved_state = json.loads(json.dumps(self.daq_mgr.daq_state))
         self.saved_app = self.daq_mgr.flask_app

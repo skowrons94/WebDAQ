@@ -3,6 +3,7 @@
  * (server/app/services/logbook.py) and the page's pure logic — grouping by
  * day, turning the filters into a query, reading a run's stamped notes.
  */
+import { clockParts, formatDateTime, formatTime, toDate } from '@/lib/datetime'
 
 export interface LogbookType {
   value: string
@@ -167,25 +168,27 @@ export function appendOlder(shown: TimelineItem[], older: TimelineItem[]): Timel
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-/** The local day of an instant, YYYY-MM-DD ('' when it is not a time). */
+/**
+ * The day of an instant, YYYY-MM-DD ('' when it is not a time), on the clock
+ * the installation shows times in (lib/datetime): the browser's own unless
+ * one time zone was chosen for everybody. Always in this order: it is what
+ * the entries are grouped and compared by.
+ */
 export function localDay(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  const d = toDate(iso)
+  if (!d) return ''
+  const p = clockParts(d)
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}`
 }
 
-/** Local clock time of an instant, HH:MM. */
+/** Clock time of an instant, HH:MM. */
 export function localTime(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? '' : `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return formatTime(iso, { seconds: false, browser: 'iso', empty: '' })
 }
 
-/** "2026-03-14 08:05", local time: the format runs use everywhere. */
+/** "2026-03-14 08:05": the format runs use everywhere. */
 export function localDateTime(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const day = localDay(iso)
-  return day ? `${day} ${localTime(iso)}` : ''
+  return formatDateTime(iso, { browser: 'iso', empty: '' })
 }
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']

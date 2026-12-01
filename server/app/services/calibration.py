@@ -57,8 +57,8 @@ REFERENCE_LINES: List[Dict[str, Any]] = [
     {"name": "Bi-214", "energy": 1764.49},
     {"name": "Y-88", "energy": 1836.06},
     {"name": "Tl-208", "energy": 2614.51},
-    # Beam-induced lines seen at LUNA, from contaminants hit by the proton
-    # beam: gamma energies (recoil-corrected, not level energies) from ENSDF.
+    # Beam-induced lines of a proton beam on common contaminants (offered
+    # like the sources above; an experiment picks what it sees): gamma energies (recoil-corrected, not level energies) from ENSDF.
     # Capture lines whose energy follows the beam energy are left out.
     {"name": "Li-7, 7Li(p,p'g)", "energy": 477.60},
     {"name": "Ne-20, 23Na(p,ag)", "energy": 1633.67},
@@ -67,7 +67,7 @@ REFERENCE_LINES: List[Dict[str, Any]] = [
     {"name": "O-16, 19F(p,ag)", "energy": 6128.63},
     {"name": "O-16, 19F(p,ag)", "energy": 6915.5},
     {"name": "O-16, 19F(p,ag)", "energy": 7115.15},
-    # 14N(p,g)15O campaign. Gamma energies (recoil-corrected) from ENSDF,
+    # 14N(p,g)15O. Gamma energies (recoil-corrected) from ENSDF,
     # adopted 15O levels and gammas (Ajzenberg-Selove 1991), via the IAEA
     # LiveChart API. The ground-state decays of the 6.79, 6.18 and 5.18 MeV
     # levels follow every capture to them, whatever the beam energy (ENSDF
@@ -309,13 +309,13 @@ def save(board: Dict[str, Any], channel: int, offset: float, slope: float,
         if points is not None:
             stored[str(channel)] = {"points": points, "offset": offset, "slope": slope,
                                     "convention": CONVENTION,
-                                    "updated": datetime.now().isoformat(timespec="seconds")}
+                                    "updated": datetime.now().astimezone().isoformat(timespec="seconds")}
             _atomic_write(points_path, json.dumps(stored, indent=2))
 
     _move_axis_objects(bid, channel, old, (offset, slope))
 
     if run_dir:
-        entry = {"time": datetime.now().isoformat(timespec="seconds"), "board": bid,
+        entry = {"time": datetime.now().astimezone().isoformat(timespec="seconds"), "board": bid,
                  "board_name": name, "channel": channel, "offset": offset, "slope": slope,
                  "previous": {"offset": old[0], "slope": old[1]}}
         if points is not None:

@@ -92,7 +92,7 @@ def unidentified_port_hint(port: int, system: Optional[str] = None) -> str:
                 f"the process id; Task Manager → Details shows which program that is), "
                 f"and end it there or with 'taskkill /PID <id> /F'.")
     return (f"Check it with '{port_holder_command(port, system)}', or use "
-            f"server/scripts/kill-server.sh to clear it by port.")
+            f"server/scripts/kill-server.sh {port} to clear it by port.")
 
 
 def process_check_command(pid: int, system: Optional[str] = None) -> str:
@@ -122,7 +122,7 @@ def leftover_server_hint(port: int, system: Optional[str] = None) -> str:
     if system == WINDOWS:
         return (f"'{port_holder_command(port, system)}' shows its process id in the last "
                 f"column; 'taskkill /PID <id> /F' ends it.")
-    return 'server/scripts/kill-server.sh will find it by port.'
+    return f'server/scripts/kill-server.sh {port} will find it by port.'
 
 
 def rureader_missing_hint(binary: str, system: Optional[str] = None,
