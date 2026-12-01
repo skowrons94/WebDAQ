@@ -23,6 +23,7 @@ import {
   roiKey,
 } from "@/lib/histogram-config"
 import useHistogramStore from "@/store/histogram-store"
+import { allViewsInclude, leftOutMark, spectrumQuery, type EventChoice, type EventKey } from "@/lib/event-classes"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useToast } from "@/components/ui/use-toast"
 import { loadJSROOT } from "@/lib/load-jsroot"
@@ -128,9 +129,12 @@ function ROIMarker({ onMark, frame }: {
 const SortableHistogramCard = ({
   config, title, caenRegisters, roiIntegrals, stats, counts, unavailable, running, expanded, calibrated, markingROIs, onMarkROI, frameRect,
   onAddROI, onROIFromView, onCalibrate, onResetZoom, onEditHistogram, onEditROI, onToggleExpand, onHide,
-  onZoomToROI, onToggleROI, dashboardSettings, getHistogramSize, histogramRefs,
+  onZoomToROI, onToggleROI, dashboardSettings, getHistogramSize, histogramRefs, splitsEvents, onEventChoice,
 }: {
   config: HistogramConfig
+  /** The board's spectra can leave pile-up and saturated events out. */
+  splitsEvents: boolean
+  onEventChoice: (id: string, choice: Partial<EventChoice>) => void
   /** What the header calls it: the custom label, or "V1725S 0 · ch 3". */
   title: string
   /** A CAEN board: its energy-scale warning can be fixed in the register editor. */
@@ -177,6 +181,7 @@ const SortableHistogramCard = ({
     opacity: isDragging ? 0.5 : 1,
   }
   const pileupShare = stats && stats.event > 0 ? stats.pileup / stats.event : 0
+  const leftOut = leftOutMark(config, splitsEvents)
 
   return (
     <Card ref={setNodeRef} style={style}
@@ -212,6 +217,12 @@ const SortableHistogramCard = ({
                 {calibrated ? "keV" : "ADC"}
               </button>
             )}
+            {leftOut && (
+              <span className="shrink-0 rounded-sm bg-muted px-1.5 py-1 text-[11px] font-medium leading-none text-muted-foreground"
+                    title="These events are left out of this plot, its counts and its ROIs (change it in the plot's menu)">
+                {leftOut}
+              </span>
+            )}
           </CardTitle>
           <div className="-mr-1 -mt-1 flex shrink-0 items-center">
             <Button variant="ghost" size="icon" className="h-9 w-9 sm:h-8 sm:w-8" onClick={() => onToggleExpand(config.id)}
@@ -231,6 +242,20 @@ const SortableHistogramCard = ({
                 <DropdownMenuItem onClick={() => onResetZoom(config.id)}><RotateCcw className="mr-2 h-4 w-4" />Reset this plot</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => onEditHistogram(config)}><Edit className="mr-2 h-4 w-4" />Edit</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => onHide(config.id)}><EyeOff className="mr-2 h-4 w-4" />Hide</DropdownMenuItem>
+                {/* For the whole run so far: the server keeps these events apart. */}
+                {splitsEvents && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuCheckboxItem checked={config.includePileup !== false}
+                      onCheckedChange={(v) => onEventChoice(config.id, { includePileup: v === true })}>
+                      Include pile-up
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuCheckboxItem checked={config.includeSaturated !== false}
+                      onCheckedChange={(v) => onEventChoice(config.id, { includeSaturated: v === true })}>
+                      Include saturated
+                    </DropdownMenuCheckboxItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -836,6 +861,7 @@ export default function EnhancedHistogramDashboard() {
   // histograms exist, their ROIs or their zooms is owned by this component any
   // more — it renders them and asks the store to change them.
   const histograms = useHistogramStore((state) => state.histograms)
+  const eventClasses = useHistogramStore((state) => state.eventClasses)
   const dashboardSettings = useHistogramStore((state) => state.settings)
   const storeIntegrals = useHistogramStore((state) => state.integrals)
   const configLoaded = useHistogramStore((state) => state.loaded)
@@ -1207,7 +1233,8 @@ export default function EnhancedHistogramDashboard() {
       || painterElements.current[config.id] !== element
 
     const histogramData = await withTimeout(
-      getHistogram(config.boardId, config.channel.toString()),
+      getHistogram(config.boardId, config.channel.toString(),
+                   spectrumQuery(config, !!useHistogramStore.getState().eventClasses[config.boardId])),
       15000,
       `getHistogram(${config.boardId}/${config.channel})`,
     )
@@ -1842,6 +1869,38 @@ export default function EnhancedHistogramDashboard() {
     if (!fitted) toast({ title: "Nothing to fit", description: "No shown histogram has counts yet." })
   }
 
+  // Leave pile-up / saturated events out of some plots, or put them back.
+  // The server keeps them apart, so the plots redraw at once with the whole
+  // run so far, and their ROI counts follow.
+  const setEventChoice = async (ids: string[], choice: Partial<EventChoice>) => {
+    const store = useHistogramStore.getState()
+    await Promise.all(ids.map((id) => store.updateHistogram(id, choice)))
+    const latest = useHistogramStore.getState().histograms
+    await Promise.all(ids.map((id) => {
+      const config = latest.find((h) => h.id === id)
+      return config ? updateHistogramData(config) : Promise.resolve()
+    }))
+    await refreshIntegrals()
+    setEntries({ ...entriesRef.current })
+  }
+
+  // The views on screen whose board can leave events out: what "All plots" acts on.
+  const splittingViews = histograms.filter((h) => h.visible && eventClasses[h.boardId])
+  const allPileup = allViewsInclude(splittingViews, "includePileup")
+  const allSaturated = allViewsInclude(splittingViews, "includeSaturated")
+  const setAllViews = (key: EventKey, include: boolean) =>
+    void setEventChoice(splittingViews.map((h) => h.id), { [key]: include })
+  const eventItems = (
+    <>
+      <DropdownMenuCheckboxItem checked={allPileup} onCheckedChange={(v) => setAllViews("includePileup", v === true)}>
+        Include pile-up
+      </DropdownMenuCheckboxItem>
+      <DropdownMenuCheckboxItem checked={allSaturated} onCheckedChange={(v) => setAllViews("includeSaturated", v === true)}>
+        Include saturated
+      </DropdownMenuCheckboxItem>
+    </>
+  )
+
   const toggleSyncZoom = () => {
     const newSyncState = !dashboardSettings.syncZoom
     saveDashboardSettings({ ...dashboardSettings, syncZoom: newSyncState })
@@ -1942,6 +2001,7 @@ export default function EnhancedHistogramDashboard() {
                   onCheckedChange={(v) => saveDashboardSettings({ ...dashboardSettings, isLogScale: v === true })}>
                   Log scale
                 </DropdownMenuCheckboxItem>
+                {splittingViews.length > 0 && eventItems}
                 <DropdownMenuSeparator />
                 <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Rebin (any factor in the settings)</DropdownMenuLabel>
                 <DropdownMenuRadioGroup value={String(dashboardSettings.rebinFactor)}
@@ -1981,6 +2041,17 @@ export default function EnhancedHistogramDashboard() {
             >
               {dashboardSettings.isLogScale ? "Linear scale" : "Log scale"}
             </Button>
+            {splittingViews.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant={allPileup && allSaturated ? "outline" : "secondary"}
+                          className="hidden sm:inline-flex" title="Whether every plot counts pile-up and saturated events">
+                    Pile-up, saturated
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">{eventItems}</DropdownMenuContent>
+              </DropdownMenu>
+            )}
 
             <div className="hidden items-center gap-2 sm:flex">
               <Label htmlFor="rebin-factor" className="text-sm font-medium">
@@ -2092,6 +2163,8 @@ export default function EnhancedHistogramDashboard() {
                     dashboardSettings={dashboardSettings}
                     getHistogramSize={getHistogramSize}
                     histogramRefs={histogramRefs}
+                    splitsEvents={!!eventClasses[config.boardId]}
+                    onEventChoice={(id, choice) => void setEventChoice([id], choice)}
                   />
                 ))}
               </div>

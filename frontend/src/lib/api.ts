@@ -1341,8 +1341,9 @@ export const setRebinFactor = (factor: number) =>
     api.post(`/histograms/rebin`, { factor }).then(res => res.data);
 
 // Get the histograms for a given board_id and channel
-export const getHistogram = (boardId: string, channel: string) =>
-    api.get(`/histograms/${boardId}/${channel}`).then(res => res.data);
+// params: { pileup: 0 } / { saturated: 0 } leave those events out (src/lib/event-classes.ts).
+export const getHistogram = (boardId: string, channel: string, params: Record<string, number> = {}) =>
+    api.get(`/histograms/${boardId}/${channel}`, { params }).then(res => res.data);
 // kind: the latest trace of 'any' event, or only of a 'good' (no pile-up, not
 // saturated), 'pileup' or 'saturated' one.
 export type WaveformKind = 'any' | 'good' | 'pileup' | 'saturated';

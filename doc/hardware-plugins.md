@@ -284,7 +284,8 @@ rates), or a record array from `listmode.events_array`. Flags:
 `listmode.FLAG_PILEUP` (1), `listmode.FLAG_SATURATED` (2). Timestamps count
 from any origin that stays fixed during the run; hardware without a clock
 uses `self.run_elapsed_ns()`. An event with energy 0 is counted but not filled
-into the spectrum.
+into the spectrum. The spectra are kept apart by flag, so the Histograms page
+can leave pile-up or saturated events out of a run already counted.
 
 **Waveforms**: set `capabilities = Capabilities(waveforms=True)` and call
 `self.add_waveform(board, channel, samples, kind)` from `read()` with the
@@ -295,7 +296,8 @@ histograms) derives from `DaqDriver` instead and implements the whole
 interface of `server/app/hardware/daq/base.py` itself: `open`, `configure`,
 `arm`, `start`, `stop`, `close`, `health`, `stats`, `counters`, `spectrum`,
 `waveform`, `events`, `board_info`. The text at the top of that file is the
-reference.
+reference. Set `spectra_by_event_class = True` only if your `spectrum()` also
+takes `pileup=` and `saturated=` (False: without those events).
 
 ### 2.2 The threading rules
 

@@ -57,6 +57,8 @@ const SETTINGS_SAVE_DELAY_MS = 300
 interface HistogramStore {
   settings: DashboardSettings
   histograms: HistogramConfig[]
+  /** Per board id: whether its views can leave pile-up and saturated events out. */
+  eventClasses: Record<string, boolean>
   integrals: Record<string, ROIIntegral>
   rates: Record<string, number>
   loaded: boolean
@@ -82,6 +84,7 @@ const byOrder = (a: HistogramConfig, b: HistogramConfig) => a.order - b.order
 const useHistogramStore = create<HistogramStore>()((set, get) => ({
   settings: DEFAULT_DASHBOARD_SETTINGS,
   histograms: [],
+  eventClasses: {},
   integrals: {},
   rates: {},
   loaded: false,
@@ -93,6 +96,7 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
       set({
         settings: { ...DEFAULT_DASHBOARD_SETTINGS, ...config.settings },
         histograms: [...(config.histograms ?? [])].sort(byOrder),
+        eventClasses: config.eventClasses ?? {},
         loaded: true,
         loadError: null,
       })
