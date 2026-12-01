@@ -8,7 +8,8 @@ from flask import Blueprint, request, jsonify
 from app import db
 
 from ..models.run_metadata import RunMetadata
-from ..utils.jwt_utils import jwt_required_custom, get_current_user, current_account
+from ..utils.jwt_utils import (jwt_required_custom, get_current_user, current_account,
+                               experiment_admin_required)
 from ..services import accounts
 from ..services import run_fields
 from ..utils.times import local_iso
@@ -1138,6 +1139,7 @@ def get_telegram_settings():
 
 @bp.route("/experiment/set_telegram_settings", methods=['POST'])
 @jwt_required_custom
+@experiment_admin_required
 def set_telegram_settings():
     """
     Update Telegram notification settings.

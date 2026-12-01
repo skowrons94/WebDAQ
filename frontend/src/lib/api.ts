@@ -1645,18 +1645,23 @@ export type TransportSettings = {
 
 export type AlertRule = {
     id: string;
-    type: 'board_failure' | 'stalled_buffers' | 'beam_current' | 'graphite_metric';
+    /** 'measurement' is the rule made with the rule builder (lib/alarm-rules.ts). */
+    type: 'board_failure' | 'stalled_buffers' | 'beam_current' | 'graphite_metric' | 'measurement';
     name: string;
     enabled: boolean;
     transports: string[];
-    params: Record<string, string | number | boolean>;
+    params: Record<string, string | number | boolean | null | string[]>;
+    severity?: 'info' | 'warning' | 'critical';
+    /** 0: said once; otherwise repeated until acknowledged. */
+    repeat_seconds?: number;
+    on_critical?: 'none' | 'mark_run' | 'stop_run';
 };
 
 export type AlertRuleType = {
     type: AlertRule['type'];
     name: string;
     description: string;
-    params: Record<string, string | number | boolean>;
+    params: Record<string, string | number | boolean | null | string[]>;
 };
 
 export type AlertStatus = {

@@ -210,11 +210,17 @@ EXPERIMENT_FILES: Dict[str, Any] = {
     'diagnostics.json': KEYS,
     'analysis-workflows.json': KEYS,
     'alert_log.json': KEYS,               # the alerts that fired, as text
+    'alarms.json': KEYS,                  # the alarms that are or were on
+    'alert_delivery.json': KEYS,          # which severity goes where, quiet hours, mute
     # The files that exist to hold a credential: only what is named is kept.
     'telegram_settings.json': frozenset({'enabled'}),
     'zulip_settings.json': frozenset({'enabled', 'site', 'stream', 'topic'}),
     'elog_settings.json': frozenset({'enabled', 'url', 'default_attributes'}),
     'grafana_settings.json': frozenset({'url'}),
+    # Not the user name, the password or the recipients (people's addresses).
+    'email_settings.json': frozenset({'enabled', 'host', 'port', 'security', 'verify_certificate'}),
+    # A webhook's address is itself the credential.
+    'webhook_settings.json': frozenset({'enabled'}),
     # Its last entries go in as audit-experiment.jsonl, scrubbed line by line.
     'audit.jsonl': Never('included separately: its last entries, as audit-experiment.jsonl'),
 }

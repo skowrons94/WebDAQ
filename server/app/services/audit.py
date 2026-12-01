@@ -84,6 +84,8 @@ NOT_RECORDED = {
                                      'gesture; a view preference, not a setting',
     'notifications.mark_events_seen': 'marks alerts as read when the bell or the '
                                       'history is opened; says who looked, not who acted',
+    'notifications.preview_rule': 'tries a rule on the stored values of the last day and '
+                                  'answers how often it would have fired; saves nothing',
     'metrics.push': 'readings sent by a script, every few seconds for as long as it runs: '
                     'measurements, not actions (they are kept in the metric store itself)',
 }
@@ -527,6 +529,30 @@ def _watcher(a):
         else 'Started the alert watcher'
 
 
+def _acknowledged(a):
+    # The alarm's name comes from the route (g.audit_extra): the request
+    # names it only by its id.
+    text = f"Acknowledged the alarm \"{a.get('alarm')}\"" if a.has('alarm') \
+        else f"Tried to acknowledge the alarm {a.get('alarm_id')}"
+    return text + (f": {a.get('comment')}" if a.has('comment') and a.get('comment') else '')
+
+
+def _muted(a):
+    if a.body.get('until_run_end') is True:
+        text = 'Muted the alarm messages until the run ends'
+    else:
+        text = f"Muted the alarm messages for {a.get('minutes')} minutes"
+    return text + (f" ({a.get('reason')})" if a.has('reason') and a.get('reason') else '')
+
+
+def _rule_named(verb):
+    def say(a):
+        if a.has('rule'):
+            return f"{verb} the alert rule \"{a.get('rule')}\""
+        return f"{verb} the alert rule {a.get('rule_id')}" if a.has('rule_id') else f'{verb} an alert rule'
+    return say
+
+
 SENTENCES: Dict[str, Any] = {
     # Runs
     'experiment.start_run': _start_run,
@@ -619,10 +645,16 @@ SENTENCES: Dict[str, Any] = {
     'stats.set_pinned': 'Changed the pinned metrics',
     'notifications.set_telegram': 'Changed the Telegram settings',
     'notifications.set_zulip': 'Changed the Zulip settings',
+    'notifications.set_email': 'Changed the e-mail settings of the alarms',
+    'notifications.set_webhook': 'Changed the webhooks of the alarms',
+    'notifications.set_routing': 'Changed which alarms go to which transport',
+    'notifications.acknowledge_alarm': _acknowledged,
+    'notifications.mute_alarms': _muted,
+    'notifications.unmute_alarms': 'Switched the alarm messages back on',
     'notifications.test_transport': 'Sent a test message through {transport}',
-    'notifications.add_rule': 'Added an alert rule ({type})',
-    'notifications.update_rule': 'Changed the alert rule {rule_id}',
-    'notifications.delete_rule': 'Deleted the alert rule {rule_id}',
+    'notifications.add_rule': _rule_named('Added'),
+    'notifications.update_rule': _rule_named('Changed'),
+    'notifications.delete_rule': _rule_named('Deleted'),
     'notifications.set_settings': 'Changed the notification settings',
     'notifications.set_watcher': _watcher,
     'notifications.clear_events': 'Deleted the alert history',
@@ -864,6 +896,27 @@ def _note_before():
     return None
 
 
+def _webhook_addresses_shortened(body, removed: List[str]):
+    """The address of a webhook is its password (a Slack or Teams address is
+    nothing but a long secret path), so only the server it points at is kept."""
+    if not isinstance(body, dict) or not isinstance(body.get('endpoints'), list):
+        return body
+    from urllib.parse import urlsplit
+    endpoints = []
+    for endpoint in body['endpoints']:
+        if isinstance(endpoint, dict) and isinstance(endpoint.get('url'), str):
+            url = endpoint['url']
+            try:
+                parts = urlsplit(url)
+                kept = f'{parts.scheme}://{parts.hostname or ""}/'
+            except ValueError:
+                kept = ''
+            _note_removed(url, removed)
+            endpoint = dict(endpoint, url=kept + REDACTED)
+        endpoints.append(endpoint)
+    return dict(body, endpoints=endpoints)
+
+
 def _record_request(response):
     from flask import g, request
 
@@ -920,6 +973,8 @@ def _record_request(response):
             _note_removed(body.get('value'), removed)
             body = dict(body, value=REDACTED)
         path = request.url_rule.rule if request.url_rule is not None else ''
+    if endpoint == 'notifications.set_webhook':
+        body = _webhook_addresses_shortened(body, removed)
     query = sanitise(request.args.to_dict(flat=True), removed=removed) if request.args else {}
     clean_body = sanitise(body, removed=removed)
     if args:

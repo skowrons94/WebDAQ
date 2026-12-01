@@ -69,7 +69,8 @@ class AlertLog:
                rule_id: str = '', rule_type: str = '', subject: str = '',
                run_number: Optional[int] = None,
                deliveries: Optional[Dict[str, bool]] = None,
-               at: Optional[float] = None, seen: bool = False) -> Dict[str, Any]:
+               at: Optional[float] = None, seen: bool = False,
+               severity: str = '', alarm_id: Optional[str] = None) -> Dict[str, Any]:
         """Append one event. `kind` is 'alert', 'recovery' or 'info'. `seen` for
         what someone did themselves (a recovery pressed on Troubleshoot): it
         goes in the history, but is no news to be flagged on the bell."""
@@ -84,6 +85,10 @@ class AlertLog:
             'subject': subject,
             'run_number': run_number,
             'deliveries': dict(deliveries or {}),
+            # Why a destination was not asked at all (muted, quiet hours, …).
+            'skipped': {},
+            'severity': severity,
+            'alarm_id': alarm_id,
             # Whether anybody has seen it in the browser. Delivery to Telegram or
             # Zulip is a separate question, kept per transport above.
             'seen': bool(seen),
@@ -132,6 +137,25 @@ class AlertLog:
         }
 
     # ------------------------------------------------------------------- writes
+    def set_deliveries(self, event_id: str, deliveries: Optional[Dict[str, bool]] = None,
+                       skipped: Optional[Dict[str, str]] = None) -> bool:
+        """Note how an event's messages went, once that is known: they are
+        sent after the event is written, on threads of their own."""
+        if not deliveries and not skipped:
+            return False
+        try:
+            with self._lock:
+                for event in reversed(self.events):
+                    if event.get('id') == event_id:
+                        event.setdefault('deliveries', {}).update(deliveries or {})
+                        if skipped:
+                            event.setdefault('skipped', {}).update(skipped)
+                        self._save()
+                        return True
+        except Exception as e:
+            self.logger.error(f"Could not note the delivery of {event_id}: {e}")
+        return False
+
     def mark_seen(self, ids: Optional[List[str]] = None) -> int:
         """Mark these events seen, or all of them when ids is None.
 

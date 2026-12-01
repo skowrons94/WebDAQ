@@ -22,16 +22,34 @@ Two things keep alerts trustworthy rather than noisy:
 The watching itself is deliberately dull: one thread, one pass per tick, every
 measurement taken through a small set of callables (`AlertSources`) so the whole
 engine can be tested without hardware, without Graphite and without a run.
+
+What was added when WebDAQ left its first laboratory, around the same engine:
+
+* a general rule type, ``measurement`` — a source, a condition, how long it
+  holds and how it clears, all chosen in the interface (alarm_rules.py);
+* every rule has a severity, may repeat while its alarm is on, and a critical
+  one may mark or stop the run;
+* an alarm is a thing with a state — active, acknowledged, cleared — kept in
+  conf/alarms.json (alarms.py) and written to the logbook;
+* messages go through alert_delivery.py: routing by severity, quiet hours, a
+  mute, a flood guard, and transports that fail without anyone else noticing.
+
+A rule file from before all this loads as it is: what a rule does not say, it
+gets the value that makes it behave as it always did.
 """
 
 import json
 import logging
 import os
+import queue
 import threading
 import time
 import uuid
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
+
+from . import alarm_rules, alarm_sources
+from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
 
@@ -46,10 +64,23 @@ BOARD_FAILURE = 'board_failure'
 STALLED_BUFFERS = 'stalled_buffers'
 BEAM_CURRENT = 'beam_current'
 GRAPHITE_METRIC = 'graphite_metric'
+# The general rule: a source, a condition, a duration (alarm_rules.py).
+MEASUREMENT = 'measurement'
 
-RULE_TYPES = (BOARD_FAILURE, STALLED_BUFFERS, BEAM_CURRENT, GRAPHITE_METRIC)
-TRANSPORTS = ('telegram', 'zulip')
+RULE_TYPES = (BOARD_FAILURE, STALLED_BUFFERS, BEAM_CURRENT, GRAPHITE_METRIC, MEASUREMENT)
+TRANSPORTS = ('telegram', 'zulip', 'email', 'webhook')
 COMPARISONS = ('below', 'above')
+SEVERITIES = alarm_rules.SEVERITIES
+
+# What a rule that names no severity is: a board that fails or stops costs
+# data, a value out of range is something to look at.
+DEFAULT_SEVERITY = {BOARD_FAILURE: 'critical', STALLED_BUFFERS: 'critical',
+                    BEAM_CURRENT: 'warning', GRAPHITE_METRIC: 'warning', MEASUREMENT: 'warning'}
+
+# What a critical alarm may do to the run besides telling people.
+ON_CRITICAL = ('none', 'mark_run', 'stop_run')
+_MIN_REPEAT_S = 60
+_MAX_REPEAT_S = 7 * 24 * 3600
 
 # A rule type's defaults, and what the UI needs to render it.
 RULE_DEFAULTS: Dict[str, Dict[str, Any]] = {
@@ -75,6 +106,11 @@ RULE_DEFAULTS: Dict[str, Dict[str, Any]] = {
         'description': 'A monitored value (terminal voltage, pressure, …) leaves its range.',
         'params': {'metric': '', 'comparison': 'below', 'threshold': 0.0,
                    'seconds': 60, 'poll_seconds': 30, 'during_run_only': False},
+    },
+    MEASUREMENT: {
+        'name': 'Custom rule',
+        'description': 'Anything measurable: a source, a condition, and for how long.',
+        'params': dict(alarm_rules.DEFAULT_PARAMS),
     },
 }
 
@@ -107,12 +143,42 @@ class AlertSources:
                  is_running: Optional[Callable[[], bool]] = None,
                  run_number: Optional[Callable[[], Optional[int]]] = None,
                  beam_current: Optional[Callable[[], Optional[float]]] = None,
-                 metric_value: Optional[Callable[[str], Optional[float]]] = None):
+                 metric_value: Optional[Callable[[str], Optional[float]]] = None,
+                 metric_reading: Optional[Callable[[str], Optional[alarm_rules.Reading]]] = None,
+                 rates: Optional[Callable[[], List[Dict[str, Any]]]] = None,
+                 run_type: Optional[Callable[[], Optional[str]]] = None,
+                 run_started_at: Optional[Callable[[], Optional[float]]] = None,
+                 board_connectivity: Optional[Callable[[], Optional[Dict[str, Dict[str, Any]]]]] = None,
+                 last_backup_at: Optional[Callable[[], Optional[float]]] = None,
+                 disk_free: Optional[Callable[[str, str], Optional[float]]] = None,
+                 read: Optional[Callable[[Dict[str, Any], float], Optional[alarm_rules.Reading]]] = None):
         self.board_diagnostics = board_diagnostics or _live_board_diagnostics
         self.is_running = is_running or _live_is_running
         self.run_number = run_number or _live_run_number
         self.beam_current = beam_current or _live_beam_current
         self.metric_value = metric_value or _live_metric_value
+        # What the general rule (alarm_rules.py) reads, one callable per kind
+        # of source — or `read` for all of them at once, which is what a test
+        # with a synthetic series passes.
+        self.metric_reading = metric_reading or alarm_sources.live_metric_reading
+        self.rates = rates or alarm_sources.live_rates
+        self.run_type = run_type or alarm_sources.live_run_type
+        self.run_started_at = run_started_at or alarm_sources.live_run_started_at
+        self.board_connectivity = board_connectivity or alarm_sources.live_board_connectivity
+        self.last_backup_at = last_backup_at or alarm_sources.live_last_backup_at
+        self.disk_free = disk_free or alarm_sources.disk_free
+        self.event_clock = alarm_sources.EventClock()
+        self._read = read
+
+    def read(self, params: Dict[str, Any], now: float) -> Optional[alarm_rules.Reading]:
+        """What a measurement rule watches, now; None when it cannot be asked."""
+        try:
+            if self._read is not None:
+                return self._read(params, now)
+            return alarm_sources.read(params, now, self)
+        except Exception as e:
+            logger.debug(f"alerting: {params.get('source')} could not be read: {e}")
+            return None
 
 
 # --- the live sources, each importing lazily so this module stays importable ---
@@ -217,14 +283,157 @@ def _live_metric_value(metric: str) -> Optional[float]:
     return None
 
 
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+_experiment_title_cache: Dict[str, Any] = {'at': 0.0, 'title': ''}
+
+
+def _experiment_title() -> str:
+    """What the experiment is called, so that a message says where it is from
+    (a laboratory may run several installations into one chat)."""
+    now = time.monotonic()
+    if now - _experiment_title_cache['at'] > 60.0 or not _experiment_title_cache['at']:
+        title = ''
+        try:
+            from . import experiment_info
+            title = str(experiment_info.load(create=False).get('title') or '')[:80]
+        except Exception:
+            title = ''
+        _experiment_title_cache.update({'at': now, 'title': title})
+    return _experiment_title_cache['title']
+
+
+def _flask_app():
+    from .daq_manager import get_daq_manager
+    return get_daq_manager().flask_app
+
+
+def _live_logbook(alarm: Dict[str, Any]) -> Optional[str]:
+    """Write the alarm into the logbook, or bring its entry up to date.
+    Answers the entry's identifier."""
+    app = _flask_app()
+    if app is None:
+        return None
+    from . import logbook
+    from .alarms import logbook_text
+    subject, text = logbook_text(alarm)
+    with app.app_context():
+        return logbook.automatic_entry(
+            alarm.get('logbook_entry'), 'alarm', 'Alarm', subject, text,
+            run_number=alarm.get('run_number'), tags=['alarm', str(alarm.get('severity') or '')])
+
+
+def _live_run_action(action: str, alarm: Dict[str, Any]) -> str:
+    """What a critical alarm does to the run. Answers what was done, in words
+    for the alarm's record."""
+    app = _flask_app()
+    if app is None:
+        return ''
+    run = alarm.get('run_number')
+    if action == 'mark_run':
+        if run is None:
+            return ''
+        with app.app_context():
+            from .. import db
+            from ..models.run_metadata import RunMetadata
+            from .run_metadata_snapshot import sync_run_metadata_file
+            record = RunMetadata.query.filter_by(run_number=run).first()
+            if record is None:
+                return f'Run {run} has no record to mark (it saves no data).'
+            # Someone's own judgement of the run is not overwritten.
+            if record.flag not in (None, '', 'unknown'):
+                return f'Run {run} was already flagged {record.flag}.'
+            record.flag = 'bad'
+            db.session.commit()
+            try:
+                sync_run_metadata_file(record)
+            except Exception as e:
+                logger.debug(f'run {run} metadata file not updated: {e}')
+        return f'Run {run} was flagged bad.'
+    if action == 'stop_run':
+        from ..routes import experiment as experiment_routes
+        with experiment_routes._run_lock, app.app_context():
+            from .daq_manager import get_daq_manager
+            daq = get_daq_manager()
+            # The alarm belongs to a run: never stop a later one in its name.
+            if not daq.is_running() or (run is not None and daq.get_run_number() != run):
+                return ''
+            experiment_routes._stop_run()
+        return f'Run {run} was stopped.' if run is not None else 'The run was stopped.'
+    return ''
+
+
+class _Aside:
+    """Things an alarm sets off that are not the alarm: the logbook entry, the
+    stop of a run. Done in order on one thread of their own, so that a
+    database that is busy for a moment does not hold the watcher."""
+
+    def __init__(self, inline: bool):
+        self.inline = inline
+        self._jobs: 'queue.Queue' = queue.Queue(maxsize=500)
+        self._thread: Optional[threading.Thread] = None
+        self._lock = threading.Lock()
+
+    def _run(self) -> None:
+        while True:
+            job, args = self._jobs.get()
+            try:
+                job(*args)
+            except Exception as e:
+                logger.error(f'An alarm follow-up failed: {e}')
+            finally:
+                self._jobs.task_done()
+
+    def submit(self, job: Callable, *args) -> None:
+        if self.inline:
+            try:
+                job(*args)
+            except Exception as e:
+                logger.error(f'An alarm follow-up failed: {e}')
+            return
+        with self._lock:
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._run, name='alarm-follow-up', daemon=True)
+                self._thread.start()
+        try:
+            self._jobs.put_nowait((job, args))
+        except queue.Full:
+            logger.error('Too many alarm follow-ups are waiting; one was dropped')
+
+    def wait_idle(self, timeout: float = 5.0) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self._jobs.unfinished_tasks == 0:
+                return True
+            time.sleep(0.01)
+        return False
+
+
 class AlertManager:
     def __init__(self, sources: Optional[AlertSources] = None,
                  transports: Optional[Dict[str, Any]] = None,
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time,
+                 logbook: Optional[Callable[[Dict[str, Any]], Optional[str]]] = None,
+                 run_action: Optional[Callable[[str, Dict[str, Any]], str]] = None):
         self.logger = logging.getLogger(__name__ + '.AlertManager')
         self.sources = sources or AlertSources()
         self._transports = transports          # None -> resolved lazily (real ones)
         self.clock = clock
+        # The live manager (no transports handed in) writes alarms to the
+        # logbook and can touch the run; one built by a test does neither
+        # unless it is given the means.
+        live = transports is None
+        self._logbook = logbook if logbook is not None else (_live_logbook if live else None)
+        self._run_action = run_action if run_action is not None else (_live_run_action if live else None)
+        from .alarms import AlarmStore
+        from .alert_delivery import Delivery
+        self.alarms = AlarmStore()
+        # In line when the transports were handed in, so that what was sent
+        # can be looked at on the next line; otherwise on its own threads.
+        self.delivery = Delivery(self.transports, clock=clock, inline=not live)
+        self._aside = _Aside(inline=not live)
         self.rules: List[Dict[str, Any]] = []
         # Rules the file held but that could not be understood, and why — shown on
         # the settings page instead of disappearing.
@@ -241,15 +450,20 @@ class AlertManager:
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
         self._load()
+        self._restore_latches()
 
     # ---------------------------------------------------------------- transports
     def transports(self) -> Dict[str, Any]:
         if self._transports is None:
             from .daq_manager import get_daq_manager
             from .zulip_notifier import get_zulip_notifier
+            from .email_notifier import get_email_notifier
+            from .webhook_notifier import get_webhook_notifier
             self._transports = {
                 'telegram': get_daq_manager().telegram,
                 'zulip': get_zulip_notifier(),
+                'email': get_email_notifier(),
+                'webhook': get_webhook_notifier(),
             }
         return self._transports
 
@@ -257,7 +471,9 @@ class AlertManager:
     def _load(self) -> None:
         if os.path.exists(_CONFIG_FILE):
             try:
-                with open(_CONFIG_FILE, 'r') as f:
+                # utf-8-sig: a rule's name may carry a unit sign, and the file
+                # may have been edited by hand on Windows.
+                with open(_CONFIG_FILE, 'r', encoding='utf-8-sig') as f:
                     conf = json.load(f)
                 # One unreadable rule must not cost the others: keep every rule
                 # that makes sense and report the rest, rather than silently
@@ -298,9 +514,11 @@ class AlertManager:
     def _save(self) -> None:
         try:
             os.makedirs(os.path.dirname(_CONFIG_FILE), exist_ok=True)
-            with open(_CONFIG_FILE, 'w') as f:
+            temporary = f"{_CONFIG_FILE}.tmp"
+            with open(temporary, 'w', encoding='utf-8') as f:
                 json.dump({'notify_recovery': self.notify_recovery,
                            'rules': self.rules}, f, indent=4)
+            replace_file(temporary, _CONFIG_FILE)
         except Exception as e:
             self.logger.error(f"Error saving alert rules: {e}")
 
@@ -329,6 +547,36 @@ class AlertManager:
             'enabled': bool(rule.get('enabled', True)),
             'transports': list(dict.fromkeys(transports)),   # de-duplicated, ordered
         }
+        if len(out['name']) > alarm_rules.MAX_NAME:
+            raise AlertConfigError(f"A rule's name is at most {alarm_rules.MAX_NAME} characters.")
+
+        # What every rule has since alarms have a state. A rule written before
+        # says none of it and gets what it always did: its type's severity, no
+        # repeats, nothing done to the run.
+        severity = rule.get('severity') or DEFAULT_SEVERITY[kind]
+        if severity not in SEVERITIES:
+            raise AlertConfigError(f"The severity is one of: {', '.join(SEVERITIES)}.")
+        out['severity'] = severity
+        repeat = rule.get('repeat_seconds') or 0
+        if isinstance(repeat, bool) or not isinstance(repeat, (int, float)) or repeat < 0 \
+                or repeat > _MAX_REPEAT_S:
+            raise AlertConfigError("How often an alarm repeats is a number of seconds, at most a week "
+                                   "(0: it is said once).")
+        out['repeat_seconds'] = 0 if not repeat else max(_MIN_REPEAT_S, int(repeat))
+        on_critical = rule.get('on_critical') or 'none'
+        if on_critical not in ON_CRITICAL:
+            raise AlertConfigError(f"What a critical alarm does is one of: {', '.join(ON_CRITICAL)}.")
+        # Only a critical alarm may touch the run, whatever the file says.
+        out['on_critical'] = on_critical if severity == 'critical' else 'none'
+
+        if kind == MEASUREMENT:
+            try:
+                out['params'] = alarm_rules.clean_params(rule.get('params'))
+            except alarm_rules.RuleError as e:
+                raise AlertConfigError(str(e))
+            if not rule.get('name'):
+                out['name'] = _capital(alarm_rules.source_label(out['params']))[:alarm_rules.MAX_NAME]
+            return out
 
         params = dict(defaults['params'])
         given = rule.get('params') or {}
@@ -445,6 +693,7 @@ class AlertManager:
                               if s.get('unmeasured_since')]
                 rules.append({
                     'id': rule['id'],
+                    'severity': rule.get('severity'),
                     'alerting': any(s.get('latched') for s in subjects.values()),
                     # True when every subject of this rule has had nothing to
                     # measure: an unreachable Graphite, a monitor that stopped, a
@@ -465,6 +714,8 @@ class AlertManager:
             return {'rules': rules, 'notify_recovery': self.notify_recovery,
                     'watching': self.is_watching(),
                     'transports_ready': ready,
+                    'transports_health': self.delivery.health(),
+                    'mute': self.mute_state(),
                     # Rules the file held that could not be understood, so they do
                     # not simply vanish from the page.
                     'rejected_rules': list(self.rejected_rules),
@@ -488,26 +739,63 @@ class AlertManager:
                 del self.state[key]
 
     # ------------------------------------------------------------------ delivery
-    def _send(self, rule: Dict[str, Any], title: str, lines: List[str]) -> Dict[str, bool]:
-        results: Dict[str, bool] = {}
-        transports = self.transports()
-        for name in rule['transports']:
-            transport = transports.get(name)
-            if transport is None:
-                continue
-            try:
-                if hasattr(transport, 'format'):
-                    message = transport.format(title, lines)
-                else:
-                    message = title + '\n\n' + '\n'.join(lines)
-                results[name] = bool(transport.send_message(message))
-            except Exception as e:
-                self.logger.error(f"Alert via {name} failed: {e}")
-                results[name] = False
-        if not any(results.values()):
+    def _run_now(self) -> Optional[int]:
+        try:
+            return self.sources.run_number() if self.sources.is_running() else None
+        except Exception:
+            return None
+
+    def _notify(self, rule: Dict[str, Any], kind: str, subject: str, title: str,
+                lines: List[str], value: Any = None, alarm: Optional[Dict[str, Any]] = None,
+                record_as: Optional[str] = 'alert') -> Dict[str, bool]:
+        """Tell the rule's destinations, and keep the event.
+
+        `kind` is what the message is: 'alarm', 'cleared' or 'repeat'.
+        `record_as` is how the history keeps it ('alert', 'recovery'); None for
+        a repeat, which is the same alarm said again and would bury the
+        history under itself.
+        """
+        severity = rule.get('severity') or DEFAULT_SEVERITY.get(rule.get('type'), 'warning')
+        run = self._run_now()
+        running = run is not None
+        alert = {'kind': kind, 'severity': severity, 'title': title, 'lines': list(lines),
+                 'rule_name': rule.get('name', ''), 'subject': subject, 'run_number': run,
+                 'value': value, 'at': self.clock(), 'alarm_id': (alarm or {}).get('id'),
+                 'experiment': _experiment_title()}
+        event_id = None
+        if record_as:
+            event = self._record_event(record_as, title, lines, rule_id=rule['id'],
+                                       rule_type=rule['type'], subject=subject, results={},
+                                       severity=severity, alarm_id=alert['alarm_id'])
+            event_id = (event or {}).get('id')
+
+        def done(name: str, ok: Optional[bool]) -> None:
+            # From a delivery thread, once the attempt is over.
+            if event_id and ok is not None:
+                self._set_deliveries(event_id, {name: bool(ok)}, None)
+
+        try:
+            muted = self.delivery.mute_state(running, run) is not None
+            results, skipped = self.delivery.send(
+                rule['transports'], alert, None if self.delivery.inline else done, muted)
+        except Exception as e:
+            # Nothing about telling people may reach the watcher.
+            self.logger.error(f"Alert '{title}' could not be handed over: {e}")
+            results, skipped = {}, {}
+        if event_id:
+            self._set_deliveries(event_id, results, skipped)
+        if self.delivery.inline and not any(results.values()):
             self.logger.warning(f"Alert '{title}' reached nobody (destinations: "
                                 f"{', '.join(rule['transports']) or 'none'})")
         return results
+
+    def _set_deliveries(self, event_id: str, results: Dict[str, bool],
+                        skipped: Optional[Dict[str, str]]) -> None:
+        try:
+            from .alert_log import get_alert_log
+            get_alert_log().set_deliveries(event_id, results, skipped)
+        except Exception as e:
+            self.logger.error(f"Could not note how an alert was delivered: {e}")
 
     def _record(self, kind: str, rule: Dict[str, Any], subject: str, title: str,
                 lines: List[str], results: Dict[str, bool]) -> None:
@@ -516,21 +804,193 @@ class AlertManager:
                            rule_type=rule['type'], subject=subject, results=results)
 
     def _record_event(self, kind: str, title: str, lines: List[str], rule_id: str,
-                      rule_type: str, subject: str, results: Dict[str, bool]) -> None:
+                      rule_type: str, subject: str, results: Dict[str, bool],
+                      severity: str = '', alarm_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
         try:
             from .alert_log import get_alert_log
-            run = None
-            try:
-                run = self.sources.run_number() if self.sources.is_running() else None
-            except Exception:
-                run = None
-            get_alert_log().record(kind, title, lines, rule_id=rule_id,
-                                   rule_type=rule_type, subject=subject,
-                                   run_number=run, deliveries=results,
-                                   at=self.clock())
+            return get_alert_log().record(kind, title, lines, rule_id=rule_id,
+                                          rule_type=rule_type, subject=subject,
+                                          run_number=self._run_now(), deliveries=results,
+                                          at=self.clock(), severity=severity, alarm_id=alarm_id)
         except Exception as e:
             # Recording must never cost an alert.
             self.logger.error(f"Could not log the alert '{title}': {e}")
+            return None
+
+    # -------------------------------------------------------------------- alarms
+    def _restore_latches(self) -> None:
+        """After a restart: an alarm that was on is still on. Its rule starts
+        latched, so it is neither announced a second time nor forgotten — it
+        clears, with its message, when its condition is seen to be gone."""
+        with self._lock:
+            known = {rule['id'] for rule in self.rules}
+            for alarm in self.alarms.list_open():
+                if alarm['rule_id'] not in known:
+                    continue
+                self.state[f"{alarm['rule_id']}:{alarm.get('subject', '')}"] = {
+                    'latched': True, 'since': alarm.get('started_at'),
+                    'value': alarm.get('value'), 'last_fired': alarm.get('started_at')}
+
+    def _raise_alarm(self, rule: Dict[str, Any], subject: str, title: str, lines: List[str],
+                     now: float, value: Any, notified: bool) -> Optional[Dict[str, Any]]:
+        try:
+            severity = rule.get('severity') or DEFAULT_SEVERITY.get(rule['type'], 'warning')
+            new = self.alarms.find_open(rule['id'], subject) is None
+            alarm = self.alarms.raise_alarm(rule, subject, title, lines, severity, now, value=value,
+                                            run_number=self._run_now(), notified=notified)
+            if new:
+                self._aside.submit(self._follow_up, dict(alarm), rule.get('on_critical', 'none'))
+            return alarm
+        except Exception as e:
+            self.logger.error(f"Could not keep the alarm '{title}': {e}")
+            return None
+
+    def _follow_up(self, alarm: Dict[str, Any], on_critical: str) -> None:
+        """What a new alarm sets off besides its message."""
+        if alarm.get('severity') == 'critical' and on_critical != 'none' and self._run_action is not None \
+                and alarm.get('run_number') is not None:
+            try:
+                done = self._run_action(on_critical, alarm)
+            except Exception as e:
+                self.logger.error(f"The alarm '{alarm['title']}' could not {on_critical}: {e}")
+                done = f"It was meant to {'stop' if on_critical == 'stop_run' else 'mark'} the run, " \
+                       f"and could not ({str(e)[:120]})."
+            if done:
+                alarm = self.alarms.update(alarm['id'], action=done) or alarm
+                self._record_event('info', done, [f"Because of the critical alarm: {alarm['title']}"],
+                                   rule_id=alarm['rule_id'], rule_type=alarm.get('rule_type', ''),
+                                   subject=alarm.get('subject', ''), results={},
+                                   severity='critical', alarm_id=alarm['id'])
+        self._write_logbook(alarm)
+
+    def _write_logbook(self, alarm: Optional[Dict[str, Any]]) -> None:
+        """Create the alarm's logbook entry, or bring it up to date."""
+        if not alarm or self._logbook is None or not self.delivery.logbook:
+            return
+        # An informative alarm is not worth a line in the experiment's record.
+        if alarm.get('severity') == 'info':
+            return
+        try:
+            current = self.alarms.get(alarm['id']) or alarm
+            identifier = self._logbook(current)
+            if identifier and identifier != current.get('logbook_entry'):
+                self.alarms.update(alarm['id'], logbook_entry=identifier)
+        except Exception as e:
+            self.logger.error(f"The alarm '{alarm.get('title')}' could not be written to the logbook: {e}")
+
+    def _end_alarm(self, rule_id: str, subject: str, now: float, reason: str = '') -> None:
+        try:
+            ended = self.alarms.clear(rule_id, subject, now, reason)
+            if ended:
+                self._aside.submit(self._write_logbook, ended)
+        except Exception as e:
+            self.logger.error(f"Could not close an alarm: {e}")
+
+    def _reconcile(self, now: float, running: bool) -> None:
+        """Close the alarms whose rule no longer holds them up.
+
+        A rule's latch is dropped in several quiet ways — the run ended under a
+        rule that only watches runs, a new run began, the rule was edited,
+        switched off or deleted. None of these sends a message, and each must
+        still end the alarm, so it is done here, in one place, on every pass.
+        """
+        open_alarms = self.alarms.list_open()
+        if not open_alarms:
+            return
+        with self._lock:
+            rules = {rule['id']: rule for rule in self.rules}
+            latched = {key for key, state in self.state.items() if state.get('latched')}
+        for alarm in open_alarms:
+            rule = rules.get(alarm['rule_id'])
+            key = f"{alarm['rule_id']}:{alarm.get('subject', '')}"
+            if rule is None:
+                reason = 'its rule was deleted'
+            elif not rule.get('enabled'):
+                reason = 'its rule was switched off'
+                self._forget(rule['id'])
+            elif key not in latched:
+                reason = 'it no longer applies'
+            elif rule['type'] == BOARD_FAILURE and not running:
+                # The flag belongs to the run that raised it (the latch stays,
+                # so the same board is not announced again in the same run).
+                reason = 'the run ended'
+            else:
+                continue
+            self._end_alarm(alarm['rule_id'], alarm.get('subject', ''), now, reason)
+
+    def _repeat(self, now: float) -> None:
+        """Say an alarm again while it is on and nobody has taken it."""
+        from .alarms import ACTIVE
+        with self._lock:
+            rules = {rule['id']: rule for rule in self.rules}
+        for alarm in self.alarms.list_open():
+            rule = rules.get(alarm['rule_id'])
+            if alarm['state'] != ACTIVE or rule is None or not rule.get('repeat_seconds'):
+                continue
+            last = alarm.get('last_notified_at') or alarm['started_at']
+            if now - float(last) < rule['repeat_seconds']:
+                continue
+            self.alarms.update(alarm['id'], last_notified_at=now,
+                               notifications=int(alarm.get('notifications') or 0) + 1)
+            lines = list(alarm.get('lines') or []) + [
+                f"Still active after {alarm_rules.format_duration(now - float(alarm['started_at']))}; "
+                f"nobody has acknowledged it."]
+            self._notify(rule, 'repeat', alarm.get('subject', ''), f"{alarm['title']} (still active)",
+                         lines, alarm.get('value'), alarm, record_as=None)
+
+    def list_alarms(self, history: int = 100) -> Dict[str, Any]:
+        return {'active': self.alarms.list_open(), 'history': self.alarms.list_history(history)}
+
+    def acknowledge(self, alarm_id: str, by: str, comment: str = '') -> Optional[Dict[str, Any]]:
+        """Someone on shift takes the alarm: its repeats stop, its record goes on."""
+        alarm = self.alarms.acknowledge(alarm_id, by, self.clock(), comment)
+        if alarm:
+            self._aside.submit(self._write_logbook, alarm)
+        return alarm
+
+    def mute(self, by: str, minutes: Optional[float] = None, until_run_end: bool = False,
+             reason: str = '') -> Dict[str, Any]:
+        from .alert_delivery import DeliveryError
+        run = self._run_now()
+        if until_run_end and run is None:
+            raise DeliveryError('No run is going, so there is no run to wait for. Mute for a time instead.')
+        return self.delivery.set_mute(by, minutes=minutes, until_run_end=until_run_end,
+                                      run_number=run, reason=reason)
+
+    def mute_state(self) -> Optional[Dict[str, Any]]:
+        run = self._run_now()
+        return self.delivery.mute_state(run is not None, run)
+
+    def summary(self) -> Dict[str, Any]:
+        """What every page's header asks for: what is on, and whether messages are muted."""
+        active = self.alarms.list_open()
+        return {'active': active,
+                'counts': {severity: sum(1 for a in active if a.get('severity') == severity)
+                           for severity in SEVERITIES},
+                'unacknowledged': sum(1 for a in active if a.get('state') == 'active'),
+                'mute': self.mute_state(),
+                'failing_transports': [name for name, health in self.delivery.health().items()
+                                       if health['failing']]}
+
+    def preview(self, rule: Dict[str, Any], hours: float = 24.0,
+                runs: Optional[List[Dict[str, Any]]] = None,
+                series: Optional[List[List[float]]] = None) -> Dict[str, Any]:
+        """How often this rule would have fired over the last `hours`, from
+        what is stored. Raises AlertConfigError for a rule that is wrong and
+        alarm_sources.NoHistory where there is no past to read."""
+        prepared = self._normalise(dict(rule, id=rule.get('id') or 'preview'))
+        if prepared['type'] != MEASUREMENT:
+            raise alarm_sources.NoHistory('Only rules made with the rule builder can be tried on the past.')
+        end = self.clock()
+        start = end - hours * 3600.0
+        params = prepared['params']
+        if series is None:
+            series = alarm_sources.history(params, start, end)
+        if runs is None:
+            runs = []
+        result = alarm_rules.preview(params, series, start, end, runs)
+        result['hours'] = hours
+        return result
 
     # ---------------------------------------------------------------- evaluation
     def evaluate(self) -> List[Dict[str, Any]]:
@@ -543,7 +1003,8 @@ class AlertManager:
         # Local measurements first. A Graphite query can take its whole 10 s
         # deadline, and the pass is one thread: putting the remote rules last
         # keeps a sick Graphite from delaying a board-stall alert by that much.
-        rules.sort(key=lambda r: r['type'] == GRAPHITE_METRIC)
+        rules.sort(key=lambda r: r['type'] == GRAPHITE_METRIC
+                   or (r['type'] == MEASUREMENT and r['params'].get('source') == 'metric'))
         for rule in rules:
             if not rule.get('enabled'):
                 continue
@@ -551,6 +1012,15 @@ class AlertManager:
                 sent.extend(self._evaluate_rule(rule, now, running))
             except Exception as e:
                 self.logger.error(f"Alert rule {rule.get('id')} failed: {e}")
+        # The alarms themselves: end those nothing holds up any more, say again
+        # those nobody has taken, and let a transport that was spared a flood
+        # know by how much. None of it may cost the next pass.
+        for step in (lambda: self._reconcile(now, running), lambda: self._repeat(now),
+                     self.delivery.tick):
+            try:
+                step()
+            except Exception as e:
+                self.logger.error(f"Alarm housekeeping failed: {e}")
         return sent
 
     def _evaluate_rule(self, rule: Dict[str, Any], now: float,
@@ -572,6 +1042,47 @@ class AlertManager:
                 return []
             return self._evaluate_threshold(
                 rule, now, running, self.sources.metric_value(metric), metric, '')
+        if kind == MEASUREMENT:
+            return self._evaluate_measurement(rule, now, running)
+        return []
+
+    # --- the general rule: a source, a condition, a duration --------------------
+    def _evaluate_measurement(self, rule, now, running) -> List[Dict[str, Any]]:
+        params = rule['params']
+        if not self._due(rule, now):
+            return []
+        state = self._state_for(rule, '')
+        run = self.sources.run_number() if running else None
+        context = {'running': running, 'run_number': run,
+                   'run_type': self.sources.run_type()
+                   if running and params['applies'] == 'run_types' else None}
+        reading = self.sources.read(params, now) if alarm_rules.applies(params, context) else None
+        verdict = alarm_rules.evaluate(params, state, reading, now, context)
+        value = state.get('value')
+        if verdict == alarm_rules.FIRE:
+            held_for = now - float(state.get('since') or now)
+            if params['message']:
+                lines = [alarm_rules.render_message(params['message'], alarm_rules.message_fields(
+                    rule['name'], rule['severity'], params, value, run, held_for))]
+            else:
+                lines = alarm_rules.default_lines(params, value, held_for)
+            lines.append(self._run_line(running))
+            alert = self._fire(rule, '', rule['name'], lines, now, value)
+            return [alert] if alert else []
+        if verdict == alarm_rules.CLEAR:
+            state['latched'] = True      # _clear announces only what was on
+            unit = alarm_rules.unit_of(params)
+            label = _capital(alarm_rules.source_label(params))
+            if params['condition'] == 'no_data':
+                first = f"{label} is sending data again"
+            elif alarm_rules.SOURCES[params['source']].get('values'):
+                first = f"{label}: {alarm_rules.format_value(value, params)}"
+            else:
+                first = f"{label} is {alarm_rules.format_value(value, params)}{' ' + unit if unit else ''}"
+            return self._clear(rule, '', f"{rule['name']}: back to normal",
+                               [first, self._run_line(running)], now, value)
+        # RETIRE (the rule stopped applying) ends the alarm without a message:
+        # _reconcile sees the latch gone.
         return []
 
     def _due(self, rule: Dict[str, Any], now: float) -> bool:
@@ -610,24 +1121,30 @@ class AlertManager:
             state.update({'latched': True, 'value': value})
             self.logger.info(f"Alert '{title}' held back: the same subject alerted "
                              f"{int(now - float(last))} s ago")
+            # On again all the same: the alarm is shown, only its message waits.
+            self._raise_alarm(rule, subject, title, lines, now, value, notified=False)
             return None
         state.update({'latched': True, 'last_fired': now, 'value': value})
-        results = self._send(rule, title, lines)
-        self._record('alert', rule, subject, title, lines, results)
+        alarm = self._raise_alarm(rule, subject, title, lines, now, value, notified=True)
+        results = self._notify(rule, 'alarm', subject, title, lines, value, alarm, record_as='alert')
         return {'rule': rule['id'], 'type': rule['type'], 'subject': subject,
-                'title': title, 'lines': lines, 'recovery': False, 'results': results}
+                'title': title, 'lines': lines, 'recovery': False, 'results': results,
+                'severity': rule.get('severity'), 'alarm': (alarm or {}).get('id')}
 
     def _clear(self, rule: Dict[str, Any], subject: str, title: str,
                lines: List[str], now: float, value: Any = None) -> List[Dict[str, Any]]:
         state = self._state_for(rule, subject)
         was_latched = bool(state.get('latched'))
         state.update({'latched': False, 'since': None, 'value': value})
+        if was_latched:
+            self._end_alarm(rule['id'], subject, now)
         if not (was_latched and self.notify_recovery):
             return []
-        results = self._send(rule, title, lines)
-        self._record('recovery', rule, subject, title, lines, results)
+        results = self._notify(rule, 'cleared', subject, title, lines, value, None,
+                               record_as='recovery')
         return [{'rule': rule['id'], 'type': rule['type'], 'subject': subject,
-                 'title': title, 'lines': lines, 'recovery': True, 'results': results}]
+                 'title': title, 'lines': lines, 'recovery': True, 'results': results,
+                 'severity': rule.get('severity')}]
 
     # --- board failure (pushed in by the board monitor) -----------------------
     def board_failure(self, board_id: str, failure_type: str,

@@ -250,6 +250,52 @@ def create(data: Dict[str, Any], username: str) -> LogEntry:
     return entry
 
 
+# ── Entries the program writes itself ────────────────────────────────────────
+
+AUTOMATIC_AUTHOR = 'WebDAQ'
+
+
+def automatic_entry(identifier: Optional[str], type_value: str, type_label: str, subject: str,
+                    text: str, run_number: Optional[int] = None,
+                    tags: Optional[List[str]] = None) -> str:
+    """
+    An entry written by the program — an alarm that started, with the line
+    that says how it ended added later — created, or brought up to date when
+    `identifier` names one. Answers the entry's identifier.
+
+    It differs from an entry a person writes in two ways. Its type need not
+    be one of the experiment's own (an entry keeps the label it was written
+    under, so it reads "Alarm" whether or not the experiment lists that
+    type), and bringing it up to date adds no revision: the program
+    finishing its own sentence is not an edit anyone would ask about.
+    """
+    subject = ' '.join(str(subject or '').split())[:MAX_SUBJECT]
+    text = str(text or '').replace('\x00', '').strip()[:MAX_TEXT]
+    with _lock:
+        entry = get(identifier) if identifier else None
+        if entry is not None:
+            entry.subject, entry.text = subject or None, text or None
+            db.session.commit()
+            sync_runs([entry.run_number])
+            return entry.identifier
+        kind = logbook_types.find(type_value, logbook_types.load_types())
+        # A run that saved no data has no record to hang the entry on; the
+        # entry is written all the same, and its text names the run.
+        if run_number is not None and RunMetadata.query.filter_by(run_number=run_number).first() is None:
+            run_number = None
+        entry = LogEntry(identifier=str(uuid.uuid4()), created_at=utcnow(), author=AUTOMATIC_AUTHOR,
+                         entry_type=type_value, type_label=(kind or {}).get('label') or type_label,
+                         subject=subject or None, text=text or None, run_number=run_number)
+        try:
+            entry.set_tags(clean_tags([t for t in (tags or []) if t]))
+        except LogbookError:
+            entry.set_tags([])
+        db.session.add(entry)
+        db.session.commit()
+        sync_runs([run_number])
+        return entry.identifier
+
+
 def _revision(entry: LogEntry) -> Dict[str, Any]:
     return {'at': iso_utc(entry.edited_at or entry.created_at),
             'by': entry.edited_by or entry.author,
