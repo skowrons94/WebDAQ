@@ -23,10 +23,15 @@ import {
   connectionRows, driverLine, groupFields, refusal, settingsChange, settingsForm, settingsProblem,
   type SettingsForm,
 } from '@/lib/daq-drivers'
+import { settingsSaveState } from '@/lib/hardware-views'
 
 type Refused = { status: number | undefined; message: string }
 
-export function GenericBoardSettings({ boardId }: { boardId: string }) {
+export function GenericBoardSettings({ boardId, context = 'daq' }: {
+  boardId: string
+  /** Where it is shown: the board's own page (/board/settings) or DAQ settings. */
+  context?: 'board' | 'daq'
+}) {
   const [data, setData] = useState<DaqBoardSettings | null>(null)
   const [refused, setRefused] = useState<Refused | null>(null)
   // What was read, and what the form holds now: only the difference is sent.
@@ -130,7 +135,13 @@ export function GenericBoardSettings({ boardId }: { boardId: string }) {
       <Card>
         <CardHeader>
           <CardTitle className="break-words">{boardLabel(board)}</CardTitle>
-          <CardDescription className="break-words">{driverLine(board)}</CardDescription>
+          <CardDescription className="break-words">
+            {driverLine(board)}
+            {/* The same settings, two entries: say so, and link the other. */}
+            {context === 'board'
+              ? <> · also under <Link href="/DAQ" className="underline underline-offset-2">DAQ settings</Link></>
+              : <> · also under <Link href={`/board/settings?id=${encodeURIComponent(String(board.id))}`} className="underline underline-offset-2">Boards, Configure</Link></>}
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <dl className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
@@ -170,8 +181,7 @@ export function GenericBoardSettings({ boardId }: { boardId: string }) {
       {boardSchema.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Board</CardTitle>
-            <CardDescription>Settings of the whole board.</CardDescription>
+            <CardTitle>Board-wide</CardTitle>
           </CardHeader>
           <CardContent className="space-y-6">
             {groups.map(({ group, fields }) => (
@@ -190,7 +200,6 @@ export function GenericBoardSettings({ boardId }: { boardId: string }) {
         <Card className="min-w-0">
           <CardHeader>
             <CardTitle>Channels</CardTitle>
-            <CardDescription>One row for each channel, counted from 0.</CardDescription>
           </CardHeader>
           <CardContent>
             {/* From sm up a table, scrolling sideways inside the card when the
@@ -266,8 +275,10 @@ export function GenericBoardSettings({ boardId }: { boardId: string }) {
                     disabled={saving || (!change && !problem)}>
               Discard changes
             </Button>
-            {!change && !problem && !said && (
-              <span className="text-xs text-muted-foreground">Nothing changed.</span>
+            {!problem && !said && (
+              <span className={`text-xs ${change ? 'font-medium text-foreground' : 'text-muted-foreground'}`} role="status">
+                {settingsSaveState(change, { running, online: !!data.online })}
+              </span>
             )}
           </div>
         </div>
@@ -276,8 +287,7 @@ export function GenericBoardSettings({ boardId }: { boardId: string }) {
       {data.data_formats.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>What this board writes</CardTitle>
-            <CardDescription>The files a saved run gets from this board, and what reads them.</CardDescription>
+            <CardTitle>Output files</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4">
             {data.data_formats.map((format) => (
@@ -286,16 +296,18 @@ export function GenericBoardSettings({ boardId }: { boardId: string }) {
                   {format.name}{' '}
                   {format.pattern && <span className="break-all font-mono text-xs font-normal text-muted-foreground">{format.pattern}</span>}
                 </p>
-                {format.description && <p className="mt-0.5 break-words text-muted-foreground">{format.description}</p>}
                 {format.reader && (
-                  <p className="mt-0.5 break-words text-xs text-muted-foreground">
-                    <span className="font-medium">Read with:</span> {format.reader}
+                  <p className="mt-0.5 break-words text-muted-foreground">
+                    <span className="font-medium text-foreground">Read with</span> {format.reader}
                   </p>
                 )}
-                {format.documentation && (
-                  <p className="mt-0.5 break-all text-xs text-muted-foreground">
-                    <span className="font-medium">Format described in:</span> {format.documentation}
-                  </p>
+                {/* Byte order and field widths: for whoever writes a reader. */}
+                {(format.description || format.documentation) && (
+                  <details className="mt-1 text-xs text-muted-foreground">
+                    <summary className="cursor-pointer select-none rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Record layout</summary>
+                    {format.description && <p className="mt-1 break-words">{format.description}</p>}
+                    {format.documentation && <p className="mt-1 break-all">Described in: {format.documentation}</p>}
+                  </details>
                 )}
               </div>
             ))}

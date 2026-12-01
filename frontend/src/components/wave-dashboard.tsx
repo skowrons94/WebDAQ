@@ -21,6 +21,7 @@ import { plotHex, seriesOption } from '@/lib/jsroot-style'
 import { boardTiming, timingKnown } from '@/components/tuner/units'
 import { boardLabel } from '@/lib/board-label'
 import { formatHz } from '@/lib/format-rate'
+import { frozenAge } from '@/lib/hardware-views'
 
 type BoardData = {
   id: string;
@@ -140,6 +141,24 @@ export default function WaveformDashboard() {
   const [frozen, setFrozen] = useState(false)
   const frozenRef = useRef(false)
   useEffect(() => { frozenRef.current = frozen }, [frozen])
+  // When a trace was last drawn: nothing to freeze before the first one, and
+  // frozen traces carry their age (a frozen plot must not pass for a live one).
+  const lastDrawRef = useRef<number | null>(null)
+  const [hasTrace, setHasTrace] = useState(false)
+  const [frozenAt, setFrozenAt] = useState<number | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!frozen) return
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [frozen])
+  const toggleFreeze = () => {
+    if (frozen) { setFrozen(false); setFrozenAt(null); return }
+    setFrozenAt(lastDrawRef.current ?? Date.now())
+    setNow(Date.now())
+    setFrozen(true)
+  }
+  const frozenLabel = frozen && frozenAt !== null ? `Frozen, ${frozenAge(frozenAt, now)} old` : null
   // Per-plot problems, shown on the plot rather than as a toast per channel per tick.
   const [plotErrors, setPlotErrors] = useState<{ [histoId: string]: string }>({})
   const [runStats, setRunStats] = useState<unknown>(null)
@@ -506,6 +525,10 @@ export default function WaveformDashboard() {
           }
 
           await window.JSROOT.redraw(histoElement, canvas)
+          if (histogram.fName !== 'no_data') {
+            lastDrawRef.current = Date.now()
+            setHasTrace(true)
+          }
           setPlotErrors((prev) => {
             if (!(histoId in prev)) return prev
             const next = { ...prev }
@@ -758,15 +781,14 @@ export default function WaveformDashboard() {
     (total: number, board: { boardId: string; channels: number[] }) => total + board.channels.length, 0)
 
   return (
-    <div className="flex flex-col min-h-screen bg-background text-foreground">
+    <div className="flex flex-col bg-background text-foreground">
       <div className="flex-1 pb-4">
         {/* One row on a desktop; on a phone the summary sits above the
             controls, which wrap, rather than squeezing into a column. */}
         <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="text-sm text-muted-foreground">
-            {totalSelectedChannels > 0
-              ? `${totalSelectedChannels} of ${totalChannels} channels shown`
-              : 'No channels selected: pick some on a board below'}
+            {`${totalSelectedChannels} of ${totalChannels} channels shown`}
+            {frozenLabel && <span className="ml-2 font-medium text-foreground">· {frozenLabel}</span>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-muted-foreground">Show</span>
@@ -781,8 +803,9 @@ export default function WaveformDashboard() {
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
-            <Button variant={frozen ? "default" : "outline"} size="sm" onClick={() => setFrozen((f) => !f)}
-                    title={frozen ? "Resume refreshing" : "Keep the current traces on screen"}>
+            <Button variant={frozen ? "default" : "outline"} size="sm" onClick={toggleFreeze}
+                    disabled={!frozen && (!hasTrace || totalSelectedChannels === 0)}
+                    title={frozen ? "Resume refreshing" : hasTrace ? "Keep the current traces on screen" : "No trace to freeze yet"}>
               {frozen ? <Play className="h-4 w-4 mr-1.5" /> : <Pause className="h-4 w-4 mr-1.5" />}
               {frozen ? "Resume" : "Freeze"}
             </Button>
@@ -840,11 +863,6 @@ export default function WaveformDashboard() {
                     <Badge variant="outline" className="font-normal text-muted-foreground">Waveform 1</Badge>
                   )}
                 </CardTitle>
-                {!isCaen(board) && !hasPage(board, 'sis3316') && (
-                  <p className="text-sm text-muted-foreground">
-                    Samples as this board&apos;s driver delivers them, one trace for each channel.
-                  </p>
-                )}
                 {hasPage(board, 'sis3316') && (
                   <p className="text-sm text-muted-foreground">
                     Raw ADC samples, as recorded with each event. Their length is set in the SIS3316
@@ -937,9 +955,6 @@ export default function WaveformDashboard() {
                         Select all channels
                       </Label>
                     </div>
-                    <div className="text-sm text-muted-foreground">
-                      {`${selectedChannels.length} of ${board.chan} channels shown`}
-                    </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {allChannels.map(channelIndex => {
@@ -965,27 +980,31 @@ export default function WaveformDashboard() {
                   </div>
                 </div>
               </CardHeader>
+              {/* Nothing chosen on this board: the chips above are the one
+                  action, so no second instruction here. */}
+              {channelsToShow.length > 0 && (
               <CardContent>
-                {channelsToShow.length > 0 ? (
-                  <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 min-[1800px]:grid-cols-3">
+                  {/* One plot takes the whole width; never an empty column. */}
+                  <div className={`grid grid-cols-1 gap-4 ${channelsToShow.length > 1 ? "lg:grid-cols-2" : ""} ${channelsToShow.length > 2 ? "min-[1800px]:grid-cols-3" : ""}`}>
                     {channelsToShow.map((channelIndex: number) => {
                       const histoId = `board${board.id}_channel${channelIndex}`
                       const st = isRunning ? pickChannel(runStats, board.id, channelIndex) : null
                       return (
                         <div key={histoId} className="relative">
                           <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
-                            <h3 className="text-base font-semibold">Channel {channelIndex}</h3>
+                            <h3 className="text-base font-semibold">{boardLabel(board)} · ch {channelIndex}</h3>
                             <div className="flex gap-3 text-xs text-muted-foreground">
                               {(selectedWaveform[board.id] || 1) === 1 && eventKind !== 'any' && (
                                 <span className="rounded bg-muted px-1.5 py-0.5 text-foreground">{KIND_LABELS[eventKind]}</span>
                               )}
+                              {frozenLabel && <span className="rounded-sm bg-muted px-1.5 py-0.5 text-foreground">{frozenLabel}</span>}
                               {st && <span>Rate <span className="font-mono text-foreground">{rateText(st.event)}</span></span>}
                               {st && <span>Pile-up <span className="font-mono text-foreground">{rateText(st.pileup)}</span></span>}
                             </div>
                           </div>
                           <div
                             ref={(el: HTMLDivElement | null) => { histogramRefs.current[histoId] = el }}
-                            className="w-full h-80 max-md:h-auto max-md:aspect-[4/3] border rounded-md"
+                            className="w-full h-96 max-md:h-auto max-md:aspect-[4/3] border rounded-sm"
                           ></div>
                           {plotErrors[histoId] && (
                             <p className="mt-1 text-xs text-destructive">{plotErrors[histoId]}</p>
@@ -994,12 +1013,8 @@ export default function WaveformDashboard() {
                       )
                     })}
                   </div>
-                ) : (
-                  <div className="text-center text-muted-foreground py-8">
-                    No channel shown for this board. Click the channels above to show their waveforms.
-                  </div>
-                )}
               </CardContent>
+              )}
             </Card>
           )
         })}

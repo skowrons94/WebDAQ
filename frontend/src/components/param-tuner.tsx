@@ -45,6 +45,9 @@ import type { FitSummary } from '@/components/tuner/spectrum-panel'
 import type { GuideStatus } from '@/components/tuner/guided-flow'
 import dynamic from 'next/dynamic'
 import { boardLabel } from '@/lib/board-label'
+import { EmptyState } from '@/components/ui/empty-state'
+import Link from 'next/link'
+import { Wrench } from 'lucide-react'
 
 // History and the guided checklist load on demand.
 const loadingPanel = () => <p className="text-sm text-muted-foreground">Loading…</p>
@@ -71,6 +74,10 @@ export default function ParamTuner() {
   const [boards, setBoards] = useState<BoardData[]>([])
   // Boards without CAEN registers to tune (SIS3316, added drivers) are left out; how many.
   const [sisBoards, setSisBoards] = useState(0)
+  // The boards the Tuner cannot work on (no CAEN register file: the demo's
+  // simulated board, an SIS3316, a board of an added driver), by name.
+  const [otherBoards, setOtherBoards] = useState<string[]>([])
+  const [boardsLoaded, setBoardsLoaded] = useState(false)
   const [selectedBoardId, setSelectedBoardId] = useState<string>('')
   const [selectedChannel, setSelectedChannel] = useState<number>(0)
   const [settings, setSettings] = useState<BoardSettings>({})
@@ -206,7 +213,9 @@ export default function ParamTuner() {
           .filter((board) => hasPage(board, 'tuner'))
           .map((board) => ({ ...board, id: String(board.id) }))
         setSisBoards(all.length - boardList.length)
+        setOtherBoards(all.filter((board) => !hasPage(board, 'tuner')).map((board) => boardLabel(board)))
         setBoards(boardList)
+        setBoardsLoaded(true)
         if (boardList.length > 0) setSelectedBoardId(boardList[0].id)
       } catch {
         toast({ title: 'Error', description: 'Failed to load boards', variant: 'destructive' })
@@ -615,12 +624,26 @@ export default function ParamTuner() {
   }
 
 
+  // Nothing to tune: one state, one action, instead of a board picker, a
+  // "No settings found" panel and empty plots.
+  if (boardsLoaded && boards.length === 0) {
+    return otherBoards.length > 0 ? (
+      <EmptyState icon={Wrench} title="The Tuner cannot tune these boards"
+        action={<Button asChild><Link href="/DAQ">Open DAQ settings</Link></Button>}>
+        {otherBoards.join(', ')}: the Tuner edits CAEN digitizer registers, which {otherBoards.length === 1 ? 'this board does' : 'these boards do'} not
+        have. {otherBoards.length === 1 ? 'Its' : 'Their'} settings are under DAQ settings.
+      </EmptyState>
+    ) : (
+      <EmptyState icon={Wrench} title="No board configured"
+        action={<Button asChild><Link href="/board">Open Boards</Link></Button>} />
+    )
+  }
+
   return (
     <div className="flex flex-col gap-6">
       {sisBoards > 0 && (
         <p className="text-sm text-muted-foreground">
-          The Tuner is for CAEN boards: it edits their registers. Other boards are set up on the DAQ page
-          (for an SIS3316: Settings, and the Filter trace tab for the trapezoid).
+          {otherBoards.join(', ')}: not CAEN, set up under <Link href="/DAQ" className="underline underline-offset-2">DAQ settings</Link>.
         </p>
       )}
       <AlertDialog open={confirmOnline} onOpenChange={setConfirmOnline}>
@@ -695,21 +718,30 @@ export default function ParamTuner() {
           </Select>
         </div>
 
-        <Button
-          onClick={handleStart}
-          disabled={isAcquiring || isRunning || !runKnown || busy}
-          variant="success"
-        >
-          Start
-        </Button>
-        <Button
-          onClick={handleStop}
-          disabled={!isAcquiring}
-          variant="destructive"
-          title={isRunning && !isAcquiring ? 'A run started from the Dashboard is in progress: stop it there' : undefined}
-        >
-          Stop
-        </Button>
+        {/* The control says what kind of run it starts, and its consequence
+            sits beside it (it used to be in the page heading and again in
+            the rates strip). */}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            onClick={handleStart}
+            disabled={isAcquiring || isRunning || !runKnown || busy}
+            variant="success"
+            aria-describedby="tuner-run-consequence"
+          >
+            Start unsaved tuning run
+          </Button>
+          <Button
+            onClick={handleStop}
+            disabled={!isAcquiring}
+            variant="destructive"
+            title={isRunning && !isAcquiring ? 'A run started from the Dashboard is in progress: stop it there' : undefined}
+          >
+            Stop
+          </Button>
+          <span id="tuner-run-consequence" className="text-xs text-muted-foreground">
+            Nothing written to disk; Save to disk is put back at Stop.
+          </span>
+        </div>
 
         <StatusBadge state={runBadge.state} label={runBadge.label} title={runBadge.title} />
         {isRunning && !isAcquiring && (
@@ -791,7 +823,15 @@ export default function ParamTuner() {
         {/* Settings panel */}
         <Card>
           <CardHeader>
-            <CardTitle>Settings — Ch {selectedChannel} <span className="text-sm font-normal text-muted-foreground">{dpp}</span></CardTitle>
+            {/* What is being adjusted, and where a change goes, stay in view
+                while adjusting: board, channel, and Online or not. */}
+            <CardTitle className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span>{selectedBoard ? boardLabel(selectedBoard) : 'Board'} · ch {selectedChannel}</span>
+              <span className="text-sm font-normal text-muted-foreground">{dpp}</span>
+              <span className={`text-xs font-medium ${online ? 'text-success' : 'text-muted-foreground'}`}>
+                {online ? 'Online: safe changes go to the board' : 'Saved to the configuration only'}
+              </span>
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-5">
             <ControlsPanel

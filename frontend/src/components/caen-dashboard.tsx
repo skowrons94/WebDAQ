@@ -2099,8 +2099,8 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
         {/* The same tab style as the two rows above: full width on a phone,
             as wide as the labels on a wider screen. */}
         <TabsList className="grid w-full grid-cols-2 sm:inline-flex sm:w-auto">
-          <TabsTrigger value="general">General settings</TabsTrigger>
-          <TabsTrigger value="channels">Channel settings</TabsTrigger>
+          <TabsTrigger value="general">Board-wide</TabsTrigger>
+          <TabsTrigger value="channels">Channels</TabsTrigger>
         </TabsList>
 
         {/* Board Settings */}
@@ -2118,14 +2118,13 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
                 <Card>
                   <CardHeader className="pb-3">
                     <CardTitle className="flex items-center gap-2">
-                      Board settings
+                      Board-wide
                       <Badge variant="outline" className="text-xs font-normal">
                         Essential settings
                       </Badge>
                     </CardTitle>
                     <p className="text-sm text-muted-foreground">
-                      Applies to the whole board. Waveform and data-format options here are
-                      written to every channel; switch on Advanced for the raw registers.
+                      Written to every channel; Advanced shows the raw registers.
                     </p>
                   </CardHeader>
                   <CardContent className="space-y-8">
@@ -2149,7 +2148,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2">
-                  Board settings
+                  Board-wide
                   <Badge variant="outline" className="text-xs font-normal">All registers</Badge>
                 </CardTitle>
               </CardHeader>

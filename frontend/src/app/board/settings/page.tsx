@@ -27,12 +27,9 @@ function BoardSettingsPageContent() {
           Back to the boards
         </Link>
       </Button>
-      <PageHeader
-        title="Board settings"
-        description="The settings this board's driver offers, for the board and for each channel."
-      />
+      <PageHeader title="Board settings" />
       {valid ? (
-        <GenericBoardSettings key={id} boardId={id} />
+        <GenericBoardSettings key={id} boardId={id} context="board" />
       ) : (
         <Alert variant="destructive">
           <AlertTitle>No board chosen</AlertTitle>

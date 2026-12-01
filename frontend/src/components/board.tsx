@@ -3,7 +3,7 @@
 import { StatusBadge } from '@/components/ui/status-badge'
 import { ConfirmAction } from '@/components/ui/confirm-action'
 import { useRunStatus } from '@/hooks/use-run-status'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
@@ -238,10 +238,7 @@ export function Board() {
         {/* Added boards — shown first, as a grid of status cards */}
         <Card className="w-full mx-auto">
           <CardHeader>
-            <CardTitle>Added boards</CardTitle>
-            <CardDescription>
-              Configured digitizers and their live connection status.
-            </CardDescription>
+            <CardTitle>Configured digitizers</CardTitle>
           </CardHeader>
           <CardContent>
             {boards.length === 0 ? (
@@ -275,100 +272,81 @@ export function Board() {
                     : conn?.connected
                       ? { label: "Connected", state: "ready" as const }
                       : { label: "Disconnected", state: "off" as const }
+                  // Transport and driver: needed to diagnose a connection, not
+                  // to recognise a board, so they sit under Details.
+                  const transport: [string, ReactNode][] = board.simulated
+                    ? [['Link type', 'Simulated']]
+                    : isGeneric(board) && !hasPage(board, 'sis3316') && board.vendor !== "sis3316"
+                      ? connectionRows(board.connection, drivers.find((d) => d.key === board.driver)?.connection_schema)
+                          .map((row) => [row.label, <span key={row.key} className="font-mono">{row.value}</span>])
+                      : board.vendor === "sis3316" || hasPage(board, 'sis3316')
+                        ? [['Link type', 'Ethernet'], ['IP address', <span key="ip" className="font-mono">{board.link_num}</span>]]
+                        : [['VME address', <span key="vme" className="font-mono">{board.vme}</span>], ['Link type', board.link_type],
+                           [board.link_type === "A4818" ? "PID" : "Link number", <span key="ln" className="font-mono">{board.link_num}</span>]]
+                  const driver = driverLine(board)
+                  if (driver) transport.push(['Driver', driver])
+                  const channels = board.chan ?? (board.simulated ? 2 : null)
+                  const configureHref = isGeneric(board)
+                    ? `/board/settings?id=${encodeURIComponent(String(board.id))}`
+                    : '/DAQ'
                   return (
                     <div
                       key={board.id}
-                      className="relative rounded-lg border bg-card p-4 shadow-sm transition-colors hover:bg-muted/30"
+                      className="relative rounded-md border bg-card p-4"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10">
-                            <Cpu className="h-5 w-5 text-primary" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="break-words font-semibold leading-tight">{boardLabel(board)}</p>
-                            {/* A board of an added driver has no firmware to name: its
-                                "dpp" is the driver's label, said on the next line. */}
-                            {board.dpp && board.dpp !== board.driver_label && (
-                              <p className="text-xs text-muted-foreground">
-                                {board.dpp}{board.simulated && !/simulated/i.test(board.dpp ?? '') ? ' · Simulated' : ''}
-                              </p>
-                            )}
-                            {driverLine(board) && (
-                              <p className="break-words text-xs text-muted-foreground">{driverLine(board)}</p>
-                            )}
-                          </div>
-                        </div>
-                        <StatusBadge state={status.state} label={status.label} />
-                      </div>
+                      <p className="break-words font-semibold leading-tight">{boardLabel(board)}</p>
+                      {/* A board of an added driver has no firmware to name: its
+                          "dpp" is the driver's label, under Details. */}
+                      {board.dpp && board.dpp !== board.driver_label && (
+                        <p className="text-xs text-muted-foreground">
+                          {board.dpp}{board.simulated && !/simulated/i.test(board.dpp ?? '') ? ' · Simulated' : ''}
+                        </p>
+                      )}
+                      <dl className="mt-3 grid grid-cols-[max-content_1fr] items-center gap-x-3 gap-y-1.5 text-sm">
+                        <dt className="text-muted-foreground">Connection</dt>
+                        <dd className="justify-self-end"><StatusBadge state={status.state} label={status.label} /></dd>
+                        {channels != null && (<>
+                          <dt className="text-muted-foreground">Channels</dt>
+                          <dd className="justify-self-end tabular-nums">{channels}</dd>
+                        </>)}
+                      </dl>
 
                       {board.driver_available === false && (
-                        <p className="mt-3 rounded-md border border-warning/50 bg-warning/5 px-2 py-1.5 text-xs" role="alert">
+                        <p className="mt-3 rounded-sm border border-warning/50 bg-warning/5 px-2 py-1.5 text-xs" role="alert">
                           <span className="font-medium">Its driver is not loaded.</span>{' '}
                           {board.driver_error ?? 'The board cannot take data until the driver is back.'}
                         </p>
                       )}
 
-                      {board.simulated ? (
-                        <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs border-t pt-3">
-                          <dt className="text-muted-foreground">Link type</dt>
-                          <dd className="text-right font-medium">Simulated</dd>
-                          <dt className="text-muted-foreground">Detectors</dt>
-                          <dd className="text-right">channels 0 and 1</dd>
-                        </dl>
-                      ) : isGeneric(board) && !hasPage(board, 'sis3316') && board.vendor !== "sis3316" ? (
-                        <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs border-t pt-3">
-                          {connectionRows(board.connection, drivers.find((d) => d.key === board.driver)?.connection_schema)
-                            .map((row) => (
-                              <div key={row.key} className="contents">
-                                <dt className="text-muted-foreground">{row.label}</dt>
-                                <dd className="break-all text-right font-mono">{row.value}</dd>
+                      {transport.length > 0 && (
+                        <details className="mt-2 text-xs">
+                          <summary className="cursor-pointer select-none rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Details</summary>
+                          <dl className="mt-1.5 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1">
+                            {transport.map(([label, value]) => (
+                              <div key={label} className="contents">
+                                <dt className="text-muted-foreground">{label}</dt>
+                                <dd className="break-all text-right">{value}</dd>
                               </div>
                             ))}
-                          {board.chan != null && (
-                            <>
-                              <dt className="text-muted-foreground">Channels</dt>
-                              <dd className="text-right">{board.chan}</dd>
-                            </>
-                          )}
-                        </dl>
-                      ) : board.vendor === "sis3316" || hasPage(board, 'sis3316') ? (
-                        <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs border-t pt-3">
-                          <dt className="text-muted-foreground">Model</dt>
-                          <dd className="text-right">Struck SIS3316</dd>
-                          <dt className="text-muted-foreground">Link type</dt>
-                          <dd className="text-right">Ethernet</dd>
-                          <dt className="text-muted-foreground">IP address</dt>
-                          <dd className="break-all text-right font-mono">{board.link_num}</dd>
-                        </dl>
-                      ) : (
-                        <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs border-t pt-3">
-                          <dt className="text-muted-foreground">VME address</dt>
-                          <dd className="break-all text-right font-mono">{board.vme}</dd>
-                          <dt className="text-muted-foreground">Link type</dt>
-                          <dd className="text-right">{board.link_type}</dd>
-                          <dt className="text-muted-foreground">
-                            {board.link_type === "A4818" ? "PID" : "Link number"}
-                          </dt>
-                          <dd className="break-all text-right font-mono">{board.link_num}</dd>
-                        </dl>
+                          </dl>
+                        </details>
                       )}
 
-                      {isGeneric(board) && board.driver_available !== false && (
-                        <Button asChild variant="outline" size="sm" className="mt-3 w-full">
-                          <Link href={`/board/settings?id=${encodeURIComponent(String(board.id))}`}>
-                            <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" />
-                            Settings
-                          </Link>
-                        </Button>
-                      )}
-
+                      <div className="mt-3 flex items-center gap-2">
+                        {board.driver_available !== false && (
+                          <Button asChild size="sm" className="flex-1">
+                            <Link href={configureHref}>
+                              <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" />
+                              Configure
+                            </Link>
+                          </Button>
+                        )}
                       <ConfirmAction
                         trigger={
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="mt-2 w-full text-destructive hover:text-destructive"
+                            className="text-destructive hover:text-destructive"
                             disabled={runActive}
                             title={runActive ? "Boards cannot be removed while a run is going" : undefined}
                           >
@@ -387,6 +365,7 @@ export function Board() {
                         confirmLabel={`Remove ${boardLabel(board)}`}
                         onConfirm={() => handleRemoveBoard(board.id)}
                       />
+                      </div>
                     </div>
                   )
                 })}
@@ -402,9 +381,8 @@ export function Board() {
             <CardHeader>
               <CardTitle>Add a simulated board</CardTitle>
               <CardDescription>
-                This experiment is in demo mode. A simulated board has two detectors,
-                on channels 0 and 1; its data are marked as simulated. To add real
-                boards, switch demo mode off under{' '}
+                Demo mode: a simulated board has two detectors, on channels 0 and 1. For real boards,
+                switch demo mode off under{' '}
                 <Link href="/settings?view=demo" className="underline underline-offset-2">Settings</Link>.
               </CardDescription>
             </CardHeader>

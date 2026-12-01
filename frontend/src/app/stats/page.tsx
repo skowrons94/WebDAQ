@@ -40,6 +40,7 @@ import { MetricDetailsDialog } from '@/components/stats/metric-details-dialog'
 import { Sparkline } from '@/components/stats/sparkline'
 import { connectionLight, metricFailure, sourceName, type MetricConnection } from '@/lib/metric-store'
 import { formatTime } from '@/lib/datetime'
+import { metricSampleLine, metricsState } from '@/lib/hardware-views'
 
 // How much history the trend line on each card covers. The minute unit is
 // "min", for the built-in store as for Graphite — "-30m" is rejected outright
@@ -277,13 +278,22 @@ function StatsPageContent() {
   const light = connectionLight(connection, graphiteHost, graphitePort)
   const builtin = connection?.backend === 'builtin'
   const source = sourceName(connection, graphiteHost, graphitePort)
+  // No metric configured, and configured but no sample yet, are different
+  // situations: the first needs "Add metric", the second only waiting.
+  const state = metricsState(paths, currentValues)
+  const addButton = (
+    <Button onClick={() => setBrowserOpen(true)} size="sm">
+      <Plus className="mr-2 h-4 w-4" />
+      Add metric
+    </Button>
+  )
 
   return (
     <Layout>
       <div className="space-y-6">
         {/* Header — what the page is, and the two things you do here */}
         <PageHeader
-          title="Stats"
+          title="Monitored trends"
           description={
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
               {/* The light: green while the place the metrics are kept answers
@@ -302,21 +312,20 @@ function StatsPageContent() {
               <span>{light.text}</span>
               {paths.length > 0 && (
                 <span>
-                  · {enabledCount} of {paths.length} metric{paths.length === 1 ? '' : 's'} shown
+                  · {state === 'awaiting'
+                    ? `${enabledCount} metric${enabledCount === 1 ? '' : 's'}, no sample yet`
+                    : `${enabledCount} of ${paths.length} metric${paths.length === 1 ? '' : 's'} on`}
                 </span>
               )}
             </span>
           }
-          actions={<>
+          actions={paths.length > 0 ? <>
             <Button onClick={handleRefreshValues} disabled={isLoading} variant="outline" size="sm">
               <RefreshCw className={`mr-2 h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
               Refresh
             </Button>
-            <Button onClick={() => setBrowserOpen(true)} size="sm">
-              <Plus className="mr-2 h-4 w-4" />
-              Add metric
-            </Button>
-          </>}
+            {addButton}
+          </> : undefined}
         />
 
         {error && (
@@ -366,20 +375,17 @@ function StatsPageContent() {
                   &quot;Built-in&quot; there: WebDAQ then keeps the metrics itself.</>}
           </EmptyState>
         ) : paths.length === 0 ? (
-          <EmptyState icon={Gauge} title="No metrics yet">
+          <EmptyState icon={Gauge} title="No metric configured" action={addButton}>
             {builtin
-              ? <>Use Add metric above to pick the values to watch among the ones WebDAQ is receiving: the
-                  counting rates of a run, the beam current, and anything your own scripts send.</>
-              : <>Use Add metric above to browse what Graphite is collecting and pick
-                  the ones to watch.</>}
+              ? <>Pick values to watch among those WebDAQ receives: run rates, beam current, values your scripts send.</>
+              : <>Pick values to watch among those Graphite collects.</>}
           </EmptyState>
         ) : (<>
           {/* Pinned — what this experiment wants to see first. Which metrics
               those are is its own choice; none are built in. */}
           {pinned.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              Nothing is pinned. Use the <Pin className="inline h-3.5 w-3.5 align-text-bottom" aria-label="pin" /> on
-              a metric below to keep it in a larger card at the top of this page.
+              <Pin className="inline h-3.5 w-3.5 align-text-bottom" aria-label="pin" /> Pin a metric to show it larger here.
             </p>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -430,11 +436,7 @@ function StatsPageContent() {
                         {pin.unit && <span className="text-base text-muted-foreground">{pin.unit}</span>}
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {!pin.enabled
-                          ? 'This metric is switched off below'
-                          : reading?.timestamp
-                            ? formatTime(reading.timestamp as string)
-                            : 'No data in the last readings'}
+                        {metricSampleLine(pin.enabled, reading, (t) => formatTime(t))}
                       </p>
                       {pin.enabled && (
                         <div className="mt-2 border-t pt-2">
@@ -518,16 +520,14 @@ function StatsPageContent() {
                   <CardContent>
                     <div className="flex items-baseline gap-1.5">
                       <span className="text-2xl font-bold">
-                        {hasValue ? formatValue(Number(value)) : (path.enabled ? 'N/A' : 'Off')}
+                        {hasValue ? formatValue(Number(value)) : (path.enabled ? '—' : 'Off')}
                       </span>
                       {hasValue && path.unit && (
                         <span className="text-sm text-muted-foreground">{path.unit}</span>
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      {path.enabled && reading?.timestamp
-                        ? formatTime(reading.timestamp as string)
-                        : path.enabled ? 'No data in the last readings' : 'Disabled'}
+                      {metricSampleLine(path.enabled, reading, (t) => formatTime(t))}
                     </p>
                     {path.enabled && (
                       <div className="mt-2 border-t pt-2">

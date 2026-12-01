@@ -9,10 +9,7 @@ function BoardPageContent() {
     
     return (
         <Layout>
-            <PageHeader
-                title="Boards"
-                description="The digitizers this DAQ reads out: add, discover and remove them."
-            />
+            <PageHeader title="Boards" />
             <Board />
         </Layout>
     );

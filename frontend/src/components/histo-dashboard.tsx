@@ -125,7 +125,7 @@ function ROIMarker({ onMark, frame }: {
 
 // Sortable Histogram Card Component
 const SortableHistogramCard = ({
-  config, title, caenRegisters, roiIntegrals, stats, counts, running, expanded, calibrated, markingROIs, onMarkROI, frameRect,
+  config, title, caenRegisters, roiIntegrals, stats, counts, unavailable, running, expanded, calibrated, markingROIs, onMarkROI, frameRect,
   onAddROI, onROIFromView, onCalibrate, onResetZoom, onEditHistogram, onEditROI, onToggleExpand, onHide,
   onZoomToROI, onToggleROI, dashboardSettings, getHistogramSize, histogramRefs,
 }: {
@@ -145,6 +145,8 @@ const SortableHistogramCard = ({
   roiIntegrals: { [key: string]: number }
   stats: ChannelStats | null
   counts: number | undefined
+  /** The last read of this spectrum failed: why (not the same as a spectrum with no counts). */
+  unavailable: string | undefined
   running: boolean
   expanded: boolean
   onAddROI: (id: string) => void
@@ -225,7 +227,7 @@ const SortableHistogramCard = ({
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onClick={() => onCalibrate(config)}><Ruler className="mr-2 h-4 w-4" />Energy calibration</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => onROIFromView(config.id)}><Crosshair className="mr-2 h-4 w-4" />ROI from the view</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onResetZoom(config.id)}><RotateCcw className="mr-2 h-4 w-4" />Reset zoom</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onResetZoom(config.id)}><RotateCcw className="mr-2 h-4 w-4" />Reset this plot</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => onEditHistogram(config)}><Edit className="mr-2 h-4 w-4" />Edit</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => onHide(config.id)}><EyeOff className="mr-2 h-4 w-4" />Hide</DropdownMenuItem>
               </DropdownMenuContent>
@@ -246,7 +248,7 @@ const SortableHistogramCard = ({
           ) : (
             <span className="text-muted-foreground">{running ? "No rates for this channel" : "No run"}</span>
           )}
-          <Stat label="Counts" value={counts === undefined ? "—" : Math.round(counts).toLocaleString()} />
+          <Stat label="Counts" value={counts === undefined || unavailable ? "—" : Math.round(counts).toLocaleString()} />
         </div>
         {running && stats?.energyWarning && (
           <p className="flex items-start gap-1 text-xs text-warning" role="status">
@@ -275,7 +277,7 @@ const SortableHistogramCard = ({
             ref={(el) => {
               histogramRefs.current[config.id] = el
             }}
-            className={`w-full ${expanded ? "h-[65vh]" : `${getHistogramSize(config.size)} max-md:h-auto max-md:aspect-[4/3]`} rounded-md border`}
+            className={`w-full ${expanded ? "h-[70vh]" : `${getHistogramSize(config.size)} max-md:h-auto max-md:aspect-[4/3]`} rounded-sm border`}
           />
           {/* One click back from a zoom that went wrong. In the corner under
               the y numbers and left of the x numbers, which the plot style
@@ -283,9 +285,16 @@ const SortableHistogramCard = ({
               exponent and no ROI legend, on a phone as on a desktop. */}
           <Button variant="outline" size="icon" onClick={() => onResetZoom(config.id)}
                   className="absolute bottom-1.5 left-1.5 z-10 h-7 w-7 bg-card/80 backdrop-blur-sm"
-                  title="Reset the zoom of this histogram" aria-label={`Reset the zoom of ${title}`}>
+                  title="Reset this plot" aria-label={`Reset the zoom of ${title}`}>
             <RotateCcw className="h-3.5 w-3.5" />
           </Button>
+          {/* No spectrum could be read: said on the plot, so an empty frame
+              is never taken for a channel that counted nothing. */}
+          {unavailable && (
+            <p role="status" className="absolute inset-x-2 top-2 z-10 rounded-sm border border-warning/50 bg-card/95 px-2 py-1 text-xs text-warning">
+              Spectrum unavailable: {unavailable}
+            </p>
+          )}
           {markingROIs && (
             <ROIMarker frame={() => frameRect(config.id)} onMark={(from, to) => {
               const plot = histogramRefs.current[config.id]
@@ -880,6 +889,9 @@ export default function EnhancedHistogramDashboard() {
   const [runStats, setRunStats] = useState<unknown>(null)
   const entriesRef = useRef<{ [id: string]: number }>({})
   const [entries, setEntries] = useState<{ [id: string]: number }>({})
+  // Spectra whose last read failed, with the reason; cleared by the next good read.
+  const failuresRef = useRef<{ [id: string]: string }>({})
+  const [failures, setFailures] = useState<{ [id: string]: string }>({})
   const [expandedId, setExpandedId] = useState<string | null>(null)
   // ROI marking mode (Maestro-like): drags mark ROIs instead of zooming.
   const [markingROIs, setMarkingROIs] = useState(false)
@@ -1127,8 +1139,17 @@ export default function EnhancedHistogramDashboard() {
       const latest = histogramsRef.current.find((h) => h.id === id) ?? config
       try {
         await runHistogramUpdate(latest, initialZoom, force)
+        if (failuresRef.current[id]) {
+          delete failuresRef.current[id]
+          setFailures({ ...failuresRef.current })
+        }
       } catch (e) {
         console.error(`Histogram update failed for ${id}:`, e)
+        const reason = /timed out/.test(String(e)) ? "the server did not answer in time" : "the server could not send it"
+        if (failuresRef.current[id] !== reason) {
+          failuresRef.current[id] = reason
+          setFailures({ ...failuresRef.current })
+        }
       }
     })
     return slot.promise
@@ -1778,11 +1799,6 @@ export default function EnhancedHistogramDashboard() {
     })
 
     useHistogramStore.getState().clearZoom()
-
-    toast({
-      title: "Zoom reset",
-      description: "All histograms have been reset to default zoom.",
-    })
   }
 
   // Zoom every shown histogram onto the bins that have counts (with a margin),
@@ -1826,13 +1842,13 @@ export default function EnhancedHistogramDashboard() {
   const getHistogramSize = (size: "small" | "medium" | "large") => {
     switch (size) {
       case "small":
-        return "h-72"
+        return "h-80"
       case "medium":
-        return "h-96"
+        return "h-[28rem]"
       case "large":
-        return "h-[32rem]"
+        return "h-[36rem]"
       default:
-        return "h-96"
+        return "h-[28rem]"
     }
   }
 
@@ -1849,8 +1865,11 @@ export default function EnhancedHistogramDashboard() {
   const getGridClass = () => {
     if (dashboardSettings.layout === "rows") return "grid-cols-1"
     if (dashboardSettings.layout === "custom") return "grid-cols-1"
-    const n = Math.max(1, Math.min(dashboardSettings.gridCols, 4))
-    return `grid-cols-1 md:grid-cols-2 ${LG_GRID_COLS[n]}`
+    // Never more columns than plots: two spectra in a three-column grid left
+    // a third of the width empty instead of giving it to the plots.
+    const shown = histograms.filter((h) => h.visible).length
+    const n = Math.max(1, Math.min(dashboardSettings.gridCols, 4, shown || 1))
+    return `grid-cols-1 ${n > 1 ? "md:grid-cols-2" : ""} ${LG_GRID_COLS[n]}`
   }
 
   // A card is named as the rest of the site names a channel ("V1725S 0 · ch 3"),
@@ -1876,8 +1895,8 @@ export default function EnhancedHistogramDashboard() {
     (a.id === expandedId ? -1 : b.id === expandedId ? 1 : 0) || a.order - b.order)
 
   return (
-    <div className="flex flex-col min-h-screen bg-background text-foreground">
-      <div className="flex-1 w-full px-0 py-4 sm:px-4">
+    <div className="flex flex-col bg-background text-foreground">
+      <div className="flex-1 w-full">
         {/* Header Controls. On a phone the view controls (fit, zoom, ROI
             marking, log scale, rebin) are one "View" menu, so the first plot
             is not a screen away; on a wider screen they are buttons. */}
@@ -1899,8 +1918,9 @@ export default function EnhancedHistogramDashboard() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-56">
-                <DropdownMenuItem onClick={fitAllToData}><Scan className="mr-2 h-4 w-4" />Fit to data</DropdownMenuItem>
-                <DropdownMenuItem onClick={resetAllZoom}><RotateCcw className="mr-2 h-4 w-4" />Reset zoom</DropdownMenuItem>
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">All plots</DropdownMenuLabel>
+                <DropdownMenuItem onClick={fitAllToData}><Scan className="mr-2 h-4 w-4" />Fit all to data</DropdownMenuItem>
+                <DropdownMenuItem onClick={resetAllZoom}><RotateCcw className="mr-2 h-4 w-4" />Reset all zooms</DropdownMenuItem>
                 <DropdownMenuCheckboxItem checked={markingROIs} onCheckedChange={(v) => setMarkingROIs(v === true)}>
                   Mark ROIs by dragging
                 </DropdownMenuCheckboxItem>
@@ -1920,13 +1940,16 @@ export default function EnhancedHistogramDashboard() {
                 <DropdownMenuItem onClick={() => setSettingsDialogOpen(true)}><Settings className="mr-2 h-4 w-4" />Dashboard settings</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            {/* Everything from here to Rebin acts on every plot at once; the
+                actions of one plot are on its card. */}
+            <span className="ml-1 hidden border-l pl-3 text-xs text-muted-foreground sm:inline">All plots</span>
             <Button onClick={fitAllToData} variant="outline" className="hidden sm:inline-flex" title="Zoom every histogram onto its counts">
               <Scan className="h-4 w-4 mr-2" />
-              Fit to data
+              Fit all to data
             </Button>
             <Button onClick={resetAllZoom} variant="outline" className="hidden sm:inline-flex">
               <RotateCcw className="h-4 w-4 mr-2" />
-              Reset zoom
+              Reset all zooms
             </Button>
             {/* While marking, the button stays in sight on a phone too: it is
                 how to get back to zooming. */}
@@ -2025,7 +2048,7 @@ export default function EnhancedHistogramDashboard() {
               items={visibleHistograms.map(h => h.id)}
               strategy={verticalListSortingStrategy}
             >
-              <div className={`grid ${getGridClass()} gap-6`}>
+              <div className={`grid ${getGridClass()} gap-4`}>
                 {visibleHistograms.map((config) => (
                   <SortableHistogramCard
                     key={config.id}
@@ -2035,6 +2058,7 @@ export default function EnhancedHistogramDashboard() {
                     roiIntegrals={roiIntegrals}
                     stats={statsFor(config.boardId, config.channel)}
                     counts={entries[config.id]}
+                    unavailable={failures[config.id]}
                     running={running}
                     expanded={expandedId === config.id}
                     onAddROI={addROI}
