@@ -7,6 +7,7 @@ import {
   useRef,
   useCallback,
   Fragment,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
@@ -192,14 +193,11 @@ interface CardHolderProps {
 // number box next to it takes anything.
 const RUN_SLIDER_SPAN = 25
 
-// Each card row is 11.5rem with a 1.5rem gap. These viewport heights end after
-// the row padding, before the following row begins, so no clipped preview of
-// the next row appears beneath the pull handle.
-const STATUS_PANEL_HEIGHTS = [220, 428, 636] as const
-// Two rows by default (one row hid the voltage and beam-current cards, and any
-// further board, under the handle); the panel is never taller than its cards.
-const DEFAULT_STATUS_PANEL_HEIGHT = STATUS_PANEL_HEIGHTS[1]
-const STATUS_PANEL_STORAGE_KEY = 'overview-status-panel-height-v3'
+const MAX_STATUS_PANEL_ROWS = 3
+const DEFAULT_STATUS_PANEL_ROWS = 2
+const STATUS_PANEL_STORAGE_KEY = 'overview-status-panel-rows'
+const LEGACY_STATUS_PANEL_HEIGHTS = [220, 428, 636]
+const LEGACY_STATUS_PANEL_STORAGE_KEY = 'overview-status-panel-height-v3'
 // Phones: the status cards can fold to a short summary; they show in full
 // unless folded on this device (the choice is remembered there).
 const PHONE_CARDS_OPEN_KEY = 'overview-phone-status-open-v2'
@@ -291,27 +289,18 @@ export function CardHolder({
   const [statsCount, setStatsCount] = useState<number>(0)
   const intervalRefs = useRef<{ [key: string]: NodeJS.Timeout }>({})
   const roiDataHistoryRef = useRef<{ [key: string]: ROIMeasurement }>({})
-  const [statusPanelHeight, setStatusPanelHeight] = useState<number>(DEFAULT_STATUS_PANEL_HEIGHT)
-  const minimumStatusPanelHeight = expandForBeam
-    ? STATUS_PANEL_HEIGHTS[1]
-    : STATUS_PANEL_HEIGHTS[0]
-  const displayedStatusPanelHeight = Math.max(statusPanelHeight, minimumStatusPanelHeight)
-  const availableStatusPanelHeights = STATUS_PANEL_HEIGHTS.filter(
-    height => height >= minimumStatusPanelHeight,
-  )
+  const [statusPanelRows, setStatusPanelRows] = useState(DEFAULT_STATUS_PANEL_ROWS)
+  const minimumStatusPanelRows = expandForBeam ? 2 : 1
+  const displayedStatusPanelRows = Math.max(statusPanelRows, minimumStatusPanelRows)
   const [isResizingStatusPanel, setIsResizingStatusPanel] = useState(false)
-  // The cards' own height, and how many cards are below the panel's edge (the
-  // count goes on the handle). Measured; both only matter from xl up.
   const statusGridRef = useRef<HTMLDivElement>(null)
-  const [statusContentHeight, setStatusContentHeight] = useState<number>(0)
   const [hiddenStatusCards, setHiddenStatusCards] = useState(0)
-  const shownStatusPanelHeight = statusContentHeight > 0
-    ? Math.min(displayedStatusPanelHeight, statusContentHeight)
-    : displayedStatusPanelHeight
   const statusPanelDragRef = useRef<{
     pointerId: number
     startY: number
-    startHeight: number
+    startRows: number
+    previousRows: number
+    rowStep: number
   } | null>(null)
 
   useEffect(() => {
@@ -328,101 +317,94 @@ export function CardHolder({
   }
 
   useEffect(() => {
-    const stored = Number(window.localStorage.getItem(STATUS_PANEL_STORAGE_KEY))
-    if (STATUS_PANEL_HEIGHTS.includes(stored as typeof STATUS_PANEL_HEIGHTS[number])) {
-      setStatusPanelHeight(stored)
-    }
+    try {
+      const stored = window.localStorage.getItem(STATUS_PANEL_STORAGE_KEY)
+      const legacyHeight = Number(window.localStorage.getItem(LEGACY_STATUS_PANEL_STORAGE_KEY))
+      const rows = stored === null ? LEGACY_STATUS_PANEL_HEIGHTS.indexOf(legacyHeight) + 1 : Number(stored)
+      if (Number.isInteger(rows) && rows >= 1 && rows <= MAX_STATUS_PANEL_ROWS) {
+        setStatusPanelRows(rows)
+      }
+    } catch { /* use the default */ }
   }, [])
 
-  const snapStatusPanelHeight = useCallback((height: number) => {
-    const snapped = availableStatusPanelHeights.reduce((closest, candidate) =>
-      Math.abs(candidate - height) < Math.abs(closest - height) ? candidate : closest)
-    setStatusPanelHeight(snapped)
-    window.localStorage.setItem(STATUS_PANEL_STORAGE_KEY, String(snapped))
-  }, [availableStatusPanelHeights])
+  const clampStatusPanelRows = (rows: number) =>
+    Math.min(MAX_STATUS_PANEL_ROWS, Math.max(minimumStatusPanelRows, rows))
+
+  const saveStatusPanelRows = (rows: number) => {
+    setStatusPanelRows(rows)
+    try {
+      window.localStorage.setItem(STATUS_PANEL_STORAGE_KEY, String(rows))
+    } catch { /* resize still works */ }
+  }
 
   const handleStatusResizeStart = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const grid = statusGridRef.current
+    if (!grid || event.button !== 0) return
+    const style = getComputedStyle(grid)
+    const rowStep = parseFloat(style.gridAutoRows) + parseFloat(style.rowGap)
+    if (!(rowStep > 0)) return
+
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     statusPanelDragRef.current = {
       pointerId: event.pointerId,
       startY: event.clientY,
-      startHeight: displayedStatusPanelHeight,
+      startRows: displayedStatusPanelRows,
+      previousRows: statusPanelRows,
+      rowStep,
     }
     setIsResizingStatusPanel(true)
   }
 
+  const draggedStatusPanelRows = (drag: NonNullable<typeof statusPanelDragRef.current>, y: number) =>
+    clampStatusPanelRows(drag.startRows + Math.round((y - drag.startY) / drag.rowStep))
+
   const handleStatusResizeMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const drag = statusPanelDragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
-    const nextHeight = Math.min(
-      STATUS_PANEL_HEIGHTS[STATUS_PANEL_HEIGHTS.length - 1],
-      Math.max(minimumStatusPanelHeight, drag.startHeight + event.clientY - drag.startY),
-    )
-    setStatusPanelHeight(nextHeight)
+    setStatusPanelRows(draggedStatusPanelRows(drag, event.clientY))
   }
 
   const handleStatusResizeEnd = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const drag = statusPanelDragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
-    const finalHeight = Math.min(
-      STATUS_PANEL_HEIGHTS[STATUS_PANEL_HEIGHTS.length - 1],
-      Math.max(minimumStatusPanelHeight, drag.startHeight + event.clientY - drag.startY),
-    )
     statusPanelDragRef.current = null
     setIsResizingStatusPanel(false)
-    snapStatusPanelHeight(finalHeight)
+    const rows = draggedStatusPanelRows(drag, event.clientY)
+    if (event.type !== 'pointerup' || rows === drag.startRows) {
+      setStatusPanelRows(drag.previousRows)
+    } else {
+      saveStatusPanelRows(rows)
+    }
   }
 
   const handleStatusResizeKey = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    const currentIndex = availableStatusPanelHeights.reduce((closestIndex, height, index) =>
-      Math.abs(height - displayedStatusPanelHeight) <
-      Math.abs(availableStatusPanelHeights[closestIndex] - displayedStatusPanelHeight)
-        ? index
-        : closestIndex, 0)
     const direction = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
     if (!direction) return
     event.preventDefault()
-    const nextIndex = Math.min(
-      availableStatusPanelHeights.length - 1,
-      Math.max(0, currentIndex + direction),
-    )
-    snapStatusPanelHeight(availableStatusPanelHeights[nextIndex])
+    const rows = clampStatusPanelRows(displayedStatusPanelRows + direction)
+    if (rows !== displayedStatusPanelRows) saveStatusPanelRows(rows)
   }
 
   useEffect(() => {
     setVisibleMetrics(metrics.filter(metric => metric.isVisible))
   }, [metrics])
 
-  // From xl up the cards sit in a scroller one row tall: a board that reports
+  // From xl up the cards sit in a scroller: a board that reports
   // FAIL is scrolled into it (and ringed in red), never left below the fold.
   const failingBoards = Object.entries(boardStatus).filter(([, st]) => st?.failed).map(([id]) => id).join(',')
   useEffect(() => {
     if (!failingBoards || !isRunning) return
-    const card = document.querySelector<HTMLElement>('[data-board-fail="true"]')
+    const card = statusGridRef.current?.querySelector<HTMLElement>('[data-board-fail="true"]')
     const viewport = card?.closest<HTMLElement>('[data-radix-scroll-area-viewport]')
     if (!card || !viewport) return
     const c = card.getBoundingClientRect()
     const v = viewport.getBoundingClientRect()
     if (c.top < v.top || c.bottom > v.bottom) {
-      viewport.scrollTo({ top: viewport.scrollTop + (c.top - v.top) - 16, behavior: 'smooth' })
+      const inset = parseFloat(getComputedStyle(viewport).scrollPaddingTop) || 0
+      viewport.scrollTo({ top: viewport.scrollTop + (c.top - v.top) - inset, behavior: 'smooth' })
     }
   }, [failingBoards, isRunning])
-
-  useEffect(() => {
-    const grid = statusGridRef.current
-    if (!grid) return
-    const measure = () => {
-      setStatusContentHeight(grid.scrollHeight)
-      const cards = Array.from(grid.children) as HTMLElement[]
-      setHiddenStatusCards(cards.filter((c) => c.offsetTop + c.offsetHeight > shownStatusPanelHeight + 1).length)
-    }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(measure)
-    ro.observe(grid)
-    return () => ro.disconnect()
-  })
 
   // Load stats paths on mount
   useEffect(() => {
@@ -835,6 +817,35 @@ export function CardHolder({
     (settings.showMetrics && visibleMetrics.length > 0) ||
     (settings.showStats && enabledStatsPaths.length > 0)
 
+  const showStatusPanel = settings.showStatus || hasMonitoringCards
+
+  useEffect(() => {
+    const grid = statusGridRef.current
+    const viewport = grid?.closest<HTMLElement>('[data-radix-scroll-area-viewport]')
+    if (!grid || !viewport) return
+
+    const measure = () => {
+      const bottom = viewport.getBoundingClientRect().bottom
+      const cardsBelow = Array.from(grid.children).filter(
+        (card) => card.getBoundingClientRect().bottom > bottom + 1,
+      )
+      setHiddenStatusCards(cardsBelow.length)
+    }
+    measure()
+    viewport.addEventListener('scroll', measure, { passive: true })
+    const resize = new ResizeObserver(measure)
+    resize.observe(grid)
+    resize.observe(viewport)
+    // A card can be added or removed without changing the number of rows.
+    const children = new MutationObserver(measure)
+    children.observe(grid, { childList: true })
+    return () => {
+      viewport.removeEventListener('scroll', measure)
+      resize.disconnect()
+      children.disconnect()
+    }
+  }, [showStatusPanel])
+
   const renderBoardCard = (board: BoardInfo) => {
     const status = boardStatus[board.id];
     const connectivity = boardConnectivity[board.id];
@@ -937,7 +948,7 @@ export function CardHolder({
 
   return (
     <div className="h-full">
-      {(settings.showStatus || hasMonitoringCards) && (
+      {showStatusPanel && (
         <section className="h-full">
           <div className="relative mb-2">
             <div className="rounded-md border">
@@ -1034,15 +1045,21 @@ export function CardHolder({
               )}
               {/* Below 1280 px (phones and tablets): no inner scroller and no
                   fixed row height, so every card — and any board FAIL — is on
-                  the page. From xl up: the resizable panel as before. */}
+                  the page. On desktop the viewport fits whole grid rows. */}
               <ScrollArea
-                className={cn('max-xl:!h-auto', !phoneCardsOpen && 'max-md:hidden', isResizingStatusPanel
-                  ? ''
-                  : 'transition-[height] duration-150 ease-out')}
-                viewportClassName="snap-y snap-mandatory scroll-py-4 scroll-smooth"
-                style={{ height: shownStatusPanelHeight }}
+                className={cn(
+                  '[--status-card-row:13rem] [--status-card-gap:1.5rem] [--status-card-inset:1rem]',
+                  !phoneCardsOpen && 'max-md:hidden',
+                )}
+                viewportClassName={cn(
+                  'xl:max-h-[var(--status-panel-height)] xl:snap-y xl:snap-mandatory xl:scroll-py-[var(--status-card-inset)]',
+                  'motion-safe:xl:transition-[max-height] motion-safe:xl:duration-150 motion-safe:xl:ease-out',
+                )}
+                style={{
+                  '--status-panel-height': `calc(${displayedStatusPanelRows} * var(--status-card-row) + ${displayedStatusPanelRows - 1} * var(--status-card-gap) + 2 * var(--status-card-inset))`,
+                } as CSSProperties}
               >
-                <div ref={statusGridRef} className="relative grid grid-cols-1 gap-3 p-4 pb-5 sm:grid-cols-2 xl:auto-rows-[13rem] xl:grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] xl:gap-6 xl:[&>*]:h-full xl:[&>*]:overflow-hidden xl:[&>*]:snap-start">
+                <div ref={statusGridRef} className="relative grid grid-cols-1 gap-3 p-4 pb-5 sm:grid-cols-2 xl:auto-rows-[var(--status-card-row)] xl:grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] xl:gap-[var(--status-card-gap)] xl:p-[var(--status-card-inset)] xl:[&>*]:h-full xl:[&>*]:overflow-hidden xl:[&>*]:snap-start">
         {failedBoards.map(renderBoardCard)}
 
         {/* Run Status Card */}
@@ -1524,18 +1541,15 @@ export function CardHolder({
                 ? `Resize overview status cards (${hiddenStatusCards} more below)`
                 : 'Resize overview status cards'}
               aria-orientation="horizontal"
-              aria-valuemin={expandForBeam ? 2 : 1}
-              aria-valuemax={3}
-              aria-valuenow={STATUS_PANEL_HEIGHTS.reduce((closestIndex, height, index) =>
-                Math.abs(height - displayedStatusPanelHeight) <
-                Math.abs(STATUS_PANEL_HEIGHTS[closestIndex] - displayedStatusPanelHeight)
-                  ? index
-                  : closestIndex, 0) + 1}
+              aria-valuemin={minimumStatusPanelRows}
+              aria-valuemax={MAX_STATUS_PANEL_ROWS}
+              aria-valuenow={displayedStatusPanelRows}
               title="Drag to show one card row less or more. Use ↑ and ↓ with the keyboard."
               onPointerDown={handleStatusResizeStart}
               onPointerMove={handleStatusResizeMove}
               onPointerUp={handleStatusResizeEnd}
               onPointerCancel={handleStatusResizeEnd}
+              onLostPointerCapture={handleStatusResizeEnd}
               onKeyDown={handleStatusResizeKey}
               className={`absolute -bottom-3 left-1/2 z-10 hidden h-6 min-w-16 gap-1 px-2 xl:flex -translate-x-1/2 touch-none items-center justify-center rounded-full border bg-background shadow-sm transition-colors hover:border-primary/50 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 isResizingStatusPanel ? 'cursor-grabbing border-primary bg-muted' : 'cursor-row-resize'
