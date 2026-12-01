@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { cloneElement, useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import {
   AlertTriangle,
@@ -156,6 +156,7 @@ export function RunControlButtons({
   const setIsRunningStore = useRunControlStore((state) => state.setIsRunning)
   const setStartTimeStore = useRunControlStore((state) => state.setStartTime)
   const currentWanted = useVisualizationStore((state) => state.settings.currentEnabled !== false)
+  const confirmStop = useVisualizationStore((state) => state.settings.confirmStop !== false)
   const autoManageUids = useGrafanaAlertsStore((state) => state.autoManageUids)
 
   // Dialog states
@@ -785,7 +786,10 @@ export function RunControlButtons({
     }
   }
 
-  const stopConfirm = (trigger: React.ReactElement) => (
+  // Without the question (Settings, Appearance): the button stops the run.
+  const stopConfirm = (trigger: React.ReactElement) => !confirmStop
+    ? cloneElement(trigger, { onClick: () => { void handleStopRun() } })
+    : (
     <ConfirmAction
       trigger={trigger}
       title={runNumber !== null ? `Stop run ${runNumber}?` : 'Stop the run?'}

@@ -59,6 +59,9 @@ export function VisualizationSettings() {
                            hint="For runs started in this browser. Off also hides the current and the charge."
                            checked={settings.currentEnabled !== false}
                            onChange={(on) => updateSettings({ currentEnabled: on })} />
+                <SwitchRow id="confirmStop" label="Ask before stopping a run"
+                           checked={settings.confirmStop !== false}
+                           onChange={(on) => updateSettings({ confirmStop: on })} />
 
                 <section className="grid gap-1 border-t pt-4" aria-labelledby="appearance-dashboard">
                     <h3 id="appearance-dashboard" className="text-sm font-semibold">Dashboard views</h3>

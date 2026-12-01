@@ -18,6 +18,8 @@ export interface VisualizationSettings {
     showStatus: boolean
     showCurrent: boolean
     currentEnabled: boolean
+    /** Ask before a run is stopped (this browser). */
+    confirmStop: boolean
     showROIs: boolean
     showMetrics: boolean
     beamPanelPlacement: BeamPanelPlacement
@@ -45,6 +47,7 @@ const DEFAULT_SETTINGS: VisualizationSettings = {
     showStatus: true,
     showCurrent: true,
     currentEnabled: true,
+    confirmStop: true,
     showROIs: true,
     showMetrics: true,
     beamPanelPlacement: 'beside-controls',

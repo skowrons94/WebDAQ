@@ -730,14 +730,14 @@ export function CardHolder({
                   !phoneCardsOpen && 'max-md:hidden',
                 )}
                 viewportClassName={cn(
-                  'xl:max-h-[var(--status-panel-height)] xl:snap-y xl:snap-mandatory xl:scroll-py-[var(--status-card-inset)]',
+                  'xl:max-h-[var(--status-panel-height)]',
                   'motion-safe:xl:transition-[max-height] motion-safe:xl:duration-150 motion-safe:xl:ease-out',
                 )}
                 style={{
                   '--status-panel-height': `calc(${shownStatusRows} * var(--status-card-row) + ${shownStatusRows - 1} * var(--status-card-gap) + 2 * var(--status-card-inset))`,
                 } as CSSProperties}
               >
-                <div ref={statusGridRef} className="relative grid grid-cols-1 gap-3 p-4 pb-5 sm:grid-cols-2 xl:auto-rows-[var(--status-card-row)] xl:grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] xl:gap-[var(--status-card-gap)] xl:p-[var(--status-card-inset)] xl:[&>*]:h-full xl:[&>*]:overflow-hidden xl:[&>*]:snap-start">
+                <div ref={statusGridRef} className="relative grid grid-cols-1 gap-3 p-4 pb-5 sm:grid-cols-2 xl:auto-rows-[var(--status-card-row)] xl:grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] xl:gap-[var(--status-card-gap)] xl:p-[var(--status-card-inset)] xl:[&>*]:h-full xl:[&>*]:overflow-hidden">
 
         {settings.showStatus && healthyBoards.map(renderBoardCard)}
 

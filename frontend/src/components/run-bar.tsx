@@ -49,6 +49,7 @@ export function RunBar() {
   const { known, isRunning, startTime, runNumber, boardError, totalRate, unreachable, stopFailed, saving, unsavedRun, leftoverRun } = useRunStatus()
   const elapsed = useElapsed(isRunning, startTime)
   const currentEnabled = useVisualizationStore((s) => s.settings.currentEnabled !== false)
+  const confirmStop = useVisualizationStore((s) => s.settings.confirmStop !== false)
   const [beam, setBeam] = useState<number | null>(null)
   const [stopping, setStopping] = useState(false)
   const [savingNow, setSavingNow] = useState<boolean | null>(null)
@@ -186,7 +187,13 @@ export function RunBar() {
         {isRunning && !badge.tuning && saving !== false && (
           <QuickNoteButton runNumber={runNumber} compact className="h-11 w-11 shrink-0" />
         )}
-        {isRunning ? (
+        {isRunning && !confirmStop ? (
+          <Button variant="destructive" className="h-11 shrink-0" disabled={stopping} aria-label="Stop run"
+                  onClick={() => { void stop() }}>
+            <StopCircle className="mr-1.5 h-4 w-4" />
+            Stop
+          </Button>
+        ) : isRunning ? (
           <ConfirmAction
             trigger={
               <Button variant="destructive" className="h-11 shrink-0" disabled={stopping} aria-label="Stop run">
