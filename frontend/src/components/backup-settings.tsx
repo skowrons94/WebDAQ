@@ -36,6 +36,9 @@ function holds(backup: BackupInfo): string {
     `${i.conf} settings files`, `records of ${i.runs} ${i.runs === 1 ? 'run' : 'runs'}`]
   if (backup.includes_trends) parts.push('with trends')
   if (backup.includes_credentials === false) parts.push('without passwords')
+  if (backup.attachments_outside) {
+    parts.push(`${backup.attachments_outside} logbook ${backup.attachments_outside === 1 ? 'attachment' : 'attachments'} kept next to it`)
+  }
   return parts.join(', ')
 }
 
@@ -145,6 +148,12 @@ export function BackupSettings() {
               keeps the newest {list.keep_automatic}; the ones made here stay until removed.
               The trends on the Stats page (months of rates and monitored values) are not in
               it unless you tick the box below: what a run needs of them is in its own record files.
+            </p>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Files attached to logbook entries are kept once for all the automatic archives, in
+              the <code>attachments</code> folder next to them, and not in each archive: copy the
+              whole backups folder to keep them together. A backup made here holds everything in
+              the one file, attachments included — that is the one to hand to someone.
             </p>
           </div>
           <div className="flex items-start gap-2">

@@ -101,10 +101,19 @@ def create_app(config_class=Config):
     from app.services import run_fields as _run_fields
     try:
         with app.app_context():
+            from sqlalchemy import inspect as _inspect
             from app.models.run_metadata import RunMetadata as _RunMetadata
-            _has_runs = db.session.query(_RunMetadata.id).first() is not None
-    except Exception:
-        _has_runs = None             # no run table yet, or unreadable: decide later
+            # A database that has no run table yet (it is made after this,
+            # main.py) has no runs: that is a new experiment, and has to be
+            # decided now, before its first run makes it look like an old one.
+            if not _inspect(db.engine).has_table(_RunMetadata.__table__.name):
+                _has_runs = False
+            else:
+                _has_runs = db.session.query(_RunMetadata.id).first() is not None
+    except Exception as e:
+        _has_runs = None             # the database cannot be asked: decide at the next start
+        app.logger.warning(f'The run parameters of this experiment are not decided yet: the run '
+                           f'database could not be read ({e})')
     if _run_fields.ensure_file(_has_runs) == 'legacy':
         app.logger.info('conf/run_fields.json written: this experiment keeps the terminal and probe voltage')
 

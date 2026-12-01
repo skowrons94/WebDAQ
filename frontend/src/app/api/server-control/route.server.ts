@@ -432,9 +432,7 @@ async function ensureBackendPortFree(mayReap: boolean): Promise<{ ok: true } | {
             ok: false,
             error:
                 `A WebDAQ server holds port ${BACKEND_PORT} but does not answer (PID ${ourPids.join(', ')}). ` +
-                (process.platform === 'win32'
-                    ? `End it from a Command Prompt: taskkill /PID ${ourPids[0]} /F`
-                    : `End it from a terminal: server/scripts/kill-server.sh ${BACKEND_PORT}`),
+                `Stop it from the terminal (server/scripts/kill-server.sh).`,
         }
     }
     for (const pid of ourPids) await killProcess(pid)

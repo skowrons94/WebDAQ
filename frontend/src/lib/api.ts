@@ -432,6 +432,8 @@ export interface BackupInfo {
     includes_trends?: boolean | null;
     webdaq_version: string | null;
     included: { database: boolean; conf: number; calib: number; runs: number; run_files: number } | null;
+    /** Logbook attachments kept next to the archive (backups/attachments/), not in it: an automatic one. */
+    attachments_outside?: number;
 }
 
 export interface BackupList {

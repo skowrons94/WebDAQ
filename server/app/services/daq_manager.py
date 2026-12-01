@@ -14,7 +14,7 @@ Key Features:
 - Board information queries for digitizer control
 
 Author: WebDAQ Refactoring
-Purpose: Centralized DAQ state management for LUNA experiment
+Purpose: Centralized DAQ state management
 """
 
 import os
