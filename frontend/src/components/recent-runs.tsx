@@ -83,17 +83,17 @@ export function RecentRuns() {
           Recent runs
         </CardTitle>
         <Link href="/logbook" className="text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
-          All runs in the Logbook
+          All runs
         </Link>
       </CardHeader>
       <CardContent className="px-2 pb-2 sm:px-3">
         {failed ? (
-          <p className="px-2 py-3 text-sm text-muted-foreground">The run list could not be loaded.</p>
+          <p className="px-2 py-3 text-sm text-muted-foreground">The runs did not load.</p>
         ) : runs === null ? (
           <p className="px-2 py-3 text-sm text-muted-foreground">Loading…</p>
         ) : runs.length === 0 ? (
           <p className="px-2 py-3 text-sm text-muted-foreground">
-            No runs yet. Switch Save on and press Start: the first run appears here when it begins.
+            No runs yet
           </p>
         ) : (
           <ul className="divide-y">
@@ -114,7 +114,7 @@ export function RecentRuns() {
                     <span className="w-16 shrink-0 font-semibold tabular-nums">Run {run.run_number}</span>
                     <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
                       {run.simulated && (
-                        <span className="mr-1.5 rounded border border-warning/50 px-1 text-xs text-warning" title="Taken in demo mode: not measured data">
+                        <span className="mr-1.5 rounded border border-warning/50 px-1 text-xs text-warning" title="Simulated data">
                           Simulated
                         </span>
                       )}

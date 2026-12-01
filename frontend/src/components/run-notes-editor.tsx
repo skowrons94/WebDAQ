@@ -55,11 +55,11 @@ export function MarkdownPreview({
 }) {
   if (!value.trim()) {
     if (compact) {
-      return <p className="text-sm text-muted-foreground">No notes recorded for this run.</p>
+      return <p className="text-sm text-muted-foreground">No notes</p>
     }
     return (
       <div className="flex min-h-72 items-center justify-center rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-        Nothing to preview yet. Start writing, or use the template button below the editor.
+        Nothing to preview
       </div>
     )
   }
@@ -189,16 +189,16 @@ export function RunNotesEditor({ runNumber, notes, onSaved }: RunNotesEditorProp
       toast({
         title: "Notes saved",
         description: saved.merged
-          ? `Notes added to run ${runNumber} while you were editing were kept, below yours.`
-          : `The Markdown notes for run ${runNumber} were updated.`,
+          ? "Notes added meanwhile were kept below yours."
+          : undefined,
       })
     } catch (error: any) {
       const conflict = error?.response?.status === 409
       toast({
-        title: "Could not save notes",
+        title: "Notes not saved",
         description: conflict
-          ? "Someone else changed these notes meanwhile. Your draft is still here: copy it, reload the entry, and add it again."
-          : "The logbook entry was not updated. Your draft is still here.",
+          ? "Someone else changed them. Copy your draft, reload, and add it again."
+          : "Your draft is still here.",
         variant: "destructive",
       })
     } finally {
@@ -301,7 +301,7 @@ export function RunNotesEditor({ runNumber, notes, onSaved }: RunNotesEditorProp
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Write the run notes in Markdown…"
+                placeholder="Markdown"
                 spellCheck
                 className="min-h-[26rem] resize-y border-0 bg-transparent p-1 font-mono text-sm leading-7 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
               />
@@ -403,12 +403,11 @@ export function QuickNoteButton({ runNumber, className, compact = false, without
     try {
       if (asRunNote) {
         await appendRunNote(runNumber!, text, author)
-        toast({ title: "Note added", description: `In the notes of run ${runNumber}, and in the Logbook timeline.` })
+        toast({ title: `Note added to run ${runNumber}` })
       } else {
         rememberNoteAuthor(author)
         await createLogEntry({ type: kind, text: text.trim(), run_number: runNumber, signed: author.trim() })
-        toast({ title: "Added to the logbook",
-                description: runNumber !== null ? `As an entry about run ${runNumber}.` : "As an entry of its own." })
+        toast({ title: "Added to the logbook" })
       }
       notifyLogbookChanged()
       setText("")
@@ -420,7 +419,7 @@ export function QuickNoteButton({ runNumber, className, compact = false, without
     }
   }
 
-  const title = runNumber !== null ? `Add a note to run ${runNumber}` : "Write a logbook entry"
+  const title = runNumber !== null ? `Note for run ${runNumber}` : "Logbook entry"
   return (
     <>
       <Button type="button" variant="outline" size={compact ? "icon" : "sm"} className={className}
@@ -433,32 +432,32 @@ export function QuickNoteButton({ runNumber, className, compact = false, without
           <DialogHeader>
             <DialogTitle className="pr-8">{runNumber !== null ? `Note for run ${runNumber}` : "Quick logbook entry"}</DialogTitle>
             <DialogDescription>
-              {asRunNote ? "Added below the run's notes with the time and your name. It also shows in the Logbook timeline."
-                         : "Written into the Logbook with the time and your name. For a subject, tags or pictures use New entry on the Logbook page."}
+              {asRunNote ? "Added to the run notes with the time and your name."
+                         : "Added to the Logbook with the time and your name."}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
             <div className="grid gap-1.5">
               <Label htmlFor="quick-note-text">Note</Label>
               <Textarea id="quick-note-text" value={text} onChange={(e) => setText(e.target.value)} rows={4}
-                        placeholder="e.g. Beam retuned, current back to 80 µA"
+                        placeholder="Beam retuned, current back to 80 µA"
                         onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void save() }} />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="quick-note-kind">Kept as</Label>
               <select id="quick-note-kind" value={kind} onChange={(e) => setKind(e.target.value)}
                       className="flex h-9 w-full rounded-md border border-input bg-background px-2 text-sm pointer-coarse:min-h-11 sm:max-w-xs">
-                {runNumber !== null && <option value={RUN_NOTE}>A note of run {runNumber}</option>}
+                {runNumber !== null && <option value={RUN_NOTE}>Note of run {runNumber}</option>}
                 {types.map((t) => <option key={t.value} value={t.value}>Logbook entry: {t.label}</option>)}
               </select>
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="quick-note-author">Your name</Label>
               <Input id="quick-note-author" value={author} onChange={(e) => setAuthor(e.target.value)}
-                     autoComplete="name" placeholder={account || "e.g. Anna"} maxLength={40}
+                     autoComplete="name" placeholder={account || "Anna"} maxLength={40}
                      aria-describedby="quick-note-author-hint" className="sm:max-w-xs" required />
               <p id="quick-note-author-hint" className="text-xs text-muted-foreground">
-                Needed once: remembered in this browser. The account is shared, so it does not say who wrote the note.
+                Remembered in this browser. The shared account does not say who wrote it.
               </p>
             </div>
           </div>

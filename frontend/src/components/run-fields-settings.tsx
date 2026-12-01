@@ -64,7 +64,7 @@ export function RunFieldsSettings() {
         setTypes(data.run_types.map((t) => ({ ...t, saved: true, valueTouched: true })))
         setRows(data.fields.map(toRow))
       })
-      .catch(() => setFailed('The run parameters could not be loaded.'))
+      .catch(() => setFailed('The run parameters did not load.'))
   }, [])
 
   const change = (index: number, patch: Partial<Row>) => {
@@ -110,10 +110,10 @@ export function RunFieldsSettings() {
       setDirty(false)
       // The run panel and the Logbook read the list through this query.
       queryClient.invalidateQueries({ queryKey: ['run-fields'] })
-      toast({ title: 'Run types and parameters saved', description: 'They apply from the next run. Runs already taken keep what they recorded.' })
+      toast({ title: 'Saved', description: 'Applies from the next run.' })
     } catch (error) {
       const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message
-      toast({ title: 'Not saved', description: message || 'The server did not accept the list.', variant: 'destructive' })
+      toast({ title: 'Not saved', description: message, variant: 'destructive' })
     } finally {
       setSaving(false)
     }
@@ -125,7 +125,7 @@ export function RunFieldsSettings() {
   if (rows === null) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" /> Loading the run parameters…
+        <Loader2 className="h-4 w-4 animate-spin" /> Loading…
       </p>
     )
   }
@@ -146,9 +146,7 @@ export function RunFieldsSettings() {
       <CardContent className="space-y-4 pt-6">
         <div>
           <h3 className="text-sm font-semibold">Run types</h3>
-          <p className="text-sm text-muted-foreground">
-            Chosen when a run starts; the Logbook filters by it.
-          </p>
+
         </div>
         <ul className="space-y-2">
           {types.map((type, index) => (
@@ -162,7 +160,7 @@ export function RunFieldsSettings() {
                 <Label htmlFor={`run-type-${index}-value`}>Recorded as</Label>
                 <Input id={`run-type-${index}-value`} value={type.value} className="font-mono"
                   disabled={type.saved || !canOperate}
-                  title={type.saved ? 'Fixed: runs may already carry it.' : undefined}
+                  title={type.saved ? 'Fixed. Runs may already use it.' : undefined}
                   onChange={(e) => changeType(index, { value: e.target.value, valueTouched: true })} />
               </div>
               <div className="flex h-10 items-center gap-2">
@@ -190,7 +188,7 @@ export function RunFieldsSettings() {
           </Button>
         )}
         <p className="text-xs text-muted-foreground">
-          &ldquo;Beam on target&rdquo; off marks runs without beam, such as a background.
+          Turn &ldquo;Beam on target&rdquo; off for runs without beam, such as a background.
         </p>
       </CardContent>
     </Card>
@@ -199,13 +197,12 @@ export function RunFieldsSettings() {
       <CardContent className="space-y-4 pt-6">
         <h3 className="text-sm font-semibold">Run parameters</h3>
         <p className="text-sm text-muted-foreground">
-          Asked for in the run panel when a run starts, shown in the Logbook, and stored with
-          their unit in the run&apos;s <code>metadata.json</code>.
+          Filled in at the start of each run.
         </p>
 
         {rows.length === 0 && (
           <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">
-            This experiment records no run parameters.
+            No run parameters
           </p>
         )}
 
@@ -252,20 +249,20 @@ export function RunFieldsSettings() {
                       onChange={(e) => change(index, { key: e.target.value, keyTouched: true })}
                       aria-describedby={`${id}-key-hint`} />
                     <p id={`${id}-key-hint`} className="text-xs text-muted-foreground">
-                      {row.saved ? 'Fixed: runs may already carry it.' : 'What files and programs call it.'}
+                      {row.saved ? 'Fixed. Runs may already use it.' : 'Name in files and programs'}
                     </p>
                   </div>
                   <div className="space-y-1.5 sm:col-span-2">
                     <Label htmlFor={`${id}-description`}>Description</Label>
                     <Input id={`${id}-description`} value={row.description ?? ''} disabled={!canOperate}
                       onChange={(e) => change(index, { description: e.target.value })}
-                      placeholder="What exactly is measured, and where" />
+                      placeholder="What is measured, and where" />
                   </div>
                   <div className="space-y-1.5 sm:col-span-2">
                     <Label htmlFor={`${id}-term`}>Vocabulary term (optional)</Label>
                     <Input id={`${id}-term`} value={row.term ?? ''} disabled={!canOperate}
                       onChange={(e) => change(index, { term: e.target.value })}
-                      placeholder="https://… the address of this quantity in a shared vocabulary" />
+                      placeholder="https://…" />
                   </div>
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -307,7 +304,7 @@ export function RunFieldsSettings() {
             </Button>
             {dirty && (
               <span className="text-sm text-muted-foreground">
-                Not saved. Applies from the next run; runs already taken keep what they recorded.
+                Not saved. Applies from the next run.
               </span>
             )}
           </div>

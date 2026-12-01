@@ -589,7 +589,7 @@ export default function RunStats() {
             <CardContent className="flex flex-col items-center gap-2 py-8 text-center">
               <Cpu className="h-7 w-7 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">
-                No board yet, so there are no rates to show. Add one on the Boards page.
+                No board yet
               </p>
               <Button asChild size="sm" variant="outline"><Link href="/board">Add a board</Link></Button>
             </CardContent>
@@ -671,17 +671,17 @@ export default function RunStats() {
             {points.length ? (
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 {!isRunning && (
-                  <Badge variant="outline" className="font-normal">Last run, kept until the next starts</Badge>
+                  <Badge variant="outline" className="font-normal">Last run</Badge>
                 )}
                 <span>{windowS ? WINDOWS.find((w) => w.s === windowS)?.label : "Whole run"}</span>
                 <span>
                   One point every {historyStep > samplingMs / 1000 + 0.01
-                    ? `${historyStep.toFixed(historyStep < 10 ? 1 : 0)} s (averaged: a long run is thinned)`
+                    ? `${historyStep.toFixed(historyStep < 10 ? 1 : 0)} s, averaged`
                     : samplingLabel(samplingMs)}
                 </span>
               </div>
             ) : (
-              <p className="text-xs text-muted-foreground">No run yet: rates start when a run does.</p>
+              <p className="text-xs text-muted-foreground">No run yet</p>
             )}
           </div>
           {/* Filters in one row above the plot, each saying what it changes. */}
@@ -698,7 +698,7 @@ export default function RunStats() {
               <SelectTrigger
                 aria-label="Sampling interval"
                 className="h-9 w-32"
-                title="How often rates are evaluated. Also the window they are averaged over and the rate they reach Graphite."
+                title="Also the averaging window and the Graphite send interval"
               >
                 <SelectValue />
               </SelectTrigger>
@@ -748,7 +748,7 @@ export default function RunStats() {
                    state={unreachable ? "warning" : runBadge.state}
                    label={unreachable ? "No answer" : runBadge.label}
                    title={unreachable
-                     ? "The last request to the DAQ server failed — these numbers are the last known ones"
+                     ? "No answer from the DAQ server. Showing the last values."
                      : runBadge.title} />
           </div>
         </CardHeader>
@@ -782,7 +782,7 @@ export default function RunStats() {
               })}
               {selected.length >= MAX_PLOTTED_CHANNELS && (
                 <span className="ml-1 text-xs text-muted-foreground">
-                  {MAX_PLOTTED_CHANNELS} channels max — deselect one to add another
+                  {MAX_PLOTTED_CHANNELS} channels at most
                 </span>
               )}
             </div>
@@ -793,14 +793,14 @@ export default function RunStats() {
               <Activity className="h-7 w-7 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">
                 {!isRunning && !points.length
-                  ? "Rates appear here once a run starts."
+                  ? "No run yet"
                   : selected.length === 0
-                    ? "Select a channel above to plot it."
-                    : "Waiting for the first samples…"}
+                    ? "Select a channel"
+                    : "Waiting for samples…"}
               </p>
               {!isRunning && activeBoard && (
                 <p className="text-xs text-muted-foreground">
-                  {activeBoard.name} is configured with {activeBoard.channelCount} channels.
+                  {activeBoard.name}, {activeBoard.channelCount} channels
                 </p>
               )}
             </div>

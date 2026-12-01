@@ -87,14 +87,14 @@ export function RunBar() {
     try {
       const { warnings } = await stopRunSequence()
       toast({
-        title: warnings.length ? 'Run stopped (with warnings)' : 'Run stopped',
-        description: warnings.length ? `The DAQ is stopped, but ${warnings.join(' and ')}.` : undefined,
+        title: warnings.length ? 'Run stopped with warnings' : 'Run stopped',
+        description: warnings.length ? `${warnings.join(' and ')}.`.replace(/^./, (c) => c.toUpperCase()) : undefined,
         variant: warnings.length ? 'destructive' : undefined,
       })
     } catch (error) {
       console.error('Failed to stop run:', (error as Error)?.message ?? error)
       useRunControlStore.getState().update({ stopFailed: true })
-      toast({ title: 'The run is still going', description: 'Failed to stop the run. Try again; if it keeps failing, use "Force reset".', variant: 'destructive' })
+      toast({ title: 'Run did not stop', description: 'Try again. If it keeps failing, use Force reset.', variant: 'destructive' })
     } finally {
       setStopping(false)
     }
@@ -106,15 +106,15 @@ export function RunBar() {
       toast({
         title: 'Acquisition reset',
         description: [
-          `The DAQ is stopped. Run ${runNumber ?? ''} may be incomplete: check it in the Logbook.`,
-          nextRun !== null ? `The next run is ${nextRun}.` : '',
+          `Run ${runNumber ?? ''} may be incomplete. Check it in the Logbook.`,
+          nextRun !== null ? `Next run is ${nextRun}.` : '',
           warnings.length ? `Also: ${warnings.join('; ')}.` : '',
         ].filter(Boolean).join(' '),
         variant: warnings.length ? 'destructive' : undefined,
       })
     } catch (error) {
       console.error('Force reset failed:', (error as Error)?.message ?? error)
-      toast({ title: 'Reset failed', description: 'The acquisition could not be reset. See Troubleshoot, or stop the server.', variant: 'destructive' })
+      toast({ title: 'Reset failed', description: 'See Troubleshoot, or stop the server.', variant: 'destructive' })
     }
   }
 
@@ -157,8 +157,8 @@ export function RunBar() {
                 <span className="truncate text-sm text-muted-foreground">
                   Next: run {runNumber}{
                     unsavedRun === runNumber || (leftoverRun?.run_number === runNumber && leftoverRun.has_data === false)
-                      ? ' (again: last one not saved)'
-                      : leftoverRun?.run_number === runNumber ? ' (overwrites an unfinished run)' : ''}
+                      ? ', reused'
+                      : leftoverRun?.run_number === runNumber ? ', overwrites an unfinished run' : ''}
                 </span>
               )
             )}
@@ -175,9 +175,9 @@ export function RunBar() {
               <span className="font-semibold text-destructive">Not saved · </span>
             )}
             {unreachable
-              ? `No answer from the server${isRunning ? ' (last known: running)' : ''}`
-              : badge.failed ? 'A board reported a failure · see Troubleshoot'
-              : isRunning && totalRate !== null ? `${formatRate(totalRate)} total` : isRunning ? 'Rate …' : 'No run in progress'}
+              ? `No answer from the server${isRunning ? ', last seen running' : ''}`
+              : badge.failed ? 'Board failure · see Troubleshoot'
+              : isRunning && totalRate !== null ? `${formatRate(totalRate)} total` : isRunning ? 'Rate …' : 'No run'}
             {beamText && <> · beam {beamText}</>}
           </p>
         </div>
@@ -189,7 +189,7 @@ export function RunBar() {
         {isRunning ? (
           <ConfirmAction
             trigger={
-              <Button variant="destructive" className="h-11 shrink-0" disabled={stopping} aria-label="Stop the run (asks first)">
+              <Button variant="destructive" className="h-11 shrink-0" disabled={stopping} aria-label="Stop run">
                 <StopCircle className="mr-1.5 h-4 w-4" />
                 Stop…
               </Button>
@@ -210,7 +210,7 @@ export function RunBar() {
             className="h-11 shrink-0"
             onClick={openRunControl}
             disabled={!known}
-            aria-label="Open run control to start a run"
+            aria-label="Start run"
           >
             <PlayCircle className="mr-1.5 h-4 w-4 text-success" />
             Start…
@@ -227,17 +227,13 @@ export function RunBar() {
                 Force reset…
               </Button>
             }
-            title="Force a reset of the acquisition?"
+            title="Force reset the acquisition?"
             description={
               <>
-                <p className="font-semibold text-destructive">Use this only when Stop keeps failing.</p>
                 <p>
-                  The CAEN acquisition is torn down and the server&apos;s running flag is cleared,
-                  whatever state they are in; the current log and stats.csv are closed and the
-                  auto-managed alerts paused. Run{runNumber !== null ? ` ${runNumber}` : ''} may be
-                  incomplete. With saving on, the run number moves on, so the next Start does not
-                  overwrite it.
+                  Run{runNumber !== null ? ` ${runNumber}` : ''} may lose its last data. Grafana alerts are paused.
                 </p>
+                <p>With saving on, the next run gets a new number.</p>
               </>
             }
             confirmLabel="Force reset acquisition"
