@@ -70,8 +70,8 @@ export function StatusBadge({
     <span
       data-state={state}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border font-semibold",
-        size === "sm" ? "px-2 py-0.5 text-xs" : "px-2.5 py-1 text-sm",
+        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm border font-semibold",
+        size === "sm" ? "px-1.5 py-0.5 text-xs" : "px-2 py-0.5 text-sm",
         s.cls,
         className,
       )}

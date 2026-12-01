@@ -52,11 +52,11 @@ button), grouped by what it is for:
 
 | Group | Pages |
 |---|---|
-| **Run** | Overview, Data rates, Stats, Board health |
+| **Run** | Overview, Channel rates, Monitored trends, Board health |
 | **Spectra** | Histograms, Waveforms, PSD, Coincidences |
 | **Setup** | Boards, DAQ settings, Tuner |
 | **Records** | Logbook |
-| **System** | Alerts, Troubleshoot, Settings |
+| **System** | Alerts, Troubleshoot, System status, Settings, Help |
 
 Each page has its own address (the Dashboard views as `/dashboard?tab=…`), so a
 bookmark opens it directly. The sidebar folds down to icons with *Collapse* at
@@ -68,24 +68,19 @@ Ctrl-K) jumps to any page or setting by name.
 
 ### 2.1 Overview — taking the run
 
-**System status** is the band of cards at the top. Drag the handle beneath it to
-show one row more or less; the height is remembered per browser.
+From the top:
 
-| Card | What it tells you |
+| Block | What it tells you |
 |---|---|
-| **Run Status** | The run number and the run badge (below), how long ago it started (or how long the last one lasted), the file write rate, and a **Save** switch. While the DAQ is stopped the run number is a button that opens *Next run*, where you set the number the next run will take. |
-| **DAQ Status** | Four lines — data saving, waveforms, current, stats — each with a tick or a cross, so you can see at a glance what this run will actually record. |
-| **Picoammeter** | Only for a real device: connected or not, whether it is sampling, its address and range. A monitored Graphite value has no device card, because it has no device. |
-| **Board *n*** | One per board: *Ready*, *Running*, *Board Failure* or *Disconnected*, the firmware and channel count, and a waveform switch (locked while a run is going). |
-| **ROIs** and **Metrics** | The regions of interest you defined, with live integrals, and the Graphite values you selected on the Stats page. |
-
-**Run Setup & Control** is where a run begins. Fill in **Run Name**, **Run Type**
-(long run, scan, background, calibration), **TV (kV)** and **PV (kV)** — all four
-are pre-filled from the last run, and all four are locked while a run is in
-progress. Then **Start run**.
+| **Run panel** | First line: the run (**Run N**, or **Next: run N** while stopped — click it to change the number), the run badge and the time since the start. Second line: **Save raw data** with what is actually written (*Writing 23 kB/s*, or *On, but nothing is being written*) and the one action, **Start run** or **Stop run**. While stopped, **Run name** and **Run type** (optional) and the experiment's run parameters; while running, the same as one line. At the foot: what else is written (beam current, stats.csv, waveforms), **Acquisition settings** and **Maintenance**. |
+| **Beam control** | The current on target, live, the charge of this run (or of the completed run, named by its number) and the lifetime charge since the last reset. |
+| **Boards and readings** | One card per board (*Ready*, *Running*, *Board failure*, *Disconnected*, its rate, a waveform switch locked during a run), the picoammeter, and the monitored values you chose, each with the time of its sample (*Stale* when the source stopped updating). A board that fails during a run is pinned above the others. Drag the handle beneath it to show one row more or less; the height is remembered per browser. |
+| **ROI integrals** | One table: detector, ROI, window with its unit, counts, and during a run the run average, under the run the counts belong to. A detector name opens its spectrum. |
+| **Recent runs** and **Logbook** | The last runs and entries, one click from their pages. |
 
 The **run badge** says the same thing in the header, the phone run bar and the
-Run Status card:
+run panel (where, until the server has answered, it reads *Checking run state*
+and **Start run** waits):
 
 | Badge | Colour | Meaning |
 |---|---|---|
@@ -108,18 +103,17 @@ statistics cannot be started, the run still starts and the toast names what is
 missing — *"Run 1276 is acquiring, but beam current is not being recorded"*. A
 run without its current log is worth more than no run.
 
-The **Maintenance** section underneath holds the things you need rarely: connect
+The **Maintenance** section at the foot of the run panel holds the things you need rarely: connect
 the current module, refresh the board connections (not while running), and reset
 the acquisition. **Reset total charge** clears the lifetime charge counter and is
 deliberately outside that section, because it is a bookkeeping action rather than
 a repair.
 
-**Acquisition setup** shows what this run will do — saving on or off, the file
-size limit, the auto-restart delay — and **Adjust** opens the dialog where those
-are set, including **Auto-Restart on Board Failure** and its delay.
+**Acquisition settings** opens the dialog with the file size limit, the current
+device's address and **Auto-restart on board failure** with its delay.
 
-**Beam Control** plots the current on target with the charge beside it: *This run*
-(with a dot that says whether it is integrating) and *Lifetime total*. While a
+**Beam control** plots the current on target with the charge beside it: *Run N
+charge* and *Lifetime charge*. While a
 run is going the plot covers the run from its start; while stopped you can pick a
 30 s to 5 min window. The **Position** button moves the panel to one of four
 places on the Overview.

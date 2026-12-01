@@ -125,10 +125,12 @@ export function alertingProblems(s: Pick<AlertingHealthState,
   }
   if (s.destinations.length === 0) {
     return [{
-      title: 'Alerts reach nobody',
-      detail: 'Nowhere to send a message is set up (Telegram, Zulip, e-mail or a webhook).',
+      // Optional setup, not a fault: a quiet line that can be dismissed. The
+      // delivery options are listed on the settings page, not here.
+      title: 'No alert destination configured',
+      detail: 'Alerts are raised but not sent anywhere.',
       href: NOTIFICATIONS,
-      linkLabel: 'Settings → Notifications',
+      linkLabel: 'Set up notifications',
       isSetupReminder: true,
     }]
   }

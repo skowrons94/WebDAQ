@@ -52,7 +52,7 @@ accelerator.terminal_voltage    12c12c.tetram…
 
 * **Board rates** — events, pile-up, saturation, lost counts and file write rate
   per board and channel, pushed by the acquisition on the sampling cadence during
-  a run — once a second unless it was changed on the Data rates page.
+  a run — once a second unless it was changed on the Channel rates page.
 * **Beam current** — every sample from the TetrAMM or the RBD 9103.
 
 Both go to Carbon (port 2003 by default) of the one Graphite server set in
@@ -313,7 +313,7 @@ metric itself — the observed publication cadence and lag — rather than the f
 30 s window a picoammeter gets. A value published every 10 s legitimately reads
 back tens of seconds old, and used to be reported as a dead readout.
 
-Auto-restart, configured in the **Acquisition setup** card on the Overview, is
+Auto-restart, set under **Acquisition settings** in the Overview's run panel, is
 what a board-failure message refers
 to: the run is stopped and started again after the delay, so a night shift does
 not lose hours to a board that hiccupped.

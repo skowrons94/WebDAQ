@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/tabs"
 import { useVisualizationStore } from '@/store/visualization-settings-store'
 import { useDashboardTabStore } from '@/store/dashboard-tab-store'
+import { readChannelSelection } from '@/lib/channel-links'
 
 function DashboardContent() {
   const { settings } = useVisualizationStore()
@@ -45,10 +46,14 @@ function DashboardContent() {
 
   // Honor a ?tab= query param, for a bookmark or a link from outside the app.
   // Read on the client to avoid a Suspense boundary.
+  // A board/channel in the address (lib/channel-links.ts) is kept for the
+  // view that opens, so a channel followed from the overview arrives selected.
+  const setSelection = useDashboardTabStore((state) => state.setSelection)
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get('tab')
     if (t && availableTabs.includes(t)) setTab(t)
-  }, [availableTabs, setTab]);
+    setSelection(readChannelSelection(window.location.search))
+  }, [availableTabs, setTab, setSelection]);
 
   // A tab whose view has just been switched off must not leave a blank page.
   useEffect(() => {

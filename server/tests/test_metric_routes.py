@@ -164,6 +164,26 @@ class NoGraphiteAnywhere(MetricRouteCase):
         self.assertEqual([m['path'] for m in recent['metrics']],
                          ['accelerator.terminal_voltage', 'accelerator.upcharge_current'])
 
+    def test_a_sample_carries_the_moment_it_was_taken_in_any_time_zone(self):
+        # The overview's metric cards show the sample time and call a reading
+        # stale from it: a server off UTC must not shift it by its offset.
+        from datetime import datetime, timezone
+        from email.utils import parsedate_to_datetime
+        stamp = int(time.time()) - 3
+        metrics.write([('lab.vacuum', 1.5e-6, stamp)])
+        metric_store.get_store().flush()
+        with mock.patch.dict(os.environ, {'TZ': 'Asia/Tokyo'}):
+            time.tzset()
+            series = self.get('/stats/metric/lab.vacuum?from=-30s').get_json()
+            last = self.get('/stats/metric/lab.vacuum/last').get_json()
+        time.tzset()
+        moments = [parsedate_to_datetime(m) for m, v in series if v is not None]
+        self.assertEqual(len(moments), 1)
+        self.assertLessEqual(abs(moments[0].timestamp() - stamp), 10)
+        when = datetime.fromisoformat(last['timestamp'])
+        self.assertIsNotNone(when.tzinfo)
+        self.assertLessEqual(abs(when.astimezone(timezone.utc).timestamp() - stamp), 10)
+
     def test_a_board_rate_is_scaled_only_where_it_has_a_value(self):
         now = int(time.time())
         metrics.write([('ancillary.rates.V1730.ch_1.deadTime', 0.25, now - 2)])

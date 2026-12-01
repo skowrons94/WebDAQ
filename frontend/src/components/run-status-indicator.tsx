@@ -77,9 +77,11 @@ export function RunStatusIndicator({ className }: { className?: string }) {
       title={badge.title}
     >
       <StatusBadge state={badge.state} label={badge.label} size="md" />
-      {/* Tabular numerals so the digits do not jitter as the clock ticks. */}
+      {/* Tabular numerals so the digits do not jitter as the clock ticks.
+          Below md the run bar at the bottom of the screen carries the time:
+          here it would push the experiment name out of a phone's header. */}
       {isRunning && !unreachable && (
-        <span className="font-mono text-sm tabular-nums whitespace-nowrap">
+        <span className="text-sm tabular-nums whitespace-nowrap max-md:hidden">
           {formatElapsed(elapsed)}
         </span>
       )}

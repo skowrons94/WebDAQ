@@ -91,7 +91,7 @@ and what to do when a board stops.
 ## Trying the program without hardware
 
 An experiment in demo mode has simulated boards. Every page then shows *Demo
-mode — simulated data. Nothing here is measured.* You can start runs, write
+mode: simulated data, nothing is measured.* You can start runs, write
 logbook entries and try every button without touching real hardware. An
 administrator switches demo mode on and off under **Settings**, **Demo mode**.
 

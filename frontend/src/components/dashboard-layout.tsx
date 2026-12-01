@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
+    Activity,
     AlertTriangle,
     HeartPulse,
     AudioWaveform,
@@ -162,7 +163,8 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                 Skip to content
             </a>
             {/* Below lg: menu, logo, run state, bell, account — nothing else, so
-                the bell and the run state are never pushed off a phone screen.
+                the bell and the run state are never pushed off a phone screen
+                (the right-hand group never shrinks: the experiment name does).
                 Search, server status and the theme live in the menu sheet. */}
             <header className="sticky top-0 z-50 flex h-16 items-center gap-2 border-b bg-background/80 px-3 backdrop-blur-sm sm:gap-3 md:px-6">
                 <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
@@ -241,7 +243,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                         {experimentName}
                     </span>
                 )}
-                <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
+                <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
                     <Button
                         variant="outline"
                         size="icon"
@@ -287,7 +289,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                 {site.has('monitoring') && (
                                 <CommandItem onSelect={() => go('/stats')}>
                                     <LineChart className="mr-2 h-4 w-4" />
-                                    <span>Stats</span>
+                                    <span>Monitored trends</span>
                                 </CommandItem>
                                 )}
                                 <CommandItem onSelect={() => go('/troubleshoot')}>
@@ -300,7 +302,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                 </CommandItem>
                                 <CommandItem onSelect={() => go('/system')}>
                                     <HeartPulse className="mr-2 h-4 w-4" />
-                                    <span>System: checks and support bundle</span>
+                                    <span>System status: checks and support bundle</span>
                                 </CommandItem>
                                 <CommandItem onSelect={() => go('/help')}>
                                     <Search className="mr-2 h-4 w-4" />
@@ -312,6 +314,10 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                 <CommandItem onSelect={() => goToTab('histograms')}>
                                     <BarChart3 className="mr-2 h-4 w-4" />
                                     <span>Histograms</span>
+                                </CommandItem>
+                                <CommandItem onSelect={() => goToTab('runstats')}>
+                                    <Activity className="mr-2 h-4 w-4" />
+                                    <span>Channel rates</span>
                                 </CommandItem>
                                 <CommandItem onSelect={() => goToTab('health')}>
                                     <HeartPulse className="mr-2 h-4 w-4" />
@@ -337,7 +343,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                 {site.has('monitoring') && (
                                 <CommandItem onSelect={() => go('/settings?view=monitoring')}>
                                     <LineChart className="mr-2 h-4 w-4" />
-                                    <span>Monitoring (trends, Grafana)</span>
+                                    <span>Monitoring</span>
                                 </CommandItem>
                                 )}
                                 <CommandItem onSelect={() => go('/settings?view=current')}>
@@ -420,11 +426,10 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                     {/* On every page, for as long as it is true: nothing taken
                         here is a measurement. Quiet, but never hidden. */}
                     {demo.simulated && (
-                        <p role="status" className="border-b border-warning/40 bg-warning/10 px-4 py-1.5 text-xs md:px-8">
-                            <span className="font-semibold">{demo.enabled ? 'Demo mode' : 'Test mode'}</span>
-                            {' \u2014 simulated data. Nothing here is measured.'}
+                        <p role="status" className="truncate border-b border-warning/40 bg-warning/10 px-4 py-1 text-xs md:px-8">
+                            <span className="font-semibold">{demo.enabled ? 'Demo mode' : 'Test mode'}: simulated data, nothing is measured.</span>
                             {demo.enabled && account.isExperimentAdmin && (
-                                <>{' '}<Link href="/settings?view=demo" className="underline underline-offset-2">Demo mode settings</Link></>
+                                <>{' '}<Link href="/settings?view=demo" className="underline underline-offset-2">Settings</Link></>
                             )}
                         </p>
                     )}

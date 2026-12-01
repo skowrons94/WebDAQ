@@ -1,9 +1,6 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Cog } from "lucide-react"
-
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
@@ -16,26 +13,12 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog"
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import { useToast } from '@/components/ui/use-toast'
 import {
-  getSaveData,
-  setSaveData,
-  getLimitDataSize,
   setLimitDataSize,
-  getDataSizeLimit,
   setDataSizeLimit,
-  setRunNumber,
   runGoingRefusal,
   setIpPortCurrent,
-  getIpCurrent,
-  getPortCurrent,
-  getConnectedCurrent,
   getCurrentModuleType,
   getAutoRestart,
   setAutoRestart,
@@ -43,63 +26,45 @@ import {
 import { useVisualizationStore } from '@/store/visualization-settings-store'
 
 interface DAQStateProps {
-  runNumber: number | null
-  saveData: boolean
+  open: boolean
+  onOpenChange: (open: boolean) => void
   limitFileSize: boolean
   fileSizeLimit: string
   ipCurrent: string
   portCurrent: string
   isRunning: boolean
-  onSaveDataChange: (checked: boolean) => void
   onLimitFileSizeChange: (checked: boolean) => void
   onFileSizeLimitChange: (value: string) => void
-  onRunNumberChange: (value: number) => void
   onIpCurrentChange: (value: string) => void
   onPortCurrentChange: (value: string) => void
-  stretch?: boolean
 }
 
 /**
- * DAQState Component
- * 
- * Displays current DAQ acquisition parameters in a table format
- * and provides a settings dialog for adjusting these parameters.
- * Shows run number, data saving settings, file size limits,
- * waveform recording status, and TetrAMM connection details.
+ * The acquisition settings of the overview, opened from the run panel: file
+ * size limit, the current device's address and auto-restart on a board
+ * failure. Saving and the run number are on the run panel itself, so they
+ * are not repeated here.
  */
 export function DAQState({
-  runNumber,
-  saveData,
+  open,
+  onOpenChange,
   limitFileSize,
   fileSizeLimit,
   ipCurrent,
   portCurrent,
   isRunning,
-  onSaveDataChange,
   onLimitFileSizeChange,
   onFileSizeLimitChange,
-  onRunNumberChange,
   onIpCurrentChange,
   onPortCurrentChange,
-  stretch = false,
 }: DAQStateProps) {
   const { toast } = useToast()
   const currentEnabled = useVisualizationStore((state) => state.settings.currentEnabled !== false)
-  const [showParametersDialog, setShowParametersDialog] = useState(false)
   // null until the server answers: defaulting to a module briefly shows that
   // module's fields to someone using a different one.
   const [currentModuleType, setCurrentModuleType] = useState<string | null>(null)
   const [autoRestartEnabled, setAutoRestartEnabled] = useState(false)
   const [autoRestartDelay, setAutoRestartDelay] = useState(30)
-  // What is in the box while it is being typed in, kept apart from the run
-  // number the DAQ actually holds. See commitRunNumber.
-  const [runNumberDraft, setRunNumberDraft] = useState<string>(
-    runNumber !== null ? String(runNumber) : '')
-
-  useEffect(() => {
-    setRunNumberDraft(runNumber !== null ? String(runNumber) : '')
-  }, [runNumber])
-
   useEffect(() => {
     const fetchModuleType = async () => {
       try {
@@ -125,29 +90,6 @@ export function DAQState({
     fetchAutoRestart()
   }, [])
 
-  /**
-   * Handles run number input changes with validation
-   */
-  // Typing is local; only a finished edit reaches the server. Committing on
-  // every keystroke meant that typing "846" walked the run number through 8 and
-  // 84 — and left it there if the field lost focus mid-number. The server log
-  // shows exactly that happening.
-  const handleRunNumberChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setRunNumberDraft(e.target.value)
-  }
-
-  const commitRunNumber = () => {
-    const value = parseInt(runNumberDraft, 10)
-    if (isNaN(value) || value < 0) {
-      // Nothing usable was typed: put the field back to what the DAQ holds.
-      setRunNumberDraft(runNumber !== null ? String(runNumber) : '')
-      return
-    }
-    if (value === runNumber) return
-    onRunNumberChange(value)
-    setRunNumber(value).catch(refused)
-  }
-
   // These settings are sent as they change; the server refuses them (409)
   // while a run is going, which a page out of date does not know.
   const refused = (error: unknown) => {
@@ -157,14 +99,6 @@ export function DAQState({
       description: runGoingRefusal(error) ?? 'The server did not take the change.',
       variant: 'destructive',
     })
-  }
-
-  /**
-   * Handles save data checkbox changes
-   */
-  const handleSaveDataChange = (checked: boolean) => {
-    onSaveDataChange(checked)
-    setSaveData(checked).catch(refused)
   }
 
   /**
@@ -249,76 +183,17 @@ export function DAQState({
 
   return (
     <>
-      <Card className={stretch ? 'h-full' : undefined}>
-        <CardHeader className="flex flex-row flex-wrap items-center gap-3 pb-3">
-          <div className="grid gap-1">
-            <CardTitle>Acquisition setup</CardTitle>
-          </div>
-          <Button
-            onClick={() => setShowParametersDialog(true)}
-            className="ml-auto"
-            variant="outline"
-            size="sm"
-          >
-            <Cog className="mr-2 h-4 w-4" />
-            Adjust
-          </Button>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-2 pt-0">
-          <Badge variant="secondary" className={saveData ? 'border-transparent bg-success/15 text-success hover:bg-success/15' : undefined}>
-            Saving {saveData ? 'enabled' : 'disabled'}
-          </Badge>
-          <Badge variant="outline">
-            {limitFileSize ? `${fileSizeLimit} MB limit` : 'No size limit'}
-          </Badge>
-          <Badge variant="secondary" className={autoRestartEnabled ? 'border-transparent bg-info/15 text-info hover:bg-info/15' : undefined}>
-            Auto-restart {autoRestartEnabled ? `${autoRestartDelay}s` : 'off'}
-          </Badge>
-        </CardContent>
-      </Card>
-
       {/* Parameters Adjustment Dialog */}
-      <Dialog open={showParametersDialog} onOpenChange={setShowParametersDialog}>
+      <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Adjust acquisition parameters</DialogTitle>
-            <DialogDescription>
-              Set the acquisition parameters for the DAQ.
+            <DialogTitle>Acquisition settings</DialogTitle>
+            <DialogDescription className="sr-only">
+              File size limit, current device and auto-restart.
             </DialogDescription>
           </DialogHeader>
           
           <div className="flex flex-col gap-4">
-            {/* Run Number Input */}
-            <div className="grid grid-cols-1 items-center gap-4">
-              <Label htmlFor="runNumber">Run number</Label>
-              <Input
-                id="runNumber"
-                type="number"
-                min={0}
-                value={runNumberDraft}
-                onChange={handleRunNumberChange}
-                onBlur={commitRunNumber}
-                onKeyDown={(e) => { if (e.key === 'Enter') commitRunNumber() }}
-                disabled={isRunning}
-              />
-              {isRunning && (
-                <p className="text-xs text-muted-foreground">
-                  This is the run being taken. It can only be changed once the DAQ is stopped.
-                </p>
-              )}
-            </div>
-            
-            {/* Save Data Checkbox */}
-            <div className="flex items-center space-x-2">
-              <Checkbox
-                id="saveData"
-                checked={saveData}
-                onCheckedChange={handleSaveDataChange}
-                disabled={isRunning}
-              />
-              <Label htmlFor="saveData">Save data</Label>
-            </div>
-            
             {/* Limit File Size Checkbox */}
             <div className="flex items-center space-x-2">
               <Checkbox
@@ -413,8 +288,8 @@ export function DAQState({
           </div>
           
           <DialogFooter>
-            <Button type="submit" onClick={() => setShowParametersDialog(false)}>
-              Save
+            <Button type="button" onClick={() => onOpenChange(false)}>
+              Close
             </Button>
           </DialogFooter>
         </DialogContent>
