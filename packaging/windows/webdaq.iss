@@ -143,6 +143,35 @@ begin
   Result := NetworkPage.Values[0];
 end;
 
+function Quoted(const Text: String): String;
+begin
+  Result := '"' + Text + '"';
+end;
+
+{ Before any file is copied: a WebDAQ that is running here is stopped by its
+  own command, which closes a run in progress and releases the hardware. An
+  upgrade is then: stop, copy the new version next to the old one, switch,
+  bring the databases to the new version (the server does at its start),
+  start. Installing the same version again replaces its files, which is why
+  nothing of it may be running. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  App: String;
+  ResultCode: Integer;
+begin
+  Result := '';
+  App := ExpandConstant('{app}');
+  if FileExists(App + '\current\python\python.exe') then
+  begin
+    Log('Stopping the running WebDAQ service');
+    Exec(App + '\current\python\python.exe',
+      '-X utf8 ' + Quoted(App + '\current\scripts\standalone.py') + ' service stop --timeout 120',
+      ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Log('service stop ended with code ' + IntToStr(ResultCode));
+    Sleep(3000);
+  end;
+end;
+
 procedure InitializeWizard;
 var
   LanBefore: String;
@@ -205,11 +234,6 @@ begin
     SetPreviousData(PreviousDataKey, 'Lan', '1')
   else
     SetPreviousData(PreviousDataKey, 'Lan', '0');
-end;
-
-function Quoted(const Text: String): String;
-begin
-  Result := '"' + Text + '"';
 end;
 
 { Everything after the copying: one command, the same on every system. Its

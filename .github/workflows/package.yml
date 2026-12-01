@@ -159,6 +159,14 @@ jobs:
           tar -xzf "release/webdaq-$V2-linux-x86_64.tar.gz"
           sudo "./webdaq-$V2/install.sh"
           python3 server/tests/smoke_installed.py upgraded --port 5055 --version "$V2" --previous "$V1"
+      - name: Update from the page — uploaded and installed through the API, as a laboratory without internet does
+        if: env.V2 != ''
+        run: |
+          sudo webdaq update --go-back
+          python3 server/tests/smoke_installed.py upgraded --port 5055 --version "$V1" --previous "$V2"
+          sudo chmod a+rx /var/lib/webdaq /var/lib/webdaq/experiments /var/lib/webdaq/experiments/first-experiment || true
+          python3 server/tests/smoke_installed.py from-page --port 5055 --version "$V2" --previous "$V1" \
+            --file "release/webdaq-$V2-linux-x86_64.tar.gz" --sums release/SHA256SUMS --data /var/lib/webdaq
       - name: Uninstall — the program is gone, the data is kept
         run: |
           sudo /opt/webdaq/current/uninstall.sh
@@ -321,6 +329,24 @@ jobs:
           if ($setup.ExitCode -ne 0) { Write-Output "::error title=installer::the upgrade ended with code $($setup.ExitCode)"; exit 1 }
           python server/tests/smoke_installed.py upgraded --port 5055 --version $env:V2 --previous $env:V1
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Update from the page — uploaded and installed through the API, as a laboratory without internet does
+        if: env.V2 != ''
+        shell: pwsh
+        run: |
+          & "$env:PROGRAM\webdaq.cmd" update --go-back
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error title=going back::ended with code $LASTEXITCODE"; exit 1 }
+          python server/tests/smoke_installed.py from-page --port 5055 --version $env:V2 --previous $env:V1 `
+            --file "release\webdaq-$env:V2-windows-x64.zip" --sums release\SHA256SUMS --data "$env:DATA"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: The same installer again over the running service (a repair)
+        if: env.V2 != ''
+        shell: pwsh
+        run: |
+          $setup = Start-Process -FilePath "release\webdaq-$env:V2-windows-x64-setup.exe" -Wait -PassThru -ArgumentList `
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$PWD\setup-3.log"
+          if ($setup.ExitCode -ne 0) { Write-Output "::error title=installer::installing the version in use again ended with code $($setup.ExitCode)"; exit 1 }
+          python server/tests/smoke_installed.py upgraded --port 5055 --version $env:V2
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Uninstall — the program is gone, the data is kept
         shell: pwsh
         run: |
@@ -335,7 +361,7 @@ jobs:
         if: failure()
         shell: pwsh
         run: |
-          foreach ($file in "$env:PROGRAM\install.log", "$env:PROGRAM\versions\state.json", "$env:DATA\experiments\first-experiment\server.log", 'setup-1.log', 'setup-2.log') {
+          foreach ($file in "$env:PROGRAM\install.log", "$env:PROGRAM\versions\state.json", "$env:DATA\experiments\first-experiment\server.log", 'setup-1.log', 'setup-2.log', 'setup-3.log') {
             if (Test-Path $file) { Write-Output "---- $file"; Get-Content $file -Tail 150 }
           }
           schtasks /Query /TN WebDAQ /V /FO LIST

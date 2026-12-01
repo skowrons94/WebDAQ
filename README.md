@@ -40,8 +40,20 @@ kept by WebDAQ itself, or on a Graphite server (with Grafana) where there is one
 
 ## Install
 
-Linux for real hardware (the CAEN drivers are Linux-only). macOS works in test
-mode, without boards.
+Four ways, each a few steps in the [installation guide](doc/installation.md):
+
+| | |
+|---|---|
+| **Windows** | run `webdaq-<version>-windows-x64-setup.exe` from the [release page](https://github.com/skowrons94/WebDAQ/releases) |
+| **Linux** | unpack `webdaq-<version>-linux-x86_64.tar.gz` and run `sudo ./install.sh` |
+| **Docker** | `docker compose up -d` |
+| **From source** | below — for developers, and for ROOT and the ELOG client |
+
+The installer and the Linux package carry their own Python, run as a service
+and update themselves from **Settings → Installation → Updates**. CAEN boards
+need CAEN's libraries on the computer and [one more step](doc/installation.md#caen-boards).
+
+From source, with conda (Linux; macOS works in test mode, without boards):
 
 ```bash
 git clone --recurse-submodules https://github.com/skowrons94/WebDAQ.git
@@ -147,7 +159,7 @@ network.
 | [Rates and trends](doc/metrics.md) | Keeping rates and monitored values without a Graphite server: the built-in store, sending your own values, sizes and speed. |
 | [Monitoring and alerts](doc/monitoring-and-alerts.md) | What Graphite and Grafana each do, the Stats page, `stats.csv`, run-linked alerts, Telegram and Zulip, Board Health, the alert history and recovery. |
 | [ELOG](doc/elog.md) | Reading and writing the collaboration logbook from run control. |
-| [Installation](doc/installation.md) | Getting it onto a machine, and starting it in a tmux session. |
+| [Installation](doc/installation.md) | The Windows installer, the Linux package, Docker, from source; updating and uninstalling. |
 | [User guide](doc/usage.md) | Screen-by-screen reference: every page, every control, and what is refused when. |
 | [Run data and conversion](doc/run-data.md) | What a run leaves on disk, converting it to ROOT, and checking an interrupted run. |
 | [Directory structure](doc/directory-structure.md) | What lives where, in the repository and in a working directory. |

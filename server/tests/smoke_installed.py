@@ -4,6 +4,7 @@ would on the first day and after an upgrade.
 
     python smoke_installed.py first    --port 5055 --version v0.0.1
     python smoke_installed.py upgraded --port 5055 --version v0.0.2
+    python smoke_installed.py from-page --port 5055 --version v0.0.2 --file <release> --sums SHA256SUMS
     python smoke_installed.py removed  --port 5055 --program <folder> --data <folder>
 
 Not a unit test, and it installs nothing itself: the CI's package jobs run the
@@ -16,6 +17,9 @@ this between the steps.
               taken; the System page's information says how it is installed
     upgraded  the service answers as the new version; the account still logs
               in; the run taken before is still in the logbook
+    from-page the release is uploaded and installed through the API, as the
+              Updates page does it on a computer without internet; then the
+              checks of `upgraded`
     removed   nothing answers on the port, the program folder is gone, and
               the data — the accounts, the experiment with its run — is there
 
@@ -164,6 +168,54 @@ def upgraded(args) -> None:
           str(last))
 
 
+def from_page(args) -> None:
+    """
+    What an administrator does on the Updates page of a DAQ computer without
+    internet: gives it the release file and its SHA256SUMS, then presses
+    Install. The server checks and unpacks, makes its backups, and restarts
+    into the new version through its supervisor.
+    """
+    base = f'http://127.0.0.1:{args.port}'
+    token = login(base)
+    if not check('an administrator is logged in', bool(token)):
+        return
+    with open(args.file, 'rb') as f:
+        archive = f.read()
+    with open(args.sums, 'rb') as f:
+        sums = f.read()
+    boundary = 'webdaq-smoke-boundary-7d1c2f'
+    parts = []
+    for field, name, content in (('file', os.path.basename(args.file), archive), ('sums', 'SHA256SUMS', sums)):
+        parts.append((f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{name}"\r\n'
+                      'Content-Type: application/octet-stream\r\n\r\n').encode() + content + b'\r\n')
+    body = b''.join(parts) + f'--{boundary}--\r\n'.encode()
+    request = urllib.request.Request(base + '/site/updates/upload', method='POST', data=body, headers={
+        'Authorization': f'Bearer {token}', 'Content-Type': f'multipart/form-data; boundary={boundary}'})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=600) as response:
+            status, answer = response.status, json.loads(response.read().decode())
+    except urllib.error.HTTPError as e:
+        status, answer = e.code, e.read().decode('utf-8', 'replace')
+    ok = status == 200 and isinstance(answer, dict) and answer.get('uploaded', {}).get('version') == args.version
+    if not check(f'the release brought as a file is checked and unpacked ({args.version})', ok,
+                 f'{status} {str(answer)[:400]}'):
+        return
+    check('and offered for installing', args.version in answer['install'].get('staged', []), str(answer['install'])[:300])
+    status, answer = call(base, '/site/updates/install', 'POST', {'version': args.version}, token=token)
+    if not check('Install is accepted', status == 202, f'{status} {str(answer)[:400]}'):
+        return
+    upgraded(args)
+    backups = os.path.join(args.data, 'experiments', 'first-experiment', 'backups') if args.data else None
+    if backups:
+        try:
+            made = [n for n in os.listdir(backups) if n.endswith('.zip')]
+        except OSError as e:
+            made = []
+            print(f'    ({e})')
+        check('a backup of the experiment was made before the update', bool(made), backups)
+
+
 def removed(args) -> None:
     try:
         with socket.create_connection(('127.0.0.1', args.port), timeout=3):
@@ -189,15 +241,17 @@ def removed(args) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument('step', choices=('first', 'upgraded', 'removed'))
+    parser.add_argument('step', choices=('first', 'upgraded', 'from-page', 'removed'))
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--version')
     parser.add_argument('--previous')
     parser.add_argument('--program')
     parser.add_argument('--data')
+    parser.add_argument('--file', help='from-page: the release file to upload')
+    parser.add_argument('--sums', help='from-page: the SHA256SUMS of its release')
     args = parser.parse_args()
     print(f'Installed WebDAQ: {args.step}')
-    {'first': first, 'upgraded': upgraded, 'removed': removed}[args.step](args)
+    {'first': first, 'upgraded': upgraded, 'from-page': from_page, 'removed': removed}[args.step](args)
     if failures:
         print(f'\n{len(failures)} check(s) failed.')
         return 1

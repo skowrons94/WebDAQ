@@ -250,10 +250,10 @@ def check_archive(archive: str, sums: bytes, signature: Optional[bytes] = None,
 
 # ── Files written whole ──────────────────────────────────────────────────────
 
-def _replace(source: str, destination: str) -> None:
+def _replace(source: str, destination: str, wait_s: float = 2.0) -> None:
     # As app/utils/files.py (not importable here): on Windows the move is
     # refused for an instant while a reader has the old file open.
-    deadline = time.monotonic() + 2.0
+    deadline = time.monotonic() + wait_s
     while True:
         try:
             os.replace(source, destination)
@@ -797,7 +797,9 @@ def stage(archive: str, root: str, expected_version: Optional[str] = None, tag: 
         if os.path.lexists(target):
             # Unpacked before and never used, or the version before last.
             shutil.rmtree(target)
-        _replace(tree, target)
+        # A folder that was just written is still being read by a virus
+        # scanner on Windows, which refuses the move meanwhile: wait for it.
+        _replace(tree, target, wait_s=60.0)
         if not WINDOWS:
             os.chmod(target, 0o755)
         return manifest

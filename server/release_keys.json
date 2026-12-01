@@ -1,0 +1,4 @@
+{
+  "_about": "The public keys an installed WebDAQ checks a release against (server/update_engine.py). Empty: releases are checked by checksum only, and the Updates page says so. With a key here, a release whose SHA256SUMS is not signed by it is refused. .github/workflows/release.yml says how to make the key and sign.",
+  "keys": []
+}

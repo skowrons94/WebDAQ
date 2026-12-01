@@ -502,6 +502,12 @@ def _switch(engine, root, version, kind, args) -> int:
                     + ('made' if done == 0 else 'could NOT be made') + f' ({directory})')
         except (OSError, ValueError, AttributeError) as e:
             say('!', f'No backup was made ({e}).')
+    if not engine.can_change_versions(root)[0]:
+        say('x', f'This account may not write {root}: run this as an administrator'
+                 + (' (an elevated Command Prompt).' if WINDOWS else ' (sudo).'))
+        return 1
+    if _only_root_switches(root, settings):
+        return _switch_as_root(engine, root, version, settings)
     try:
         engine.request_switch(root, version, kind=kind, requested_by='the command line')
     except engine.UpdateError as e:
@@ -517,6 +523,40 @@ def _switch(engine, root, version, kind, args) -> int:
     if deploy.service('start', venv_python(), name=name) != 0:
         say('!', 'The service did not report a running server yet.')
     return _wait_for_switch(engine, root, version, engine.DEFAULT_HEALTH_TIMEOUT_S + 120)
+
+
+def _only_root_switches(root, settings) -> bool:
+    """Linux, installed with --no-self-update: the program folder is root's,
+    so the supervisor (which runs as the server's account) cannot re-point
+    `current`. Whoever runs this command as root does it instead."""
+    if WINDOWS or not hasattr(os, 'geteuid') or os.geteuid() != 0:
+        return False
+    try:
+        return os.stat(root).st_uid == 0 and settings.get('user') not in (None, 'root')
+    except OSError:
+        return False
+
+
+def _switch_as_root(engine, root, version, settings) -> int:
+    """Stop, switch, start, look — and switch back when it does not come up."""
+    port, name = settings['port'], settings['service']
+    deploy.service('stop', venv_python(), name=name, timeout=120)
+    try:
+        before = engine.switch_now(root, version)
+    except (engine.UpdateError, OSError) as e:
+        say('x', str(e))
+        deploy.service('start', venv_python(), name=name)
+        return 1
+    deploy.service('start', venv_python(), name=name)
+    if deploy.wait_until(lambda: deploy.server_version(port) == version, engine.DEFAULT_HEALTH_TIMEOUT_S, every=2):
+        say('+', f'WebDAQ {version} is running. {before} is kept for going back.')
+        return 0
+    say('x', f'WebDAQ {version} did not come up: going back to {before}.')
+    deploy.service('stop', venv_python(), name=name, timeout=60)
+    if before:
+        engine.switch_now(root, before)
+    deploy.service('start', venv_python(), name=name)
+    return 1
 
 
 def update(args) -> int:
