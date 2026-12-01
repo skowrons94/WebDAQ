@@ -61,6 +61,76 @@ function RunControlLink({ children }: { children: React.ReactNode }) {
     </Link>
   )
 }
+/**
+ * The fixes, by what they touch: the digitizers and the acquisition (refused
+ * during a run, and they interrupt the hardware), and the monitoring beside
+ * it (safe at any time).
+ */
+const SCOPES: { title: string; names: string[]; rest?: boolean }[] = [
+  { title: 'Digitizers and acquisition', names: ['boards', 'acquisition'] },
+  { title: 'Beam current and monitoring', names: ['current', 'stats', 'graphite'], rest: true },
+]
+/** These interrupt something that may be in use: asked first, with what they do. */
+const CONFIRMED = new Set(['boards', 'acquisition', 'current'])
+
+/**
+ * One fix: what its subsystem says now, and the button. What the fix does is
+ * in the confirmation (or the button's title), not repeated on the page; a
+ * button that cannot be pressed says why beside it.
+ */
+function RecoveryRow({ action, busy, working, isRunning, onRun, onStopRun }: {
+  action: RecoveryAction
+  busy: boolean
+  working: boolean
+  isRunning: boolean
+  onRun: () => void
+  onStopRun: () => void
+}) {
+  const attention = !action.ok && action.enabled
+  const button = (
+    <Button size="sm" variant={attention ? 'default' : 'outline'}
+            className={!action.enabled ? 'text-muted-foreground' : undefined}
+            disabled={!action.enabled || busy}
+            title={action.blocked_reason || action.description}
+            aria-label={action.label}
+            onClick={CONFIRMED.has(action.name) ? undefined : onRun}>
+      {working ? <Loader2 className="h-4 w-4 animate-spin" /> : verbFor(action)}
+    </Button>
+  )
+  return (
+    <li className={`flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between ${attention ? 'bg-warning/5' : ''}`}>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+          {action.label}
+          {attention && <Badge className="whitespace-nowrap bg-warning/10 text-warning">needs attention</Badge>}
+        </div>
+        <p className="text-xs text-muted-foreground">{action.detail}</p>
+      </div>
+      <div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
+        {CONFIRMED.has(action.name) && action.enabled && !busy ? (
+          <ConfirmAction trigger={button} title={`${action.label}?`} description={action.description}
+                         confirmLabel={verbFor(action)} variant="default" onConfirm={onRun} />
+        ) : button}
+        {/* A disabled button shows no tooltip in most browsers: the reason is on the page. */}
+        {action.blocked_reason && (
+          <span className="text-xs text-muted-foreground sm:max-w-[14rem] sm:text-right">
+            {action.blocked_reason}
+            {isRunning && (
+              <>
+                {' '}
+                <Link href="/dashboard#run-control" onClick={onStopRun}
+                      className="font-medium text-foreground underline underline-offset-2">
+                  Stop the run
+                </Link>
+              </>
+            )}
+          </span>
+        )}
+      </div>
+    </li>
+  )
+}
+
 const KINDS = [
   { value: '', label: 'Everything' },
   { value: 'alert', label: 'Problems' },
@@ -151,9 +221,8 @@ export default function ActivityLog({ headerActions }: {
           </CardTitle>
           <CardDescription>
             {problemCount
-              ? `${problemCount} thing${problemCount === 1 ? ' needs' : 's need'} attention. `
-                + 'Nothing here runs by itself — press what you want to happen.'
-              : 'Everything answers. These are the fixes, if something stops.'}
+              ? `${problemCount} thing${problemCount === 1 ? ' needs' : 's need'} attention. Nothing here runs by itself.`
+              : 'Everything answers.'}
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-2 md:grid-cols-2">
@@ -181,58 +250,24 @@ export default function ActivityLog({ headerActions }: {
               {unreadAlerts} unread alert{unreadAlerts === 1 ? '' : 's'} in the History below.
             </p>
           )}
-          {actions.map((action) => (
-            <div key={action.name}
-                 // On a phone the button goes under the text: side by side the
-                 // text was squeezed to a few words a line.
-                 className={`flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-start sm:justify-between ${
-                   !action.ok && action.enabled ? 'border-warning/60 bg-warning/5' : ''}`}>
-              <div className="min-w-0">
-                {/* A div, not a <p>: the badge is a div, and a div inside a
-                    <p> is invalid HTML that breaks hydration. */}
-                <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                  {action.label}
-                  {!action.ok && action.enabled && (
-                    <Badge className="whitespace-nowrap bg-warning/10 text-warning">
-                      needs attention
-                    </Badge>
-                  )}
-                </div>
-                <p className="mt-0.5 text-xs text-muted-foreground">{action.detail}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{action.description}</p>
-              </div>
-              <div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
-                {/* Disabled is grey, never the accent colour: a pink button
-                    that cannot be pressed looks like one that can. */}
-                <Button size="sm" variant={action.ok || !action.enabled ? 'outline' : 'default'}
-                        className={!action.enabled ? 'text-muted-foreground' : undefined}
-                        disabled={!action.enabled || running !== null}
-                        title={action.blocked_reason || action.description}
-                        aria-label={action.label}
-                        onClick={() => recover(action)}>
-                  {running === action.name
-                    ? <Loader2 className="h-4 w-4 animate-spin" />
-                    : verbFor(action)}
-                </Button>
-                {/* A disabled button shows no tooltip in most browsers, so the
-                    reason has to be on the page — with the way out of it. */}
-                {action.blocked_reason && (
-                  <span className="text-xs text-muted-foreground sm:max-w-[9rem] sm:text-right">
-                    {action.blocked_reason}
-                    {isRunning && (
-                      <>
-                        {' '}
-                        <Link href="/dashboard#run-control" onClick={() => setDashboardTab('overview')}
-                              className="font-medium text-foreground underline underline-offset-2">
-                          Stop the run
-                        </Link>
-                      </>
-                    )}
-                  </span>
-                )}
-              </div>
-            </div>
-          ))}
+          {SCOPES.map((scope) => {
+            const inScope = actions.filter((a) => scope.names.includes(a.name)
+              || (scope.rest && !SCOPES.some((o) => o.names.includes(a.name))))
+            if (!inScope.length) return null
+            return (
+              <section key={scope.title} aria-label={scope.title} className="grid gap-2 md:col-span-2">
+                <h3 className="text-xs font-semibold text-muted-foreground">{scope.title}</h3>
+                <ul className="divide-y rounded-lg border">
+                  {inScope.map((action) => (
+                    <RecoveryRow key={action.name} action={action} busy={running !== null}
+                                 working={running === action.name} isRunning={isRunning}
+                                 onRun={() => recover(action)}
+                                 onStopRun={() => setDashboardTab('overview')} />
+                  ))}
+                </ul>
+              </section>
+            )
+          })}
           {actions.length === 0 && !loading && (
             <p className="text-sm text-muted-foreground">
               No recovery actions are available.

@@ -33,14 +33,12 @@ function BuiltInNotificationsCard() {
           <span className="font-medium">Rules and delivery</span>
           <StatusBadge state={state} label={label} />
         </div>
-        <p className="mt-0.5 text-sm text-muted-foreground">
-          The rules WebDAQ watches itself, and where their messages go: Telegram, Zulip, e-mail
-          or a webhook.
-          {known && (
-            <> {enabledRules} rule{enabledRules === 1 ? '' : 's'} on, {destinations.length
-              ? `sent to ${destinations.join(' and ')}` : 'no destination set up'}.</>
-          )}
-        </p>
+        {known && (
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            {enabledRules} rule{enabledRules === 1 ? '' : 's'} on, {destinations.length
+              ? `sent to ${destinations.join(' and ')}` : 'no destination set up'}.
+          </p>
+        )}
         <p className="mt-1 text-sm font-medium">Settings → Notifications</p>
       </div>
       <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />

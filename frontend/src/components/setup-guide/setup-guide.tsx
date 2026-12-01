@@ -290,7 +290,7 @@ function Finished({ guide, onAgain }: { guide: Guide; onAgain: () => Promise<voi
           )}
           <div className="flex flex-wrap gap-2">
             <Button asChild><Link href="/dashboard">Go to the dashboard</Link></Button>
-            <Button variant="ghost" onClick={onAgain}>Go through the guide again</Button>
+            <Button variant="ghost" onClick={onAgain}>Review setup guide</Button>
           </div>
         </CardContent>
       </Card>

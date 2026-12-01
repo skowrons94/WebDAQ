@@ -66,3 +66,20 @@ describe('analysis library', () => {
     expect(nodeSummary('x'.repeat(100)).length).toBe(80)
   })
 })
+
+describe('help search with task words', () => {
+  it('finds the manual sections a shifter would look for', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const { search, sections } = await import('../../src/lib/help')
+    const dir = path.resolve(__dirname, '../../../doc')
+    const files = fs.readdirSync(dir).filter((f: string) => f.endsWith('.md'))
+    const docs = files.map((f: string) => ({ id: f.slice(0, -3), group: 'Guides', title: f }))
+    const index = files.flatMap((f: string) => sections(f.slice(0, -3), fs.readFileSync(path.join(dir, f), 'utf-8')))
+    for (const words of ['gain', 'Save to disk', 'dead time', 'calibration']) {
+      expect(search(index, docs, words).length, words).toBeGreaterThan(0)
+    }
+    // The words as the screen says them first, not a section that merely has all three.
+    expect(search(index, docs, 'Save to disk')[0].title).toMatch(/run/i)
+  })
+})

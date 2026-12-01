@@ -67,7 +67,8 @@ def _boards_state() -> Dict[str, Any]:
         return {'ok': daq.is_running() is False,
                 'detail': f"Board(s) {', '.join(sorted(failed))} raised the FAIL flag "
                           f"{when}."}
-    return {'ok': True, 'detail': f'All {len(connectivity)} board(s) connected.'}
+    n = len(connectivity)
+    return {'ok': True, 'detail': f"{n} board{'' if n == 1 else 's'} connected."}
 
 
 def _current_state() -> Dict[str, Any]:

@@ -206,6 +206,7 @@ export function search(index: HelpSection[], docs: HelpDoc[], query: string, lim
   const words = query.toLowerCase().split(/\s+/).filter((w) => w.length > 1)
   if (!words.length) return []
   const chapter = new Map(docs.map((d) => [d.id, d]))
+  const phrase = query.toLowerCase().trim().replace(/\s+/g, ' ')
   const hits: HelpHit[] = []
   for (const section of index) {
     const title = section.title.toLowerCase()
@@ -219,6 +220,8 @@ export function search(index: HelpSection[], docs: HelpDoc[], query: string, lim
       score += (inTitle ? 10 : 0) + (inText ? 1 + Math.min(3, text.split(word).length - 1) : 0)
     }
     if (!all) continue
+    // A task named as on the screen ("Save to disk") beats its words scattered.
+    if (words.length > 1 && phrase) score += title.includes(phrase) ? 20 : text.includes(phrase) ? 8 : 0
     const of = chapter.get(section.doc)
     if (of?.group === 'Guides') score += 5
     const at = Math.max(0, text.indexOf(words[0]) - 60)

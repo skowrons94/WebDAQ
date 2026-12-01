@@ -19,7 +19,7 @@ import {
   restartServer, runRecoveryAction, setDiskWarning, type RestartState,
 } from '@/lib/api'
 import {
-  badgeOf, bundleFileName, headline, itemsOf, logTime, parseDiskWarning,
+  badgeOf, bundleFileName, flagged, headline, itemsOf, logTime, parseDiskWarning,
   type BundlePlan, type DatabaseCheck, type DiagnosticItem, type DiagnosticReport,
 } from '@/lib/diagnostics'
 
@@ -77,8 +77,7 @@ export function SystemStatus() {
 
   const header = (
     <PageHeader
-      title="System"
-      description="What the DAQ server checks about itself: each line says what was found and what to do."
+      title="System status"
       actions={
         <Button variant="outline" size="sm" onClick={() => refresh(true)} disabled={loading}>
           {loading ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-1.5 h-4 w-4" />}
@@ -115,7 +114,19 @@ export function SystemStatus() {
             : report.overall === 'warn' ? 'border-warning/60 bg-warning/5' : ''}`}
       >
         <StatusBadge state={overall.state} label={overall.label} size="md" />
-        <p className="min-w-0 flex-1 basis-48 text-sm font-medium">{headline(report)}</p>
+        <p className="min-w-0 flex-1 basis-48 text-sm font-medium">
+          {headline(report)}
+          {flagged(report).length > 0 && (
+            <span className="block text-xs font-normal">
+              {flagged(report).map((item, index) => (
+                <span key={item.id}>
+                  {index > 0 && ' · '}
+                  <a href={`#check-${item.id}`} className="underline underline-offset-2">{item.title}</a>
+                </span>
+              ))}
+            </span>
+          )}
+        </p>
         <p className="text-xs text-muted-foreground">
           {failed ? 'The server stopped answering; this is the last answer.' : `Checked at ${clock(report.generated_at)}`}
         </p>
@@ -146,13 +157,13 @@ export function SystemStatus() {
         )
       })}
 
-      {isInstallationAdmin && <RestartServer />}
-      {isInstallationAdmin && <SupportBundle />}
-      {!isInstallationAdmin && (
-        <p className="text-sm text-muted-foreground">
-          An administrator of the installation can download a support bundle from this page: one file with these
-          checks, the end of the server log and the settings without passwords, to send when asking for help.
-        </p>
+      {/* What changes the server, away from what only reports on it. */}
+      {isInstallationAdmin && (
+        <section aria-labelledby="maintenance" className="space-y-4 border-t pt-4">
+          <h2 id="maintenance" className="text-base font-semibold">Maintenance</h2>
+          <RestartServer />
+          <SupportBundle />
+        </section>
       )}
     </div>
   )
@@ -178,7 +189,7 @@ function Line({ item, canOperate, canSet, busy, onRecover, onChanged }: {
   const more = details.length > 0 || entries.length > 0 || item.id === 'disk' || item.id === 'database'
 
   return (
-    <div className="px-4 py-3 sm:px-6" data-item={item.id} data-status={item.status}>
+    <div id={`check-${item.id}`} className="scroll-mt-20 px-4 py-3 sm:px-6" data-item={item.id} data-status={item.status}>
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
         <StatusBadge state={badge.state} label={badge.label} className="mt-0.5 w-[5.5rem] justify-center" />
         <div className="min-w-0 flex-1 basis-56">
@@ -312,6 +323,15 @@ function DiskWarning({ value, canSet, onSaved }: { value: number; canSet: boolea
 
 function DatabaseCheckButton({ canRun, onDone }: { canRun: boolean; onDone: () => void }) {
   const [running, setRunning] = useState(false)
+  // Seconds since the check started, beside the button while it runs.
+  const [elapsed, setElapsed] = useState(0)
+  useEffect(() => {
+    if (!running) return
+    const started = Date.now()
+    setElapsed(0)
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000)
+    return () => clearInterval(timer)
+  }, [running])
   const [results, setResults] = useState<DatabaseCheck[] | null>(null)
   const [error, setError] = useState('')
   if (!canRun) return null
@@ -334,7 +354,9 @@ function DatabaseCheckButton({ canRun, onDone }: { canRun: boolean; onDone: () =
           {running && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
           Check the databases for damage
         </Button>
-        <span className="text-xs text-muted-foreground">Reads every database once; a few seconds for a large one. Changes nothing.</span>
+        <span className="text-xs text-muted-foreground" role={running ? 'status' : undefined}>
+          {running ? `Checking… ${elapsed} s` : 'Read-only check of all databases.'}
+        </span>
       </div>
       {error && <p className="text-xs text-destructive">{error}</p>}
       {results && (

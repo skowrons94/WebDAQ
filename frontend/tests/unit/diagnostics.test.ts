@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  badgeOf, bundleFileName, counts, headerProblem, headline, itemsOf, logTime, parseDiskWarning,
+  badgeOf, bundleFileName, counts, flagged, headerProblem, headline, itemsOf, logTime, parseDiskWarning,
   type DiagnosticItem, type DiagnosticReport, type DiagnosticStatus,
 } from '@/lib/diagnostics'
 
@@ -30,11 +30,13 @@ describe('the System page', () => {
     expect(headline(report(line('a', 'ok')))).toBe('Everything that could be checked is in order.')
     expect(headline(report(line('a', 'ok'), line('b', 'unknown'))))
       .toBe('Everything that could be checked is in order. 1 could not be checked.')
-    expect(headline(report(line('a', 'warn')))).toBe('Nothing is broken; 1 thing is worth a look.')
+    expect(headline(report(line('a', 'warn')))).toBe('No problem; 1 advisory.')
+    expect(headline(report(line('a', 'warn'), line('b', 'warn')))).toBe('No problem; 2 advisories.')
     expect(headline(report(line('a', 'bad'), line('b', 'warn'), line('c', 'warn'))))
-      .toBe('1 problem needs attention, and 2 more things are worth a look.')
+      .toBe('1 problem needs attention; 2 advisories.')
     expect(headline(report(line('a', 'bad'), line('b', 'bad')))).toBe('2 problems need attention.')
     expect(counts(report(line('a', 'bad'), line('b', 'ok')))).toEqual({ ok: 1, warn: 0, bad: 1, unknown: 0 })
+    expect(flagged(report(line('a', 'warn'), line('b', 'ok'), line('c', 'bad'))).map((i) => i.id)).toEqual(['c', 'a'])
   })
 })
 

@@ -74,11 +74,16 @@ export default function LoginPage() {
             // Only the message: the error object carries the request, password included.
             console.error('Login error:', (error as Error)?.message ?? 'unknown error');
             const status = (error as { response?: { status?: number } })?.response?.status;
+            // A refused password and a server that never answered call for
+            // different things: typing again, or waiting for the connection.
             toast({
-                title: 'Login failed',
-                description: status === 429 ? said(error)
-                    : status ? 'Please check your credentials and try again.'
-                    : 'The DAQ server is not answering. Try again when this page says it is connected.',
+                title: !status ? 'No connection to the DAQ server'
+                    : status === 429 ? 'Too many attempts'
+                    : status === 401 ? 'Wrong user name or password'
+                    : 'Not logged in',
+                description: !status ? 'Your password was not checked. Try again when this page says it is connected.'
+                    : status === 401 ? undefined
+                    : said(error),
                 variant: 'destructive',
             });
         }

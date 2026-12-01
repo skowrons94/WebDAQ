@@ -103,12 +103,20 @@ export function counts(report: DiagnosticReport): Record<DiagnosticStatus, numbe
 export function headline(report: DiagnosticReport): string {
   const n = counts(report)
   const unknown = n.unknown ? ` ${n.unknown} could not be checked.` : ''
+  const advisories = `${n.warn} ${n.warn === 1 ? 'advisory' : 'advisories'}`
   if (n.bad) {
     return `${n.bad} ${n.bad === 1 ? 'problem needs' : 'problems need'} attention`
-      + (n.warn ? `, and ${n.warn} more ${n.warn === 1 ? 'thing is' : 'things are'} worth a look.` : '.') + unknown
+      + (n.warn ? `; ${advisories}.` : '.') + unknown
   }
-  if (n.warn) return `Nothing is broken; ${n.warn} ${n.warn === 1 ? 'thing is' : 'things are'} worth a look.` + unknown
+  if (n.warn) return `No problem; ${advisories}.` + unknown
   return 'Everything that could be checked is in order.' + unknown
+}
+
+/** The lines the headline counts (problems first), for links to their rows. */
+export function flagged(report: DiagnosticReport): DiagnosticItem[] {
+  const rank: Record<string, number> = { bad: 0, warn: 1 }
+  return report.items.filter((i) => i.status === 'bad' || i.status === 'warn')
+    .sort((a, b) => rank[a.status] - rank[b.status])
 }
 
 /**

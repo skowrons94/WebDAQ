@@ -91,7 +91,7 @@ export function HelpBrowser() {
 
   return (
     <>
-      <PageHeader title="Help" description="The manual that comes with the program. It is read from this computer: no internet is needed." />
+      <PageHeader title="Help" description="Read from this computer; no internet needed." />
       <div className="grid items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
         <div className="space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pr-1">
           <div className="relative">
@@ -100,7 +100,7 @@ export function HelpBrowser() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search the manual"
+              placeholder="Search, e.g. gain, Save to disk"
               aria-label="Search the manual"
               className="pl-8 pr-8"
             />
@@ -187,7 +187,7 @@ export function HelpBrowser() {
                   </ul>
                 </nav>
               )}
-              <HelpMarkdown doc={doc!} markdown={markdown} onNavigate={go} />
+              <HelpMarkdown doc={doc!} markdown={markdown} onNavigate={go} shift={1} />
             </>
           )}
         </div>
