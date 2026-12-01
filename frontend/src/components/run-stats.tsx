@@ -2,33 +2,34 @@
 
 import Link from "next/link"
 import { StatusBadge } from '@/components/ui/status-badge'
-import { deriveRunBadge } from '@/hooks/use-run-badge'
 import { useRunStatus } from '@/hooks/use-run-status'
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts"
 import { useTheme } from "next-themes"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Label } from "@/components/ui/label"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
-import { Activity, AlertTriangle, Cpu, HardDrive } from "lucide-react"
+import { Activity, AlertTriangle, CheckCircle2, Cpu, Square, XCircle } from "lucide-react"
 import {
-  getExperimentStats, getBoardConfiguration, getRunStatus,
+  getExperimentStats, getBoardConfiguration, getRunStatus, getRunMetadataAll,
   getStatsSampling, setStatsSampling, getRateHistory, type RatePoint,
 } from "@/lib/api"
-import { Sparkline } from "@/components/stats/sparkline"
 import {
-  rateUnit, byteRateUnit, maxMagnitude,
+  rateUnit, maxMagnitude,
   CHART_MARGIN, yAxisLabel, xAxisLabel,
 } from "@/lib/chart-format"
 import { formatHz } from "@/lib/format-rate"
 import { boardLabel } from "@/lib/board-label"
 import { useDashboardTabStore } from "@/store/dashboard-tab-store"
+import {
+  bytesWritten, channelProblems, formatBytes, formatPercent, fraction, mean, recentMean, silentSeconds,
+  statusLine, toneOf, PROBLEM_WORD, RECENT_S, type ChannelInput, type Problem, type Rates, type Sample, type Tone,
+} from "@/lib/channel-health"
+import { cn } from "@/lib/utils"
 
 // Shape returned by GET /experiment/stats — present only while a run is active.
 interface ChannelRate {
@@ -168,14 +169,6 @@ function niceTicks(max: number): number[] {
   const n = Math.max(1, Math.ceil(max / step - 1e-9))
   const ticks = Array.from({ length: n + 1 }, (_, i) => Number((i * step).toFixed(digits)))
   return ticks
-}
-
-/** A data rate, scaled to whatever it actually is — including 0 B/s. */
-function formatBytes(bytesPerSecond: number): string {
-  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond < 0) return "—"
-  const { scale, unit } = byteRateUnit(bytesPerSecond)
-  const scaled = bytesPerSecond * scale
-  return `${scaled.toFixed(scaled >= 100 || unit === "B/s" ? 0 : scaled >= 10 ? 1 : 2)} ${unit}`
 }
 
 /** The history key for one channel's one metric. */
@@ -389,28 +382,6 @@ export default function RunStats() {
     })
   }, [points, activeBoard, keyOf, windowS])
 
-  // Per board over the whole run: its total event rate, point by point, for
-  // the trend line and the run average on its card.
-  const boardTrend = useCallback((id: string) => {
-    const key = keyOf(id)
-    if (!key) return null
-    const totals = points.map((p) => {
-      const b = p.b[key]
-      return b ? Object.values(b.ch).reduce((sum, v) => sum + (v[0] ?? 0), 0) : null
-    })
-    const valid = totals.filter((v): v is number => v !== null)
-    const every = Math.max(1, Math.ceil(totals.length / 120))
-    return {
-      average: valid.length ? valid.reduce((a, b) => a + b, 0) / valid.length : null,
-      line: totals.filter((_, i) => i % every === 0),
-    }
-  }, [points, keyOf])
-  // This tab polls on its own; the name of the state follows the header's rule.
-  const shared = useRunStatus()
-  const runBadge = deriveRunBadge(
-    { ...shared, known: true, unreachable: false, isRunning },
-    { boardFailed: boardRows.some((b) => b.live?.failed) },
-  )
   const channelNumbers = useMemo(() => {
     if (activeBoard?.live) return activeBoard.live.channels.map((c) => c.channel)
     return Array.from({ length: activeBoard?.channelCount ?? 0 }, (_, i) => i)
@@ -498,18 +469,101 @@ export default function RunStats() {
     return `${base} (${axisUnit})`
   }, [metric, axisUnit])
 
-  // Totals for the selected board, as headline numbers rather than a chart.
-  const totals = useMemo(() => {
-    const channels = activeBoard?.live?.channels ?? []
-    const sum = (key: MetricKey) => channels.reduce((acc, c) => acc + (c[key] ?? 0), 0)
-    return {
-      event_rate: sum("event_rate"),
-      pileup_rate: sum("pileup_rate"),
-      lost_rate: sum("lost_rate"),
-      satu_rate: sum("satu_rate"),
-      write: activeBoard?.live?.write_rate ?? 0,
+  // Between runs the numbers are the last run's: which run, said once.
+  const unsavedRun = useRunStatus((st) => st.unsavedRun)
+  const [lastRun, setLastRun] = useState<string | undefined>(undefined)
+  useEffect(() => {
+    if (isRunning) return
+    let active = true
+    getRunMetadataAll()
+      .then((res) => {
+        if (!active) return
+        const rows: { run_number: number; end_time?: string | null }[] = Array.isArray(res.data) ? res.data : []
+        const last = rows.reduce<(typeof rows)[number] | null>(
+          (best, r) => (best === null || r.run_number > best.run_number ? r : best), null)
+        setLastRun(unsavedRun !== null ? `Run ${unsavedRun}, not saved`
+          : last ? `Run ${last.run_number}${last.end_time ? ", completed" : ""}` : undefined)
+      })
+      .catch(() => { /* keep what is shown */ })
+    return () => { active = false }
+  }, [isRunning, unsavedRun])
+
+  // Every channel of every board, judged by the rules of lib/channel-health:
+  // live rates while running, the run's averages between runs.
+  const health = useMemo(() => {
+    const live = isRunning
+    const series = (key: string | undefined, pick: (b: RatePoint["b"][string]) => number | undefined): Sample[] => {
+      if (!key) return []
+      const out: Sample[] = []
+      for (const p of points) {
+        const b = p.b[key]
+        const v = b ? pick(b) : undefined
+        if (typeof v === "number") out.push({ t: p.t, v })
+      }
+      return out
     }
-  }, [activeBoard])
+    const runS = points.length ? points[points.length - 1].t : 0
+    const boards = boardRows.map((board, boardIndex) => {
+      const key = keyOf(board.id)
+      const lastPoint = key ? points[points.length - 1]?.b[key] : undefined
+      const numbers = live && board.live
+        ? board.live.channels.map((c) => c.channel)
+        : lastPoint ? Object.keys(lastPoint.ch).map(Number).sort((a, b) => a - b)
+        : Array.from({ length: board.channelCount }, (_, i) => i)
+      const channels = numbers.map((channel) => {
+        const metricSeries = [0, 1, 2, 3].map((i) => series(key, (b) => b.ch[String(channel)]?.[i]))
+        const averages = metricSeries.map(mean)
+        const average: Rates | null = averages[0] === null ? null
+          : { events: averages[0]!, pileups: averages[1] ?? 0, lost: averages[2] ?? 0, saturations: averages[3] ?? 0 }
+        const now = board.live?.channels.find((c) => c.channel === channel)
+        const rates: Rates | null = live
+          ? (now ? { events: now.event_rate, pileups: now.pileup_rate, lost: now.lost_rate, saturations: now.satu_rate } : null)
+          : average
+        const input: ChannelInput = {
+          rates,
+          averageEvents: average?.events ?? null,
+          recentEvents: recentMean(metricSeries[0], RECENT_S),
+          silentS: silentSeconds(metricSeries[0]),
+          runS,
+        }
+        return { channel, input, average }
+      })
+      const written = bytesWritten(series(key, (b) => b.w))
+      return { board, boardIndex, channels, written }
+    })
+    const all = boards.flatMap((b) => b.channels.map((c) => ({ ...c, board: b.board })))
+    const counting = all.filter((c) => (c.input.rates?.events ?? 0) > 0).length
+    const verdicts = all.map((c) => {
+      const othersCount = counting - ((c.input.rates?.events ?? 0) > 0 ? 1 : 0) > 0
+      return {
+        ...c,
+        problems: channelProblems(c.input, { running: live, othersCount }),
+        label: boards.length > 1 ? `${boardLabel(c.board)} ch ${c.channel}` : `ch ${c.channel}`,
+      }
+    })
+    const byKey = new Map(verdicts.map((v) => [`${v.board.id}:${v.channel}`, v.problems]))
+    const anyRates = all.some((c) => c.input.rates !== null)
+    const line = statusLine({
+      channels: verdicts,
+      failedBoards: live ? boardRows.filter((b) => b.live?.failed).map((b) => boardLabel(b)) : [],
+      totalHz: anyRates ? all.reduce((sum, c) => sum + (c.input.rates?.events ?? 0), 0) : null,
+      writeBps: rates.reduce((sum, b) => sum + b.write_rate, 0),
+      running: live,
+      lastRun: points.length ? lastRun : undefined,
+    })
+    return { boards, line, problemsOf: (id: string, ch: number) => byKey.get(`${id}:${ch}`) ?? [] }
+  }, [boardRows, points, keyOf, isRunning, rates, lastRun])
+
+  // A row picks its channel for the plot: on the plotted board it is added or
+  // taken away like a channel button; on another board it starts a new plot.
+  const pickChannel = (boardIndex: number, channel: number) => {
+    if (boardIndex !== boardIdx) {
+      setBoardIdx(boardIndex)
+      setSelected([channel])
+    } else {
+      toggleChannel(channel)
+    }
+  }
 
   const latest = history[history.length - 1]
   const currentOf = (channel: number) => {
@@ -519,159 +573,145 @@ export default function RunStats() {
 
   return (
     <div className="space-y-4">
-      {/* Boards — always listed, whether or not a run is in progress, and
-          selectable so rates can be set up before pressing Start. The window of
-          the live numbers is said once, above the four totals. */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {boardRows.map((board, index) => {
-          const isActive = index === boardIdx
-          const live = board.live
-          const boardEvents = live?.channels.reduce((s, c) => s + c.event_rate, 0) ?? null
-          return (
-            <button
-              key={`${board.id}-${board.name}`}
-              onClick={() => setBoardIdx(index)}
-              aria-pressed={isActive}
-              className={`rounded-lg border p-3 text-left transition-colors ${
-                isActive ? "bg-muted/50 ring-1 ring-foreground/20" : "hover:bg-muted/30"
-              } ${live?.failed ? "border-destructive" : isActive ? "border-foreground/50" : ""}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <Cpu className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  <span className="truncate text-sm font-medium">{boardLabel(board)}</span>
+      {boardRows.length === 0 ? (
+        <Card>
+          <CardContent className="flex flex-col items-center gap-2 py-8 text-center">
+            <Cpu className="h-7 w-7 text-muted-foreground" />
+            <p className="text-sm text-muted-foreground">
+              No board yet
+            </p>
+            <Button asChild size="sm" variant="outline"><Link href="/board">Add a board</Link></Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <>
+          {/* One line for the whole DAQ: its problems, worst first, or that
+              all is well, at what rate and how fast it writes. */}
+          {(() => {
+            const tone: Tone = unreachable ? "warning" : health.line.tone
+            const Icon = { ok: CheckCircle2, warning: AlertTriangle, error: XCircle, idle: Square }[tone]
+            return (
+              <p role="status" className={cn(
+                "flex items-start gap-2 rounded-md border px-3 py-2 text-sm font-medium",
+                tone === "ok" && "border-success/40 bg-success/10 text-success",
+                tone === "warning" && "border-warning/50 bg-warning/10 text-warning",
+                tone === "error" && "border-destructive/50 bg-destructive/10 text-destructive",
+                tone === "idle" && "bg-muted/40 text-foreground",
+              )}>
+                <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                {/* Each part whole: a line break falls between parts, not
+                    inside "25.5 kB/s". */}
+                <span className="tabular-nums">
+                  {(unreachable ? "No answer from the server · last known numbers" : health.line.text)
+                    .split(" · ").map((part, i) => (
+                      <Fragment key={i}>{i > 0 && " · "}<span className="whitespace-nowrap">{part}</span></Fragment>
+                    ))}
                 </span>
-                {live?.failed && (
-                  <Badge variant="destructive" className="shrink-0 gap-1 text-xs">
-                    <AlertTriangle className="h-3 w-3" />
-                    {live.board_failures}
-                  </Badge>
-                )}
-              </div>
-              {/* Live only: between runs the tile says so instead of a dash
-                  that could pass for a dead board. Its window is said once,
-                  above the totals. */}
-              <div className="mt-2 text-xl font-semibold tabular-nums">
-                {boardEvents === null
-                  ? <span className="text-base font-medium text-muted-foreground">{isRunning ? "No rate yet" : "Idle"}</span>
-                  : formatRate(boardEvents, "events")}
-              </div>
-              <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span>{board.dpp} · {board.channelCount} ch</span>
-                {live && <span className="tabular-nums">{formatBytes(live.write_rate)} to file</span>}
-              </div>
-              {(() => {
-                const trend = boardTrend(board.id)
-                if (!trend || trend.line.length < 2) return null
-                // A summary of a whole run, not a live value: named as such,
-                // with the period the line covers.
-                return (
-                  <div className="mt-2 border-t pt-2">
-                    <div className="flex items-baseline justify-between gap-2 text-xs">
-                      <span className="text-muted-foreground">
-                        {isRunning ? "This run so far" : "Last run"}, average
-                      </span>
-                      <span className="font-medium tabular-nums">
-                        {trend.average === null ? "—" : formatRate(trend.average, "events")}
-                      </span>
-                    </div>
-                    <Sparkline values={trend.line} height={28} fromZero className="mt-1 text-primary" />
-                  </div>
-                )
-              })()}
-            </button>
-          )
-        })}
-
-        {boardRows.length === 0 && (
-          <Card className="sm:col-span-2 lg:col-span-3 xl:col-span-4">
-            <CardContent className="flex flex-col items-center gap-2 py-8 text-center">
-              <Cpu className="h-7 w-7 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">
-                No board yet
               </p>
-              <Button asChild size="sm" variant="outline"><Link href="/board">Add a board</Link></Button>
-            </CardContent>
-          </Card>
-        )}
-      </div>
+            )
+          })()}
 
-      {/* Totals for the selected board: four counting rates, each naming what it
-          counts, and the byte rate kept separate — it is a different quantity and
-          used to sit in the same row looking like a fifth rate. */}
-      {activeBoard && (
-        <div className="space-y-3">
-          {/* The scope of the four numbers, once: which board, which
-              channels, which window. */}
-          <h2 className="text-sm font-medium">
-            {boardLabel(activeBoard)}
-            <span className="font-normal text-muted-foreground">
-              {" "}· all channels · {activeBoard.live ? `live, last ${samplingLabel(samplingMs)}` : "no run"}
-            </span>
-          </h2>
-          <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-            {METRICS.map((m) => {
-              const value = totals[m.key]
-              const highlight = m.key !== "event_rate" && value > 0
-              return (
-                <Card key={m.key} className={metric === m.key ? "border-foreground/50 ring-1 ring-foreground/20" : ""}>
-                  <CardContent className="p-3">
-                    <p className="text-xs text-muted-foreground">{m.axis}</p>
-                    <p className={`text-lg font-semibold tabular-nums ${
-                      highlight ? "text-warning" : ""}`}>
-                      {activeBoard.live ? formatRate(value, m.noun) : "—"}
-                    </p>
-                  </CardContent>
-                </Card>
-              )
-            })}
+          {/* One row per channel; a row that is not normal says why in one
+              word and colours the cell. A click plots the channel. */}
+          <div className="overflow-x-auto rounded-md border">
+            <table className="w-full whitespace-nowrap text-xs tabular-nums sm:text-sm">
+              <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
+                <tr>
+                  <th scope="col" className="px-1.5 py-1.5 sm:px-3 text-left font-medium">Channel</th>
+                  <th scope="col" className="px-1.5 py-1.5 sm:px-3 text-right font-medium">{isRunning ? "Rate" : "Average"}</th>
+                  <th scope="col" className="px-1.5 py-1.5 sm:px-3 text-right font-medium">Pile-up</th>
+                  <th scope="col" className="px-1.5 py-1.5 sm:px-3 text-right font-medium">Lost</th>
+                  <th scope="col" className="px-1.5 py-1.5 sm:px-3 text-right font-medium">Saturated</th>
+                  {isRunning && <th scope="col" className="px-1.5 py-1.5 sm:px-3 text-right font-medium">Average</th>}
+                </tr>
+              </thead>
+              {health.boards.map(({ board, boardIndex, channels, written }) => {
+                const plotted = boardIndex === boardIdx
+                const boardHz = channels.reduce((sum, c) => sum + (c.input.rates?.events ?? 0), 0)
+                const anyRate = channels.some((c) => c.input.rates !== null)
+                return (
+                  <tbody key={`${board.id}-${board.name}`} className="divide-y border-b last:border-b-0">
+                    {health.boards.length > 1 && (
+                      <tr className="cursor-pointer bg-muted/20 text-xs" onClick={() => setBoardIdx(boardIndex)}>
+                        <th scope="rowgroup" colSpan={isRunning ? 6 : 5} className="px-1.5 py-1.5 sm:px-3 text-left font-medium">
+                          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span className={cn(plotted && "underline underline-offset-4")}>{boardLabel(board)}</span>
+                            {isRunning && board.live?.failed && (
+                              <StatusBadge state="error" label={`Board failure (${board.live.board_failures})`} />
+                            )}
+                            <span className="ml-auto font-normal text-muted-foreground">
+                              {anyRate ? formatHz(boardHz) : "—"}
+                              {written > 0 && ` · ${formatBytes(written)} written`}
+                            </span>
+                          </span>
+                        </th>
+                      </tr>
+                    )}
+                    {channels.map(({ channel, input, average }) => {
+                      const problems = health.problemsOf(board.id, channel)
+                      const tone = toneOf(problems)
+                      const on = plotted && selected.includes(channel)
+                      const r = input.rates
+                      const flag = (p: Problem) => problems.includes(p)
+                        ? (p === "dead" ? "font-semibold text-destructive" : "font-semibold text-warning") : ""
+                      return (
+                        <tr key={channel} className="cursor-pointer hover:bg-muted/40"
+                            onClick={() => pickChannel(boardIndex, channel)}>
+                          <td className="px-1.5 py-1.5 sm:px-3">
+                            <button type="button" aria-pressed={on}
+                                    onClick={(e) => { e.stopPropagation(); pickChannel(boardIndex, channel) }}
+                                    className="flex items-center gap-1.5 whitespace-nowrap rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                              <span className="inline-block h-2 w-2 rounded-sm"
+                                    style={{ backgroundColor: on ? colourOf(channel) : "transparent",
+                                             border: on ? undefined : "1px solid currentColor", opacity: on ? 1 : 0.4 }} />
+                              ch {channel}
+                              {problems.length > 0 && (
+                                <span className={cn("text-xs font-semibold",
+                                  tone === "error" ? "text-destructive" : "text-warning")}>
+                                  {PROBLEM_WORD[problems[0]]}
+                                </span>
+                              )}
+                            </button>
+                          </td>
+                          <td className={cn("px-1.5 py-1.5 sm:px-3 text-right", flag("dead"), flag("falling"))}>
+                            {r ? formatHz(r.events) : "—"}
+                          </td>
+                          <td className={cn("px-1.5 py-1.5 sm:px-3 text-right", flag("pileup"))}>
+                            {r ? formatPercent(fraction(r.pileups, r.events)) : "—"}
+                          </td>
+                          <td className={cn("px-1.5 py-1.5 sm:px-3 text-right", flag("lost"))}>
+                            {r ? formatHz(r.lost) : "—"}
+                          </td>
+                          <td className={cn("px-1.5 py-1.5 sm:px-3 text-right", flag("saturated"))}>
+                            {r ? formatPercent(fraction(r.saturations, r.events)) : "—"}
+                          </td>
+                          {isRunning && (
+                            <td className="px-1.5 py-1.5 sm:px-3 text-right text-muted-foreground">
+                              {average ? formatHz(average.events) : "—"}
+                            </td>
+                          )}
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                )
+              })}
+            </table>
           </div>
-
-          <Card>
-            <CardContent className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 p-3 text-sm">
-              <span className="flex items-center gap-2 text-muted-foreground">
-                <HardDrive className="h-4 w-4" />
-                Written to file
-              </span>
-              <span className="flex flex-wrap items-center gap-x-6 gap-y-1">
-                <span>
-                  <span className="text-muted-foreground">{boardLabel(activeBoard)}: </span>
-                  <span className="font-semibold tabular-nums">
-                    {activeBoard.live ? formatBytes(totals.write) : "—"}
-                  </span>
-                </span>
-                <span>
-                  <span className="text-muted-foreground">
-                    all {rates.length || boardRows.length} board
-                    {(rates.length || boardRows.length) === 1 ? "" : "s"}:{" "}
-                  </span>
-                  <span className="font-semibold tabular-nums">
-                    {rates.length
-                      ? formatBytes(rates.reduce((sum, b) => sum + b.write_rate, 0))
-                      : "—"}
-                  </span>
-                </span>
-              </span>
-            </CardContent>
-          </Card>
-        </div>
+        </>
       )}
 
       {/* Rate plot */}
       <Card>
-        <CardHeader className="flex flex-col gap-3 pb-3 lg:flex-row lg:items-center lg:justify-between">
+        <CardHeader className="flex flex-col gap-2 pb-3 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <CardTitle>
               {METRICS.find((m) => m.key === metric)?.axis} per second
               {activeBoard ? ` · ${boardLabel(activeBoard)}` : ""}
             </CardTitle>
-            {/* Three facts, three places: the period shown, the point
-                spacing, and (between runs) that this is the last run's. */}
+            {/* The period shown and the point spacing. */}
             {points.length ? (
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                {!isRunning && (
-                  <Badge variant="outline" className="font-normal">Last run</Badge>
-                )}
                 <span>{windowS ? WINDOWS.find((w) => w.s === windowS)?.label : "Whole run"}</span>
                 <span>
                   One point every {historyStep > samplingMs / 1000 + 0.01
@@ -683,72 +723,53 @@ export default function RunStats() {
               <p className="text-xs text-muted-foreground">No run yet</p>
             )}
           </div>
-          {/* Filters in one row above the plot, each saying what it changes. */}
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">
-                Sampling
-              </Label>
-            <Select
-              value={String(samplingMs)}
-              onValueChange={(v) => changeSampling(Number(v))}
-              disabled={savingSampling}
-            >
-              <SelectTrigger
-                aria-label="Sampling interval"
-                className="h-9 w-32"
-                title="Also the averaging window and the rate sent to the metric store."
+          {/* The plot's three controls, small, in one line. */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
+            <label className="flex items-center gap-1.5">
+              Sampling
+              <Select
+                value={String(samplingMs)}
+                onValueChange={(v) => changeSampling(Number(v))}
+                disabled={savingSampling}
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {SAMPLING_CHOICES.map((c) => (
-                  <SelectItem key={c.ms} value={String(c.ms)}>Every {c.label}</SelectItem>
-                ))}
-                {/* A value set elsewhere (or clamped by the server) still shows. */}
-                {!SAMPLING_CHOICES.some((c) => c.ms === samplingMs) && (
-                  <SelectItem value={String(samplingMs)}>
-                    Every {samplingLabel(samplingMs)}
-                  </SelectItem>
-                )}
-              </SelectContent>
-            </Select>
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">
-                Show
-              </Label>
+                <SelectTrigger
+                  aria-label="Sampling interval"
+                  className="h-7 w-[4.5rem] px-2 text-xs text-foreground"
+                  title="Also the averaging window and the rate sent to the metric store."
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SAMPLING_CHOICES.map((c) => (
+                    <SelectItem key={c.ms} value={String(c.ms)}>{c.label}</SelectItem>
+                  ))}
+                  {/* A value set elsewhere (or clamped by the server) still shows. */}
+                  {!SAMPLING_CHOICES.some((c) => c.ms === samplingMs) && (
+                    <SelectItem value={String(samplingMs)}>{samplingLabel(samplingMs)}</SelectItem>
+                  )}
+                </SelectContent>
+              </Select>
+            </label>
+            <label className="flex items-center gap-1.5">
+              Show
               <Select value={String(windowS)} onValueChange={(v) => setWindowS(Number(v))}>
-                <SelectTrigger className="h-9 w-36" aria-label="Time shown"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="h-7 w-28 px-2 text-xs text-foreground" aria-label="Time shown"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {WINDOWS.map((w) => <SelectItem key={w.s} value={String(w.s)}>{w.label}</SelectItem>)}
                 </SelectContent>
               </Select>
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">
-                Rate shown
-              </Label>
+            </label>
+            <label className="flex items-center gap-1.5">
+              Rate
               <Select value={metric} onValueChange={(v) => setMetric(v as MetricKey)}>
-                <SelectTrigger className="h-9 w-44" aria-label="Rate shown"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="h-7 w-28 px-2 text-xs text-foreground" aria-label="Rate shown"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {METRICS.map((m) => (
-                    <SelectItem key={m.key} value={m.key}>{m.axis} per second</SelectItem>
+                    <SelectItem key={m.key} value={m.key}>{m.axis}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-            </div>
-
-            {/* The header's rule (hooks/use-run-badge.ts) on this tab's own poll:
-                a failed board wins over "Running"; a Tuner run says so. */}
-            <StatusBadge size="md"
-                   state={unreachable ? "warning" : runBadge.state}
-                   label={unreachable ? "No answer" : runBadge.label}
-                   title={unreachable
-                     ? "Last known numbers"
-                     : runBadge.title} />
+            </label>
           </div>
         </CardHeader>
 

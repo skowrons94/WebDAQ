@@ -1,11 +1,6 @@
 'use client'
 
-import {
-  useState,
-  useEffect,
-  useRef,
-  type CSSProperties,
-} from 'react'
+import { useState, useEffect } from 'react'
 import { useToast } from '@/components/ui/use-toast'
 import {
   getSaveData,
@@ -71,8 +66,7 @@ export function RunControl() {
   const currentEnabled = settings.currentEnabled !== false && useCurrentModuleType() !== 'none'
   const beamVisible = currentEnabled && settings.showCurrent !== false
   const beamPlacement = settings.beamPanelPlacement ?? 'beside-controls'
-  const statusPanelRef = useRef<HTMLDivElement>(null)
-  const [statusPanelRenderedHeight, setStatusPanelRenderedHeight] = useState<number | null>(null)
+  const besideBeam = beamVisible && beamPlacement === 'beside-controls'
   const [settingsOpen, setSettingsOpen] = useState(false)
 
   // Core DAQ state
@@ -86,16 +80,6 @@ export function RunControl() {
 
   useEffect(() => {
     fetchInitialData()
-  }, [])
-
-  useEffect(() => {
-    const node = statusPanelRef.current
-    if (!node || typeof ResizeObserver === 'undefined') return
-    const updateHeight = () => setStatusPanelRenderedHeight(node.getBoundingClientRect().height)
-    updateHeight()
-    const observer = new ResizeObserver(updateHeight)
-    observer.observe(node)
-    return () => observer.disconnect()
   }, [])
 
   const fetchInitialData = async () => {
@@ -125,11 +109,10 @@ export function RunControl() {
   const beamSlot = (
     placement: BeamPanelPlacement,
     className?: string,
-    style?: CSSProperties,
   ) => beamVisible && beamPlacement === placement ? (
     // Phones: right after the run panel, wherever it sits on a desktop;
     // during a run, first.
-    <div style={style} className={cn('h-full min-h-0 min-w-0', isRunning ? 'max-md:order-1' : 'max-md:order-2', className)}>
+    <div className={cn('h-full min-h-0 min-w-0', isRunning ? 'max-md:order-1' : 'max-md:order-2', className)}>
       <BeamControlPanel
         placement={beamPlacement}
         onPlacementChange={setBeamPlacement}
@@ -153,7 +136,10 @@ export function RunControl() {
           'grid items-stretch gap-4 max-md:contents',
           beamPlacement === 'beside-controls' && beamVisible && 'xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]',
         )}>
-          <div className={cn('grid min-w-0 content-start gap-4 max-md:contents')}>
+          {/* Beside the beam (xl): the column is as tall as the row, and the
+              recent runs take what the run panel leaves, as many as fit. */}
+          <div className={cn('grid min-w-0 content-start gap-4 max-md:contents',
+            besideBeam && 'xl:flex xl:flex-col')}>
           <div className={cn('min-w-0', isRunning ? 'max-md:order-3' : 'max-md:order-1')}>
             <RunControlButtons
               elapsed={timer}
@@ -172,32 +158,27 @@ export function RunControl() {
             />
           </div>
           {/* Each recent run one click from its Logbook page. */}
-          <div className="min-w-0 max-md:order-5">
-            <RecentRuns />
+          <div className={cn('min-w-0 max-md:order-5', besideBeam && 'xl:flex xl:flex-1 xl:basis-0 xl:flex-col')}>
+            <RecentRuns fill={besideBeam} />
           </div>
           </div>
           {beamSlot('beside-controls', 'h-full')}
         </div>
 
+        {/* Beside the status panel (xl) the two are one row as tall as the
+            taller: the beam chart fills what its numbers leave, and never
+            gets less than its minimum (it used to be cut at the panel's height). */}
         <div className={cn(
-          'grid items-start gap-4 max-md:contents',
-          beamPlacement === 'status' && 'xl:grid-cols-[minmax(0,3fr)_minmax(26rem,2fr)]',
+          'grid items-stretch gap-4 max-md:contents',
+          beamPlacement === 'status' && beamVisible && 'xl:grid-cols-[minmax(0,3fr)_minmax(26rem,2fr)]',
         )}>
-          <div ref={statusPanelRef} className={cn('min-w-0', isRunning ? 'max-md:order-2' : 'max-md:order-3')}>
+          <div className={cn('min-w-0', isRunning ? 'max-md:order-2' : 'max-md:order-3')}>
             <CardHolder
               isRunning={isRunning}
-              expandForBeam={beamPlacement === 'status'}
+              expandForBeam={beamPlacement === 'status' && beamVisible}
             />
           </div>
-          {/* Matched to the status panel only where the two sit side by side
-              (xl); stacked, the beam card keeps its own height. */}
-          {beamSlot(
-            'status',
-            'xl:h-[var(--beam-panel-h)]',
-            beamPlacement === 'status' && statusPanelRenderedHeight !== null
-              ? ({ '--beam-panel-h': `${statusPanelRenderedHeight}px` } as CSSProperties)
-              : undefined,
-          )}
+          {beamSlot('status')}
         </div>
 
         {beamSlot('below-status')}

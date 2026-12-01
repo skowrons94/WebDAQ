@@ -824,7 +824,9 @@ export function RunControlButtons({
 
   return (
     <Card id="run-control" ref={cardRef} className="scroll-mt-28">
-      <div className="grid gap-3 p-4">
+      {/* A flex column, not a grid: the folding run form below takes back
+          its gap with a negative margin, which a grid row cannot. */}
+      <div className="flex flex-col gap-3 p-4">
         {/* Which run, its state and time, in one line. */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h2 className="text-xl font-semibold tabular-nums">
@@ -937,8 +939,21 @@ export function RunControlButtons({
         )}
 
         {/* The next run's description: only before Start (during a run it is
-            the line under the run number). */}
-        {!isRunning && (
+            the line under the run number). It folds away rather than vanishing:
+            the rows collapse to nothing (and back on Stop) in 200 ms; the
+            negative margin takes back the card's gap so nothing is left. Kept
+            mounted while folded, so inert keeps it out of the tab order. */}
+        <div
+          className={cn(
+            'grid motion-safe:transition-[grid-template-rows,opacity,margin] motion-safe:duration-200 motion-safe:ease-out',
+            isRunning ? '-mt-3 grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100',
+          )}
+          aria-hidden={isRunning || undefined}
+          ref={(el) => { if (el) el.inert = isRunning }}
+        >
+          {/* Padded out and pulled back by the same 4 px so the inputs' focus
+              rings are not clipped. */}
+          <div className="-m-1 min-h-0 overflow-hidden p-1">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="targetName">Run name <span className="font-normal text-muted-foreground">(optional)</span></Label>
@@ -965,7 +980,8 @@ export function RunControlButtons({
               idPrefix="run-parameter"
             />
           </div>
-        )}
+          </div>
+        </div>
         {!isRunning && parametersProblem && (
           <p role="alert" className="text-sm text-destructive">
             {parametersProblem} It would not be saved.

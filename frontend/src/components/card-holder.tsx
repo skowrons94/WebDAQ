@@ -644,8 +644,10 @@ export function CardHolder({
     <div className="h-full">
       {showStatusPanel && (
         <section className="h-full" aria-labelledby="overview-boards-heading">
-          <div className="relative mb-2">
-            <div className="rounded-lg border">
+          {/* Beside the beam panel (xl) the panel is as tall as the row, so
+              the two end on one line. */}
+          <div className={cn('relative mb-2', expandForBeam && 'xl:flex xl:h-[calc(100%-0.5rem)] xl:flex-col')}>
+            <div className={cn('rounded-lg border', expandForBeam && 'xl:flex-1')}>
               <div className="flex items-center justify-between gap-2 px-4 pt-3">
                 <h2 id="overview-boards-heading" className="text-sm font-semibold">Boards and readings</h2>
                 <div className="flex items-center gap-1">
