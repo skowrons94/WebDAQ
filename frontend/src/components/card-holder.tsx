@@ -198,6 +198,10 @@ export function CardHolder({
   const [isResizingStatusPanel, setIsResizingStatusPanel] = useState(false)
   const statusGridRef = useRef<HTMLDivElement>(null)
   const [hiddenStatusCards, setHiddenStatusCards] = useState(0)
+  // Rows the cards actually take: the panel is never taller than that, and
+  // with one row there is nothing to resize.
+  const [contentRows, setContentRows] = useState(1)
+  const shownStatusRows = Math.max(minimumStatusPanelRows, Math.min(displayedStatusPanelRows, contentRows))
   const statusPanelDragRef = useRef<{
     pointerId: number
     startY: number
@@ -529,6 +533,8 @@ export function CardHolder({
         (card) => card.getBoundingClientRect().bottom > bottom + 1,
       )
       setHiddenStatusCards(cardsBelow.length)
+      const tops = new Set(Array.from(grid.children).map((card) => Math.round((card as HTMLElement).offsetTop)))
+      setContentRows(Math.max(1, tops.size))
     }
     measure()
     viewport.addEventListener('scroll', measure, { passive: true })
@@ -728,7 +734,7 @@ export function CardHolder({
                   'motion-safe:xl:transition-[max-height] motion-safe:xl:duration-150 motion-safe:xl:ease-out',
                 )}
                 style={{
-                  '--status-panel-height': `calc(${displayedStatusPanelRows} * var(--status-card-row) + ${displayedStatusPanelRows - 1} * var(--status-card-gap) + 2 * var(--status-card-inset))`,
+                  '--status-panel-height': `calc(${shownStatusRows} * var(--status-card-row) + ${shownStatusRows - 1} * var(--status-card-gap) + 2 * var(--status-card-inset))`,
                 } as CSSProperties}
               >
                 <div ref={statusGridRef} className="relative grid grid-cols-1 gap-3 p-4 pb-5 sm:grid-cols-2 xl:auto-rows-[var(--status-card-row)] xl:grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] xl:gap-[var(--status-card-gap)] xl:p-[var(--status-card-inset)] xl:[&>*]:h-full xl:[&>*]:overflow-hidden xl:[&>*]:snap-start">
@@ -823,6 +829,9 @@ export function CardHolder({
                 </div>
               </ScrollArea>
             </div>
+            {/* Only when there is something to uncover or the panel was made
+                taller: with every card in view the grip has nothing to do. */}
+            {contentRows > minimumStatusPanelRows && (
             <button
               type="button"
               role="separator"
@@ -851,6 +860,7 @@ export function CardHolder({
                 </span>
               )}
             </button>
+            )}
           </div>
         </section>
       )}

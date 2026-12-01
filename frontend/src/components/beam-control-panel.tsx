@@ -191,7 +191,7 @@ export function BeamControlPanel({
               ? `Run ${unsavedRun} charge, not saved`
               : lastRecord !== null ? `Run ${lastRecord.number} charge, completed` : 'Last run charge'}
         </p>
-        <p className="mt-1 text-lg font-semibold tabular-nums">
+        <p className="mt-1 text-3xl font-bold tabular-nums">
           {isRunning || unsavedJustNow
             ? formatCharge(runCharge)
             : lastRecord !== null && lastRecord.charge !== null ? formatCharge(lastRecord.charge) : '—'}
