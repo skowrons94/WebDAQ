@@ -201,18 +201,18 @@ function Line({ item, canOperate, canSet, busy, onRecover, onChanged }: {
             <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
                     title={open ? 'Hide the details' : 'Show the details'}
                     className="group w-full rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <span className={attention ? 'block' : 'flex flex-wrap items-baseline gap-x-2 sm:flex-nowrap'}>
+              <span className={attention ? 'block' : 'flex flex-nowrap items-baseline gap-x-2'}>
                 <span className="shrink-0 text-sm font-medium group-hover:underline">
                   {item.title}
                   <ChevronDown className={`ml-1 inline h-3.5 w-3.5 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
                 </span>
-                <span className={`min-w-0 break-words text-sm text-muted-foreground ${attention ? 'block' : 'sm:truncate'}`}>{found}</span>
+                <span className={`min-w-0 break-words text-sm text-muted-foreground ${attention ? 'block' : 'truncate'}`}>{found}</span>
               </span>
             </button>
           ) : (
-            <p className={attention ? '' : 'flex flex-wrap items-baseline gap-x-2 sm:flex-nowrap'}>
+            <p className={attention ? '' : 'flex flex-nowrap items-baseline gap-x-2'}>
               <span className="block shrink-0 text-sm font-medium">{item.title}</span>
-              <span className={`block min-w-0 break-words text-sm text-muted-foreground ${attention ? '' : 'sm:truncate'}`}>{found}</span>
+              <span className={`block min-w-0 break-words text-sm text-muted-foreground ${attention ? '' : 'truncate'}`}>{found}</span>
             </p>
           )}
           {attention && item.advice && (
