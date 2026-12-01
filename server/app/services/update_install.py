@@ -272,10 +272,16 @@ def describe(status: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
             out.update(current=here['current'], previous=here['previous'], last=here['last'],
                        trial=here['trial'])
             running = updates.parse_version(here['current'])
-            # Unpacked and not in use: uploaded, or downloaded by an update that then stopped.
+            # Unpacked and not in use: uploaded, or downloaded by an update that
+            # then stopped. The version before is "go back" — unless it is the
+            # newer one (somebody went back from it): then it can be installed
+            # again like any other.
+            def newer(version):
+                return running is not None and (updates.parse_version(version) or ()) > running
             out['staged'] = [v['version'] for v in here['versions']
-                             if v['version'] not in (here['current'], here['previous'])
-                             and (running is None or (updates.parse_version(v['version']) or ()) > running)]
+                             if v['version'] != here['current']
+                             and (newer(v['version']) if running is not None or v['version'] == here['previous']
+                                  else True)]
         except Exception as e:
             logger.debug(f'update install: {e}')
     return out
