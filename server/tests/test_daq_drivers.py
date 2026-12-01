@@ -276,6 +276,17 @@ class Registry(unittest.TestCase):
         self.assertEqual(registry.get('first').label, 'First')
         self.assertEqual(registry.load_new_files(), [])
 
+    def test_plugin_files_are_in_the_backup_of_the_installation(self):
+        from app.services import backup
+        self.plugin('my_box.py', MINIMAL.format(key='box', label='Box'))
+        made = [os.path.basename(p) for p in backup.backup_installation_settings()]
+        copies = [n for n in made if n.startswith('plugin-daq-my_box-') and n.endswith('.py')]
+        self.assertEqual(len(copies), 1, made)
+        with open(os.path.join(backup.accounts_backups_dir(), copies[0])) as f:
+            self.assertIn("key = 'box'", f.read())
+        # Unchanged: not copied again.
+        self.assertFalse([p for p in backup.backup_installation_settings() if 'plugin-daq-my_box-' in p])
+
     def test_checking_an_uploaded_file(self):
         good = MINIMAL.format(key='up', label='Up').encode()
         self.assertEqual(plugin_files.check_file('daq', 'my_box.py', good)[0], 'my_box.py')
@@ -536,9 +547,9 @@ class TheKitCatchesABadDriver(unittest.TestCase):
         self.assertNotIn('test_the_schemas_are_valid', broken)
 
     def test_the_command_line_runs_it_on_a_file(self):
-        self.assertEqual(testing._main([]), 2)
         with unittest.mock.patch('sys.stderr', new=io.StringIO()), \
                 unittest.mock.patch('sys.stdout', new=io.StringIO()):
+            self.assertEqual(testing._main([]), 2)
             self.assertEqual(testing._main([EXAMPLE, 'source=file', f'path={EVENTS_FILE}']), 0)
 
 
@@ -603,6 +614,9 @@ class MixingDrivers(unittest.TestCase):
         runs = driver_runs.DriverRuns()
         out = tempfile.mkdtemp(prefix='webdaq-mixed-')
         self.addCleanup(shutil.rmtree, out, ignore_errors=True)
+        # Registered after, so run before it: nothing is open when the
+        # directory goes (Windows cannot remove an open file).
+        self.addCleanup(runs.stop)
         boards = [{'id': 40, 'driver': 'example_listmode', 'name': 'ListFile', 'chan': 2,
                    'connection': {'source': 'file', 'path': EVENTS_FILE, 'host': '', 'port': 1}},
                   {'id': 41, 'driver': 'refuses', 'name': 'Refuses', 'chan': 1, 'connection': {}}]

@@ -36,8 +36,8 @@ when it starts and one a day while it runs, and keeps the newest
 KEEP_AUTOMATIC of those; an automatic backup that would be identical to the
 last archive is not kept. Ones made by hand stay until someone removes them.
 On the same schedule the accounts of the installation, its list of
-experiments and its own settings (site.json, the logo) are copied to
-<installation directory>/backups/.
+experiments, its own settings (site.json, the logo) and its plug-in files
+are copied to <installation directory>/backups/.
 
 The logbook's attachments and the automatic archives. An attachment is
 written once and never changes, and a logbook with photographs grows to
@@ -972,8 +972,9 @@ def backup_experiment_list(keep: int = KEEP_AUTOMATIC) -> Optional[str]:
 def backup_installation_settings(keep: int = KEEP_AUTOMATIC) -> List[str]:
     """
     Copy the installation's own settings (site.json: its name, modules, how
-    times are shown) and its logo next to the accounts' copies, each when it
-    changed since its last copy.
+    times are shown), its logo and its plug-in files (plugins/daq/*.py and
+    plugins/current/*.py, as plugin-<kind>-<name>-<time>.py) next to the
+    accounts' copies, each when it changed since its last copy.
     """
     home = instance.instance_dir()
     folder = accounts_backups_dir()
@@ -982,11 +983,22 @@ def backup_installation_settings(keep: int = KEEP_AUTOMATIC) -> List[str]:
         names = sorted(os.listdir(home))
     except OSError:
         return made
+    sources = []
     for name in names:
         stem, extension = os.path.splitext(name)
-        if name != 'site.json' and stem != 'site-logo':
-            continue
-        source = os.path.join(home, name)
+        if name == 'site.json' or stem == 'site-logo':
+            sources.append((os.path.join(home, name), stem, extension))
+    # The laboratory's own plug-ins (app/hardware/plugins.py): the experiments
+    # of this installation cannot take data without the drivers they name.
+    try:
+        from ..hardware import plugins
+        for kind in sorted(plugins.KINDS):
+            for path in plugins.plugin_files(kind):
+                stem = os.path.splitext(os.path.basename(path))[0]
+                sources.append((path, f'plugin-{kind}-{stem}', '.py'))
+    except Exception as e:
+        logger.error(f'The plug-in files could not be listed for the backup: {e}')
+    for source, stem, extension in sources:
         if not os.path.isfile(source) or not re.fullmatch(r'\.[a-z0-9]{1,5}', extension):
             continue
         pattern = re.compile(r'^' + re.escape(stem) + r'-(\d{8}T\d{6}Z)' + re.escape(extension) + r'$')
