@@ -38,6 +38,8 @@ ENV WEBDAQ_VERSION=${WEBDAQ_VERSION} \
     # The accounts and the session key: keep this on a volume.
     WEBDAQ_HOME=/var/lib/webdaq \
     WEBDAQ_UI_DIR=/opt/webdaq/pages \
+    # Says to the Updates page that the update is another image, not a download.
+    WEBDAQ_CONTAINER=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 

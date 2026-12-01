@@ -48,6 +48,7 @@ import useAuthStore from '@/store/auth-store'
 import { useAccount } from '@/hooks/use-account'
 import { headerExperiment } from '@/lib/experiments'
 import { useSite } from '@/store/site-store'
+import { getServerVersion } from '@/lib/api'
 import { SiteLogo } from '@/components/site-logo'
 import { useDemo } from '@/store/demo-store'
 import { useRouter } from 'next/navigation'
@@ -85,6 +86,14 @@ export function Layout({ children, fullHeight = false }: { children: React.React
     const router = useRouter()
     const setDashboardTab = useDashboardTabStore((state) => state.setTab)
     const [open, setOpen] = useState(false)
+    // The version that runs, in the footer of every page: what to quote when
+    // asking for help. Asked once; a server that does not say shows none.
+    const [version, setVersion] = useState<string | null>(null)
+    useEffect(() => {
+        let current = true
+        getServerVersion().then((said) => { if (current) setVersion(said) })
+        return () => { current = false }
+    }, [])
     const [menuOpen, setMenuOpen] = useState(false)
     const menuButtonRef = useRef<HTMLButtonElement>(null)
     // Closing the menu to open Search: focus goes to the search box, not back
@@ -434,7 +443,10 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                         {children}
                     </main>
                     <footer className={`mt-auto flex h-16 items-center justify-center bg-background text-sm text-muted-foreground ${fullHeight ? 'xl:hidden' : ''}`}>
-                        <span>{site.name}{site.organisation ? ` · ${site.organisation}` : ''}</span>
+                        <span>
+                            {site.name}{site.organisation ? ` · ${site.organisation}` : ''}
+                            {version ? <span data-webdaq-version> · WebDAQ {version}</span> : null}
+                        </span>
                     </footer>
                 </div>
             </div>

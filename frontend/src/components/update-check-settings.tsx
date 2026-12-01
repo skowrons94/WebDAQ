@@ -8,12 +8,14 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent } from '@/components/ui/card'
 import { checkForUpdates, getUpdateStatus, type UpdateStatus } from '@/lib/api'
+import { UpdateInstall } from '@/components/update-install'
 import { checkedAtText, releaseNotesLink, updateSummary } from '@/lib/update-status'
 
 /**
  * Settings → Installation → Updates (administrators): the version that runs,
- * the latest release, and the switch for the daily check. The server only
- * asks; nothing is downloaded or installed from here.
+ * the latest release, and the switch for the daily check. Asking downloads
+ * and installs nothing; installing is the part below (UpdateInstall), and
+ * only ever when someone presses the button.
  */
 export function UpdateCheckSettings({ enabled, repository, busy, onEnabled }: {
   enabled: boolean
@@ -58,7 +60,7 @@ export function UpdateCheckSettings({ enabled, repository, busy, onEnabled }: {
           <p className="text-sm text-muted-foreground">
             Once a day the DAQ server asks api.github.com for the latest release of {repository} and
             compares it with the version that is running; the request carries nothing about this
-            installation, and nothing is downloaded or installed.
+            installation. Nothing is downloaded or installed until an administrator asks for it below.
           </p>
         </div>
         <div className="flex items-start gap-3">
@@ -93,6 +95,7 @@ export function UpdateCheckSettings({ enabled, repository, busy, onEnabled }: {
           {checking ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-1.5 h-4 w-4" />}
           Check now
         </Button>
+        {status && <UpdateInstall status={status} onStatus={setStatus} />}
       </CardContent>
     </Card>
   )

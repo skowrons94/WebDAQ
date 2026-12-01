@@ -1,12 +1,188 @@
 # Installation
 
-Getting WebDAQ onto a machine, and starting it the way the control room expects.
-If the machine is already set up and you only need to start the application, skip
-to [section 4](#4-starting-it).
+Four ways to put WebDAQ on a computer. Pick by what the computer is for.
+
+| Way | For | What you get |
+|---|---|---|
+| [Windows installer](#windows-the-installer) | a DAQ or office computer with Windows | a service that starts with Windows, a Start menu entry, updates from the page |
+| [Linux package](#linux-the-package) | a DAQ computer or server with Linux | a systemd service, the `webdaq` command, updates from the page |
+| [Docker](#docker) | trying it, simulated set-ups, instruments reached over the network | one container; no CAEN boards on USB or optical link |
+| [From source](#from-source-developers) | developers, and installations with ROOT and the ELOG client | a git checkout you build and update yourself |
+
+The installer and the package contain everything WebDAQ needs, including its
+own Python: nothing else has to be installed first, and the computer needs no
+internet connection during the installation. They do **not** contain CAEN's
+libraries, which the project may not pass on: a new installation runs
+simulated boards, the demo mode and Struck boards at once, and CAEN boards
+after [one more step](#caen-boards).
+
+If WebDAQ is already installed and you only want to start it by hand, go to
+[Starting it by hand](#starting-it-by-hand).
 
 ---
 
-## 1. What the machine needs
+## Windows: the installer
+
+Windows 10 or later, 64-bit. You need to be an administrator of the computer.
+
+1. From the [release page](https://github.com/skowrons94/WebDAQ/releases),
+   download `webdaq-<version>-windows-x64-setup.exe` and `SHA256SUMS`.
+2. Check the download ([Verifying a release](#verifying-a-release)). The
+   installer is not code-signed, so Windows says "unknown publisher" and may
+   show "Windows protected your PC": choose **More info**, **Run anyway** once
+   the checksum matches.
+3. Run it. It asks three things:
+   - the **port** of the pages (keep 5001 unless something else uses it);
+   - the **folder for experiments** — choose a disk with room for the data;
+   - **Reachable from other computers** — leave it unticked to use WebDAQ on
+     this computer only. Ticked, other computers on the network can open it,
+     and a rule for the port is added to the Windows firewall.
+4. Press **Finish** with *Open WebDAQ in the browser* ticked. The first visit
+   creates the administrator. From another computer the page also asks for the
+   **setup code**, which the last page of the installer shows.
+5. Follow the checklist the first page shows ([Getting started](getting-started.md)).
+
+WebDAQ now runs as a service: it starts with Windows, with nobody logged in,
+and is started again if it stops. The Start menu, **WebDAQ**, has *Open WebDAQ*,
+*Stop* and *Start WebDAQ service*, *Documentation* and *Uninstall*. In a
+Command Prompt opened as administrator the command is
+`"C:\Program Files\WebDAQ\webdaq.cmd"` — `service status`, `users add <name>`,
+`backup create`, `update status`.
+
+**Installing on many computers, without questions:**
+
+```bat
+webdaq-v6.1.0-windows-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART ^
+    /PORT=5001 /EXPERIMENTS="D:\experiments" /LAN=1 /LOG="C:\webdaq-install.log"
+```
+
+`/PORT`, `/EXPERIMENTS`, `/DATA` (default `C:\ProgramData\WebDAQ`) and `/LAN`
+(1 = reachable from other computers; default 0) are all optional. What the
+set-up did is in `C:\Program Files\WebDAQ\install.log`.
+
+**Upgrading:** run the installer of the newer version over the old one. It
+stops the service (a run in progress is closed properly — better to stop it
+yourself first), puts the new version next to the old one, and starts the
+service again. Accounts, settings, experiments and the choices above are kept.
+Or update from the page: [Updating](#updating).
+
+**Without installing:** `webdaq-<version>-windows-x64.zip` is the same program
+as an archive. Unpack it anywhere and run `webdaq.bat serve C:\experiments\test --demo`.
+It does not start with Windows and does not update itself.
+
+---
+
+## Linux: the package
+
+A 64-bit Linux with systemd and glibc 2.28 or later (RHEL, Alma or Rocky 8 and
+later, Debian 10 and later, Ubuntu 20.04 and later). You need `sudo`.
+
+1. From the [release page](https://github.com/skowrons94/WebDAQ/releases),
+   download `webdaq-<version>-linux-x86_64.tar.gz` and `SHA256SUMS` into one
+   folder.
+2. Check the download: `sha256sum -c --ignore-missing SHA256SUMS`
+   ([Verifying a release](#verifying-a-release)).
+3. Unpack it: `tar -xzf webdaq-<version>-linux-x86_64.tar.gz`
+4. Install it: `sudo ./webdaq-<version>/install.sh`
+   Add `--lan` to make it reachable from other computers, `--port 8080` for
+   another port, `--experiments /data/experiments` to keep experiments on
+   another disk. `./install.sh --help` lists everything.
+5. Open the address it prints (`http://localhost:5001`) on that computer. The
+   first visit creates the administrator. From another computer the page also
+   asks for the **setup code**, which the installer printed.
+6. Follow the checklist the first page shows ([Getting started](getting-started.md)).
+
+Steps 1 to 4 as one script, which downloads, checks the checksum and installs
+— download it, read it, then run it:
+
+```bash
+curl -fLO https://github.com/skowrons94/WebDAQ/releases/latest/download/get-webdaq.sh
+less get-webdaq.sh
+sh get-webdaq.sh              # or: sh get-webdaq.sh v6.1.0 --lan
+```
+
+WebDAQ now runs as the systemd service `webdaq`, as an account of its own
+(`webdaq`, no login), and starts with the computer. The command is `webdaq`:
+`webdaq service status`, `sudo webdaq service stop`, `sudo webdaq users add <name>`,
+`webdaq update status`. Its log is `journalctl -u webdaq` and `server.log` in
+the experiment's folder.
+
+- **A firewall** on the computer is not changed. With `--lan`, open the port
+  yourself, for example `sudo firewall-cmd --add-port=5001/tcp --permanent && sudo firewall-cmd --reload`.
+- **Serial instruments** (a picoammeter on USB): the account `webdaq` is put in
+  the group `dialout` where there is one.
+- **Upgrading:** unpack the newer release and run its `install.sh` the same
+  way, with no options: it keeps the port, the folders and the `--lan` choice.
+  Or update from the page: [Updating](#updating).
+- There is no `.deb` or `.rpm`: the archive carries its own Python and binary
+  packages and works the same on both families, which a package for each
+  would only repeat.
+
+---
+
+## Docker
+
+For trying WebDAQ, for simulated set-ups, and for instruments reached over the
+network (Struck SIS3316, a TetrAMM). CAEN boards on USB or optical link need
+the installer or the package instead.
+
+1. Install Docker with the compose plug-in.
+2. Get `docker-compose.yml` from the repository (or clone it).
+3. To use a released image instead of building one, set in `docker-compose.yml`:
+   `image: ghcr.io/skowrons94/webdaq:<version>` and remove the `build:` block.
+4. Start it: `docker compose up -d` (with `--build` when building from a clone).
+5. `docker compose logs webdaq` shows the **setup code** of a new installation.
+6. Open `http://localhost:5001` and create the administrator with that code.
+
+The accounts and the experiments are on named volumes and survive a new image.
+**Updating** is pulling the image of the new version and `docker compose up -d`;
+the Updates page says which. More, including a folder of the computer as the
+experiment: [As one process](#as-one-process-a-service-a-container-windows).
+
+---
+
+## From source (developers)
+
+A git checkout that you build. This is the way to work on WebDAQ, and the one
+that gives ROOT (the conversion of runs to ROOT files) and the PSI ELOG
+client, which only conda provides.
+
+**With conda, on Linux or macOS** — everything, including the CAEN module
+built against CAEN's libraries when they are installed:
+
+1. `git clone --recurse-submodules https://github.com/skowrons94/WebDAQ.git && cd WebDAQ`
+2. `./install.sh` — it installs the build tools and Miniforge if missing,
+   creates the `luna` environment, builds RUReader and the `caendaq` module,
+   builds the web interface and adds the `LunaDAQ` launcher to `~/.bashrc`.
+   It is safe to run again after every update.
+3. Open a new terminal, then `LunaDAQ start`
+   ([With the launcher](#with-the-launcher)).
+
+**Without conda, on any system** — Python 3.10 or later and, to build the
+pages, Node.js 20:
+
+1. `git clone --recurse-submodules https://github.com/skowrons94/WebDAQ.git && cd WebDAQ`
+2. `python scripts/standalone.py setup` (Windows: `webdaq setup`) — a `.venv`,
+   the server's packages, the acquisition modules that can be built, the pages.
+3. `python scripts/standalone.py serve <working directory> --demo` and open
+   `http://localhost:5001`.
+4. To start it with the computer:
+   `python scripts/standalone.py service install <working directory>`
+   ([As one process](#as-one-process-a-service-a-container-windows)).
+
+**Updating a checkout** is git, and the Updates page shows the same commands:
+
+```bash
+git fetch --tags && git checkout <tag>        # or: git pull
+git submodule update --init --recursive
+./install.sh                                  # or: python scripts/standalone.py setup
+LunaDAQ restart                               # or restart the service
+```
+
+The tests: `cd server && ./tests/run_tests.sh`, and in `frontend/`
+`npx tsc --noEmit -p . && npx vitest run -c tests/unit/vitest.config.mts`.
+
+### What a computer built from source needs
 
 | | |
 |---|---|
@@ -18,7 +194,7 @@ to [section 4](#4-starting-it).
 
 A DAQ computer needs no Docker: acquisition happens inside the server process
 through CaenDAQ. (There is a container image for trying WebDAQ and for
-simulated or network-only set-ups; see section 4.3.)
+simulated or network-only set-ups; see [Docker](#docker).)
 
 ```{note}
 Versions before 4.0 ran acquisition as XDAQ inside a Docker container, with a
@@ -26,47 +202,180 @@ separate spy server on port 6060. If a procedure tells you to start a container
 or to check port 6060, it predates 4.0 and does not apply.
 ```
 
----
 
-## 2. Installing
-
-```bash
-git clone https://github.com/skowrons94/WebDAQ.git
-cd WebDAQ
-./install.sh
-```
-
-The installer is idempotent — every step checks whether the work is already done,
-so running it again after an update is safe. It:
-
-1. installs the system build tools;
-2. checks out the two C++ submodules, **CaenDAQ** (the acquisition backend) and
-   **RUReader** (the offline `.caendat` → ROOT converter);
-3. installs Miniforge if conda is missing;
-4. creates the `luna` environment from `environment.yml`;
-5. builds RUReader and installs the `caendaq` Python module into the environment;
-6. writes `frontend/.env` and builds the web interface;
-7. adds a `LunaDAQ` launcher to your `~/.bashrc`.
-
-Open a new terminal afterwards, or `source ~/.bashrc`, so the launcher is on your
-PATH.
-
-**The API address is baked into the frontend at build time.** `frontend/.env`
-holds `NEXT_PUBLIC_API_URL`, and Next.js compiles it into the bundle. If the DAQ
-server will be reached from other machines, set it to an address those machines
-can resolve — not `127.0.0.1` — and rebuild:
-
-```bash
-cd frontend
-npm run build
-```
-
-Forgetting the rebuild is the most common deployment mistake: the interface loads
-and then fails every request, because the old address is still inside it.
+**The API address is baked into the Next.js interface at build time** (the
+launcher's two-process set-up only). `frontend/.env` holds
+`NEXT_PUBLIC_API_URL`; if the DAQ server is reached from other machines, set
+it to an address they can resolve — not `127.0.0.1` — and run `npm run build`
+in `frontend/` again. Forgetting the rebuild is the most common mistake there:
+the interface loads and then fails every request. An installation that runs as
+one process has no such address.
 
 ---
 
-## 3. The working directory
+## What is where
+
+An installation made by the installer or the package keeps the program and the
+data apart. Nothing is ever written into the program folder while WebDAQ runs.
+
+| | Windows | Linux |
+|---|---|---|
+| The program | `C:\Program Files\WebDAQ` | `/opt/webdaq` |
+| … one folder per installed version | `…\versions\<version>` | `…/versions/<version>` |
+| … the version in use | `…\current` (a junction) | `…/current` (a link) |
+| … what was built on this computer (the CAEN module) | `…\local` | `…/local` |
+| Accounts, settings, the session key (`WEBDAQ_HOME`) | `C:\ProgramData\WebDAQ\home` | `/var/lib/webdaq` |
+| Experiments (asked at installation) | `C:\ProgramData\WebDAQ\experiments` | `/var/lib/webdaq/experiments` |
+| What the installer was told | `…\webdaq.json` | `…/webdaq.json` |
+| The service | the task **WebDAQ** in the Task Scheduler, run as SYSTEM | the unit `webdaq.service`, run as `webdaq` |
+
+Each version carries its own Python and packages, so two versions never share
+a file. An update puts the new version next to the old one and re-points
+`current`; the old one stays for going back.
+
+On Windows the accounts folder can be read by the system and by administrators
+only. The experiments folder follows the folder it is in.
+
+---
+
+## CAEN boards
+
+The installer and the package contain the CAEN acquisition module **built
+without CAEN's libraries**: it reads simulated boards. The System page says so
+under *CAEN acquisition module*. Demo mode, Struck SIS3316 boards and
+everything else work as they are. To read real CAEN boards:
+
+1. Install CAEN's libraries on the DAQ computer, from caen.it: **CAENVMELib**,
+   **CAENComm** and **CAENDigitizer**, with their headers (and the driver of
+   your link: USB, A3818, A4818 …).
+2. Install a C++ compiler: on Linux `gcc-c++` (or `g++`) and `make`; on
+   Windows the *Build Tools for Visual Studio* with "Desktop development with
+   C++".
+3. Build the module against them:
+   `sudo webdaq caen build` (Windows, in a Command Prompt opened as
+   administrator: `"C:\Program Files\WebDAQ\webdaq.cmd" caen build`).
+   It needs internet access once, to fetch CMake and pybind11, unless they are
+   installed already.
+4. Restart the service: `sudo webdaq service stop && sudo webdaq service start`.
+5. The System page now reads *Installed, with the CAEN libraries*; add the
+   boards under **Settings → Boards** (**Scan for boards** finds them).
+
+The module is built into the installation's `local` folder, outside the
+versions, so **an update keeps it**. Build it again after an update whose
+release notes say that the CAEN module changed, and after a new Python (the
+System page then shows the module as built for simulated boards only again).
+
+*Why it is not included:* the module links against CAEN's proprietary
+libraries, which only CAEN may distribute, and it must be built for the
+library versions that are on the DAQ computer. A release cannot carry either.
+The module that is included is built in the release workflow from the same
+source with the vendor part switched off.
+
+---
+
+## Verifying a release
+
+Every release carries `SHA256SUMS`, the SHA-256 checksum of each of its files,
+and a GitHub *build provenance attestation*: a signed statement that the files
+were built by the project's release workflow from the tagged source.
+
+```bash
+# Linux: the files in one folder
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+```bat
+rem Windows: compare the output with the line of that file in SHA256SUMS
+certutil -hashfile webdaq-v6.1.0-windows-x64-setup.exe SHA256
+```
+
+```bash
+# Who built it, with GitHub's command-line tool (any system):
+gh attestation verify webdaq-v6.1.0-windows-x64-setup.exe --repo skowrons94/WebDAQ
+```
+
+The checksum shows that the file arrived whole and is the one the release
+page lists. A checksum downloaded from the same place as the file does not
+show who published the release: that is what the attestation is for.
+
+**What WebDAQ itself checks when it updates** (from the page or with
+`webdaq update --from`): the downloaded file against `SHA256SUMS`, fetched over
+HTTPS from the repository the installation is set to. It cannot check GitHub's
+attestation. Releases are **not signed** with a key of the project yet; the
+Updates page says so. The mechanism exists: a release that carries
+`SHA256SUMS.sig` is checked against the keys in `server/release_keys.json` of
+the installed version, and an installation that has a key there refuses any
+release not signed with it (`.github/workflows/release.yml` says how a fork or
+the project switches signing on).
+
+The Windows installer is **not code-signed**: that needs a certificate the
+project does not have. Download it only from the project's release page, and
+check its checksum.
+
+The pages alone, for a checkout without Node.js:
+`python scripts/standalone.py pages --from webdaq-pages-<version>.zip --sums SHA256SUMS`.
+
+---
+
+## Updating
+
+How an installation is updated depends on how it was installed. The page
+**Settings → Name, modules and template → Updates** shows the right way for
+yours ([Updates](administration.md#updates)).
+
+| Installed with | Updated by |
+|---|---|
+| the Windows installer, the Linux package | **Install** on the Updates page; or the newer installer or `install.sh` over the old one; or `webdaq update --from <file>` |
+| Docker | the image of the new version: `docker pull …`, `docker compose up -d` |
+| a git checkout | git, then `./install.sh` or `standalone.py setup` ([From source](#from-source-developers)) |
+| the portable archive | unpacking the next one in its place |
+
+Never during a run: every way restarts the DAQ server, and the page refuses
+while one is going.
+
+**From a file, on a DAQ computer without internet.** On another computer,
+download the release for the DAQ computer and `SHA256SUMS`. Then either upload
+both on the Updates page (*Install from a file*), or copy them to the DAQ
+computer, into one folder, and run:
+
+```bash
+sudo webdaq update --from webdaq-v6.1.0-linux-x86_64.tar.gz     # Windows: webdaq.cmd update --from …zip
+webdaq update status
+sudo webdaq update --go-back                                    # back to the version before
+```
+
+The command checks the file against `SHA256SUMS`, makes a backup of the open
+experiment, unpacks the version next to the one in use, restarts the service
+and reports whether the new version came up. If it did not, the version
+before is running again.
+
+The database of an experiment and the accounts are brought to the new
+version's layout when the server starts; there is nothing to migrate by hand.
+`migrations/` is part of the program — do not delete it, and do not run
+`flask db init`.
+
+---
+
+## Uninstalling
+
+**Windows:** Start menu → WebDAQ → *Uninstall WebDAQ*, or *Apps* in the
+Windows settings. It stops and removes the service and the firewall rule and
+deletes the program folder. It asks whether to delete the accounts and
+settings too; the answer *No* is the default. **The experiments are never
+deleted.** Silent: `"C:\Program Files\WebDAQ\uninstall\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES`
+(add `/PURGE=1` to delete the accounts and settings).
+
+**Linux:** `sudo /opt/webdaq/current/uninstall.sh` removes the service, the
+`webdaq` command and `/opt/webdaq`. `/var/lib/webdaq` — accounts, settings and
+experiments — stays; with `--purge` the accounts and settings go, the
+experiments still stay. The account `webdaq` is left (it owns the data):
+`sudo userdel webdaq` when the data is gone too.
+
+Installing WebDAQ again finds what was kept, as it was.
+
+---
+
+## The working directory
 
 **The working directory is the experiment.** Everything the server reads and
 writes is relative to the directory it was started in: `conf/` (board
@@ -361,9 +670,9 @@ it until you do.
 
 ---
 
-## 4. Starting it
+## Starting it by hand
 
-### 4.1 With the launcher
+### With the launcher
 
 ```bash
 LunaDAQ            # start the web interface in the background (freeing its port first)
@@ -391,7 +700,7 @@ started before anyone logs in.
 program on port 3000 is reported and left alone, which is why it is a better
 answer to a busy port than killing whatever holds it.
 
-### 4.2 Running it inside tmux
+### Running it inside tmux
 
 `LunaDAQ` already runs in the background. To watch its output live instead, run
 it in the foreground inside **tmux**, a session that keeps running on the
@@ -424,7 +733,7 @@ machine. After a reboot, attach to a new session and start it again.
 
 ---
 
-### 4.3 As one process (a service, a container, Windows)
+### As one process (a service, a container, Windows)
 
 The launcher above is two programs: the Next.js web server, which serves the
 pages and starts the DAQ server in the directory you pick on the page. The DAQ
@@ -592,7 +901,7 @@ every board of any directory and is what the tests use.)
 `setup` installs nothing outside the checkout. It builds the pages if Node.js
 is installed; otherwise take them from the project's releases
 (`webdaq-pages-<version>.zip`), checked before they are unpacked into
-`frontend/out/` — see *Verifying a release* in section 7:
+`frontend/out/` — see [Verifying a release](#verifying-a-release):
 
 ```bash
 python scripts/standalone.py pages --from webdaq-pages-v6.1.zip --sums SHA256SUMS
@@ -708,14 +1017,14 @@ Windows machine, and the server is started there and used (first
 administrator, login, settings, the pages), also as a scheduled task that is
 stopped cleanly in the middle of a simulated run. No DAQ has been run on Windows
 with real instruments yet: treat that part as new. Not available there: `lunadaq` and `install.sh` (shell scripts), the
-launcher of section 4.1, and RUReader/ROOT. Real CAEN boards need `caendaq`
+launcher of [With the launcher](#with-the-launcher), and RUReader/ROOT. Real CAEN boards need `caendaq`
 built against CAEN's Windows libraries, which has not been tried.
 
 **The same versions everywhere.** `frontend/package-lock.json` is committed and
 installed with `npm ci`. The Python side is pinned by the conda environment
 you create; `server/requirements.txt` gives minimum versions.
 
-## 5. Without hardware
+## Without hardware
 
 ```bash
 TEST_FLAG=True LunaDAQ backend
@@ -732,7 +1041,7 @@ server into test mode while one part of it believes the hardware is real.
 
 ---
 
-## 6. Checking the installation
+## Checking the installation
 
 With the server running and a login in hand:
 
@@ -756,87 +1065,9 @@ prints the checks that do not need the running server.
 
 ---
 
-## 7. Updating an installation
-
-```bash
-cd WebDAQ
-git pull
-git submodule update --init --recursive
-conda activate luna   # the environment install.sh made; another name if WEBDAQ_CONDA_ENV was set
-pip install server/native/caendaq     # only if the submodule moved
-cd frontend && npm run build
-LunaDAQ restart
-```
-
-An installation that runs as one process (section 4.3) builds its pages
-differently: `lunadaq serve` and `standalone.py setup` notice that the checkout
-changed and build them again; by hand it is `npm run build:static` in
-`frontend/`.
-
-The database schema is brought up to date every time the server starts, so there
-is nothing to migrate by hand. `migrations/` is part of the repository — do not
-delete it, and do not run `flask db init`; that is how a schema history gets
-thrown away.
-
-### Knowing that there is a new version
-
-Once a day the DAQ server asks one public address,
-`https://api.github.com/repos/skowrons94/WebDAQ/releases/latest`, for the
-latest release and compares its tag with the version that is running.
-Administrators see the result under **Settings → Installation → Updates**:
-the running version, the latest release, a link to its notes, and *Check now*.
-
-- The request carries nothing about the installation: no version, no name, no
-  path, and the same `User-Agent` from every WebDAQ. GitHub sees the address it
-  comes from, as any web server does.
-- Nothing is downloaded and nothing is installed. Updating stays the commands
-  above, at a time you choose — never during a run.
-- A laboratory network without a way out is normal: the page then says *could
-  not check*, and nothing else happens. Pre-releases are not offered.
-- A checkout that is ahead of the latest tag is "up to date"; a version that
-  cannot be read (not a git checkout and no `WEBDAQ_VERSION`) is shown the
-  latest release without a verdict.
-- **To switch it off:** untick *Check for new versions* there, or set
-  `"update_check": false` in `site.json` in the installation directory. Switched
-  off, nobody is contacted, not even by *Check now*.
-- A fork that publishes its own releases sets `"update_repository":
-  "owner/name"` in `site.json`.
-
-### Verifying a release
-
-Every release carries, next to `webdaq-pages-<version>.zip`:
-
-- `SHA256SUMS` — the SHA-256 checksum of every file attached to the release;
-- a GitHub *build provenance attestation* — a signed statement that the files
-  were built by the project's release workflow from the tagged source.
-
-```bash
-# The checksum: refuses to unpack on a mismatch, and anything that would be
-# written outside frontend/out/.
-python scripts/standalone.py pages --from webdaq-pages-v6.1.zip --sums SHA256SUMS
-#   or, with the checksum copied from the release page:
-python scripts/standalone.py pages --from webdaq-pages-v6.1.zip --sha256 <64 hex characters>
-#   or by hand:  sha256sum -c SHA256SUMS      (Windows: certutil -hashfile <file> SHA256)
-
-# Where it was built, with GitHub's command-line tool:
-gh attestation verify webdaq-pages-v6.1.zip --repo skowrons94/WebDAQ
-gh attestation verify SHA256SUMS --repo skowrons94/WebDAQ
-```
-
-The checksum shows the file arrived as it was published; the attestation shows
-who published it — a checksum downloaded from the same place as the file
-protects against damage, not against a replaced release. The source itself is
-verified by git: check out the tag.
-
-There is **no signed Windows installer**, and nothing in a release is
-code-signed: that needs a code-signing certificate, which the project does not
-have. On Windows, WebDAQ is installed from the checkout with `webdaq setup`,
-which runs the Python you installed yourself; an "installer" for WebDAQ offered
-anywhere is not the project's.
-
 ---
 
-## 8. If the installation itself fails
+## If the installation itself fails
 
 | Symptom | Usual cause |
 |---|---|
@@ -844,6 +1075,8 @@ anywhere is not the project's.
 | `No module named flask` when running the tests | The same thing, from the other direction: the shell is not in the `luna` environment. |
 | Port 5001 or 3000 is in use | `LunaDAQ status` names what holds it; `LunaDAQ stop` clears our own leftovers. A port held by an unrelated program is reported, not killed. |
 | The interface loads but every request fails | `NEXT_PUBLIC_API_URL` points somewhere the browser cannot reach, or the frontend was not rebuilt after it changed. |
+| An installed WebDAQ: the service does not start | `webdaq service status`, then the end of `server.log` in the experiment's folder; on Windows also `C:\Program Files\WebDAQ\install.log`. `webdaq support-bundle` collects all of it. |
+| After an update the old version is running again | The new version did not come up and the server went back by itself. The Updates page says why; the server log of that minute has the error. |
 | The boards are listed but never connect | The CAEN libraries are missing, or another process still holds the links — including a WebDAQ backend that did not exit. |
 
 [Troubleshooting](troubleshooting.md) covers what to do once it is installed and

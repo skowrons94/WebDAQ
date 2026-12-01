@@ -460,6 +460,21 @@ def _wait_for_switch(engine, root, version, timeout) -> int:
     return 1
 
 
+def _give_back(folder: str, like: str) -> None:
+    """What root just wrote into an experiment belongs to whoever owns the
+    experiment: the server must be able to tidy its own backups."""
+    if WINDOWS or not hasattr(os, 'geteuid') or os.geteuid() != 0:
+        return
+    try:
+        owner = os.stat(like)
+        for parent, directories, files in os.walk(folder):
+            for name in [parent] + [os.path.join(parent, n) for n in files]:
+                if os.stat(name).st_uid == 0:
+                    os.chown(name, owner.st_uid, owner.st_gid)
+    except OSError:
+        pass
+
+
 def _switch(engine, root, version, kind, args) -> int:
     settings = engine.layout_settings(root)
     port, name = settings['port'], settings['service']
@@ -482,6 +497,7 @@ def _switch(engine, root, version, kind, args) -> int:
             if directory and os.path.isdir(directory):
                 done = subprocess.call([venv_python(), '-X', 'utf8', os.path.join(SERVER, 'scripts', 'backup.py'),
                                         'create', '--dir', directory])
+                _give_back(os.path.join(directory, 'backups'), directory)
                 say('+' if done == 0 else '!', 'Backup of the open experiment '
                     + ('made' if done == 0 else 'could NOT be made') + f' ({directory})')
         except (OSError, ValueError, AttributeError) as e:

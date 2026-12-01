@@ -132,19 +132,79 @@ and template** and press **Use this experiment's settings as the template**.
 
 ## Updates
 
-Open **Settings**, **Name, modules and template**, card **Updates**.
+Open **Settings**, **Name, modules and template**, card **Updates**. The
+version that runs is shown there, on the System page and at the foot of every
+page.
+
+### Knowing that there is a new version
 
 With **Check for new versions** on, the server asks GitHub once a day for the
 latest release and compares it with the version that is running. The request
-says nothing about your installation. Nothing is downloaded and nothing is
-installed. **Check now** asks at once.
+says nothing about your installation, and asking installs nothing. **Check
+now** asks at once.
 
 On a network without a way out, the page says it could not check. That is
-normal. Switch the check off to stop it asking.
+normal. Switch the check off to stop it asking; switched off, nobody is
+contacted, not even by **Check now**.
 
-Installing a new version is done by hand, on the DAQ computer, between runs
-and never during one. The [installation guide](installation.md#7-updating-an-installation)
-gives the commands. Make a backup first.
+- **Which releases count:** *Releases only*, or *Releases and pre-releases*
+  for a computer that tests new versions before the others get them.
+- **Stay at one version:** write a version (`v6.1.0`) and only that one is
+  offered; newer releases are not. Empty the field to follow releases again.
+- A fork that publishes its own releases sets `"update_repository": "owner/name"`
+  in `site.json` in the installation directory.
+
+### Installing it
+
+Where WebDAQ was installed with the Windows installer or the Linux package,
+the card offers **Install** when a newer release exists. Nothing is ever
+installed without someone pressing that button, or choosing a time for it.
+**What is new** shows the notes of the release. The dialog says what happens:
+
+1. The release for this computer is downloaded and compared with the checksum
+   its release lists.
+2. Backups are made: the records of the open experiment, the accounts, the
+   settings of the installation ([Backups](#backups)).
+3. The DAQ server restarts with the new version. The pages are away for about
+   a minute. Nobody is logged out.
+4. If the new version does not come up within five minutes, the version that
+   ran before is started again by itself, and the card says so. The part of
+   the program that decides this is the old version, not the new one.
+5. The version that ran before stays on the computer.
+
+It is **refused while a run is going**. Stop the run first.
+
+**What is checked, and what is not.** The download is compared with
+`SHA256SUMS` of the same release, fetched over HTTPS from the repository. That
+shows the file arrived whole and is the one the release page lists. It does
+not prove who published the release: the project does not sign its releases
+yet, and the card says so. [Verifying a release](installation.md#verifying-a-release)
+describes how to check a download yourself, and what changes once releases
+are signed.
+
+**At a chosen time.** Choose a day and a time next to *Install* and press
+**Plan it** — for example tonight at 03:00. The time is the DAQ computer's
+clock. At that time the update is installed as above **if no run is going**.
+If one is, nothing is installed and the plan ends; the card says what
+happened. **Cancel the plan** removes it.
+
+**Go back.** After an update the card offers **Go back to version X**. The
+server restarts with that version. Records written since the update stay as
+they are.
+
+**From a file.** On a DAQ computer without internet, open *Install from a
+file* and give it two files downloaded elsewhere from the release page: the
+release for this computer and `SHA256SUMS`. The file is checked against the
+list and unpacked; **Install** then appears as for a downloaded one. From a
+terminal: `webdaq update --from <file>`
+([Updating](installation.md#updating)).
+
+**Where the card shows commands instead.** A git checkout is updated with git,
+a container by pulling the image of the new version, a portable archive by
+unpacking the next one. The card shows the commands for your installation.
+
+Each of these actions is written to the [audit trail](usage.md#71-who-did-what-the-audit-trail) with
+who asked for it, and none can be done with an API token.
 
 ## The System page
 
@@ -183,7 +243,7 @@ What is checked:
   meant to run as a service, so that it starts with the computer and is
   started again if it stops. Started by hand in a terminal, the line is amber
   and gives the command that installs the service for this experiment
-  ([the installation guide](installation.md#4-starting-it) explains it).
+  ([the installation guide](installation.md#starting-it-by-hand) explains it).
 - **Clock**: the time on the DAQ computer and its difference from the clock of
   the computer you are sitting at. Nothing outside the laboratory is asked. If
   the two differ, check the DAQ computer first: runs are stamped with its time.

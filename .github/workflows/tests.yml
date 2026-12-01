@@ -188,3 +188,14 @@ jobs:
           echo "$out"
           test -f frontend/out/index.html || fail "no index.html after unpacking"
           python scripts/standalone.py check || fail "after unpacking the pages of a release, check says something is missing"
+
+  # WebDAQ as it is published: built with its own Python for Windows and for
+  # Linux, installed from what was built on clean runners, used, updated,
+  # gone back, upgraded and uninstalled (package.yml says what each job does).
+  package:
+    needs: frontend
+    uses: ./.github/workflows/package.yml
+    with:
+      version: v0.0.1
+      upgrade-version: v0.0.2
+      fast: true

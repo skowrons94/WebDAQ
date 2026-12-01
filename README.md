@@ -90,7 +90,7 @@ itself — for a service, a container, or a computer without Node.js at run
 time: `lunadaq serve <working directory>`; on any system, Windows included,
 `python scripts/standalone.py setup` then `serve <working directory>`; or
 `docker compose up`. See
-[As one process](doc/installation.md#43-as-one-process-a-service-a-container-windows).
+[As one process](doc/installation.md#as-one-process-a-service-a-container-windows).
 
 Nothing about one laboratory is built in. The name, the modules in use, the
 current module (or none), the run types and the parameters recorded with each
