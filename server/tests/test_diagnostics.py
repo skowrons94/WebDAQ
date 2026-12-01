@@ -367,22 +367,24 @@ class HowItWasStarted(unittest.TestCase):
             if os.name != 'nt':
                 self.assertEqual(found['status'], diagnostics.OK, kind)
                 self.assertEqual(found['advice'], '')
-            self.assertNotIn('Install the service', found['details'])
+            self.assertNotIn('Install the service', found['admin'])
 
     def test_started_by_hand_is_amber_with_the_command_for_this_experiment(self):
         found = self.start('pinned', WEBDAQ_PORT='5010', TEST_FLAG='True')
         self.assertEqual((found['start']['kind'], found['status']), ('hand', diagnostics.WARN))
-        command = found['details']['Install the service']
+        command = found['admin']['Install the service']        # administrators: as it is typed
         self.assertIn('service install', command)
         self.assertIn(os.getcwd(), command)
         self.assertTrue(command.endswith('--test --port 5010'), command)
-        self.assertIn(command, found['advice'])
+        # Everyone: the same command without the path of the DAQ computer.
+        self.assertIn('service install <working directory> --test --port 5010', found['advice'])
+        self.assertNotIn(os.getcwd(), found['advice'] + json.dumps(found['details']))
         self.assertIn('by hand', found['summary'])
 
     def test_started_from_the_pages_is_amber_too(self):
         found = self.start('launcher', WEBDAQ_LAUNCHER_PID='123', TEST_FLAG='')
         self.assertEqual((found['start']['kind'], found['status']), ('launcher', diagnostics.WARN))
-        self.assertNotIn('--test', found['details']['Install the service'])
+        self.assertNotIn('--test', found['admin']['Install the service'])
 
     def test_a_command_or_a_test_is_not_a_server_to_complain_about(self):
         found = self.start('not_serving')

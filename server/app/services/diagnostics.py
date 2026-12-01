@@ -340,16 +340,21 @@ def check_start() -> Dict[str, Any]:
         # The server is meant to run as a service: started any other way it
         # stops with the terminal or the session that started it, does not
         # come back after a power cut, and nothing restarts it if it fails.
+        # The command as it is typed here goes to administrators, with the
+        # directory; everyone else reads it with a placeholder (paths of the
+        # DAQ computer are not shown to them anywhere on this page).
+        general = 'python scripts/standalone.py service install <working directory>'
         try:
             from ..utils import platform_hints
             port = int(os.environ.get('WEBDAQ_PORT') or 5001)
-            command = platform_hints.service_install_command(os.getcwd(), start['test_mode'], port)
-        except Exception:
-            command = 'python scripts/standalone.py service install <working directory>'
-        details['Install the service'] = command
+            general = platform_hints.service_install_command(test=start['test_mode'], port=port)
+            admin['Install the service'] = platform_hints.service_install_command(
+                os.getcwd(), start['test_mode'], port)
+        except Exception as e:
+            logger.debug(f'diagnostics: service command: {e}')
         status = WARN
         advice = ('It does not start with the computer and nothing restarts it if it stops. Between runs, '
-                  f'stop it and install it as a service, on the DAQ computer:  {command}')
+                  f'stop it and install it as a service, on the DAQ computer:  {general}')
     if os.name == 'nt' and not sys.flags.utf8_mode:
         status = WARN
         advice = ('Start it with "webdaq serve" or as a service (or python -X utf8): without UTF-8 mode a note '

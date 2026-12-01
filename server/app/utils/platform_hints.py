@@ -73,7 +73,7 @@ def service_install_command(directory: str = '<working directory>', test: bool =
     """The command that makes the server start with the computer, in this
     experiment (scripts/standalone.py service; doc/installation.md)."""
     system = system or current_system()
-    if ' ' in directory:
+    if ' ' in directory and not directory.startswith('<'):      # a real path, not the placeholder
         directory = f'"{directory}"'
     command = 'webdaq service install' if system == WINDOWS else 'python scripts/standalone.py service install'
     command += f' {directory}'
