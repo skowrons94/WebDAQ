@@ -426,7 +426,7 @@ export function MonitoringSettings() {
           )}
           <p className="text-xs text-muted-foreground">
             The DAQ counting rates and the beam current are sent to the server&apos;s Carbon port; the
-            Stats page and monitored values read from its web port.
+            Monitored trends page and monitored values read from its web port.
           </p>
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-2 sm:col-span-3 md:col-span-1">

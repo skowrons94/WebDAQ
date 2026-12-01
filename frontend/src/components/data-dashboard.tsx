@@ -378,7 +378,7 @@ function StatsTab({ runNumber }: { runNumber: number }) {
         <AlertTitle>No statistics recorded</AlertTitle>
         <AlertDescription>
           This run has no <span className="font-mono">stats.csv</span>. It is written while
-          a run saves data, for the metrics selected on the Stats page.
+          a run saves data, for the metrics selected on the Monitored trends page.
         </AlertDescription>
       </Alert>
     )
