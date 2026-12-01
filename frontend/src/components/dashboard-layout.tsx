@@ -433,7 +433,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                     {/* On every page, for as long as it is true: nothing taken
                         here is a measurement. Quiet, but never hidden. */}
                     {demo.simulated && !demoBanner.dismissed && (
-                        <p role="status" className="truncate border-b border-warning/40 bg-warning/10 px-4 py-1 text-xs md:px-8">
+                        <p role="status" className="border-b border-warning/40 bg-warning/10 px-4 py-1 text-xs md:px-8">
                             <span className="font-semibold">{demo.enabled ? 'Demo mode' : 'Test mode'}: simulated data, nothing is measured.</span>
                             {demo.enabled && account.isExperimentAdmin && (
                                 <>{' '}<Link href="/settings?view=demo" className="underline underline-offset-2">Settings</Link></>

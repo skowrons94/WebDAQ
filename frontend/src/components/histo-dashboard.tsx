@@ -1974,17 +1974,17 @@ export default function EnhancedHistogramDashboard() {
             is not a screen away; on a wider screen they are buttons. */}
         <div className="flex flex-wrap justify-between items-center mb-4 gap-2 sm:gap-4">
           <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={() => setBrowserOpen((v) => !v)} variant={browserOpen ? "default" : "outline"}>
+            <Button onClick={() => setBrowserOpen((v) => !v)} size="sm" variant={browserOpen ? "default" : "outline"}>
               <ListChecks className="h-4 w-4 mr-2" />
               Channels
             </Button>
-            <Button onClick={addHistogram} variant="outline" title="A histogram with its own label and size">
+            <Button onClick={addHistogram} size="sm" variant="outline">
               <Plus className="h-4 w-4 mr-2" />
               Custom
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant={markingROIs || dashboardSettings.isLogScale ? "secondary" : "outline"} className="sm:hidden">
+                <Button size="sm" variant={allPileup && allSaturated ? "outline" : "secondary"}>
                   <SlidersHorizontal className="h-4 w-4 mr-2" />
                   View
                 </Button>
@@ -1993,82 +1993,41 @@ export default function EnhancedHistogramDashboard() {
                 <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">All plots</DropdownMenuLabel>
                 <DropdownMenuItem onClick={fitAllToData}><Scan className="mr-2 h-4 w-4" />Fit all to data</DropdownMenuItem>
                 <DropdownMenuItem onClick={resetAllZoom}><RotateCcw className="mr-2 h-4 w-4" />Reset all zooms</DropdownMenuItem>
-                <DropdownMenuCheckboxItem checked={markingROIs} onCheckedChange={(v) => setMarkingROIs(v === true)}>
-                  Mark ROIs by dragging
+                <DropdownMenuCheckboxItem checked={markingROIs} onCheckedChange={(v) => setMarkingROIs(v === true)} className="sm:hidden">
+                  Mark ROIs
                 </DropdownMenuCheckboxItem>
-                <DropdownMenuCheckboxItem checked={dashboardSettings.isLogScale}
+                <DropdownMenuCheckboxItem checked={dashboardSettings.isLogScale} className="sm:hidden"
                   onCheckedChange={(v) => saveDashboardSettings({ ...dashboardSettings, isLogScale: v === true })}>
                   Log scale
                 </DropdownMenuCheckboxItem>
                 {splittingViews.length > 0 && eventItems}
                 <DropdownMenuSeparator />
-                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Rebin (any factor in the settings)</DropdownMenuLabel>
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Rebin</DropdownMenuLabel>
                 <DropdownMenuRadioGroup value={String(dashboardSettings.rebinFactor)}
                   onValueChange={(v) => saveDashboardSettings({ ...dashboardSettings, rebinFactor: Number(v) })}>
                   {Array.from(new Set([1, 2, 4, 8, 16, dashboardSettings.rebinFactor])).sort((a, b) => a - b).map((f) => (
                     <DropdownMenuRadioItem key={f} value={String(f)}>{f === 1 ? "None" : `× ${f}`}</DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setSettingsDialogOpen(true)}><Settings className="mr-2 h-4 w-4" />Dashboard settings</DropdownMenuItem>
+                <DropdownMenuSeparator className="sm:hidden" />
+                <DropdownMenuItem onClick={() => setSettingsDialogOpen(true)} className="sm:hidden"><Settings className="mr-2 h-4 w-4" />Settings</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            {/* Everything from here to Rebin acts on every plot at once; the
-                actions of one plot are on its card. */}
-            <span className="ml-1 hidden border-l pl-3 text-xs text-muted-foreground sm:inline">All plots</span>
-            <Button onClick={fitAllToData} variant="outline" className="hidden sm:inline-flex" title="Zoom every histogram onto its counts">
-              <Scan className="h-4 w-4 mr-2" />
-              Fit all to data
-            </Button>
-            <Button onClick={resetAllZoom} variant="outline" className="hidden sm:inline-flex">
-              <RotateCcw className="h-4 w-4 mr-2" />
-              Reset all zooms
-            </Button>
             {/* While marking, the button stays in sight on a phone too: it is
                 how to get back to zooming. */}
-            <Button onClick={() => setMarkingROIs((m) => !m)} variant={markingROIs ? "default" : "outline"}
+            <Button onClick={() => setMarkingROIs((m) => !m)} size="sm" variant={markingROIs ? "default" : "outline"}
                     className={markingROIs ? "" : "hidden sm:inline-flex"}
-                    aria-pressed={markingROIs}
-                    title={markingROIs ? "Dragging marks ROIs; click to zoom by dragging again" : "Mark ROIs by dragging across a peak, without zooming"}>
+                    aria-pressed={markingROIs}>
               <Crosshair className="h-4 w-4 mr-2" />
               {markingROIs ? "Marking ROIs" : "Mark ROIs"}
             </Button>
             <Button
               onClick={() => saveDashboardSettings({ ...dashboardSettings, isLogScale: !dashboardSettings.isLogScale })}
-              variant={dashboardSettings.isLogScale ? "default" : "outline"}
+              size="sm" variant="outline" aria-pressed={dashboardSettings.isLogScale}
               className="hidden sm:inline-flex"
             >
-              {dashboardSettings.isLogScale ? "Linear scale" : "Log scale"}
+              {dashboardSettings.isLogScale ? "Log" : "Linear"}
             </Button>
-            {splittingViews.length > 0 && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant={allPileup && allSaturated ? "outline" : "secondary"}
-                          className="hidden sm:inline-flex">
-                    Pile-up, saturated
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">{eventItems}</DropdownMenuContent>
-              </DropdownMenu>
-            )}
-
-            <div className="hidden items-center gap-2 sm:flex">
-              <Label htmlFor="rebin-factor" className="text-sm font-medium">
-                Rebin
-              </Label>
-              <Input
-                id="rebin-factor"
-                type="number"
-                min={1}
-                max={1000}
-                value={dashboardSettings.rebinFactor}
-                onChange={(e) => {
-                  const value = Math.max(1, Math.min(1000, Number(e.target.value)))
-                  saveDashboardSettings({ ...dashboardSettings, rebinFactor: value })
-                }}
-                className="w-20 h-8"
-              />
-            </div>
           </div>
 
           {/* Grid or rows means nothing on a phone (one column either way);
