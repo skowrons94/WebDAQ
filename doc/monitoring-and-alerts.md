@@ -319,6 +319,51 @@ not lose hours to a board that hiccupped.
 
 ---
 
+### Rules on anything measurable, and alarms with a state
+
+Besides the built-in alerts above, **New rule** (Settings → Notifications) opens a rule builder:
+
+* **What to watch**: any monitored value (picked from the metric browser), the counting rate of a board
+  or a channel, the beam current, whether a run is going and for how long, the free disk space, the
+  time since the last event or the last backup, boards that are not connected.
+* **When it is wrong**: above, below, outside a band, no data for a time, changed by more than X %
+  within a time, or equal to a value; for how long it has to hold; and how it clears (a margin, and a
+  time it has to stay back) so that a value sitting on its limit is one alarm.
+* **How serious**: information, warning or critical. A critical rule may also flag the run as bad or
+  stop it.
+* **When it applies**: always, only during a run, only outside one, or only in runs of some types.
+* **What to say**: your own sentence with `{value}`, `{unit}`, `{run}`, `{name}`, `{source}`,
+  `{condition}`, `{severity}`, `{duration}`; how often it is said again until someone acknowledges it.
+
+Before saving, the builder tries the rule on what is stored: "with the last 24 hours of data this rule
+would have fired 3 times". Ready-made rules (rate dropped to zero, disk nearly full, no beam current,
+board disconnected, run longer than planned) fill the form for you.
+
+An alarm is **active**, **acknowledged** (by whom, with an optional comment — its repeats stop) or
+**cleared**. Active alarms show in the header of every page and on the **Alerts** page, which also
+lists the past ones. Warning and critical alarms get one logbook entry each ("Alarm: … started 14:02,
+acknowledged by …, cleared 14:09"). Alarms are kept in `conf/alarms.json`.
+
+More ways to deliver, next to Telegram and Zulip:
+
+| Destination | What you enter | Stored in |
+|---|---|---|
+| **E-mail** | Mail server, port, protection (STARTTLS, SSL/TLS or none), account if asked, sender, recipients per severity. "Send a test" checks it. | `conf/email_settings.json` |
+| **Webhook** | One or more http(s) addresses, each with a format (plain JSON, Slack-compatible, Mattermost, Microsoft Teams, ntfy), an optional secret (in a header, or as an HMAC-SHA256 signature in `X-WebDAQ-Signature`) and the severities it gets. | `conf/webhook_settings.json` |
+
+Both files hold secrets and are left out of a backup made without credentials. **Which alarm goes
+where** (same page) sets, per destination, the severities it takes, quiet hours (critical alarms can
+still get through) and the most messages per hour — past that the rest are held back and summed up in
+one line. A destination that fails three times in a row is shown amber on the Alerts page; a failure
+never reaches the acquisition (messages are sent from threads of their own).
+
+On the Alerts page an operator can **mute the messages** for an hour or until the run ends (the name
+is shown; alarms are still raised and listed), and switch on a browser notification and a sound for
+critical alarms in that browser.
+
+Viewers see all of this; operators acknowledge and mute; administrators of the experiment edit the
+rules, the destinations and the routing.
+
 ## 6. The Board Health tab
 
 **Board Health**, a tab on the Dashboard next to Overview, shows what each board
