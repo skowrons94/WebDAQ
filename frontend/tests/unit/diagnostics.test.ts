@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  badgeOf, bundleFileName, counts, flagged, headerProblem, headline, itemsOf, logTime, parseDiskWarning,
+  badgeOf, bundleFileName, counts, firstSentence, flagged, headerProblem, headline, itemsOf, logTime, parseDiskWarning,
   type DiagnosticItem, type DiagnosticReport, type DiagnosticStatus,
 } from '@/lib/diagnostics'
 
@@ -82,5 +82,11 @@ describe('small things the page works out', () => {
     const now = new Date(2026, 10, 30)
     expect(bundleFileName(null, now)).toBe('webdaq-support-20261130.zip')
     expect(bundleFileName('attachment; filename="../../evil.exe"', now)).toBe('webdaq-support-20261130.zip')
+  })
+  it('keeps the first sentence of a summary', () => {
+    expect(firstSentence('Port 2003 is used by another program, e.g. Graphite. Choose another port.'))
+      .toBe('Port 2003 is used by another program, e.g. Graphite.')
+    expect(firstSentence('WebDAQ v6.0.2, Python 3.12.6, Linux.')).toBe('WebDAQ v6.0.2, Python 3.12.6, Linux.')
+    expect(firstSentence('Started by hand; running for 4 minutes. Demo mode: simulated.')).toBe('Started by hand; running for 4 minutes.')
   })
 })

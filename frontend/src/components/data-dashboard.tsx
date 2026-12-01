@@ -99,7 +99,8 @@ const SYNC_LABEL: Record<string, { label: string; title: string }> = {
 
 function RunBadges({ detail }: { detail: RunDetail }) {
   const flag = (detail.flag || "").toLowerCase()
-  const sync = detail.sync_mode && detail.sync_mode !== "unknown" ? detail.sync_mode : null
+  // How boards were synchronised says nothing for a run with one board.
+  const sync = detail.sync_mode && detail.sync_mode !== "unknown" && detail.board_info.length > 1 ? detail.sync_mode : null
   return (
     <>
       {flag && flag !== "unknown" && (
@@ -512,7 +513,7 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
       {/* The complete register dumps stored next to the data */}
       {detail.board_configs.length > 0 && (
         <div>
-          <div className="flex items-baseline justify-between gap-4 mb-1">
+          <div className="flex items-baseline justify-between gap-4 mb-3">
             <h4 className="text-sm font-semibold">Register configuration</h4>
             {detail.board_configs.some(c => c.n_registers > 0) && (
               <Input
@@ -524,9 +525,6 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
               />
             )}
           </div>
-          <p className="text-xs text-muted-foreground mb-3">
-            The exact register dump each board ran with, copied into the run directory at start.
-          </p>
           <div className="space-y-4">
             {detail.board_configs.map(config => {
               const rows = Object.entries(config.registers)
@@ -1060,9 +1058,6 @@ function LogbookRunHeader({
       <div className="p-5 sm:p-6">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
           <div className="min-w-0">
-            <div className="mb-2 text-xs font-semibold tracking-[0.18em] text-muted-foreground">
-              Logbook entry
-            </div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-3xl font-bold tracking-tight">Run {detail.run_number}</h1>
               <RunBadges detail={detail} />
@@ -1086,8 +1081,6 @@ function LogbookRunHeader({
             icon={CalendarClock}
             label="Duration"
             value={duration}
-            detail={!detail.complete ? "still in progress"
-              : alerts && alerts.length ? `completed, with ${alertCount(alerts.length)}` : "completed run"}
           />
           <SummaryMetric
             icon={Zap}
@@ -1097,19 +1090,18 @@ function LogbookRunHeader({
                 ? "—"
                 : formatCharge(detail.accumulated_charge)
             }
-            detail="recorded at run stop"
           />
           <SummaryMetric
             icon={HardDrive}
-            label="Run footprint"
+            label="Size on disk"
             value={formatBytes(detail.files.total_bytes)}
-            detail="all saved run artifacts"
           />
           <SummaryMetric
             icon={Boxes}
             label="Digitizers"
             value={detail.board_info.length || "—"}
-            detail={detail.board_info.map((board) => board.configured_name ?? board.model_name).join(", ") || "no board snapshot"}
+            detail={detail.board_info.length > 1
+              ? detail.board_info.map((board) => board.configured_name ?? board.model_name).join(", ") : undefined}
           />
         </div>
 
@@ -1162,6 +1154,11 @@ function useRunPath(directory: string): string {
   return directory
 }
 
+/** "…/data/run12" → "run12": the card shows the folder; the copy button gives the path. */
+function folderName(path: string): string {
+  return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? path
+}
+
 function RunFilesCard({ detail }: { detail: RunDetail }) {
   const files = detail.files
   const path = useRunPath(detail.directory)
@@ -1185,7 +1182,7 @@ function RunFilesCard({ detail }: { detail: RunDetail }) {
       </CardHeader>
       <CardContent>
         <div className="mb-2 flex items-start gap-2 rounded-md border bg-muted/40 px-2 py-1.5">
-          <code className="min-w-0 flex-1 break-all text-xs" title="Run directory">{path || "—"}</code>
+          <code className="min-w-0 flex-1 truncate text-xs" title={path}>{folderName(path) || "—"}</code>
           {path && (
             <Button variant="ghost" size="icon" className="-my-1 h-7 w-7 shrink-0" onClick={copy}
                     aria-label="Copy the run directory path" title="Copy path">
@@ -1210,7 +1207,9 @@ function RunFilesCard({ detail }: { detail: RunDetail }) {
         ) : (
           <p className="mb-2 text-xs text-muted-foreground">No data files (saving was off, or nothing was written).</p>
         )}
-        <Field label="Data files" value={`${files.data.length} (${formatBytes(files.data.reduce((sum, file) => sum + file.bytes, 0))})`} />
+        {files.data.length > 1 && (
+          <Field label="Data files" value={`${files.data.length} (${formatBytes(files.data.reduce((sum, file) => sum + file.bytes, 0))})`} />
+        )}
         <Field label="Current log" value={files.current ? formatBytes(files.current.bytes) : undefined} />
         <Field label="Board snapshots" value={files.board_config.length || undefined} />
         <Field label="ROOT output" value={files.root.length ? files.root.map((file) => file.name).join(", ") : undefined} />
@@ -1223,7 +1222,7 @@ function LogbookOverviewTab({ detail }: { detail: RunDetail }) {
   const sw = detail.software_versions ?? {}
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
       {/* An empty note has its own tab to be written in; no card for "none". */}
       {detail.notes?.trim() && (
         <Card className="lg:col-span-3">
@@ -1239,8 +1238,9 @@ function LogbookOverviewTab({ detail }: { detail: RunDetail }) {
         </Card>
       )}
 
-      {/* The run conditions first: what the run measured under. */}
-      <Card>
+      {/* The run's conditions and times in one card, sized to what it holds;
+          its identifier and citation get the card's whole width. */}
+      <Card className="lg:col-span-2">
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-sm">
             <Gauge className="h-4 w-4 text-primary" />
@@ -1248,28 +1248,25 @@ function LogbookOverviewTab({ detail }: { detail: RunDetail }) {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {Object.entries(detail.parameters ?? {}).map(([key, entry]) => (
-            <Field key={key} label={entry.label} value={parameterText(entry)} hint={entry.description} />
-          ))}
-          {Object.keys(detail.parameters ?? {}).length === 0 && (
-            <p className="text-sm text-muted-foreground">No run parameters were recorded.</p>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-sm">
-            <CalendarClock className="h-4 w-4 text-primary" />
-            Timeline
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Field label="Started" value={formatTime(detail.start_time)} />
-          <Field label="Stopped" value={formatTime(detail.end_time)} />
-          <Field label="Started by" value={detail.username ?? undefined} />
+          <div className="grid gap-x-8 sm:grid-cols-2">
+            <div>
+              {Object.entries(detail.parameters ?? {}).map(([key, entry]) => (
+                <Field key={key} label={entry.label} value={parameterText(entry)} hint={entry.description} />
+              ))}
+              {Object.keys(detail.parameters ?? {}).length === 0 && (
+                <p className="py-1 text-sm text-muted-foreground">No run parameters were recorded.</p>
+              )}
+            </div>
+            <div>
+              <Field label="Started" value={formatTime(detail.start_time)} />
+              <Field label="Stopped" value={formatTime(detail.end_time)} />
+              <Field label="Started by" value={detail.username ?? undefined} />
+            </div>
+          </div>
           {/* What identifies this run to the outside: its permanent identifier, and a DOI once it has one. */}
-          <RunIdentity key={detail.run_number} detail={detail} />
+          <div className="mt-2 border-t pt-2">
+            <RunIdentity key={detail.run_number} detail={detail} />
+          </div>
         </CardContent>
       </Card>
 

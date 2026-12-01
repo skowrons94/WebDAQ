@@ -26,10 +26,7 @@ function LogbookPageContent() {
     return (
         <>
             <Layout>
-                <PageHeader
-                    title="Logbook"
-                    description="What was written and what was run, in the order it happened."
-                />
+                <PageHeader title="Logbook" />
                 {/* The timeline of entries and runs first; the table of runs
                     WebDAQ records itself; and the group's ELOG server, where
                     the laboratory uses one. */}

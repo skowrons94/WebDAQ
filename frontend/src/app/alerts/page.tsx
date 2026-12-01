@@ -51,19 +51,14 @@ function AlertsPageContent() {
   return (
     <Layout>
       <div className="max-w-4xl mx-auto">
-        <PageHeader
-          title="Alerts"
-          description="What is wrong now, who is looking after it, and what was wrong before."
-        />
+        <PageHeader title="Alerts" />
         <AlarmCenter />
         <BuiltInNotificationsCard />
         {/* Grafana is part of the monitoring module: an installation without it has no such rules. */}
         {site.has('monitoring') && (
           <>
             <h2 className="mb-2 mt-8 text-lg font-semibold">Grafana alert rules</h2>
-            <p className="mb-3 text-sm text-muted-foreground">
-              For a laboratory that also keeps alert rules in Grafana. They are separate from the alarms above.
-            </p>
+            <p className="mb-3 text-sm text-muted-foreground">Separate from the alarms above.</p>
             <GrafanaAlertManager />
           </>
         )}

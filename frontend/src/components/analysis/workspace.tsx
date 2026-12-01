@@ -304,7 +304,7 @@ export default function AnalysisWorkspace() {
   if (!context) return <div className="p-8">{error ? <p role="alert" className="text-destructive">{error}</p> : 'Connecting to the experiment…'}</div>
   return <TooltipProvider delayDuration={150} skipDelayDuration={300}><div className="analysis-workspace">
     <PageHeader className="mb-0" title="Analysis"
-      description={<>{activeWorkflow?.name || workflowName || 'Workflows over the converted runs'} · <span className="break-all">{context.project_name}</span></>}
+      description={<>{activeWorkflow?.name || workflowName || 'Unsaved workflow'} · <span className="break-all">{context.project_name}</span></>}
       actions={<>
         <Button variant="outline" size="sm" disabled={busy} onClick={() => { setWorkflowName(activeWorkflow?.name || workflowName || 'Spectrum & yield'); setWorkflowDescription(activeWorkflow?.description || workflowDescription); setSaveOpen(true) }}><Save size={14} className="mr-2" />{dirty ? 'Save workflow •' : 'Save workflow'}</Button>
         <Button variant="outline" size="sm" onClick={() => download('webdaq-workflow.json', JSON.stringify(graph, null, 2))}><Download size={14} className="mr-2" />Export workflow</Button>

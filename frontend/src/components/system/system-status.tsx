@@ -1,7 +1,6 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import Link from 'next/link'
 import { ChevronDown, Download, ExternalLink, Loader2, RefreshCw, RotateCw } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -19,7 +18,7 @@ import {
   restartServer, runRecoveryAction, setDiskWarning, type RestartState,
 } from '@/lib/api'
 import {
-  badgeOf, bundleFileName, flagged, headline, itemsOf, logTime, parseDiskWarning,
+  badgeOf, bundleFileName, firstSentence, flagged, headline, itemsOf, logTime, parseDiskWarning,
   type BundlePlan, type DatabaseCheck, type DiagnosticItem, type DiagnosticReport,
 } from '@/lib/diagnostics'
 
@@ -188,15 +187,36 @@ function Line({ item, canOperate, canSet, busy, onRecover, onChanged }: {
   const entries = item.entries ?? []
   const more = details.length > 0 || entries.length > 0 || item.id === 'disk' || item.id === 'database'
 
+  // A line that is in order is one row: badge, name, what was found. Its
+  // details open from the row itself; only a line that needs attention keeps
+  // its advice on the page, said once.
+  const attention = item.status !== 'ok'
+  const found = attention && item.advice ? firstSentence(item.summary) : item.summary
   return (
-    <div id={`check-${item.id}`} className="scroll-mt-20 px-4 py-3 sm:px-6" data-item={item.id} data-status={item.status}>
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-        <StatusBadge state={badge.state} label={badge.label} className="mt-0.5 w-[5.5rem] justify-center" />
+    <div id={`check-${item.id}`} className="scroll-mt-20 px-4 py-2 sm:px-6" data-item={item.id} data-status={item.status}>
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+        <StatusBadge state={badge.state} label={badge.label} className="w-[5.5rem] justify-center" />
         <div className="min-w-0 flex-1 basis-56">
-          <p className="text-sm font-medium">{item.title}</p>
-          <p className="break-words text-sm text-muted-foreground">{item.summary}</p>
-          {item.advice && (
-            <p className="mt-1 break-words text-sm">
+          {more ? (
+            <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+                    title={open ? 'Hide the details' : 'Show the details'}
+                    className="group w-full rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <span className={attention ? 'block' : 'flex flex-wrap items-baseline gap-x-2 sm:flex-nowrap'}>
+                <span className="shrink-0 text-sm font-medium group-hover:underline">
+                  {item.title}
+                  <ChevronDown className={`ml-1 inline h-3.5 w-3.5 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+                </span>
+                <span className={`min-w-0 break-words text-sm text-muted-foreground ${attention ? 'block' : 'sm:truncate'}`}>{found}</span>
+              </span>
+            </button>
+          ) : (
+            <p className={attention ? '' : 'flex flex-wrap items-baseline gap-x-2 sm:flex-nowrap'}>
+              <span className="block shrink-0 text-sm font-medium">{item.title}</span>
+              <span className={`block min-w-0 break-words text-sm text-muted-foreground ${attention ? '' : 'sm:truncate'}`}>{found}</span>
+            </p>
+          )}
+          {attention && item.advice && (
+            <p className="mt-0.5 break-words text-sm">
               <span className="font-medium">What to do: </span>{item.advice}
             </p>
           )}
@@ -207,26 +227,18 @@ function Line({ item, canOperate, canSet, busy, onRecover, onChanged }: {
             </a>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {item.action && canOperate && (
-            <Button
-              size="sm"
-              variant={item.status === 'bad' ? 'default' : 'outline'}
-              disabled={busy || !item.action.enabled}
-              title={item.action.enabled ? item.action.description : item.action.blocked_reason}
-              onClick={onRecover}
-            >
-              {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-              {item.action.label}
-            </Button>
-          )}
-          {more && (
-            <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-              Details
-              <ChevronDown className={`ml-1 h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
-            </Button>
-          )}
-        </div>
+        {item.action && canOperate && (
+          <Button
+            size="sm"
+            variant={item.status === 'bad' ? 'default' : 'outline'}
+            disabled={busy || !item.action.enabled}
+            title={item.action.enabled ? item.action.description : item.action.blocked_reason}
+            onClick={onRecover}
+          >
+            {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+            {item.action.label}
+          </Button>
+        )}
       </div>
       {item.action && canOperate && !item.action.enabled && item.action.blocked_reason && (
         <p className="mt-1 text-xs text-muted-foreground sm:pl-[6.25rem]">
@@ -502,22 +514,8 @@ function RestartServer() {
           </>
         )}
         {state && !state.possible && (
-          <div className="space-y-2 rounded-md border border-warning/50 bg-warning/5 p-3">
-            <p className="font-medium">It cannot be restarted from here</p>
-            <p>{state.message}</p>
-            {state.command && (
-              <>
-                <p className="text-muted-foreground">Between runs, stop it where it was started and, on the DAQ computer, run:</p>
-                <code className="block break-words rounded border bg-background px-2 py-1 font-mono text-xs [overflow-wrap:anywhere]">
-                  {state.command}
-                </code>
-              </>
-            )}
-          </div>
+          <p className="text-muted-foreground">Restart is available when the server runs as a service.</p>
         )}
-        <p className="text-xs text-muted-foreground">
-          A restart is noted in <Link href="/troubleshoot?view=audit" className="underline underline-offset-2">Who did what</Link>.
-        </p>
       </CardContent>
       {confirm && (
         <ConfirmAction
@@ -639,14 +637,7 @@ function SupportBundle() {
             {downloading ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />}
             Download the support bundle
           </Button>
-          <span className="text-xs text-muted-foreground">
-            The download is noted in <Link href="/troubleshoot?view=audit" className="underline underline-offset-2">Who did what</Link>.
-          </span>
         </div>
-        <p className="text-xs text-muted-foreground">
-          If the server does not start, make the same file on the DAQ computer:{' '}
-          <code className="font-mono">python scripts/standalone.py support-bundle --dir &lt;experiment directory&gt;</code>
-        </p>
       </CardContent>
     </Card>
   )
