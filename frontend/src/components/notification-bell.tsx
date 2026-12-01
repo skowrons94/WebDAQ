@@ -1,19 +1,20 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { BellOff, BellRing, CheckCheck, ChevronRight, MailWarning, ShieldCheck, TriangleAlert, Wrench } from 'lucide-react'
+import { BellOff, BellRing, CheckCheck, ChevronRight, MailWarning, ShieldCheck, TriangleAlert, Wrench, X } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
   getAlertEventSummary, getAlertEvents, markAlertEventsSeen,
   type AlertEvent, type AlertEventSummary,
 } from '@/lib/api'
 import { useAlertingHealth } from '@/hooks/use-alerting-health'
+import { useNotificationReminderDismissal } from '@/hooks/use-notification-reminder-dismissal'
 
 /**
  * The bell in the header: what the DAQ did while you were not watching.
@@ -51,6 +52,7 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(false)
+  const historyLink = useRef<HTMLAnchorElement>(null)
 
   const poll = useCallback(async () => {
     try {
@@ -80,9 +82,9 @@ export function NotificationBell() {
 
   const unseen = summary?.unseen ?? 0
   const undelivered = summary?.undelivered ?? 0
-  // An empty bell must not read as "all quiet" when nothing is watching, or
-  // nothing would be delivered: that is said here for as long as it is true.
   const { problems, attention } = useAlertingHealth()
+  const { canDismiss, dismissed, dismiss } = useNotificationReminderDismissal('notification-center')
+  const visibleProblems = problems.filter((problem) => !(problem.isSetupReminder && dismissed))
   // Notifications are each setup's choice: their state is said in the menu,
   // but only a real problem puts a mark on the bell.
   const warnings = attention.length > 0 ? 1 : 0
@@ -119,7 +121,7 @@ export function NotificationBell() {
           )}
           <span className="sr-only">
             {unseen > 0 ? `${unseen} unread alert${unseen === 1 ? '' : 's'}` : 'Alerts'}
-            {problems.length > 0 ? ` (${problems[0].title})` : ''}
+            {visibleProblems.length > 0 ? ` (${visibleProblems[0].title})` : ''}
           </span>
         </Button>
       </DropdownMenuTrigger>
@@ -135,22 +137,44 @@ export function NotificationBell() {
                 Mark read
               </Button>
             )}
-            <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" asChild>
-              <Link href="/troubleshoot">History</Link>
-            </Button>
+            <DropdownMenuItem asChild>
+              <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" asChild>
+                <Link ref={historyLink} href="/troubleshoot">History</Link>
+              </Button>
+            </DropdownMenuItem>
           </div>
         </div>
 
         {/* Before the list: the list cannot show what was never raised. */}
-        {problems.map((p) => (
-          <Link key={p.title} href={p.href} onClick={() => setOpen(false)}
-                className="flex items-start gap-2 border-b px-3 py-2 text-xs text-muted-foreground hover:bg-muted/50">
-            <BellOff className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 flex-1">
-              <span className="font-semibold">{p.title}.</span> {p.detail}{' '}
-              <span className="font-medium underline underline-offset-2">{p.linkLabel}</span>
-            </span>
-          </Link>
+        {visibleProblems.map((p) => (
+          <div key={p.title} className="flex items-start border-b">
+            <Link href={p.href} onClick={() => setOpen(false)}
+                  className="flex min-w-0 flex-1 items-start gap-2 px-3 py-2 text-xs text-muted-foreground hover:bg-muted/50">
+              <BellOff className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1">
+                <span className="font-semibold">{p.title}.</span> {p.detail}{' '}
+                <span className="font-medium underline underline-offset-2">{p.linkLabel}</span>
+              </span>
+            </Link>
+            {p.isSetupReminder && canDismiss && (
+              <DropdownMenuItem asChild onSelect={(event) => {
+                event.preventDefault()
+                dismiss()
+                historyLink.current?.focus()
+              }}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="mr-1 mt-1 h-8 w-8 shrink-0 text-muted-foreground"
+                  aria-label="Dismiss notification setup reminder"
+                  title="Dismiss notification setup reminder"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </DropdownMenuItem>
+            )}
+          </div>
         ))}
         {attention.length > 0 && (
           <Link href="/troubleshoot" onClick={() => setOpen(false)}
@@ -189,7 +213,7 @@ export function NotificationBell() {
           ) : events.length === 0 ? (
             <p className="px-3 py-8 text-center text-sm text-muted-foreground">
               {error ? 'The history could not be read.'
-                : problems.length > 0 ? 'Nothing has been raised (notifications are not set up).'
+                : visibleProblems.length > 0 ? 'Nothing has been raised (notifications are not set up).'
                 : 'Nothing has been raised yet.'}
             </p>
           ) : (

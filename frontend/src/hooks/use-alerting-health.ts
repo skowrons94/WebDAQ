@@ -26,6 +26,7 @@ export interface AlertingProblem {
   detail: string
   href: string
   linkLabel: string
+  isSetupReminder?: boolean
 }
 
 interface AlertingHealthState {
@@ -128,6 +129,7 @@ export function alertingProblems(s: Pick<AlertingHealthState,
       detail: 'Nowhere to send a message is set up (Telegram, Zulip, e-mail or a webhook).',
       href: NOTIFICATIONS,
       linkLabel: 'Settings → Notifications',
+      isSetupReminder: true,
     }]
   }
   if (s.enabledRules === 0) {

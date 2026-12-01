@@ -3,7 +3,9 @@
 import Link from 'next/link'
 import { BellOff, ChevronRight, Wrench } from 'lucide-react'
 
+import { Button } from '@/components/ui/button'
 import { useAlertingHealth } from '@/hooks/use-alerting-health'
+import { useNotificationReminderDismissal } from '@/hooks/use-notification-reminder-dismissal'
 
 /**
  * The overview's notes on alerting and on what Troubleshoot says needs
@@ -13,7 +15,11 @@ import { useAlertingHealth } from '@/hooks/use-alerting-health'
  */
 export function AlertingStatusStrip() {
   const { problems, attention } = useAlertingHealth()
-  if (problems.length === 0 && attention.length === 0) return null
+  const { canDismiss, dismissed, dismiss } = useNotificationReminderDismissal('overview')
+  const problem = problems[0]
+  const showProblem = problem && !(problem.isSetupReminder && dismissed)
+
+  if (!showProblem && attention.length === 0) return null
 
   return (
     <div className="grid gap-2" role="status" aria-label="Things to know">
@@ -33,15 +39,27 @@ export function AlertingStatusStrip() {
           <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         </Link>
       )}
-      {problems.slice(0, 1).map((p) => (
-        <p key={p.title} className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+      {showProblem && (
+        <div className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
           <BellOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>
-            {p.title}: {p.detail.charAt(0).toLowerCase() + p.detail.slice(1).replace(/\.$/, '')}.{' '}
-            <Link href={p.href} className="underline underline-offset-2 hover:text-foreground">Set up notifications</Link>
+            {problem.title}: {problem.detail.charAt(0).toLowerCase() + problem.detail.slice(1).replace(/\.$/, '')}.{' '}
+            <Link href={problem.href} className="underline underline-offset-2 hover:text-foreground">Set up notifications</Link>
           </span>
-        </p>
-      ))}
+          {problem.isSetupReminder && canDismiss && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 shrink-0 px-2 text-xs"
+              aria-label="Dismiss notification setup reminder"
+              onClick={dismiss}
+            >
+              Dismiss
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
