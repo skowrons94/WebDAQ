@@ -9,20 +9,25 @@ import {
 } from '@/lib/chart-format'
 import { columnSeries, slopeThroughOrigin, timeUnit, type RoiHistory } from '@/lib/roi-yield'
 
-const colour = (i: number) => `hsl(var(--chart-${(i % 5) + 1}))`
+const chartColour = (i: number) => `hsl(var(--chart-${(i % 5) + 1}))`
 
 /**
  * Counts of the chosen ROIs against the run's charge, each with the straight
  * line through the origin whose slope is the yield; or against the time.
  * Without a charge (no current module) only against the time.
  */
-export function RoiHistoryPlot({ history, columns, names }: {
+export function RoiHistoryPlot({ history, columns, names, colors }: {
   history: RoiHistory
   /** Indices into history.columns. */
   columns: number[]
   /** What the legend calls each, in the same order. */
   names: string[]
+  /** The ROIs' own colours: used when they tell the lines apart. */
+  colors?: string[]
 }) {
+  const own = colors && colors.length === columns.length && new Set(colors).size === colors.length
+  const colour = (k: number) => own ? colors![k] : chartColour(k)
+
   const [chosen, setChosen] = useState<'charge' | 'time'>('charge')
   const by = history.charge_known ? chosen : 'time'
 

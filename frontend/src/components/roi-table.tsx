@@ -223,7 +223,8 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
       {history && plotted.length > 0 && (
         <div className="border-t">
           <RoiHistoryPlot history={history} columns={plotted.map((p) => p.column)}
-                          names={plotted.map((p) => `${p.r.detector} ${p.r.name}`)} />
+                          names={plotted.map((p) => `${p.r.detector} ${p.r.name}`)}
+                          colors={plotted.map((p) => p.r.color)} />
         </div>
       )}
     </Card>
