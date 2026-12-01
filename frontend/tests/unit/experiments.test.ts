@@ -40,7 +40,7 @@ describe('what the list says about one', () => {
     expect(runsText({ ...one, runs: 3, first_run: '2026-03-01 10:00:00', last_run: '2026-03-09 22:30:00' }))
       .toContain(' to ')
     expect(runsText({ ...one, runs: 3, first_run: 'nonsense', last_run: null })).toBe('3 runs')
-    expect(runsText({ ...one, missing: true })).toBe('Its folder is not there')
+    expect(runsText({ ...one, missing: true })).toBe('Folder not there')
   })
   it('hides the archive until asked, but never the open experiment', () => {
     const all = [{ ...one, id: 'a', current: true, archived: true }, { ...one, id: 'b', archived: true }, { ...one, id: 'c' }]
@@ -52,9 +52,9 @@ describe('what the list says about one', () => {
 describe('whether another experiment can be opened', () => {
   it('says why not, in the order a person would fix it', () => {
     expect(cannotOpen(one, can, false)).toBeNull()
-    expect(cannotOpen({ ...one, current: true }, can, false)).toContain('is open')
+    expect(cannotOpen({ ...one, current: true }, can, false)).toContain('open')
     expect(cannotOpen({ ...one, missing: true }, can, false)).toContain('not there')
-    expect(cannotOpen({ ...one, archived: true }, can, false)).toContain('archive')
+    expect(cannotOpen({ ...one, archived: true }, can, false)).toContain('Unarchive')
     expect(cannotOpen(one, can, true)).toContain('A run is going')
   })
   it('a server that was started for one experiment says so in the server\'s words', () => {

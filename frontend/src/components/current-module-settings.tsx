@@ -29,10 +29,10 @@ import { BUILTIN_MODULES, moduleLabel } from '@/lib/current-modules'
 
 /** Scale factors turning a monitored metric's own unit into the µA used here. */
 const METRIC_UNITS = [
-  { value: '1', label: 'µA — microamps' },
-  { value: '0.001', label: 'nA — nanoamps' },
-  { value: '1000', label: 'mA — milliamps' },
-  { value: '1000000', label: 'A — amps' },
+  { value: '1', label: 'µA' },
+  { value: '0.001', label: 'nA' },
+  { value: '1000', label: 'mA' },
+  { value: '1000000', label: 'A' },
 ] as const
 
 interface SerialPort {
@@ -60,7 +60,7 @@ function RunGoingNote() {
   if (!isRunning) return null
   return (
     <p className="text-xs text-warning" role="note">
-      A run is going: this applies now, to the running acquisition.
+      Applies at once to the running acquisition.
     </p>
   )
 }
@@ -200,7 +200,7 @@ export function CurrentModuleSettings() {
     } catch (error: any) {
       console.error('Error loading settings:', error)
       toast({
-        title: 'Current module settings not loaded',
+        title: 'Could not load the current module settings',
         description: error.response?.data?.error || error.message || 'The server did not answer.',
         variant: 'destructive'
       })
@@ -249,7 +249,7 @@ export function CurrentModuleSettings() {
       console.error('Error switching module:', error)
       toast({
         title: 'Source not changed',
-        description: error.response?.data?.error || 'The server did not accept it.',
+        description: error.response?.data?.error || 'The server refused it.',
         variant: 'destructive'
       })
     } finally {
@@ -282,7 +282,7 @@ export function CurrentModuleSettings() {
       console.error('Error saving TetrAMM settings:', error)
       toast({
         title: 'TetrAMM settings not saved',
-        description: error.response?.data?.error || 'The server did not accept them.',
+        description: error.response?.data?.error || 'The server refused it.',
         variant: 'destructive'
       })
     }
@@ -323,7 +323,7 @@ export function CurrentModuleSettings() {
       console.error('Error saving RBD 9103 settings:', error)
       toast({
         title: 'RBD 9103 settings not saved',
-        description: error.response?.data?.error || 'The server did not accept them.',
+        description: error.response?.data?.error || 'The server refused it.',
         variant: 'destructive'
       })
     }
@@ -338,7 +338,7 @@ export function CurrentModuleSettings() {
       console.error('Error searching metrics:', error)
       toast({
         title: 'Metrics not listed',
-        description: 'The metrics could not be listed. Check Settings → Monitoring.',
+        description: 'Check Settings → Monitoring.',
         variant: 'destructive'
       })
     } finally {
@@ -355,7 +355,7 @@ export function CurrentModuleSettings() {
       })
 
       toast({
-        title: 'Monitored value settings saved'
+        title: 'Settings saved'
       })
 
       await loadSettings()
@@ -363,8 +363,8 @@ export function CurrentModuleSettings() {
     } catch (error: any) {
       console.error('Error saving monitored value settings:', error)
       toast({
-        title: 'Monitored value settings not saved',
-        description: error.response?.data?.error || 'The server did not accept them.',
+        title: 'Settings not saved',
+        description: error.response?.data?.error || 'The server refused it.',
         variant: 'destructive'
       })
     }
@@ -382,7 +382,7 @@ export function CurrentModuleSettings() {
         <CardContent className="space-y-4 pt-6">
           <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
             <div className="min-w-0 flex-1 basis-64 space-y-1.5">
-              <Label htmlFor="module-select">Source of the beam current</Label>
+              <Label htmlFor="module-select">Beam current source</Label>
               <Select
                 value={moduleType}
                 onValueChange={handleSwitchModule}
@@ -429,7 +429,7 @@ export function CurrentModuleSettings() {
               <dt className="text-muted-foreground">Charge from</dt>
               <dd>
                 {moduleType === 'tetramm' ? `Channel ${tetramChargeChannel}`
-                  : moduleType === 'graphite' ? <span className="break-all font-mono text-xs">{status.metric || metricPath || 'no metric set'}</span>
+                  : moduleType === 'graphite' ? <span className="break-all font-mono text-xs">{status.metric || metricPath || 'No metric set'}</span>
                   : moduleType === 'rbd9103' ? 'Its only input'
                   : 'The module’s reading'}
               </dd>
@@ -448,14 +448,13 @@ export function CurrentModuleSettings() {
           )}
           {status?.module_error && (
             <p className="text-sm text-destructive" role="alert">
-              The chosen module is not measuring: {status.module_error} Runs are taken without a beam
-              current until it is fixed or another module is chosen.
+              Not measuring. {status.module_error} Runs have no beam current until this is fixed.
             </p>
           )}
           {unavailable.length > 0 && (
             <div className="space-y-1 text-xs text-muted-foreground">
               <p>
-                Added to this installation but not loaded
+                Not loaded
                 {pluginsDir && <> (from <span className="break-all font-mono">{pluginsDir}</span>)</>}:
               </p>
               <ul className="list-disc space-y-1 pl-5">
@@ -472,8 +471,7 @@ export function CurrentModuleSettings() {
 
       {moduleType === 'none' && (
         <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-          Runs are taken without a beam-current log or an accumulated charge, and the pages show no
-          current. Choose a module above when this set-up has one.
+          Runs record no beam current and no charge.
         </p>
       )}
 
@@ -489,7 +487,7 @@ export function CurrentModuleSettings() {
         <TabsContent value="tetramm">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">TetrAMM connection and readout</CardTitle>
+              <CardTitle className="text-base">TetrAMM</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               {/* Connection Settings */}
@@ -500,7 +498,7 @@ export function CurrentModuleSettings() {
                     id="tetram-ip"
                     value={tetramIp}
                     onChange={(e) => setTetramIp(e.target.value)}
-                    placeholder="192.168.0.10 (as delivered)"
+                    placeholder="192.168.0.10"
                   />
                 </div>
                 <div className="space-y-2">
@@ -522,7 +520,7 @@ export function CurrentModuleSettings() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="1">1 Channel</SelectItem>
+                    <SelectItem value="1">1 channel</SelectItem>
                     <SelectItem value="2">2 channels</SelectItem>
                     <SelectItem value="3">3 channels</SelectItem>
                     <SelectItem value="4">4 channels</SelectItem>
@@ -542,9 +540,6 @@ export function CurrentModuleSettings() {
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">
-                  Channel whose current is read out as the beam current and integrated into the accumulated charge
-                </p>
               </div>
 
               <div className="space-y-2">
@@ -556,7 +551,7 @@ export function CurrentModuleSettings() {
                   placeholder="AUTO"
                 />
                 <p className="text-xs text-muted-foreground">
-                  AUTO for automatic range, or specify range (e.g., 20nA, 200nA, 2uA, etc.)
+                  AUTO, 20nA, 200nA, 2uA…
                 </p>
               </div>
 
@@ -568,9 +563,6 @@ export function CurrentModuleSettings() {
                   onChange={(e) => setTetramNrSamp(e.target.value)}
                   placeholder="10000"
                 />
-                <p className="text-xs text-muted-foreground">
-                  Number of samples per measurement acquisition
-                </p>
               </div>
 
               <RunGoingNote />
@@ -584,7 +576,7 @@ export function CurrentModuleSettings() {
         <TabsContent value="rbd9103">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">RBD 9103 connection and readout</CardTitle>
+              <CardTitle className="text-base">RBD 9103</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               {/* Connection Settings */}
@@ -649,14 +641,9 @@ export function CurrentModuleSettings() {
                     </Button>
                   )}
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  Pick a detected device, or choose “Enter manually…” to type its name
-                  {portExample ? ` (for example ${portExample})` : ''}. Use the refresh button to rescan.
-                </p>
                 {moduleType === 'rbd9103' && status && status.port_exists === false && (
                   <p className="text-xs text-destructive">
-                    Device {status.port || rbdPort} not found — the serial port does not exist.
-                    Check that the RBD 9103 is plugged in and the path is correct.
+                    {status.port || rbdPort} not found. Check that the RBD 9103 is plugged in.
                   </p>
                 )}
               </div>
@@ -669,8 +656,8 @@ export function CurrentModuleSettings() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="57600">57600 (Standard Speed)</SelectItem>
-                      <SelectItem value="230400">230400 (High Speed)</SelectItem>
+                      <SelectItem value="57600">57600, standard</SelectItem>
+                      <SelectItem value="230400">230400, high speed</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -684,8 +671,8 @@ export function CurrentModuleSettings() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="false">Standard (1 sample/msg)</SelectItem>
-                      <SelectItem value="true">High speed (10 samples/msg)</SelectItem>
+                      <SelectItem value="false">Standard, 1 sample/msg</SelectItem>
+                      <SelectItem value="true">High speed, 10 samples/msg</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -699,7 +686,7 @@ export function CurrentModuleSettings() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="R0">R0 - Auto Range</SelectItem>
+                    <SelectItem value="R0">R0 - auto range</SelectItem>
                     <SelectItem value="R1">R1 - 20 nA</SelectItem>
                     <SelectItem value="R2">R2 - 200 nA</SelectItem>
                     <SelectItem value="R3">R3 - 2 µA</SelectItem>
@@ -712,7 +699,7 @@ export function CurrentModuleSettings() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="rbd-filter">Filter (Samples averaging)</Label>
+                <Label htmlFor="rbd-filter">Averaging filter</Label>
                 <Select value={rbdFilter} onValueChange={setRbdFilter}>
                   <SelectTrigger id="rbd-filter">
                     <SelectValue />
@@ -737,8 +724,8 @@ export function CurrentModuleSettings() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="G0">G0 - Normal Input</SelectItem>
-                    <SelectItem value="G1">G1 - Alternate Input Mode</SelectItem>
+                    <SelectItem value="G0">G0 - normal input</SelectItem>
+                    <SelectItem value="G1">G1 - alternate input</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -750,8 +737,8 @@ export function CurrentModuleSettings() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="B0">B0 - Bias Off</SelectItem>
-                    <SelectItem value="B1">B1 - Bias On</SelectItem>
+                    <SelectItem value="B0">B0 - bias off</SelectItem>
+                    <SelectItem value="B1">B1 - bias on</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -778,10 +765,6 @@ export function CurrentModuleSettings() {
                   onChange={(e) => setMetricPath(e.target.value)}
                   placeholder="accelerator.beam_current"
                 />
-                <p className="text-xs text-muted-foreground">
-                  The name of the value to use, read from where the rates and trends are kept
-                  (Settings → Monitoring).
-                </p>
               </div>
 
               <div className="space-y-2">
@@ -840,8 +823,7 @@ export function CurrentModuleSettings() {
                     </SelectContent>
                   </Select>
                   <p className="text-xs text-muted-foreground">
-                    The unit the metric is published in. Everything downstream works in µA,
-                    so getting this wrong scales the charge by the same factor.
+                    A wrong unit scales the charge by the same factor.
                   </p>
                 </div>
                 <div className="space-y-2">
@@ -852,10 +834,6 @@ export function CurrentModuleSettings() {
                     onChange={(e) => setMetricInterval(e.target.value)}
                     placeholder="1"
                   />
-                  <p className="text-xs text-muted-foreground">
-                    How often Graphite is queried. Polling faster than the value is
-                    published adds load without adding samples.
-                  </p>
                 </div>
               </div>
 

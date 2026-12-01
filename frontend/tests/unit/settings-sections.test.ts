@@ -57,22 +57,22 @@ describe('the settings sections', () => {
     expect(sectionFromView('users', viewer)).toBeNull()
   })
   it('say what a change reaches', () => {
-    expect(scopeText('experiment', { experiment: 'Neon 2026' })).toBe('This experiment only: Neon 2026')
+    expect(scopeText('experiment', { experiment: 'Neon 2026' })).toBe('Neon 2026 only')
     expect(scopeText('experiment', {})).toBe('This experiment only')
     expect(scopeText('browser', {})).toBe('This browser only')
-    expect(scopeText('account', { username: 'maria' })).toBe('Your account: maria')
-    expect(scopeText('installation', {})).toMatch(/all experiments/)
+    expect(scopeText('account', { username: 'maria' })).toBe('Account maria')
+    expect(scopeText('installation', {})).toBe('All experiments')
   })
   it('tell who may change a section only to those who may not', () => {
     const viewer = { role: 'viewer', isInstallationAdmin: false }
     const operator = { role: 'operator', isInstallationAdmin: false }
     const admin = { role: 'admin', isInstallationAdmin: false }
     expect(editNote('anyone', viewer)).toBeNull()
-    expect(editNote('operator', viewer)).toMatch(/operator/)
+    expect(editNote('operator', viewer)).toMatch(/Operators/)
     expect(editNote('operator', operator)).toBeNull()
-    expect(editNote('experiment-admin', operator)).toMatch(/administrator of this experiment/)
+    expect(editNote('experiment-admin', operator)).toMatch(/Administrators of this experiment/)
     expect(editNote('experiment-admin', admin)).toBeNull()
-    expect(editNote('installation-admin', admin)).toMatch(/installation/)
+    expect(editNote('installation-admin', admin)).toMatch(/Installation/)
     expect(editNote('installation-admin', { role: 'admin', isInstallationAdmin: true })).toBeNull()
     expect(editNote('operator', { role: undefined, isInstallationAdmin: false })).toBeNull()
   })

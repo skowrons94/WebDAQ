@@ -37,8 +37,8 @@ export function CurrentPluginSettings({ module, onSaved }: { module: CurrentModu
       .catch((error: any) => {
         if (cancelled) return
         toast({
-          title: 'Error',
-          description: error.response?.data?.error || `Could not read the settings of ${module.label}`,
+          title: `Could not read the ${module.label} settings`,
+          description: error.response?.data?.error,
           variant: 'destructive',
         })
       })
@@ -62,7 +62,7 @@ export function CurrentPluginSettings({ module, onSaved }: { module: CurrentModu
     } catch (error: any) {
       toast({
         title: `${module.label} settings not saved`,
-        description: error.response?.data?.error || 'The server did not accept them.',
+        description: error.response?.data?.error || 'The server refused it.',
         variant: 'destructive',
       })
     } finally {
@@ -90,7 +90,7 @@ export function CurrentPluginSettings({ module, onSaved }: { module: CurrentModu
         {problem && <p className="text-xs text-destructive" role="alert">{problem}</p>}
         {isRunning && schema.length > 0 && (
           <p className="text-xs text-warning" role="note">
-            A run is going: this applies now, to the running acquisition.
+            Applies at once to the running acquisition.
           </p>
         )}
         {schema.length > 0 && (

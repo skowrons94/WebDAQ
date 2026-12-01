@@ -44,7 +44,7 @@ describe('what the list says about a token', () => {
   it('says what it may do', () => {
     expect(tokenMay({ role: 'viewer', read_only: false })).toBe('Reads')
     expect(tokenMay({ role: 'operator', read_only: false })).toContain('acts')
-    expect(tokenMay({ role: 'operator', read_only: true })).toContain('limited to reading')
+    expect(tokenMay({ role: 'operator', read_only: true })).toContain('reads only')
   })
   it('warns when the end is near, and says when it has passed', () => {
     expect(expiryText({ expires_at: null }, now)).toEqual({ text: 'Never expires', soon: false })

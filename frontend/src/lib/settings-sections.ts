@@ -96,13 +96,13 @@ export function sectionFromView(view: string | null, sections: SettingsSection[]
 export function scopeText(scope: SettingsScope, names: { experiment?: string; username?: string }): string {
   switch (scope) {
     case 'experiment':
-      return names.experiment ? `This experiment only: ${names.experiment}` : 'This experiment only'
+      return names.experiment ? `${names.experiment} only` : 'This experiment only'
     case 'installation':
-      return 'Whole installation: all experiments'
+      return 'All experiments'
     case 'browser':
       return 'This browser only'
     case 'account':
-      return names.username ? `Your account: ${names.username}` : 'Your account'
+      return names.username ? `Account ${names.username}` : 'Your account'
   }
 }
 
@@ -120,10 +120,10 @@ export function editNote(
     case 'anyone':
       return null
     case 'operator':
-      return canOperate ? null : 'You can look; an operator or administrator of this experiment can change it.'
+      return canOperate ? null : 'Operators and administrators of this experiment can change this.'
     case 'experiment-admin':
-      return who.role === 'admin' ? null : 'You can look; an administrator of this experiment can change it.'
+      return who.role === 'admin' ? null : 'Administrators of this experiment can change this.'
     case 'installation-admin':
-      return who.isInstallationAdmin ? null : 'Only an administrator of the installation can change it.'
+      return who.isInstallationAdmin ? null : 'Installation administrators can change this.'
   }
 }

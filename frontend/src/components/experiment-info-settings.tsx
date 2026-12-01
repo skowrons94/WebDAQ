@@ -91,7 +91,7 @@ export function ExperimentInfoSettings() {
   useEffect(() => {
     getExperimentInfo()
       .then((data) => { setInfo(data); setDraft(toDraft(data)) })
-      .catch(() => setFailed('The experiment description could not be loaded.'))
+      .catch(() => setFailed('Could not load the experiment description.'))
   }, [])
 
   if (failed) {
@@ -100,7 +100,7 @@ export function ExperimentInfoSettings() {
   if (info === null || draft === null) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" /> Loading the experiment description…
+        <Loader2 className="h-4 w-4 animate-spin" /> Loading…
       </p>
     )
   }
@@ -126,7 +126,7 @@ export function ExperimentInfoSettings() {
       await navigator.clipboard.writeText(text)
       toast({ title: 'Identifier copied', description: text })
     } catch {
-      toast({ title: 'Could not copy', description: 'Select the identifier and copy it by hand.', variant: 'destructive' })
+      toast({ title: 'Could not copy', variant: 'destructive' })
     }
   }
 
@@ -138,10 +138,10 @@ export function ExperimentInfoSettings() {
       setInfo(saved)
       setDraft(toDraft(saved))
       setDirty(false)
-      toast({ title: 'Experiment description saved', description: 'It is written into a run directory the next time that run is started, stopped or edited.' })
+      toast({ title: 'Experiment description saved' })
     } catch (error) {
       const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message
-      toast({ title: 'Not saved', description: message || 'The server did not accept the description.', variant: 'destructive' })
+      toast({ title: 'Not saved', description: message || 'The server refused it.', variant: 'destructive' })
     } finally {
       setSaving(false)
     }
@@ -156,21 +156,20 @@ export function ExperimentInfoSettings() {
           <div>
             <h3 className="text-sm font-semibold">Identifier</h3>
             <p className="text-sm text-muted-foreground">
-              Made once, never changes; every run refers to it.
+              Fixed. Every run refers to it.
             </p>
           </div>
           {info.identifier_uri ? (
             <div className="flex items-start gap-2 rounded-md border bg-muted/40 px-2 py-1.5">
               <code className="min-w-0 flex-1 break-all text-sm" aria-label="Experiment identifier">{info.identifier_uri}</code>
               <Button variant="ghost" size="icon" className="-my-0.5 h-7 w-7 shrink-0" onClick={copy}
-                aria-label="Copy the experiment identifier" title="Copy">
+                aria-label="Copy identifier" title="Copy">
                 <Copy className="h-3.5 w-3.5" />
               </Button>
             </div>
           ) : (
             <p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">
-              No identifier could be made: the server cannot write to <code>conf/experiment.json</code> in
-              the working directory.
+              No identifier. The server cannot write <code>conf/experiment.json</code>.
             </p>
           )}
         </CardContent>
@@ -184,13 +183,13 @@ export function ExperimentInfoSettings() {
               <Label htmlFor="experiment-title">Title</Label>
               <Input id="experiment-title" value={draft.title} disabled={!canOperate}
                 onChange={(e) => change({ title: e.target.value })}
-                placeholder="What is measured, in one line" />
+                placeholder="One line" />
             </div>
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="experiment-description">Description</Label>
               <Textarea id="experiment-description" value={draft.description} disabled={!canOperate} rows={4}
                 onChange={(e) => change({ description: e.target.value })}
-                placeholder="What the experiment is for, and what someone reading the data should know" />
+                />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="experiment-keywords">Keywords</Label>
@@ -202,7 +201,7 @@ export function ExperimentInfoSettings() {
               <Label htmlFor="experiment-facility">Facility or institution</Label>
               <Input id="experiment-facility" value={draft.facility} disabled={!canOperate}
                 onChange={(e) => change({ facility: e.target.value })}
-                placeholder="Where the experiment is carried out" />
+                />
             </div>
           </div>
         </CardContent>
@@ -212,11 +211,11 @@ export function ExperimentInfoSettings() {
         <CardContent className="space-y-4 pt-6">
           <div>
             <h3 className="text-sm font-semibold">Creators</h3>
-            <p className="text-sm text-muted-foreground">In the order they are to be cited.</p>
+            <p className="text-sm text-muted-foreground">In citation order.</p>
           </div>
           {draft.creators.length === 0 && (
             <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">
-              Nobody is named as a creator of these data yet.
+              No creators yet.
             </p>
           )}
           <ul className="space-y-3">
@@ -228,7 +227,7 @@ export function ExperimentInfoSettings() {
                     <div className="space-y-1.5">
                       <Label htmlFor={`${id}-name`}>Name</Label>
                       <Input id={`${id}-name`} value={creator.name} disabled={!canOperate}
-                        onChange={(e) => changeCreator(index, { name: e.target.value })} placeholder="Given and family name" />
+                        onChange={(e) => changeCreator(index, { name: e.target.value })} />
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor={`${id}-orcid`}>ORCID iD (optional)</Label>
@@ -238,10 +237,10 @@ export function ExperimentInfoSettings() {
                     <div className="space-y-1.5">
                       <Label htmlFor={`${id}-affiliation`}>Affiliation (optional)</Label>
                       <Input id={`${id}-affiliation`} value={creator.affiliation} disabled={!canOperate}
-                        onChange={(e) => changeCreator(index, { affiliation: e.target.value })} placeholder="University or institute" />
+                        onChange={(e) => changeCreator(index, { affiliation: e.target.value })} />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor={`${id}-ror`}>ROR id of the affiliation (optional)</Label>
+                      <Label htmlFor={`${id}-ror`}>Affiliation ROR id (optional)</Label>
                       <Input id={`${id}-ror`} value={creator.ror} disabled={!canOperate} className="font-mono"
                         onChange={(e) => changeCreator(index, { ror: e.target.value })} placeholder="https://ror.org/…" />
                     </div>
@@ -271,7 +270,7 @@ export function ExperimentInfoSettings() {
             <Button variant="outline"
               onClick={() => change({ creators: [...draft.creators, { name: '', orcid: '', affiliation: '', ror: '' }] })}>
               <Plus className="mr-1.5 h-4 w-4" />
-              Add a creator
+              Add creator
             </Button>
           )}
         </CardContent>
@@ -295,7 +294,7 @@ export function ExperimentInfoSettings() {
             </div>
             {draft.licenseChoice === OTHER && (
               <div className="space-y-1.5">
-                <Label htmlFor="experiment-license-text">Its web address, or its terms in a sentence</Label>
+                <Label htmlFor="experiment-license-text">Licence URL or terms</Label>
                 <Input id="experiment-license-text" value={draft.licenseText} disabled={!canOperate}
                   onChange={(e) => change({ licenseText: e.target.value })} placeholder="https://…" />
               </div>
@@ -305,8 +304,7 @@ export function ExperimentInfoSettings() {
                 <p role="status" className="flex items-start gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
                   <span>
-                    No licence is chosen: nobody but the creators may reuse these data, wherever they
-                    are deposited. Choose one before the data are shared.
+                    Without a licence, nobody but the creators may reuse these data. Choose one before sharing.
                   </span>
                 </p>
               ) : chosen ? (
@@ -320,16 +318,15 @@ export function ExperimentInfoSettings() {
               <Label htmlFor="experiment-funding">Funding</Label>
               <Textarea id="experiment-funding" value={draft.funding} disabled={!canOperate} rows={2}
                 onChange={(e) => change({ funding: e.target.value })}
-                placeholder="One line per grant: the funder, the programme and the grant number" />
+                placeholder="Funder, programme, grant number. One line per grant." />
             </div>
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="experiment-doi">DOI of the experiment (optional)</Label>
+              <Label htmlFor="experiment-doi">Experiment DOI (optional)</Label>
               <Input id="experiment-doi" value={draft.doi} disabled={!canOperate} className="font-mono"
                 onChange={(e) => change({ doi: e.target.value })} placeholder="10.5281/zenodo.1234567"
                 aria-describedby="experiment-doi-hint" />
               <p id="experiment-doi-hint" className="text-xs text-muted-foreground">
-                Given by the repository the data were deposited in. A single run&apos;s DOI is
-                entered on that run&apos;s page.
+                A run&apos;s own DOI goes on its run page.
               </p>
             </div>
           </div>
@@ -344,8 +341,7 @@ export function ExperimentInfoSettings() {
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Used in each run&apos;s <code>metadata.json</code> and <code>ro-crate-metadata.json</code>,
-            and in deposits to a repository. Earlier runs get it when their record next changes.
+            Reaches each run when its record next changes.
           </p>
         </CardContent>
       </Card>

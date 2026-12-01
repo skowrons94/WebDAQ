@@ -60,7 +60,7 @@ export function BackupSettings() {
   const load = useCallback(() =>
     getBackups()
       .then((data) => { setList(data); setFailed(null) })
-      .catch((error) => setFailed(said(error, 'The backups could not be listed.'))), [])
+      .catch((error) => setFailed(said(error, 'Could not list the backups.'))), [])
 
   useEffect(() => { load() }, [load])
 
@@ -71,7 +71,7 @@ export function BackupSettings() {
       toast({ title: 'Backup written', description: `${backup.name} (${formatBackupSize(backup.size)})` })
       await load()
     } catch (error) {
-      toast({ title: 'No backup was made', description: said(error, 'The server could not write it.'), variant: 'destructive' })
+      toast({ title: 'Backup failed', description: said(error, 'The server could not write it.'), variant: 'destructive' })
     } finally {
       setBusy(false)
     }
@@ -82,9 +82,9 @@ export function BackupSettings() {
       setBusy(true)
       const saved = await setAutomaticBackups(on)
       setList((l) => (l ? { ...l, automatic: saved.automatic } : l))
-      toast({ title: saved.automatic ? 'Daily backups switched on' : 'Daily backups switched off' })
+      toast({ title: saved.automatic ? 'Daily backups on' : 'Daily backups off' })
     } catch (error) {
-      toast({ title: 'Not changed', description: said(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: 'Not changed', description: said(error, 'The server refused it.'), variant: 'destructive' })
     } finally {
       setBusy(false)
     }
@@ -130,7 +130,7 @@ export function BackupSettings() {
   if (!list) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" /> Loading the backups…
+        <Loader2 className="h-4 w-4 animate-spin" /> Loading…
       </p>
     )
   }
@@ -154,25 +154,21 @@ export function BackupSettings() {
             <dt className="text-muted-foreground">Kept in</dt>
             <dd className="break-all font-mono text-xs leading-5">{list.directory}</dd>
             <dt className="text-muted-foreground">Restore</dt>
-            <dd>Into a new directory, from a terminal; never over an experiment (see below).</dd>
+            <dd>From a terminal, into a new directory</dd>
           </dl>
           <p role="note" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
-            <strong>Raw data files (.caendat, .h5, .root) are not in a backup,</strong> and the
-            archives are on the same disk as the experiment: copy both elsewhere, the whole backups folder (logbook attachments sit beside the automatic archives).
+            <strong>Raw data files (.caendat, .h5, .root) are not in a backup.</strong> The archives
+            are on the same disk as the experiment. Copy the raw data and the whole backups folder elsewhere.
           </p>
           <p className="text-sm text-muted-foreground">
-            An archive holds the run database, the settings, the calibrations and each run&apos;s record
-            files. The server makes one at start and one a day if something changed, and keeps the
-            newest {list.keep_automatic}; those made here stay until removed.
+            One automatic backup at start and one a day if something changed. The newest{' '}
+            {list.keep_automatic} are kept. Manual backups stay until removed.
           </p>
           <div className="flex items-start gap-2">
             <Checkbox id="backup-automatic" className="mt-0.5" disabled={busy} checked={list.automatic !== false}
               onCheckedChange={(checked) => automatic(checked === true)} />
             <Label htmlFor="backup-automatic" className="grid gap-0.5 font-normal">
-              <span>Make a backup every day</span>
-              <span className="text-xs text-muted-foreground">
-                The installation&apos;s accounts are copied every day regardless.
-              </span>
+              <span>Back up every day</span>
             </Label>
           </div>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -184,9 +180,9 @@ export function BackupSettings() {
               <Checkbox id="backup-without-credentials" className="mt-0.5" disabled={busy}
                 checked={withoutCredentials} onCheckedChange={(checked) => setWithoutCredentials(checked === true)} />
               <Label htmlFor="backup-without-credentials" className="grid gap-0.5 font-normal">
-                <span>Leave out the passwords</span>
+                <span>Leave out passwords</span>
                 <span className="text-xs text-muted-foreground">
-                  For an archive handed to someone: no logbook, Grafana, Telegram or Zulip credentials.
+                  No logbook, Grafana, Telegram or Zulip credentials.
                 </span>
               </Label>
             </div>
@@ -197,7 +193,7 @@ export function BackupSettings() {
                 <Label htmlFor="backup-with-trends" className="grid gap-0.5 font-normal">
                   <span>Include trends</span>
                   <span className="text-xs text-muted-foreground">
-                    The monitored trends, now {formatBackupSize(list.trends_bytes)}; a larger archive.
+                    {formatBackupSize(list.trends_bytes)} more
                   </span>
                 </Label>
               </div>
@@ -212,7 +208,7 @@ export function BackupSettings() {
           {failed && <p role="alert" className="text-sm text-destructive">{failed}</p>}
           {list.backups.length === 0 ? (
             <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-              No backup yet. The server makes the first one when it starts.
+              No backup yet.
             </p>
           ) : (
             <ul className="divide-y rounded-md border">
@@ -231,20 +227,20 @@ export function BackupSettings() {
                   </div>
                   <div className="flex gap-2">
                     <Button variant="outline" size="sm" disabled={busy} onClick={() => download(backup)}
-                      aria-label={`Download the backup of ${when(backup.created)}`}>
+                      aria-label={`Download backup of ${when(backup.created)}`}>
                       <Download className="mr-1.5 h-4 w-4" /> Download
                     </Button>
                     {backup.kind === 'manual' && (
                       <ConfirmAction
                         trigger={
                           <Button variant="outline" size="sm" disabled={busy}
-                            aria-label={`Remove the backup of ${when(backup.created)}`}>
+                            aria-label={`Remove backup of ${when(backup.created)}`}>
                             <Trash2 className="mr-1.5 h-4 w-4" /> Remove
                           </Button>
                         }
                         title="Remove this backup?"
-                        description={`The archive of ${when(backup.created)} is deleted from the DAQ computer. Copies that were downloaded are not affected.`}
-                        confirmLabel="Remove the backup"
+                        description={`Deletes the archive of ${when(backup.created)} from the DAQ computer. Downloaded copies stay.`}
+                        confirmLabel="Remove"
                         onConfirm={() => remove(backup)}
                       />
                     )}
@@ -254,27 +250,26 @@ export function BackupSettings() {
             </ul>
           )}
           <p className="text-xs text-muted-foreground">
-            An archive with passwords in it can be read by whoever has the file: keep it as private as
-            the settings themselves.
+            Anyone with an archive can read the passwords in it. Keep it private.
           </p>
         </CardContent>
       </Card>
 
       <Card>
         <CardContent className="space-y-3 pt-6">
-          <h3 className="text-sm font-semibold">Restoring one</h3>
+          <h3 className="text-sm font-semibold">Restore</h3>
           <p className="text-sm text-muted-foreground">
-            On the DAQ computer, into a directory that does not exist yet:
+            On the DAQ computer, into a new directory:
           </p>
           <pre className="overflow-x-auto rounded-md border bg-muted/30 p-3 text-xs">
 {`lunadaq backup verify  <archive.zip>
 lunadaq backup restore <archive.zip> <new directory>`}
           </pre>
           <p className="text-sm text-muted-foreground">
-            (On Windows: <code>webdaq backup …</code>; anywhere: <code>python scripts/standalone.py backup …</code>.) Then copy the
-            raw data files into its <code>data/run&lt;N&gt;/</code> directories and open the
-            new directory as an experiment (Settings, Installation). The accounts are not part of an experiment: they are copied on the
-            same schedule into <code>backups/</code> of the installation directory.
+            On Windows use <code>webdaq backup …</code>, anywhere <code>python scripts/standalone.py backup …</code>.
+            Copy the raw data into its <code>data/run&lt;N&gt;/</code> directories, then open the new
+            directory under Settings → Installation. Accounts are backed up separately, into{' '}
+            <code>backups/</code> of the installation directory.
           </p>
         </CardContent>
       </Card>

@@ -42,7 +42,7 @@ export function LogbookTypesSettings() {
     setDirty(false)
   }
   useEffect(() => {
-    getLogbookTypes().then(take).catch(() => setFailed('The entry types could not be loaded.'))
+    getLogbookTypes().then(take).catch(() => setFailed('Could not load the entry types.'))
   }, [])
 
   if (failed) {
@@ -51,7 +51,7 @@ export function LogbookTypesSettings() {
   if (!settings) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" /> Loading the entry types…
+        <Loader2 className="h-4 w-4 animate-spin" /> Loading…
       </p>
     )
   }
@@ -84,9 +84,9 @@ export function LogbookTypesSettings() {
         max_attachment_mb: mb,
       }))
       queryClient.invalidateQueries({ queryKey: ['logbook-types'] })
-      toast({ title: 'Entry types saved', description: 'Entries already written keep what they were written as.' })
+      toast({ title: 'Entry types saved' })
     } catch (error) {
-      toast({ title: 'Not saved', description: serverMessage(error, 'The server did not accept the list.'), variant: 'destructive' })
+      toast({ title: 'Not saved', description: serverMessage(error, 'The server refused it.'), variant: 'destructive' })
     } finally {
       setSaving(false)
     }
@@ -96,8 +96,7 @@ export function LogbookTypesSettings() {
     <Card>
       <CardContent className="space-y-4 pt-6">
         <p className="text-sm text-muted-foreground">
-          The first is offered for a new entry. Renaming a type renames it on entries already
-          written; removing one leaves those entries as they are.
+          The first is the default. Renaming a type renames it on existing entries.
         </p>
         <ul className="space-y-2">
           {rows.map((row, index) => (
@@ -108,7 +107,7 @@ export function LogbookTypesSettings() {
                   {row.label.trim() && <TypeBadge label={row.label.trim()} color={row.color} />}
                 </Label>
                 <Input id={`lb-type-${index}-label`} value={row.label} maxLength={40} disabled={!canManage}
-                       placeholder="e.g. Vacuum" onChange={(e) => change(index, { label: e.target.value })} />
+                       placeholder="Vacuum" onChange={(e) => change(index, { label: e.target.value })} />
               </div>
               <div className="w-36 space-y-1.5">
                 <Label htmlFor={`lb-type-${index}-color`}>Colour</Label>
@@ -144,11 +143,11 @@ export function LogbookTypesSettings() {
             setDirty(true)
             setRows((all) => [...all, { value: '', label: '', color: 'slate', trackable: false }])
           }}>
-            <Plus className="mr-1.5 h-4 w-4" />Add an entry type
+            <Plus className="mr-1.5 h-4 w-4" />Add entry type
           </Button>
         )}
         <p className="text-xs text-muted-foreground">
-          Entries that can be marked done stay at the top of the Logbook until marked.
+          Entries that can be marked done stay at the top of the Logbook until done.
         </p>
 
         <div className="space-y-1.5 border-t pt-4">
@@ -169,7 +168,7 @@ export function LogbookTypesSettings() {
               {saving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}Save
             </Button>
             {nameless && <span className="text-xs text-destructive">Every type needs a name.</span>}
-            {mbProblem && <span className="text-xs text-destructive">The size is a whole number in that range.</span>}
+            {mbProblem && <span className="text-xs text-destructive">Use a whole number in that range.</span>}
           </div>
         )}
       </CardContent>

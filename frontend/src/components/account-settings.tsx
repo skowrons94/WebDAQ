@@ -30,8 +30,8 @@ export const MIN_PASSWORD_LENGTH = 8
 const ROLE_LABEL: Record<Role, string> = { viewer: 'Viewer', operator: 'Operator', admin: 'Administrator' }
 const ROLE_MEANS: Record<Role, string> = {
   viewer: 'Sees everything, changes nothing',
-  operator: 'Runs the experiment: starts and stops runs, changes settings',
-  admin: 'An operator who also manages the accounts',
+  operator: 'Starts and stops runs, changes settings',
+  admin: 'Operator who also manages accounts',
 }
 
 /** What the server said, or a fallback: its refusals are written for the person at the screen. */
@@ -100,9 +100,9 @@ export function MyAccountSettings() {
       setToken(session.token)
       setDefaultPassword(false)
       setCurrent(''); setPassword(''); setAgain('')
-      toast({ title: 'Password changed', description: 'Other browsers logged in with this account have to log in again.' })
+      toast({ title: 'Password changed', description: 'Other browsers must log in again.' })
     } catch (error) {
-      toast({ title: 'Password not changed', description: said(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: 'Password not changed', description: said(error, 'The server refused it.'), variant: 'destructive' })
     } finally {
       setSaving(false)
     }
@@ -115,13 +115,12 @@ export function MyAccountSettings() {
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <h3 className="font-semibold">{username ?? '…'}</h3>
           {role && <Badge variant="secondary">{ofExperiment ? 'Administrator of this experiment' : ROLE_LABEL[role]}</Badge>}
-          {role && <span className="text-muted-foreground">{ofExperiment ? 'An operator who also decides who may open this experiment' : ROLE_MEANS[role]}.</span>}
+          {role && <span className="text-muted-foreground">{ofExperiment ? 'Operator who also chooses the members' : ROLE_MEANS[role]}.</span>}
         </div>
 
         {defaultPassword && (
           <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
-            This account still has the password it was installed with, which is published with
-            the source code. Change it below.
+            This account still has the published default password. Change it.
           </p>
         )}
 
@@ -171,7 +170,7 @@ export function UsersSettings() {
       setAccounts((await listAccounts()).users)
       setFailed(null)
     } catch (error) {
-      setFailed(said(error, 'The accounts could not be loaded.'))
+      setFailed(said(error, 'Could not load the accounts.'))
     }
   }, [])
 
@@ -186,10 +185,10 @@ export function UsersSettings() {
       setCreating(true)
       const created = await createAccount(name.trim(), password, role)
       setName(''); setPassword(''); setAgain(''); setRole('operator')
-      toast({ title: `Account ${created.username} created`, description: `${ROLE_LABEL[created.role]}. Tell them their password; they can change it under My account.` })
+      toast({ title: `Account ${created.username} created`, description: ROLE_LABEL[created.role] })
       await load()
     } catch (error) {
-      toast({ title: 'Account not created', description: said(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: 'Account not created', description: said(error, 'The server refused it.'), variant: 'destructive' })
     } finally {
       setCreating(false)
     }
@@ -200,9 +199,9 @@ export function UsersSettings() {
     try {
       setBusy(account.id)
       await action()
-      toast({ title: `${account.username}: ${what}` })
+      toast({ title: `${account.username} ${what}` })
     } catch (error) {
-      toast({ title: `${account.username} was not changed`, description: said(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: `${account.username} not changed`, description: said(error, 'The server refused it.'), variant: 'destructive' })
     } finally {
       setBusy(null)
       await load()
@@ -214,7 +213,7 @@ export function UsersSettings() {
     if (!resetting || passwordProblem(resetPassword, resetAgain)) return
     const account = resetting
     setResetting(null)
-    await change(account, 'password replaced, its sessions ended',
+    await change(account, 'has a new password',
       () => updateAccount(account.id, { password: resetPassword }))
     setResetPassword(''); setResetAgain('')
   }
@@ -229,7 +228,7 @@ export function UsersSettings() {
         <CardContent className="pt-6">
           {accounts === null ? (
             <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" /> Loading the accounts…
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading…
             </p>
           ) : (
             <ul className="divide-y">
@@ -246,13 +245,13 @@ export function UsersSettings() {
                       <p className="text-xs text-muted-foreground">
                         {account.last_login
                           ? `Last login ${formatDateTime(account.last_login, { seconds: true })}`
-                          : 'Has not logged in yet'}
+                          : 'Never logged in'}
                       </p>
                     </div>
                     <Select
                       value={account.role}
                       disabled={busy === account.id}
-                      onValueChange={(value) => change(account, `now ${ROLE_LABEL[value as Role].toLowerCase()}`,
+                      onValueChange={(value) => change(account, `is now ${ROLE_LABEL[value as Role].toLowerCase()}`,
                         () => updateAccount(account.id, { role: value as Role }))}
                     >
                       <SelectTrigger className="h-9 w-40" aria-label={`Role of ${account.username}`}>
@@ -279,14 +278,14 @@ export function UsersSettings() {
                             </Button>
                           }
                           title={`Deactivate ${account.username}?`}
-                          description="It can no longer log in until it is activated again. Nothing is deleted."
+                          description="It cannot log in until activated again. Nothing is deleted."
                           confirmLabel={`Deactivate ${account.username}`}
                           onConfirm={() => change(account, 'deactivated',
                             () => updateAccount(account.id, { active: false }))}
                         />
                       ) : (
                         <Button variant="ghost" size="sm" className="h-9" disabled={busy === account.id}
-                          onClick={() => change(account, 'can log in again',
+                          onClick={() => change(account, 'activated',
                             () => updateAccount(account.id, { active: true }))}>
                           <UserCheck className="mr-1.5 h-4 w-4" />Activate
                         </Button>
@@ -299,7 +298,7 @@ export function UsersSettings() {
                           </Button>
                         }
                         title={`Remove the account ${account.username}?`}
-                        description="It can no longer log in and its sessions end. The runs it started keep its name. To keep the account for later, deactivate it instead."
+                        description="Its sessions end. Its runs keep its name. Deactivate it instead to keep it."
                         confirmLabel={`Remove ${account.username}`}
                         onConfirm={() => change(account, 'removed', () => deleteAccount(account.id))}
                       />
@@ -356,7 +355,7 @@ export function UsersSettings() {
             <DialogHeader>
               <DialogTitle>New password for {resetting?.username}</DialogTitle>
               <DialogDescription>
-                For someone who lost theirs. Every browser logged in with this account has to log in again.
+                Every browser logged in with this account must log in again.
               </DialogDescription>
             </DialogHeader>
             <NewPasswordFields idPrefix="reset" password={resetPassword} again={resetAgain}

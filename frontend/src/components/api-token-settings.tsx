@@ -31,7 +31,7 @@ const said = (error: unknown, fallback: string): string =>
 const ROLE_LABEL: Record<TokenRole, string> = { viewer: 'Viewer', operator: 'Operator' }
 const ROLE_MEANS: Record<TokenRole, string> = {
   viewer: 'Reads everything, changes nothing',
-  operator: 'Also acts: starts and stops runs, writes notes, changes settings',
+  operator: 'Also starts and stops runs, writes notes, changes settings',
 }
 
 /** One token in a list: what it is, when it ends, when it was last used, and the button that ends it. */
@@ -64,8 +64,8 @@ function TokenRow({ token, busy, onRevoke }: { token: ApiToken; busy: boolean; o
           </Button>
         }
         title={`Revoke the token ${token.name}?`}
-        description="It stops working at once, and whatever uses it is refused from then on. This cannot be undone: make a new token if it is needed again."
-        confirmLabel="Revoke the token"
+        description="It stops working at once. This cannot be undone."
+        confirmLabel="Revoke"
         onConfirm={onRevoke}
       />
     </li>
@@ -97,8 +97,7 @@ function ShowOnce({ token, name, onClose }: { token: string | null; name: string
         <DialogHeader>
           <DialogTitle>Copy the token {name} now</DialogTitle>
           <DialogDescription>
-            This is the only time it is shown. The server keeps a fingerprint of it, not the token
-            itself, and cannot show it again. If it is lost, revoke it and make a new one.
+            It is shown only this once. If it is lost, revoke it and make a new one.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-2">
@@ -106,8 +105,8 @@ function ShowOnce({ token, name, onClose }: { token: string | null; name: string
           <Input id="new-token-text" readOnly value={token ?? ''} className="font-mono text-xs"
             onFocus={(e) => e.currentTarget.select()} />
           <p className="text-xs text-muted-foreground">
-            A script sends it with every request as <span className="font-mono">Authorization: Bearer {'<token>'}</span>.
-            Keep it out of the script itself: in an environment variable, or a file only the script can read.
+            Send it as <span className="font-mono">Authorization: Bearer {'<token>'}</span>.
+            Keep it in an environment variable, not in the script.
           </p>
         </div>
         <DialogFooter>
@@ -115,7 +114,7 @@ function ShowOnce({ token, name, onClose }: { token: string | null; name: string
             {copied ? <Check className="mr-1.5 h-4 w-4" /> : <Copy className="mr-1.5 h-4 w-4" />}
             {copied ? 'Copied' : 'Copy'}
           </Button>
-          <Button type="button" onClick={onClose}>I have copied it</Button>
+          <Button type="button" onClick={onClose}>Done</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -140,7 +139,7 @@ export function MyApiTokens() {
       setLimits({ roles: data.roles, default_days: data.default_days, max_days: data.max_days })
       setFailed(null)
     } catch (error) {
-      setFailed(said(error, 'The tokens could not be loaded.'))
+      setFailed(said(error, 'Could not load the tokens.'))
     }
   }, [])
 
@@ -159,7 +158,7 @@ export function MyApiTokens() {
       setForm(emptyNewToken())
       await load()
     } catch (error) {
-      toast({ title: 'Token not made', description: said(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: 'Token not made', description: said(error, 'The server refused it.'), variant: 'destructive' })
     } finally {
       setCreating(false)
     }
@@ -171,7 +170,7 @@ export function MyApiTokens() {
       await revokeMyToken(token.id)
       toast({ title: `Token ${token.name} revoked`, description: 'It no longer works.' })
     } catch (error) {
-      toast({ title: 'Token not revoked', description: said(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: 'Token not revoked', description: said(error, 'The server refused it.'), variant: 'destructive' })
     } finally {
       setBusy(null)
       await load()
@@ -184,8 +183,7 @@ export function MyApiTokens() {
         <div>
           <h3 className="text-sm font-semibold">Your API tokens</h3>
           <p className="text-sm text-muted-foreground">
-            For scripts, used instead of your password. A token acts as you, with the role you give
-            it, and cannot change passwords, accounts or the installation.
+            For scripts. A token acts as you and cannot change passwords, accounts or the installation.
           </p>
         </div>
 
@@ -193,7 +191,7 @@ export function MyApiTokens() {
           <p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">{failed}</p>
         ) : tokens === null ? (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading the tokens…
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading…
           </p>
         ) : tokens.length === 0 ? (
           <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
@@ -214,7 +212,7 @@ export function MyApiTokens() {
             <Input id="token-name" autoComplete="off" maxLength={64} placeholder="night-shift monitor"
               value={form.name} onChange={(e) => set({ name: e.target.value })} aria-describedby="token-name-hint" />
             <p id="token-name-hint" className="text-xs text-muted-foreground">
-              What will use it. The audit trail shows it next to your name.
+              Shown next to your name in the audit trail.
             </p>
           </div>
           <div className="space-y-2">
@@ -226,7 +224,7 @@ export function MyApiTokens() {
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              {ROLE_MEANS[form.role]}. Never more than your own role, and never administrator.
+              {ROLE_MEANS[form.role]}.
             </p>
           </div>
           <div className="space-y-2">
@@ -249,7 +247,7 @@ export function MyApiTokens() {
                   onCheckedChange={(checked) => set({ readOnly: checked === true })} />
                 <Label htmlFor="token-read-only" className="grid gap-0.5 font-normal">
                   <span>Only reads</span>
-                  <span className="text-xs text-muted-foreground">It sees what an operator sees and changes nothing.</span>
+                  <span className="text-xs text-muted-foreground">Changes nothing.</span>
                 </Label>
               </div>
             )}
@@ -258,9 +256,9 @@ export function MyApiTokens() {
                 <Checkbox id="token-never" className="mt-0.5" checked={form.neverConfirmed}
                   onCheckedChange={(checked) => set({ neverConfirmed: checked === true })} />
                 <Label htmlFor="token-never" className="grid gap-0.5 font-normal">
-                  <span>This token should never expire</span>
+                  <span>Never expires</span>
                   <span className="text-xs text-muted-foreground">
-                    It works until someone revokes it, also long after the script that used it is forgotten.
+                    It works until someone revokes it.
                   </span>
                 </Label>
               </div>
@@ -269,7 +267,7 @@ export function MyApiTokens() {
           <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
             <Button type="submit" disabled={creating || !!problem}>
               {creating ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plus className="mr-1.5 h-4 w-4" />}
-              Make the token
+              Make token
             </Button>
             {form.name.trim() && problem && <p className="text-xs text-muted-foreground">{problem}</p>}
           </div>
@@ -293,7 +291,7 @@ export function AllApiTokens() {
       setTokens((await listAllTokens()).tokens)
       setFailed(null)
     } catch (error) {
-      setFailed(said(error, 'The tokens could not be loaded.'))
+      setFailed(said(error, 'Could not load the tokens.'))
     }
   }, [])
 
@@ -305,7 +303,7 @@ export function AllApiTokens() {
       await revokeAnyToken(token.id)
       toast({ title: `Token ${token.name} revoked`, description: 'It no longer works.' })
     } catch (error) {
-      toast({ title: 'Token not revoked', description: said(error, 'The server did not accept it.'), variant: 'destructive' })
+      toast({ title: 'Token not revoked', description: said(error, 'The server refused it.'), variant: 'destructive' })
     } finally {
       setBusy(null)
       await load()
@@ -321,14 +319,14 @@ export function AllApiTokens() {
             API tokens of every account
           </h3>
           <p className="text-sm text-muted-foreground">
-            Each person makes their own under My account; any of them can be revoked here.
+            Any of them can be revoked here.
           </p>
         </div>
         {failed ? (
           <p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">{failed}</p>
         ) : tokens === null ? (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading the tokens…
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading…
           </p>
         ) : tokens.length === 0 ? (
           <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">Nobody has made a token.</p>

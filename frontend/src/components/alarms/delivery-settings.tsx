@@ -49,7 +49,7 @@ export function DeliverySettings({ canEdit, onChanged }: { canEdit: boolean; onC
       setWebhook(transports.webhook)
       setDelivery(info)
     } catch {
-      toast({ title: 'Error', description: 'The delivery settings could not be read', variant: 'destructive' })
+      toast({ title: 'Could not read the delivery settings', variant: 'destructive' })
     }
   }, [toast])
 
@@ -64,7 +64,7 @@ export function DeliverySettings({ canEdit, onChanged }: { canEdit: boolean; onC
       onChanged?.()
       if (done) toast({ title: done })
     } catch (error) {
-      toast({ title: 'Not saved', description: serverMessage(error, 'The change was not saved'),
+      toast({ title: 'Not saved', description: serverMessage(error, 'The server refused it.'),
               variant: 'destructive' })
     } finally {
       setBusy(null)
@@ -134,7 +134,7 @@ function EmailCard({ settings, canEdit, busy, act }: {
     try {
       setResult(await testEmail(testTo.trim() || undefined))
     } catch (error) {
-      setResult({ success: false, message: serverMessage(error, 'The DAQ server could not be reached.') })
+      setResult({ success: false, message: serverMessage(error, 'DAQ server not reachable.') })
     } finally {
       setTesting(false)
     }
@@ -145,7 +145,7 @@ function EmailCard({ settings, canEdit, busy, act }: {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Switch id="email-enabled" checked={settings.enabled} disabled={!canEdit || !settings.configured || busy}
                   onCheckedChange={(checked) => act('email-enabled', () => setEmailTransport({ enabled: checked }))} />
-          <Label htmlFor="email-enabled" className="min-w-0 flex-1">Send alarms by e-mail</Label>
+          <Label htmlFor="email-enabled" className="min-w-0 flex-1">Send by e-mail</Label>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
@@ -155,7 +155,7 @@ function EmailCard({ settings, canEdit, busy, act }: {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
-              <Label htmlFor="email-security">Protection</Label>
+              <Label htmlFor="email-security">Encryption</Label>
               <Select value={security} disabled={!canEdit}
                       onValueChange={(value) => {
                         setSecurity(value as EmailSettings['security'])
@@ -176,7 +176,7 @@ function EmailCard({ settings, canEdit, busy, act }: {
             </div>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="email-user">User name (if the server asks)</Label>
+            <Label htmlFor="email-user">User name (optional)</Label>
             <Input id="email-user" value={username} disabled={!canEdit} autoComplete="off"
                    onChange={(e) => setUsername(e.target.value)} />
           </div>
@@ -194,21 +194,20 @@ function EmailCard({ settings, canEdit, busy, act }: {
         </div>
         {security === 'none' && (
           <p className="rounded-md border border-warning/60 bg-warning/5 p-3 text-sm">
-            Without protection the mails, and the password if one is set, cross the network readable.
-            Use this only for a mail relay inside your own network.
+            Mails and the password cross the network unencrypted. Use only for a relay inside your network.
           </p>
         )}
         {security !== 'none' && (
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={verify} disabled={!canEdit} onCheckedChange={(checked) => setVerify(checked === true)} />
-            Check the server&apos;s certificate (switch off only for a server with a certificate of its own)
+            Check the server&apos;s certificate
           </label>
         )}
 
         <fieldset className="space-y-3 border-t pt-4">
           <legend className="text-sm font-medium">Recipients</legend>
           <p className="text-xs text-muted-foreground">
-            Addresses separated by commas. A severity with no address is not mailed.
+            Separate addresses with commas. A severity with no address is not mailed.
           </p>
           {[...SEVERITIES].reverse().map((severity) => (
             <div key={severity} className="space-y-1.5">
@@ -233,11 +232,11 @@ function EmailCard({ settings, canEdit, busy, act }: {
                     }).then(() => setPassword('')), 'E-mail settings saved')}>
               Save
             </Button>
-            <Input aria-label="Send the test to" className="w-full sm:w-56" value={testTo} type="email"
-                   placeholder="Test to (empty: everyone)" onChange={(e) => setTestTo(e.target.value)} />
+            <Input aria-label="Test recipient" className="w-full sm:w-56" value={testTo} type="email"
+                   placeholder="Test recipient, or all" onChange={(e) => setTestTo(e.target.value)} />
             <Button variant="outline" disabled={busy || testing || !settings.host || !settings.sender} onClick={test}>
               {testing ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plug className="mr-1.5 h-4 w-4" />}
-              Send a test
+              Send test
             </Button>
             <Result result={result} />
           </div>
@@ -254,11 +253,11 @@ const NEW_ENDPOINT: WebhookEndpoint = {
 }
 
 const FORMAT_HINTS: Record<string, string> = {
-  json: 'Every field of the alarm as JSON, for a script or a service of your own.',
-  slack: 'The "incoming webhook" address from Slack; also understood by Rocket.Chat and many others.',
-  mattermost: 'The "incoming webhook" address from Mattermost.',
-  teams: 'The address of an "Incoming Webhook" connector or workflow of a Teams channel.',
-  ntfy: 'The address of an ntfy topic, e.g. https://ntfy.example.org/daq-alarms.',
+  json: 'Every alarm field as JSON.',
+  slack: 'Slack incoming webhook. Also Rocket.Chat and others.',
+  mattermost: 'Mattermost incoming webhook.',
+  teams: 'Teams channel Incoming Webhook or workflow.',
+  ntfy: 'ntfy topic URL.',
 }
 
 function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }: {
@@ -281,7 +280,7 @@ function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }:
       const result = await testWebhook(id)
       setResults((r) => ({ ...r, [id]: result }))
     } catch (error) {
-      setResults((r) => ({ ...r, [id]: { success: false, message: serverMessage(error, 'The DAQ server could not be reached.') } }))
+      setResults((r) => ({ ...r, [id]: { success: false, message: serverMessage(error, 'DAQ server not reachable.') } }))
     } finally {
       setTesting(null)
     }
@@ -292,7 +291,7 @@ function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }:
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Switch id="webhook-enabled" checked={settings.enabled} disabled={!canEdit || !settings.configured || busy}
                   onCheckedChange={(checked) => act('webhook-enabled', () => setWebhookTransport({ enabled: checked }))} />
-          <Label htmlFor="webhook-enabled" className="min-w-0 flex-1">Post alarms to the webhooks</Label>
+          <Label htmlFor="webhook-enabled" className="min-w-0 flex-1">Post to webhooks</Label>
         </div>
 
         {endpoints.length === 0 && (
@@ -305,13 +304,13 @@ function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }:
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
                 <Switch aria-label={`Webhook ${endpoint.name || index + 1} on`} checked={endpoint.enabled}
                         disabled={!canEdit} onCheckedChange={(checked) => change(index, { enabled: checked })} />
-                <Input aria-label="Name of the webhook" className="min-w-0 flex-1 basis-40" value={endpoint.name}
-                       disabled={!canEdit} maxLength={60} placeholder="Name, e.g. Control room channel"
+                <Input aria-label="Webhook name" className="min-w-0 flex-1 basis-40" value={endpoint.name}
+                       disabled={!canEdit} maxLength={60} placeholder="Name"
                        onChange={(e) => change(index, { name: e.target.value })} />
               </div>
               {canEdit && (
                 <Button variant="ghost" size="icon" className="shrink-0 text-destructive"
-                        aria-label={`Remove the webhook ${endpoint.name || index + 1}`} title="Remove (saved with Save)"
+                        aria-label={`Remove webhook ${endpoint.name || index + 1}`} title="Remove"
                         onClick={() => setEndpoints((list) => list.filter((_, i) => i !== index))}>
                   <Trash2 className="h-4 w-4" />
                 </Button>
@@ -336,7 +335,7 @@ function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }:
                        placeholder="https://…" autoComplete="off"
                        onChange={(e) => change(index, { url: e.target.value })} />
                 <p className="text-xs text-muted-foreground">
-                  {endpoint.url_hidden ? 'The full address is shown to administrators of the experiment only.'
+                  {endpoint.url_hidden ? 'Only experiment administrators see the full address.'
                     : FORMAT_HINTS[endpoint.format]}
                 </p>
                 {canEdit && endpoint.url !== '' && problems[index] && (
@@ -350,8 +349,8 @@ function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }:
                   <SelectTrigger id={`wh-secret-mode-${index}`}><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">No secret</SelectItem>
-                    <SelectItem value="header">Sent in a header</SelectItem>
-                    <SelectItem value="hmac">Signs the message (HMAC)</SelectItem>
+                    <SelectItem value="header">In a header</SelectItem>
+                    <SelectItem value="hmac">HMAC signature</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -365,7 +364,7 @@ function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }:
               {endpoint.secret_mode !== 'none' && (
                 <div className="space-y-1.5">
                   <Label className="text-xs" htmlFor={`wh-secret-${index}`}>
-                    {endpoint.secret_mode === 'header' ? 'Value of the header' : 'Shared secret'}
+                    {endpoint.secret_mode === 'header' ? 'Header value' : 'Shared secret'}
                   </Label>
                   <Input id={`wh-secret-${index}`} type="password" value={endpoint.secret ?? ''} disabled={!canEdit}
                          autoComplete="new-password"
@@ -376,8 +375,7 @@ function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }:
             </div>
             {endpoint.secret_mode === 'hmac' && (
               <p className="text-xs text-muted-foreground">
-                Each message carries the header {signatureHeader}: sha256=&lt;HMAC-SHA256 of the body under
-                the shared secret&gt;, which the receiving program can check.
+                Header {signatureHeader} carries sha256=&lt;HMAC-SHA256 of the body&gt;.
               </p>
             )}
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t pt-3">
@@ -394,10 +392,10 @@ function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }:
               ))}
               {canEdit && endpoint.id && (
                 <Button size="sm" variant="outline" className="ml-auto" disabled={busy || testing !== null || dirty}
-                        title={dirty ? 'Save first: the test uses what is saved' : undefined}
+                        title={dirty ? 'Save first' : undefined}
                         onClick={() => test(endpoint.id!)}>
                   {testing === endpoint.id ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plug className="mr-1.5 h-4 w-4" />}
-                  Send a test
+                  Send test
                 </Button>
               )}
             </div>
@@ -414,7 +412,7 @@ function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }:
             <Button variant="outline" disabled={busy || endpoints.length >= 8}
                     onClick={() => setEndpoints((list) => [...list, { ...NEW_ENDPOINT }])}>
               <Plus className="mr-1.5 h-4 w-4" />
-              Add a webhook
+              Add webhook
             </Button>
             {dirty && <span className="text-xs text-muted-foreground">Not saved yet.</span>}
           </div>
@@ -505,7 +503,7 @@ function RoutingCard({ delivery, canEdit, busy, act }: {
               </div>
               {route.quiet.enabled && (
                 <p className="text-xs text-muted-foreground">
-                  {quietWords(route.quiet)}, by the clock of the DAQ computer.
+                  {quietWords(route.quiet)}, DAQ computer time.
                 </p>
               )}
             </div>
@@ -515,7 +513,7 @@ function RoutingCard({ delivery, canEdit, busy, act }: {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Which alarm goes where</CardTitle>
+        <CardTitle>Routing</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         {[...names.filter((name) => delivery.ready[name]), ...(names.some((name) => !delivery.ready[name]) ? [OFF] : [])].map((name) => {
@@ -526,7 +524,7 @@ function RoutingCard({ delivery, canEdit, busy, act }: {
             return (
               <details key={OFF} className="text-sm">
                 <summary className="cursor-pointer text-muted-foreground">
-                  Off or not set up: {off.map((n) => delivery.labels[n] ?? n).join(', ')}
+                  Off: {off.map((n) => delivery.labels[n] ?? n).join(', ')}
                 </summary>
                 <div className="mt-3 space-y-4">{off.map((n) => routeBlock(n))}</div>
               </details>
@@ -538,10 +536,9 @@ function RoutingCard({ delivery, canEdit, busy, act }: {
           <Switch id="alarm-logbook" checked={delivery.routing.logbook} disabled={!canEdit || busy}
                   onCheckedChange={(checked) => act('logbook', () => setRouting({ logbook: checked }))} />
           <div className="min-w-0">
-            <Label htmlFor="alarm-logbook">Write alarms into the logbook</Label>
+            <Label htmlFor="alarm-logbook">Write alarms to the logbook</Label>
             <p className="text-xs text-muted-foreground">
-              One entry per warning or critical alarm, with when it started, who acknowledged it and
-              when it cleared.
+              Warning and critical alarms only.
             </p>
           </div>
         </div>

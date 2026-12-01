@@ -63,8 +63,8 @@ export const emptyNewToken = (): NewToken =>
 /** Why this cannot be sent yet, or null when it can. */
 export function newTokenProblem(form: NewToken, limits: Pick<TokenLimits, 'max_days'> = { max_days: 3650 }): string | null {
   const name = form.name.trim()
-  if (!name) return 'Give it a name: what will use it.'
-  if (name.length > 64) return 'The name is at most 64 characters.'
+  if (!name) return 'Give it a name.'
+  if (name.length > 64) return 'At most 64 characters.'
   if (form.expiry === 'custom') {
     const text = form.customDays.trim()
     const days = Number(text)
@@ -73,7 +73,7 @@ export function newTokenProblem(form: NewToken, limits: Pick<TokenLimits, 'max_d
     }
   }
   if (form.expiry === 'never' && !form.neverConfirmed) {
-    return 'Tick the box to confirm a token that never expires.'
+    return 'Confirm that it never expires.'
   }
   return null
 }
@@ -93,7 +93,7 @@ export function newTokenBody(form: NewToken): Record<string, unknown> {
 /** What a token may do, in the words of the page. */
 export function tokenMay(token: Pick<ApiToken, 'role' | 'read_only'>): string {
   if (token.role === 'viewer') return 'Reads'
-  return token.read_only ? 'Reads (operator, limited to reading)' : 'Reads and acts (operator)'
+  return token.read_only ? 'Operator, reads only' : 'Reads and acts'
 }
 
 const DAY_MS = 24 * 3600 * 1000
@@ -116,11 +116,11 @@ export function expiryText(token: Pick<ApiToken, 'expires_at'>, now: Date = new 
 export function stateText(token: Pick<ApiToken, 'state'>): string | null {
   switch (token.state) {
     case 'active': return null
-    case 'expired': return 'Expired: it no longer works'
+    case 'expired': return 'Expired'
     case 'revoked': return 'Revoked'
-    case 'owner': return 'Its account is deactivated or removed: it does not work'
-    case 'role': return 'Its account has a lower role now: it does not work'
-    default: return 'It does not work'
+    case 'owner': return 'Its account is deactivated or removed'
+    case 'role': return 'Its account has a lower role now'
+    default: return 'Does not work'
   }
 }
 
