@@ -211,6 +211,8 @@ EXPERIMENT_FILES: Dict[str, Any] = {
     'analysis-workflows.json': KEYS,
     'alert_log.json': KEYS,               # the alerts that fired, as text
     'alarms.json': KEYS,                  # the alarms that are or were on
+    'export.json': KEYS,                  # how long exported datasets are kept
+    'deposits.json': KEYS,                # what was deposited in a repository, and its DOI
     'alert_delivery.json': KEYS,          # which severity goes where, quiet hours, mute
     # The files that exist to hold a credential: only what is named is kept.
     'telegram_settings.json': frozenset({'enabled'}),
@@ -219,6 +221,8 @@ EXPERIMENT_FILES: Dict[str, Any] = {
     'grafana_settings.json': frozenset({'url'}),
     # Not the user name, the password or the recipients (people's addresses).
     'email_settings.json': frozenset({'enabled', 'host', 'port', 'security', 'verify_certificate'}),
+    # The data repository: its address, never the access token.
+    'repository_settings.json': frozenset({'version', 'kind', 'base_url', 'community', 'default_license', 'test'}),
     # A webhook's address is itself the credential.
     'webhook_settings.json': frozenset({'enabled'}),
     # Its last entries go in as audit-experiment.jsonl, scrubbed line by line.
@@ -248,6 +252,8 @@ INSTALLATION_FILES: Dict[str, Any] = {
 }
 _INSTALLATION_PATTERNS = (
     (re.compile(r'^control-\d+\.token$'), Never('the token that stops the server from this computer')),
+    (re.compile(r'^site-logo\.'), Never('the logo: a picture, not a setting')),
+    (re.compile(r'^control-\d+\.address$'), Never('only the address the server listens on: it is in the diagnostics')),
     (re.compile(r'\.db(-wal|-shm|-journal)?$'), Never(_DATABASE)),
 )
 

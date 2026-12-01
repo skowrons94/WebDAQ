@@ -408,6 +408,12 @@ class ClosedToTokens(WithTokens):
             'backup.list_backups', 'backup.set_backup_settings', 'backup.create_backup', 'backup.download_backup', 'backup.delete_backup',
             # who may open this experiment
             'access.set_access',
+            # depositing in a data repository, and publishing there (a token may export)
+            'deposits.get_repository', 'deposits.set_repository', 'deposits.test_repository',
+            'deposits.list_deposits', 'deposits.prefill_deposit', 'deposits.create_deposit',
+            'deposits.get_deposit', 'deposits.resume_deposit', 'deposits.stop_deposit',
+            'deposits.refresh_deposit', 'deposits.publish_deposit', 'deposits.discard_deposit',
+            'deposits.delete_deposit',
         }
         found = set(closed)
         experiments = {e for e in found if e.startswith('experiments.')}

@@ -88,6 +88,10 @@ NOT_RECORDED = {
                                   'answers how often it would have fired; saves nothing',
     'metrics.push': 'readings sent by a script, every few seconds for as long as it runs: '
                     'measurements, not actions (they are kept in the metric store itself)',
+    'exports.estimate': 'works out how large an export would be, as the dialog is filled in; '
+                        'writes nothing (the export itself is exports.create_export, which is recorded)',
+    'deposits.prefill_deposit': 'fills in the form of a deposit from the experiment description; '
+                                'sends nothing to the repository and stores nothing',
 }
 
 
@@ -388,7 +392,7 @@ _KIND_BY_BLUEPRINT = {
     'stats': 'settings', 'elog': 'settings', 'grafana': 'settings',
     'notifications': 'settings', 'monitoring': 'settings',
     'analysis': 'analysis', 'data': 'analysis', 'ui': 'server', 'server': 'server',
-    'logbook': 'logbook',
+    'logbook': 'logbook', 'exports': 'export', 'deposits': 'export',
 }
 _RUN_ENDPOINTS = frozenset({
     'experiment.start_run', 'experiment.stop_run', 'experiment.reset', 'experiment.add_note',
@@ -402,7 +406,7 @@ _BOARD_ENDPOINTS = frozenset({
     'experiment.add_caen', 'experiment.remove_caen', 'experiment.refresh_board_connections',
 })
 KINDS = ('run', 'logbook', 'boards', 'current', 'calibration', 'histograms', 'settings', 'analysis',
-         'accounts', 'installation', 'backup', 'server')
+         'export', 'accounts', 'installation', 'backup', 'server')
 
 
 def kind_of(endpoint: str) -> str:
@@ -518,6 +522,36 @@ def _update_experiment(a):
     if 'name' in a.body:
         return f"Renamed the experiment {which} to {a.get('name')}"
     return f'Changed the experiment {which} on the list'
+
+
+def _export(verb):
+    # What was exported comes from the route (g.audit_extra): "runs 41, 42".
+    def say(a):
+        return f"{verb} the export of {a.get('what')}" if a.has('what') else f'{verb} an export'
+    return say
+
+
+def _deposit(verb, after=''):
+    # Title, DOI and repository come from the route (g.audit_extra).
+    def say(a):
+        text = f'{verb} the deposit'
+        if a.has('title'):
+            text += f" \"{a.get('title')}\""
+        if a.has('runs'):
+            text += f" ({a.get('runs')} run(s))"
+        if a.has('doi'):
+            text += f", DOI {a.get('doi')}"
+        if a.has('where'):
+            text += f" on {a.get('where')}"
+        return text + after
+    return say
+
+
+def _refresh_deposit(a):
+    text = _deposit('Asked the repository about')(a)
+    now = a.get('now', None)
+    return text + {'published': ': it was published there, and its DOI is now on the runs',
+                   'discarded': ': the draft was removed there'}.get(now, '')
 
 
 def _server_control(a):
@@ -671,6 +705,22 @@ SENTENCES: Dict[str, Any] = {
     'analysis.load_workflow': 'Opened the analysis workflow {ident}',
     'analysis.execute': 'Ran an analysis',
     'analysis.convert_batch': 'Started a batch conversion of runs',
+    # Getting data out
+    'exports.create_export': _export('Started'),
+    'exports.cancel_export': _export('Stopped'),
+    'exports.verify_export': _export('Checked the files of'),
+    'exports.delete_export': _export('Removed'),
+    'exports.set_export_settings': 'Set exports to be kept for {keep_days} days',
+    'deposits.set_repository': lambda a: 'Changed the data repository settings'
+                                         + (f" ({a.get('where')})" if a.has('where') else ''),
+    'deposits.test_repository': 'Asked the data repository whether it accepts the access token',
+    'deposits.create_deposit': _deposit('Made a draft for', ': nothing is published'),
+    'deposits.resume_deposit': _deposit('Went on sending'),
+    'deposits.stop_deposit': _deposit('Stopped sending'),
+    'deposits.refresh_deposit': _refresh_deposit,
+    'deposits.publish_deposit': lambda a: _deposit('PUBLISHED' if a.ok else 'Asked to publish')(a),
+    'deposits.discard_deposit': _deposit('Discarded the draft of'),
+    'deposits.delete_deposit': _deposit('Took off the list'),
     # Backups
     'backup.create_backup': 'Made a backup of the experiment',
     'backup.delete_backup': 'Deleted the backup {name}',

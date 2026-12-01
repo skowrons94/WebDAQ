@@ -106,6 +106,8 @@ entries of a run are in it. Since version `5`:
   every run is under `"Parameters"`, with its unit.
 - `"Start Time"`, `"Stop Time"` and `"Updated At"` carry their offset from UTC
   (see *Times* below).
+- `"Citation"` is the sentence to cite the run by (see
+  [Exporting data and depositing it](export-and-deposit.md)).
 - `"Installation"` names the installation the run was taken with, and its
   laboratory or institute where one is set.
 

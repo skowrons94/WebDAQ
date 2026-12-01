@@ -40,6 +40,7 @@
     "users": "administration#accounts",
     "installation": "administration#updates",
     "experiments": "administration#experiments",
-    "backups": "administration#backups"
+    "backups": "administration#backups",
+    "repository": "export-and-deposit#4-depositing-in-a-repository"
   }
 }

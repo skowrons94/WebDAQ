@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import * as React from "react"
-import { FileDown, Search, X, Filter } from "lucide-react"
+import { FileDown, FolderOutput, Search, X, Filter } from "lucide-react"
 import {
     ColumnDef,
     ColumnFiltersState,
@@ -16,6 +16,7 @@ import {
     getSortedRowModel,
     Row,
     FilterFn,
+    RowSelectionState,
 } from "@tanstack/react-table"
 
 import {
@@ -49,6 +50,9 @@ import type { RunParameters, RunType } from "@/lib/api"
 import { useRunTypes } from "@/components/run-parameters"
 import { runTypeLabel } from "@/lib/run-parameters"
 import { isoWithOffset } from '@/lib/datetime'
+import { Checkbox } from "@/components/ui/checkbox"
+import { ExportDialog } from "@/components/export/export-dialog"
+import { useAccount } from "@/hooks/use-account"
 
 // A new experiment: say what fills the table, not that a filter hides it.
 const NO_RUNS_YET = (
@@ -82,9 +86,36 @@ const globalFilter: FilterFn<any> = (row, _columnId, value) => {
 }
 
 export function DataTable<TData extends { [k: string]: any;[k: number]: any }, TValue>({
-    columns,
+    columns: runColumns,
     data,
 }: DataTableProps<TData, TValue>) {
+    const { canOperate } = useAccount()
+    // Runs ticked for an export. By run number, so that sorting, filtering
+    // and reloading the table keep the ticks on the same runs.
+    const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({})
+    const [exporting, setExporting] = React.useState(false)
+    const columns = React.useMemo<ColumnDef<TData, TValue>[]>(() => [
+        {
+            id: "select",
+            enableSorting: false,
+            enableHiding: false,
+            header: ({ table }) => (
+                <Checkbox
+                    aria-label="Tick every run the table shows with its filters"
+                    checked={table.getIsAllRowsSelected() ? true : table.getIsSomeRowsSelected() ? "indeterminate" : false}
+                    onCheckedChange={(on) => table.toggleAllRowsSelected(on === true)}
+                />
+            ),
+            cell: ({ row }) => (
+                <Checkbox
+                    aria-label={`Tick run ${row.original.run_number} for export`}
+                    checked={row.getIsSelected()}
+                    onCheckedChange={(on) => row.toggleSelected(on === true)}
+                />
+            ),
+        } as ColumnDef<TData, TValue>,
+        ...runColumns,
+    ], [runColumns])
     const [sorting, setSorting] = React.useState<SortingState>([
         { id: "run_number", desc: true },
     ])
@@ -159,7 +190,10 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
         // valid target. Forcing this on avoids TanStack disabling global search
         // when the first row's accessor values aren't strings/numbers.
         getColumnCanGlobalFilter: () => true,
+        getRowId: (row) => String(row.run_number),
+        onRowSelectionChange: setRowSelection,
         state: {
+            rowSelection,
             sorting,
             columnFilters,
             columnVisibility: effectiveVisibility,
@@ -222,6 +256,12 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
     const filteredRows = table.getFilteredRowModel().rows.length
     const filtersActive =
         Boolean(globalFilterValue) || runTypeFilter !== "all" || flagFilter !== "all" || dateFilter !== "all"
+
+    const selectedRuns = Object.keys(rowSelection).filter((id) => rowSelection[id]).map(Number)
+        .filter((n) => Number.isInteger(n)).sort((a, b) => a - b)
+    // "All runs matching the current filter": offered when a filter is on.
+    const filteredRuns = filtersActive
+        ? table.getFilteredRowModel().rows.map((row) => Number(row.original.run_number)) : []
 
     const clearFilters = () => {
         setGlobalFilterValue("")
@@ -361,6 +401,17 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                         <FileDown className="h-3.5 w-3.5 mr-1.5" />
                         Export CSV
                     </Button>
+                    {canOperate && (
+                        <Button
+                            variant={selectedRuns.length ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => setExporting(true)}
+                            title="Export the data of runs as a dataset, or deposit them in a repository"
+                        >
+                            <FolderOutput className="h-3.5 w-3.5 mr-1.5" />
+                            {selectedRuns.length ? `Export data of ${selectedRuns.length} run${selectedRuns.length === 1 ? "" : "s"}…` : "Export data…"}
+                        </Button>
+                    )}
                 </div>
             </div>
 
@@ -370,8 +421,8 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                 {table.getRowModel().rows?.length ? (
                     table.getRowModel().rows.map((row) => {
                         const cells = row.getVisibleCells()
-                        const head = cells.filter((c) => ["run_number", "flag", "actions"].includes(c.column.id))
-                        const rest = cells.filter((c) => !["run_number", "flag", "actions"].includes(c.column.id))
+                        const head = cells.filter((c) => ["select", "run_number", "flag", "actions"].includes(c.column.id))
+                        const rest = cells.filter((c) => !["select", "run_number", "flag", "actions"].includes(c.column.id))
                         return (
                             <li key={row.id} className="rounded-lg border bg-background p-3">
                                 <div className="flex flex-wrap items-center gap-2">
@@ -476,6 +527,15 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                     </TableBody>
                 </Table>
             </div>
+
+            <ExportDialog
+                open={exporting}
+                onOpenChange={setExporting}
+                selected={selectedRuns}
+                filtered={filteredRuns}
+                chooseByFilter
+                runTypes={typeChoices}
+            />
 
             {/* Pagination */}
             <div className="flex flex-wrap items-center justify-between gap-3">

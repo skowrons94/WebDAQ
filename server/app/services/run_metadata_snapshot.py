@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 # 4: "Logbook Entries": the logbook entries that refer to the run. Nothing removed.
 # 5: "Terminal Voltage" / "Probe Voltage" only for a run that has them; times
 # with their offset from UTC; "Installation".
+# Also 5: "Citation": the sentence to cite the run with (services/citation.py).
 METADATA_SCHEMA_VERSION = 5
 METADATA_FILENAME = "metadata.json"
 # The same description for other people's tools (services/ro_crate.py).
@@ -150,6 +151,23 @@ def _identity(run_metadata) -> Dict[str, Any]:
     return identity
 
 
+def _citation(snapshot: Dict[str, Any]) -> Optional[str]:
+    """How the run is cited: as the deposited dataset its DOI names, where it has one. Never raises."""
+    try:
+        from . import citation
+        deposit = None
+        if snapshot.get("DOI"):
+            try:
+                from . import deposits
+                deposit = deposits.metadata_for_doi(snapshot["DOI"])
+            except Exception:
+                deposit = None
+        return citation.for_run(snapshot, deposit)
+    except Exception:
+        logger.exception("Could not write the citation of run %s", snapshot.get("Run Number"))
+        return None
+
+
 def _logbook_entries(run_metadata) -> List[Dict[str, Any]]:
     """What the logbook says about this run besides its notes. Never raises."""
     try:
@@ -179,7 +197,7 @@ def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -
         duration = round(
             (run_metadata.end_time - run_metadata.start_time).total_seconds(), 3)
 
-    return {
+    snapshot = {
         "Schema Version": METADATA_SCHEMA_VERSION,
         "Updated At": datetime.now().astimezone().isoformat(),
         "Run Number": run_metadata.run_number,
@@ -242,6 +260,9 @@ def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -
             "Manifest": artifacts,
         },
     }
+    # After the rest: the sentence is made of the run's own record.
+    snapshot["Citation"] = _citation(snapshot)
+    return snapshot
 
 
 def sync_run_metadata_file(run_metadata) -> bool:

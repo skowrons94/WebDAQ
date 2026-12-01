@@ -20,6 +20,7 @@ import { BackupSettings } from '@/components/backup-settings';
 import { ExperimentsSettings } from '@/components/experiments-settings';
 import { AccessSettings } from '@/components/access-settings';
 import { DemoSettings } from '@/components/demo-settings';
+import { RepositorySettings } from '@/components/export/repository-settings';
 import { useSite, type SiteModule } from '@/store/site-store';
 import { useAccount } from '@/hooks/use-account';
 import { HelpButton } from '@/components/help/help-panel';
@@ -50,6 +51,8 @@ const ALL_SECTIONS: { id: string; group: string; label: string; description: str
       description: 'Where rates and beam current are written, metrics read, and alerts evaluated', Component: MonitoringSettings, module: 'monitoring' },
     { id: 'elog', group: 'Services', label: 'Logbook (ELOG)',
       description: 'Where run entries are posted', Component: ElogSettings, module: 'elog' },
+    { id: 'repository', group: 'Services', label: 'Data repository (Zenodo)',
+      description: 'Where runs are deposited to get a DOI, and how long exports are kept', Component: RepositorySettings },
     { id: 'notifications', group: 'Alerts', label: 'Notifications',
       description: 'Who is told, and how, when something goes wrong', Component: NotificationSettings },
     { id: 'appearance', group: 'Interface', label: 'Appearance',
