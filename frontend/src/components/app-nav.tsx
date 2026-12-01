@@ -14,8 +14,8 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import {
-  Activity, AudioWaveform, BarChart3, BellRing, BookOpen, ChevronsLeft, ChevronsRight, Cog, Cpu,
-  GitBranch, GitMerge, HeartPulse, LayoutDashboard, LifeBuoy, LineChart, ScatterChart, SlidersHorizontal, Wrench,
+  Activity, AudioWaveform, BarChart3, BellRing, BookOpen, CircleHelp, ChevronsLeft, ChevronsRight, Cog, Cpu,
+  GitBranch, GitMerge, HeartPulse, LayoutDashboard, LifeBuoy, LineChart, ScatterChart, SlidersHorizontal, Stethoscope, Wrench,
 } from 'lucide-react'
 import { useDashboardTabStore } from '@/store/dashboard-tab-store'
 import { useVisualizationStore } from '@/store/visualization-settings-store'
@@ -70,7 +70,9 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { label: 'Alerts', href: '/alerts', icon: BellRing },
       { label: 'Troubleshoot', href: '/troubleshoot', icon: LifeBuoy },
+      { label: 'System', href: '/system', icon: Stethoscope },
       { label: 'Settings', href: '/settings', icon: Cog },
+      { label: 'Help', href: '/help', icon: CircleHelp },
     ],
   },
 ]

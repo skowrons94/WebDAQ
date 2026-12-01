@@ -263,7 +263,7 @@ the DC offset, nanoseconds for the time registers.
 Writes on this tab go to the board immediately and are not blocked while a run is
 in progress. That is deliberate — it is the same dashboard used to set a board up
 — but it means this is not the place to experiment during a measurement. Use the
-[Tuner](#5-tuner), which knows which registers are safe to move while the boards
+[Tuner](#6-tuner), which knows which registers are safe to move while the boards
 are acquiring.
 
 **Synchronization** is the daisy chain: which board is master, which are slaves,

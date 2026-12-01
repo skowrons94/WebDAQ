@@ -62,6 +62,11 @@ import { NavList, SideNav, useActiveItem } from '@/components/app-nav'
 // Phones only, so desktops never download it.
 const RunBar = dynamic(() => import('@/components/run-bar').then((m) => m.RunBar), { ssr: false })
 import { ServerStatus } from '@/components/server-status'
+import { HelpButton } from '@/components/help/help-panel'
+import { helpFor } from '@/lib/help'
+import { headerProblem } from '@/lib/diagnostics'
+import { useSystemHealth, useSystemHealthPolling } from '@/store/system-health-store'
+import { usePathname } from 'next/navigation'
 import { RunStatusIndicator } from '@/components/run-status-indicator'
 
 /**
@@ -87,6 +92,18 @@ export function Layout({ children, fullHeight = false }: { children: React.React
     const phone = useIsPhone()
 
     const activeItem = useActiveItem()
+
+    // The "?" in the header opens the part of the manual about where the
+    // reader is: this page, or this view of the Dashboard (lib/help-map.json).
+    // Each section of Settings has its own "?" next to its name.
+    const pathname = usePathname()
+    const dashboardTab = useDashboardTabStore((state) => state.tab)
+    const helpTarget = helpFor(pathname, dashboardTab)
+
+    // Whether the server's own checks found something red (the System page):
+    // asked here once for the whole header.
+    useSystemHealthPolling()
+    const systemProblem = headerProblem(useSystemHealth((state) => state.summary))
 
     // "<Page> · <installation name>" in the browser tab, so a row of tabs in the control
     // room can be told apart.
@@ -186,6 +203,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                 <span className="text-sm text-muted-foreground">Theme</span>
                                 <ModeToggle />
                             </div>
+                            <HelpButton target={helpTarget} label="Help for this page" />
                             <div className="rounded-md border">
                                 <ServerStatus align="left" showLabel />
                             </div>
@@ -270,6 +288,14 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                     <AlertTriangle className="mr-2 h-4 w-4" />
                                     <span>Alerts</span>
                                 </CommandItem>
+                                <CommandItem onSelect={() => go('/system')}>
+                                    <HeartPulse className="mr-2 h-4 w-4" />
+                                    <span>System: checks and support bundle</span>
+                                </CommandItem>
+                                <CommandItem onSelect={() => go('/help')}>
+                                    <Search className="mr-2 h-4 w-4" />
+                                    <span>Help: the manual</span>
+                                </CommandItem>
                             </CommandGroup>
                             <CommandSeparator />
                             <CommandGroup heading="Visualization">
@@ -324,9 +350,24 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                         </CommandList>
                     </CommandDialog>
                     <RunStatusIndicator />
+                    {/* Below lg the server indicator is in the menu sheet; a
+                        red check still shows here, as a mark that leads to
+                        the System page. */}
+                    {systemProblem && (
+                        <Link
+                            href="/system"
+                            title={systemProblem.titles}
+                            data-system-problems-link
+                            className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-destructive px-1.5 text-xs font-semibold text-destructive-foreground lg:hidden pointer-coarse:h-8 pointer-coarse:min-w-8"
+                        >
+                            !<span className="sr-only"> {systemProblem.text} on the System page</span>
+                        </Link>
+                    )}
                     <div className="hidden lg:block">
                         <ServerStatus />
                     </div>
+                    {/* Below sm it is in the menu sheet: the header must fit a phone. */}
+                    <HelpButton target={helpTarget} about={activeItem?.label} className="hidden sm:inline-flex" />
                     {/* What the DAQ did while nobody was watching. Never hidden. */}
                     <NotificationBell />
                     {/* Below xl the theme is under Settings → Appearance (the header must fit at 1024). */}

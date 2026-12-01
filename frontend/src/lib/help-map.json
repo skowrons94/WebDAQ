@@ -1,0 +1,45 @@
+{
+  "pages": {
+    "/": "getting-started",
+    "/dashboard": "daily-use#starting-a-run",
+    "/stats": "monitoring-and-alerts#2-the-stats-page",
+    "/board": "caen-settings#1-adding-a-board",
+    "/DAQ": "caen-settings#2-the-signal-chain",
+    "/tuner": "usage#6-tuner",
+    "/logbook": "daily-use#writing-in-the-logbook",
+    "/logbook/run": "daily-use#notes-of-a-run",
+    "/analysis": "analysis",
+    "/alerts": "daily-use#what-the-alerts-mean",
+    "/troubleshoot": "daily-use#troubleshoot-and-system-where-to-look",
+    "/system": "administration#the-system-page",
+    "/settings": "administration",
+    "/setup": "getting-started#the-very-first-start",
+    "/help": "getting-started#finding-your-way"
+  },
+  "dashboard": {
+    "overview": "daily-use#starting-a-run",
+    "runstats": "daily-use#while-a-run-is-going",
+    "health": "daily-use#when-a-board-drops",
+    "histograms": "histograms-and-rois",
+    "waveforms": "histograms-and-rois#6-waveforms-and-psd",
+    "psd": "histograms-and-rois#6-waveforms-and-psd",
+    "coincidences": "coincidences"
+  },
+  "settings": {
+    "run-parameters": "run-data#run-parameters",
+    "logbook-entries": "daily-use#writing-in-the-logbook",
+    "experiment-description": "run-data#identifiers-licence-and-ro-crate",
+    "access": "administration#who-may-open-an-experiment",
+    "demo": "getting-started#trying-the-program-without-hardware",
+    "current": "current-and-charge",
+    "monitoring": "monitoring-and-alerts",
+    "elog": "elog",
+    "notifications": "monitoring-and-alerts#5-alerts-telegram-and-zulip",
+    "appearance": "usage#9-settings",
+    "account": "getting-started#what-your-account-can-do",
+    "users": "administration#accounts",
+    "installation": "administration#updates",
+    "experiments": "administration#experiments",
+    "backups": "administration#backups"
+  }
+}

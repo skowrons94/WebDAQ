@@ -747,6 +747,13 @@ With the server running and a login in hand:
 The server's own log is `server.log` **in the working directory it was started
 in**, and the interface can show it: **DAQ Server → Show logs**.
 
+The **System** page shows all of this at once, and more: free disk space and how
+long it lasts, the run database, the backups, the clock and the recent errors
+of the log, each with what to do about it
+([the System page](administration.md#the-system-page)). From a terminal,
+`python scripts/standalone.py support-bundle --print --dir <working directory>`
+prints the checks that do not need the running server.
+
 ---
 
 ## 7. Updating an installation

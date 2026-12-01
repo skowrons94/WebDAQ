@@ -627,6 +627,10 @@ SENTENCES: Dict[str, Any] = {
     'notifications.set_watcher': _watcher,
     'notifications.clear_events': 'Deleted the alert history',
     'notifications.run_recovery_action': 'Ran the recovery action {name}',
+    # The System page
+    'diagnostics.set_settings': 'Changed the free disk space below which the System page warns',
+    'diagnostics.check_databases': 'Ran the integrity check of the databases',
+    'diagnostics.make_bundle': 'Downloaded a support bundle (settings without secrets, log, diagnostics)',
     'experiment.set_telegram_settings': 'Changed the Telegram settings',
     'experiment.test_telegram': 'Sent a test message through Telegram',
     # Analysis

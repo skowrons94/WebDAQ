@@ -16,7 +16,10 @@ const ConfirmAction = dynamic(
 )
 import useRunControlStore from '@/store/run-control-store'
 import { cn } from '@/lib/utils'
-import { currentToken } from '@/store/auth-store'
+import useAuthStore, { currentToken } from '@/store/auth-store'
+import Link from 'next/link'
+import { headerProblem } from '@/lib/diagnostics'
+import { useSystemHealth } from '@/store/system-health-store'
 
 /** The launcher route checks the same session token as the DAQ server (lib/launcher-auth.ts). */
 function launcherHeaders(extra: Record<string, string> = {}): Record<string, string> {
@@ -73,6 +76,14 @@ export function ServerStatus({ align = 'right', showLabel = false }: { align?: '
     const [launchError, setLaunchError] = useState('')
     const popoverRef = useRef<HTMLDivElement>(null)
     const logsRef = useRef<HTMLPreElement>(null)
+
+    // One indicator for "is the server there" and "is something wrong with
+    // it": the server's own checks (the System page) are asked once a minute
+    // by the page layout (store/system-health-store.ts), and a red one turns
+    // this dot red. On the login page nobody asks: there is no session.
+    const token = useAuthStore((s) => s.token)
+    const health = useSystemHealth((s) => s.summary)
+    const problem = connected ? headerProblem(health) : null
 
     // Poll status every 3s.
     //
@@ -355,7 +366,7 @@ export function ServerStatus({ align = 'right', showLabel = false }: { align?: '
         ? 'bg-warning shadow-[0_0_6px_2px_rgba(245,158,11,0.4)] animate-pulse'
         : connected === null
             ? 'bg-gray-400'
-            : connected
+            : connected && !problem
                 ? 'bg-success shadow-[0_0_6px_2px_rgba(34,197,94,0.4)]'
                 : 'bg-destructive shadow-[0_0_6px_2px_rgba(239,68,68,0.4)]'
 
@@ -364,7 +375,7 @@ export function ServerStatus({ align = 'right', showLabel = false }: { align?: '
         : connected === null
             ? 'Checking…'
             : connected
-                ? 'DAQ Server Online'
+                ? (problem ? `DAQ Server Online · ${problem.text}` : 'DAQ Server Online')
                 : 'DAQ Server Offline'
 
     const activeDir = currentDirectory
@@ -382,6 +393,12 @@ export function ServerStatus({ align = 'right', showLabel = false }: { align?: '
                 className="flex items-center gap-2 px-2 py-1 rounded hover:bg-muted transition-colors"
             >
                 <span className={`inline-block w-2.5 h-2.5 rounded-full ${dotColor}`} />
+                {problem && (
+                    <span data-system-problems className="rounded-full bg-destructive px-1.5 text-[11px] font-semibold leading-4 text-destructive-foreground">
+                        {health?.bad}
+                        <span className="sr-only"> {health?.bad === 1 ? 'problem' : 'problems'} on the System page</span>
+                    </span>
+                )}
                 <span className={cn('text-xs text-muted-foreground', showLabel ? 'inline' : 'sr-only 2xl:not-sr-only 2xl:inline')}>
                     {label}
                     {connected && activeDir ? ` · ${activeDir.label}` : ''}
@@ -419,6 +436,24 @@ export function ServerStatus({ align = 'right', showLabel = false }: { align?: '
                         </div>
                     ) : connected ? (
                         <div className="space-y-3">
+                            {token && health && (
+                                <div className={cn('rounded-md border p-2.5 text-sm',
+                                    problem ? 'border-destructive/60 bg-destructive/5' : health.warn ? 'border-warning/50 bg-warning/5' : '')}>
+                                    <p className="font-medium">
+                                        {problem
+                                            ? `${problem.text} on the System page`
+                                            : health.warn
+                                                ? `Nothing is broken; ${health.warn} ${health.warn === 1 ? 'thing is' : 'things are'} worth a look`
+                                                : 'The system checks are in order'}
+                                    </p>
+                                    {health.problems.filter((p) => p.status === 'bad').slice(0, 3).map((p) => (
+                                        <p key={p.id} className="mt-0.5 text-xs text-muted-foreground"><span className="font-medium text-foreground">{p.title}:</span> {p.summary}</p>
+                                    ))}
+                                    <Link href="/system" onClick={() => setOpen(false)} className="mt-1 inline-block text-xs font-medium underline underline-offset-2">
+                                        Open the System page
+                                    </Link>
+                                </div>
+                            )}
                             {/* What this popover is opened for, first: which working
                                 directory the server writes into. */}
                             <div>

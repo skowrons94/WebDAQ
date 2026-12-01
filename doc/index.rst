@@ -11,6 +11,14 @@ repository.
 
 .. toctree::
    :maxdepth: 2
+   :caption: Guides
+
+   getting-started.md
+   daily-use.md
+   administration.md
+
+.. toctree::
+   :maxdepth: 2
    :caption: Taking data
 
    welcome.md

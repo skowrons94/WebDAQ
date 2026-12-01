@@ -22,6 +22,8 @@ import { AccessSettings } from '@/components/access-settings';
 import { DemoSettings } from '@/components/demo-settings';
 import { useSite, type SiteModule } from '@/store/site-store';
 import { useAccount } from '@/hooks/use-account';
+import { HelpButton } from '@/components/help/help-panel';
+import { helpFor } from '@/lib/help';
 
 
 // The sections, grouped by what they are about. Each says in one line what
@@ -164,7 +166,10 @@ function SettingsPageContent() {
                             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                             All settings
                         </button>
-                        <h2 id="settings-section-title" className="text-lg font-semibold">{current.label}</h2>
+                        <div className="flex items-center gap-1">
+                            <h2 id="settings-section-title" className="text-lg font-semibold">{current.label}</h2>
+                            <HelpButton target={helpFor('/settings', null, current.id)} about={current.label} />
+                        </div>
                         <p className="text-sm text-muted-foreground">{current.description}</p>
                     </div>
                     <div className="grid min-w-0 gap-6">

@@ -1016,6 +1016,22 @@ def backup_installation_settings(keep: int = KEEP_AUTOMATIC) -> List[str]:
 
 # ── On a schedule ────────────────────────────────────────────────────────────
 
+# How the last automatic backup of this process went, for the System page
+# (services/diagnostics.py): 'written', 'unchanged' (nothing new to archive),
+# 'off' or 'failed'. None until the first one was tried.
+_last_automatic: Optional[Dict[str, Any]] = None
+
+
+def _note_automatic(result: str, error: Optional[str] = None) -> None:
+    global _last_automatic
+    _last_automatic = {'at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                       'result': result, 'error': error}
+
+
+def last_automatic() -> Optional[Dict[str, Any]]:
+    return dict(_last_automatic) if _last_automatic else None
+
+
 def automatic(directory: str = '.', database: Optional[str] = None) -> Dict[str, Any]:
     """
     What the server does at start and once a day: an archive of the
@@ -1034,14 +1050,16 @@ def automatic(directory: str = '.', database: Optional[str] = None) -> Dict[str,
             logger.info(f"Backup written: {os.path.join(backups_dir(directory), made['name'])}")
         else:
             logger.info('Backup: nothing changed since the last one')
+        _note_automatic('written' if made else 'unchanged')
         with _lock:
             done['removed'] = _prune(backups_dir(directory), _is_automatic, KEEP_AUTOMATIC)
             # And the attachments only the removed archives still named.
             prune_attachment_store(backups_dir(directory))
     except _SwitchedOff:
-        pass
+        _note_automatic('off')
     except Exception as e:
         logger.error(f'The automatic backup of the experiment failed: {e}')
+        _note_automatic('failed', str(e))
     try:
         done['accounts'] = backup_accounts()
     except Exception as e:

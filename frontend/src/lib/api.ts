@@ -10,6 +10,10 @@ import {
     seriesRoute, type MetricBackend, type MetricConnection, type Retention, type RetentionLimits,
 } from '@/lib/metric-store';
 
+import type {
+    BundlePlan, DatabaseCheck, DiagnosticReport, DiagnosticSummary,
+} from '@/lib/diagnostics';
+
 // The address of the DAQ server, as built in (NEXT_PUBLIC_API_URL). Built as
 // localhost, it only means "the machine this page comes from": a phone or a
 // laptop opening the page by the PC's name or IP must not look for the server
@@ -1767,6 +1771,30 @@ export type RecoveryAction = {
     enabled: boolean;                 // false while a run makes it unsafe
     blocked_reason: string;
 };
+
+// ── The System page (server/app/routes/diagnostics.py) ───────────────────────
+
+/** The report; `Date.now()` goes with it so the server can compare the clocks. */
+export const getDiagnostics = (fresh = false) =>
+    api.get('/diagnostics', { params: { now: Date.now(), ...(fresh ? { fresh: 1 } : {}) } })
+        .then(res => res.data as DiagnosticReport);
+
+export const getDiagnosticsSummary = () =>
+    api.get('/diagnostics/summary').then(res => res.data as DiagnosticSummary);
+
+export const setDiskWarning = (gigabytes: number) =>
+    api.put('/diagnostics/settings', { disk_warning_gb: gigabytes })
+        .then(res => res.data as { disk_warning_gb: number });
+
+export const checkDatabases = () =>
+    api.post('/diagnostics/database-check').then(res => res.data as { databases: DatabaseCheck[] });
+
+export const getSupportBundlePlan = () =>
+    api.get('/diagnostics/bundle').then(res => res.data as BundlePlan);
+
+export const downloadSupportBundle = () =>
+    api.post('/diagnostics/bundle', {}, { responseType: 'blob', params: { now: Date.now() } })
+        .then(res => ({ blob: res.data as Blob, disposition: (res.headers?.['content-disposition'] ?? null) as string | null }));
 
 export const getRecoveryActions = () =>
     api.get('/recovery/actions').then(res => res.data as { actions: RecoveryAction[] });

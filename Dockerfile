@@ -19,6 +19,8 @@ WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
+# The manual the Help page shows (frontend/scripts/build-help.mjs reads ../doc).
+COPY doc/ /src/doc/
 RUN npm run build:static
 
 # ── The native modules, as wheels (the compilers stay in this stage) ─────────

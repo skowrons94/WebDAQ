@@ -174,6 +174,10 @@ def create_app(config_class=Config):
     from app.routes import setup as setup_routes
     app.register_blueprint(setup_routes.bp)
 
+    # The System page (what is wrong, what to do) and the support bundle.
+    from app.routes import diagnostics as diagnostics_routes
+    app.register_blueprint(diagnostics_routes.bp)
+
     # Every route needs a session unless utils/jwt_utils.py lists it as public.
     from app.utils.jwt_utils import require_session
     app.before_request(require_session)
