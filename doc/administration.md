@@ -181,18 +181,46 @@ What is checked:
 - **Version**, the acquisition modules, and **How the server runs**: how it was
   started, for how long, and whether the hardware is simulated. The server is
   meant to run as a service, so that it starts with the computer and is
-  started again if it stops. Started by hand in a terminal, the line is amber
-  and gives the command that installs the service for this experiment
-  ([the installation guide](installation.md#4-starting-it) explains it).
+  started again if it stops. Started in a terminal window (`serve`), in the
+  background by a script, or by hand, the line is amber, says what is
+  missing — it ends with the window, or does not come back after a power cut,
+  or nothing restarts it — and gives the command that installs the service for
+  this experiment ([the installation guide](installation.md#4-running-it)
+  explains it).
 - **Clock**: the time on the DAQ computer and its difference from the clock of
   the computer you are sitting at. Nothing outside the laboratory is asked. If
   the two differ, check the DAQ computer first: runs are stamped with its time.
 - **Updates**: what the update check last found.
 - **Recent warnings and errors**: the latest warnings and errors of the server
-  log. A message that repeats is shown once, with how often it came.
+  log. A message that repeats is shown once, with how often it came. Under
+  **Details**, operators can also read the end of the log as it is on the DAQ
+  computer (**Show the end of the server log**).
 
 When a line is red, the dot at the top of every page turns red and shows how
 many problems there are.
+
+### Restarting the server
+
+The server is not started or stopped from the pages: it runs as a service on
+the DAQ computer ([Running it](installation.md#4-running-it)). The one thing
+an administrator of the installation can do from a browser is restart it, with
+**Restart server** at the bottom of the System page — for example after a
+change on the DAQ computer.
+
+- The server stops cleanly and its service starts it again. It is away for
+  about ten seconds; every open page says *The DAQ server is restarting*, waits
+  and carries on. Nobody is logged out.
+- **During a run** you are asked to confirm: the run is closed properly first
+  (its data are kept, its end time recorded), and nothing is acquired until
+  someone starts the next run.
+- The restart is written in **Who did what**, with who asked for it.
+- If the card says **It cannot be restarted from here**, the server was started
+  by hand (`python server/main.py`): nothing would start it again. The card
+  shows the command that installs the service for this experiment.
+
+To *stop* the server and leave it stopped, or to start it, use the service
+commands on the DAQ computer: `service stop`, `service start`, `service
+status`, `service logs`.
 
 ## Asking for help: the support bundle
 

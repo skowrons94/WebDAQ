@@ -1,6 +1,7 @@
 import axios from 'axios';
 import useAuthStore, { currentToken } from '@/store/auth-store';
 import { toast } from '@/components/ui/use-toast';
+import { noteRequestFailed, noteRestartAsked, setProbeAddress } from '@/store/server-link-store';
 import type {
     LogEntry, LogbookSettings, LogbookType, TimelinePage,
 } from '@/lib/logbook';
@@ -46,6 +47,9 @@ const api = axios.create({
 /** The full address of something the DAQ server serves by itself (an image). */
 export const serverAddress = (path: string): string => `${apiBase() ?? ''}${path}`;
 
+// Where the pages ask "is the DAQ server there" (store/server-link-store.ts).
+setProbeAddress(serverAddress('/api/server-control'));
+
 api.interceptors.request.use((config) => {
     const token = currentToken();
     if (token) {
@@ -64,6 +68,12 @@ api.interceptors.response.use(
     (error) => {
         const status = error?.response?.status;
         const url: string = error?.config?.url ?? '';
+        // No answer at all — not a refusal, not an error of the server: it may
+        // be away. One probe decides, and one page-wide state says so
+        // (components/server-gate.tsx); the session is left alone.
+        if (!error?.response && error?.code !== 'ERR_CANCELED' && typeof window !== 'undefined') {
+            noteRequestFailed();
+        }
         // /login answers 401 for wrong credentials; that is the login form's
         // business, not an expired session.
         const isCredentialsCall = url.includes('/login') || url.includes('/auth/setup');
@@ -420,7 +430,12 @@ export const setExperimentArchived = (id: string, archived: boolean) =>
 
 /** The server answers, then stops and starts again in that experiment. */
 export const openExperiment = (id: string) =>
-    api.post(`/experiments/${id}/open`).then(res => res.data as { restarting: boolean; experiment: Experiment });
+    api.post(`/experiments/${id}/open`).then(res => {
+        // The server restarts in the other experiment: the pages say
+        // "restarting", not "not answering", while it is between the two.
+        noteRestartAsked();
+        return res.data as { restarting: boolean; experiment: Experiment };
+    });
 
 // ── Backups ──────────────────────────────────────────────────────────────────
 // Archives of the experiment's records — the run database, conf/, calib/ and
@@ -1794,6 +1809,35 @@ export const getDiagnostics = (fresh = false) =>
 
 export const getDiagnosticsSummary = () =>
     api.get('/diagnostics/summary').then(res => res.data as DiagnosticSummary);
+
+/** Whether "Restart server" can be offered here, and if not why (administrators of the installation). */
+export type RestartState = {
+    possible: boolean;
+    /** What keeps the server running: service, container, terminal, background, hand. */
+    kind: string;
+    message: string | null;
+    /** The command that installs the service, where the server was started by hand. */
+    command: string | null;
+    run_going: boolean;
+};
+
+export const getRestartState = () =>
+    api.get('/diagnostics/restart').then(res => res.data as RestartState);
+
+/**
+ * Restart the DAQ server. It answers, stops cleanly and is started again by
+ * its supervisor; the pages wait for it (ServerGate) and nobody is logged out.
+ */
+export const restartServer = (confirmRun = false) =>
+    api.post('/diagnostics/restart', confirmRun ? { confirm_run: true } : {}).then(res => {
+        noteRestartAsked();
+        return res.data as { restarting: boolean; during_run: boolean };
+    });
+
+/** The end of the server's log, as it is on the DAQ computer (operators). */
+export const getServerLog = () =>
+    api.get('/api/server-control', { params: { logs: 1 } })
+        .then(res => res.data as { log: string; logSize: number; truncated: boolean });
 
 export const setDiskWarning = (gigabytes: number) =>
     api.put('/diagnostics/settings', { disk_warning_gb: gigabytes })

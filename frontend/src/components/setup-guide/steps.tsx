@@ -387,8 +387,8 @@ export function HardwareStep({ bind }: StepProps) {
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Demo mode belongs to this experiment directory. For real data later, start the server in another
-            directory, or switch demo mode off under Settings and remove the simulated board.
+            Demo mode belongs to this experiment directory. For real data later, make another experiment
+            (Settings, Installation), or switch demo mode off under Settings and remove the simulated board.
           </p>
         </div>
       )}
@@ -512,8 +512,8 @@ export function StorageStep({ bind }: StepProps) {
         )}
         <p className={`text-sm ${disk.state === 'low' ? 'font-medium text-warning' : 'text-muted-foreground'}`}>{disk.text}</p>
         <p className="text-xs text-muted-foreground">
-          The directory is the one the server was started in. For another disk, start the server there:
-          each directory is an experiment of its own. Whether a run is saved at all is chosen with the
+          The directory is the one of this experiment. For another disk, make an experiment there (Settings,
+          Installation): each directory is an experiment of its own. Whether a run is saved at all is chosen with the
           Save switch next to the Start button.
         </p>
       </div>

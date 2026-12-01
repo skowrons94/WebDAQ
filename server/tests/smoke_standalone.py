@@ -6,8 +6,10 @@ Start the DAQ server on its own, as an installation would, and use it.
 Not a unit test: it starts `main.py --dir <scratch> --test` as a separate
 process on a free port, with a scratch installation directory, and talks to it
 over HTTP — the first administrator, a login, a page, a route that needs a
-session, a note with characters outside any legacy code page — then stops it,
-from the page and with `scripts/standalone.py stop`.
+session, a note with characters outside any legacy code page — then stops it
+with `scripts/standalone.py stop` (no page can), and runs it under the
+supervisor every installation uses: killed, hung, restarted from the System
+page and stopped on purpose.
 Run by the CI on Linux and on Windows; exits non-zero with the server's log
 when anything is not as it should be.
 """
@@ -185,18 +187,19 @@ def main() -> int:
             failed.append(f'{what} [{detail}]' if detail else what)
         print(('  ok   ' if ok else '  FAIL ') + what + (f'  [{detail}]' if detail and not ok else ''), flush=True)
 
-    def start(where='--dir', supervised=False):
+    def start(where='--dir', supervised=False, environment=None):
         """--dir: this experiment only. --open / --default-dir: one the page
-        can leave. supervised: under what the Windows task runs, which starts
-        the server again when it exits asking for that."""
+        can leave. supervised: under what the service runs on every system,
+        which starts the server again when it fails, hangs or asks for it."""
         output = open(log_path, 'ab')
         command = ['-X', 'utf8', os.path.join(SERVER, 'main.py'),
                    where, work, '--test', '--port', str(port), '--host', '127.0.0.1']
         if supervised:
-            command = [os.path.join(os.path.dirname(SERVER), 'scripts', 'webdaq_deploy.py'), 'supervise'] + command
+            command = [os.path.join(os.path.dirname(SERVER), 'scripts', 'webdaq_deploy.py'),
+                       'supervise', '--as', 'service'] + command
         process = subprocess.Popen(
             [sys.executable] + command,
-            env=env, stdout=output, stderr=subprocess.STDOUT)
+            env=dict(env, **(environment or {})), stdout=output, stderr=subprocess.STDOUT)
         output.close()
         deadline = time.time() + 120
         while time.time() < deadline and process.poll() is None:
@@ -264,8 +267,17 @@ def main() -> int:
         check('and read back as it was', status == 200 and body['fields'][0]['label'] == label, str(body)[:200])
 
         status, body = call(base, '/api/server-control')
-        check('the server tells the page it was started on its own',
-              status == 200 and body.get('standalone') is True and body.get('testMode') is True, str(body))
+        check('the server tells the page it is there, in test mode, and which server it is',
+              status == 200 and body.get('running') is True and body.get('testMode') is True
+              and bool(body.get('instance')), str(body))
+        status, body = call(base, '/healthz')
+        check('whether it answers is asked without a session, and says nothing else',
+              status == 200 and str(body).strip() == 'ok', f'{status} {str(body)[:80]}')
+        status, body = call(base, '/diagnostics/restart', token=token)
+        check('started by hand, it says it cannot be restarted from the page and how to install the service',
+              status == 200 and body.get('possible') is False and body.get('kind') == 'hand'
+              and 'service install' in str(body.get('command')), str(body)[:300])
+        check('and refuses to try', call(base, '/diagnostics/restart', 'POST', {}, token=token)[0] == 409)
         check('its log is written in the working directory', os.path.getsize(os.path.join(work, 'server.log')) > 0)
 
         if args.simulated_run:
@@ -379,29 +391,18 @@ def main() -> int:
             check('and the next run does not take its number', next_run == killed_run + 1,
                   f'killed in run {killed_run}, next is {next_run}')
 
-            # Stopped from the page in the middle of a run: the way to stop it
-            # that works the same on every system, and closes the run.
+            # Nobody stops the server from a page any more: it runs as a
+            # service, and a page that stopped it could not start it again.
             call(base, '/experiment/start_run', 'POST', token=token)
             stopped_run = call(base, '/experiment/run_active')[1].get('run')
             time.sleep(4)
             status, body = call(base, '/api/server-control', 'POST', {'action': 'stop'}, token=token)
-            check('an operator stops the server from the page', status == 200, str(body)[:200])
-            try:
-                code = server.wait(timeout=45)
-            except subprocess.TimeoutExpired:
-                code = None
-            check('it stops by itself, cleanly', code == 0, f'exit code {code}')
-            try:
-                with open(os.path.join(work, 'data', f'run{stopped_run}', 'metadata.json'), encoding='utf-8') as f:
-                    stop_time = json.load(f).get('Stop Time')
-            except (OSError, ValueError) as e:
-                stop_time = None
-            check('and the run it was taking is closed', bool(stop_time), f'run {stopped_run}')
-            server, up = start()
-            check('and it starts again in the same directory', up, f'exit code {server.poll()}')
-            if not up:
-                return 1
-            token = call(base, '/login', 'POST', {'username': 'ana', 'password': 'a long password 1'})[1].get('token')
+            time.sleep(2)
+            check('an administrator\'s session does not stop the server from a page',
+                  status == 401 and server.poll() is None
+                  and call(base, '/experiment/run_active')[1].get('running') is True, f'{status} {str(body)[:200]}')
+            status, body = call(base, '/experiment/stop_run', 'POST', token=token)
+            check('and the run it was taking goes on until it is stopped', status == 200, str(body)[:200])
 
             # The audit trail of all that: who started and stopped which run,
             # and the server's own stops and starts in between.
@@ -412,10 +413,13 @@ def main() -> int:
                   status == 200 and ('ana', f'Started run {stopped_run}') in said, str(body)[:300])
             status, body = call(base, '/audit?kind=server', token=token)
             said = [e.get('summary') for e in body.get('entries', [])] if isinstance(body, dict) else []
-            check('and that the server was stopped from the page, stopped, and started again',
-                  status == 200 and said[:1] != [] and said[0].startswith('Server started in ')
-                  and 'Server stopped' in said and 'Stopped the DAQ server from the page' in said,
+            check('and that the server started, twice (it was killed in between)',
+                  status == 200 and len([s for s in said if s.startswith('Server started in ')]) >= 2,
                   str(said)[:400])
+            status, body = call(base, '/audit', token=token)
+            said = [e.get('summary') for e in body.get('entries', [])] if isinstance(body, dict) else []
+            check('and that someone tried to stop it from a page',
+                  any('Tried to stop the DAQ server' in s for s in said), str(said)[:400])
             try:
                 with open(os.path.join(work, 'conf', 'audit.jsonl'), encoding='utf-8') as f:
                     trail = f.read()
@@ -557,9 +561,9 @@ def main() -> int:
 
         check('the pinned server stops', stop_and_wait() == 0)
 
-        # Started as the launchers start it. On Linux it replaces itself (the
-        # same process throughout); on Windows nothing is there to start it
-        # again, and it says so.
+        # Started by hand with --open (a developer). On Linux it replaces
+        # itself (the same process throughout); on Windows nothing is there to
+        # start it again, and it says so.
         server, up = start('--open')
         check('started with --open, the server starts in the directory named', up and wait_for_experiment(first_id, 10))
         token = call(base, '/login', 'POST', {'username': 'ana', 'password': 'a long password 1'})[1].get('token')
@@ -580,19 +584,138 @@ def main() -> int:
                   switching.get('possible') is False and switching.get('reason') == 'unsupervised', str(switching))
         check('it stops', stop_and_wait() == 0)
 
-        # Under the supervisor (what the Windows task runs, and the same code
-        # on every system): the server exits asking to be started again.
-        server, up = start('--default-dir', supervised=True)
+        # Under the supervisor (what the service runs on every system): the
+        # server exits asking to be started again. Where a hang can be shown
+        # (POSIX, below) its watchdog is set short: half a minute without an
+        # answer, and nothing counted during the first minute after a start.
+        watchdog = ({'WEBDAQ_WATCHDOG_MINUTES': '0.5', 'WEBDAQ_WATCHDOG_GRACE_MINUTES': '1'}
+                    if os.name == 'posix' else {})
+        server, up = start('--default-dir', supervised=True, environment=watchdog)
         check('under the supervisor, the server starts where it was last', up and wait_for_experiment(first_id, 10))
         token = call(base, '/login', 'POST', {'username': 'ana', 'password': 'a long password 1'})[1].get('token')
         there_and_back('supervised')
         check('supervised: the supervisor is still the one running it', server.poll() is None)
+
+        # ── The server is a service: it comes back, whatever ends it ──
+        state_file = os.path.join(env['WEBDAQ_HOME'], f'supervisor-{port}.json')
+
+        def supervisor_state():
+            try:
+                with open(state_file, encoding='utf-8') as f:
+                    return json.load(f)
+            except (OSError, ValueError):
+                return {}
+
+        def instance():
+            try:
+                status, body = call(base, '/api/server-control')
+                return body.get('instance') if status == 200 and isinstance(body, dict) else None
+            except OSError:
+                return None
+
+        def another_server(before, seconds):
+            """Seconds until a server other than `before` answers, or None."""
+            began = time.time()
+            while time.time() - began < seconds:
+                now = instance()
+                if now and now != before:
+                    return time.time() - began
+                time.sleep(0.5)
+            return None
+
+        def open_a_run():
+            if not args.simulated_run:
+                return None
+            call(base, '/experiment/set_save_data', 'POST', {'value': True}, token=token)
+            status, body = call(base, '/experiment/start_run', 'POST', token=token)
+            run = call(base, '/experiment/run_active')[1].get('run')
+            time.sleep(4)
+            return run if status == 200 else None
+
+        def closed(run):
+            record = run_record(run, token)
+            return isinstance(record, dict) and bool(record.get('end_time'))
+
+        status, body = call(base, '/diagnostics', token=token)
+        started = next((i for i in body.get('items', []) if i.get('id') == 'start'), {}) if isinstance(body, dict) else {}
+        check('service: the System page says it runs as a service, in green',
+              started.get('status') == 'ok' and 'as a service' in started.get('summary', ''), str(started)[:300])
+        status, body = call(base, '/diagnostics/restart', token=token)
+        check('service: and that it can be restarted from the page',
+              status == 200 and body.get('possible') is True and body.get('kind') == 'service', str(body)[:200])
+
+        # Restarted from the System page, during a run: only when confirmed.
+        run = open_a_run()
+        before = instance()
+        if run is not None:
+            status, body = call(base, '/diagnostics/restart', 'POST', {}, token=token)
+            check('restart: during a run it is refused until confirmed, and the run goes on',
+                  status == 409 and body.get('code') == 'run_going'
+                  and call(base, '/experiment/run_active')[1].get('running') is True, f'{status} {str(body)[:200]}')
+        status, body = call(base, '/diagnostics/restart', 'POST', {'confirm_run': True}, token=token)
+        check('restart: an administrator restarts the server from the page', status == 202, f'{status} {str(body)[:200]}')
+        took = another_server(before, 120)
+        check('restart: the supervisor brings it back', took is not None and server.poll() is None, f'{took}')
+        check('restart: the session of before is still good', call(base, '/experiment/get_run_metadata', token=token)[0] == 200)
+        if run is not None:
+            check('restart: the run that was going was closed properly, and the server is not in a run',
+                  closed(run) and call(base, '/experiment/run_active')[1].get('running') is False, f'run {run}')
+        status, body = call(base, '/audit', token=token)
+        said = [(e.get('user'), e.get('summary')) for e in body.get('entries', [])] if isinstance(body, dict) else []
+        check('restart: it is in the audit trail, with who asked',
+              any(user == 'ana' and summary.startswith('Restarted the DAQ server') for user, summary in said), str(said)[:300])
+
+        # Killed hard (a crash, the process ended from outside), during a run.
+        run = open_a_run()
+        before = instance()
+        victim = supervisor_state().get('server_pid')
+        check('kill: the supervisor wrote down which process the server is', isinstance(victim, int) and victim != server.pid,
+              str(supervisor_state())[:200])
+        if isinstance(victim, int):
+            if os.name == 'nt':
+                # /T: with what it started — a virtual environment's python.exe is a
+                # small program that runs the real one.
+                subprocess.run(['taskkill', '/F', '/T', '/PID', str(victim)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                import signal
+                os.kill(victim, signal.SIGKILL)
+        took = another_server(before, 120)
+        check('kill: a server that was killed is back by itself', took is not None and server.poll() is None, f'{took}')
+        check('kill: with the sessions still valid', call(base, '/experiment/get_run_metadata', token=token)[0] == 200)
+        if run is not None:
+            check('kill: the run that was open is closed, and the next takes another number',
+                  closed(run) and call(base, '/experiment/run_active')[1].get('run') == run + 1, f'run {run}')
+
+        # Hung, not crashed: the process is there and answers nothing. Only on
+        # POSIX can a process be frozen from outside to show it.
+        if os.name == 'posix':
+            import signal
+            run = open_a_run()
+            before = instance()
+            victim = supervisor_state().get('server_pid')
+            os.kill(victim, signal.SIGSTOP)
+            took = another_server(before, 240)
+            check('hang: a server that stopped answering is ended and started again',
+                  took is not None and server.poll() is None, f'{took}')
+            check('hang: not before it had been silent for the half minute set here', took is not None and took >= 25, f'{took}')
+            if run is not None:
+                check('hang: the run that was open is closed at the next start', closed(run), f'run {run}')
+        state = supervisor_state()
+        check('the supervisor kept count for "service status"',
+              state.get('restarts', 0) >= (5 if os.name == 'posix' else 4) and state.get('marker') == 'service'
+              and state.get('running') is True, str(state)[:300])
         status, body = call(base, f"/experiments/{second.get('id')}", 'PATCH', token=token, body={'archived': True})
         check('an experiment is archived', status == 200 and body['experiment']['archived'] is True, str(body)[:200])
         status, body = call(base, f"/experiments/{second.get('id')}/open", 'POST', token=token)
         check('and is not opened while it is', status == 409, str(body)[:200])
         check('nothing of it was removed', os.path.isfile(os.path.join(second['directory'], 'app.db')))
         check('a stop that was asked for ends the supervisor too', stop_and_wait() == 0)
+        time.sleep(12)                       # longer than the pause before a crashed server is started again
+        check('and a server that was stopped on purpose stays stopped', instance() is None, str(instance()))
+        state = supervisor_state()
+        check('which the supervisor wrote down',
+              state.get('running') is False and (state.get('last_exit') or {}).get('why') == 'stopped', str(state)[:300])
         server, up = start()
         check('and the server starts once more', up, f'exit code {server.poll()}')
         if args.simulated_run:

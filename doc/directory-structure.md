@@ -111,11 +111,11 @@ Two more things may be present without being tracked: `manuals/`, which holds th
 | Path | What it is |
 |---|---|
 | `src/app/` | App Router pages: `dashboard/`, `logbook/` (and `logbook/[run_number]/`), `stats/`, `DAQ/` (board configuration, calibration, hardware info), `tuner/`, `troubleshoot/`, `alerts/`, `settings/`, `auth/login/`. |
-| `src/app/api/` | Route handlers that run in the Next.js process, not in the browser: `server-control/` launches and stops the backend in a chosen working directory, `cache/` keeps the per-browser UI state. |
+| `src/app/api/` | Route handlers that run in the Next.js process, not in the browser: `cache/` keeps the per-browser UI state and `jsroot/` serves the plotting library (development server only; the DAQ server answers both itself). Nothing here starts or stops the DAQ server. |
 | `src/components/` | The React components. Dashboards (`caen-dashboard`, `histo-dashboard`, `wave-dashboard`, `psd-dashboard`, `calib-dashboard`, `data-dashboard`), run control (`run-control`, `run-control-buttons`, `daq-state`, `run-status-indicator`), boards (`board`, `board-scan`, `board-health`, `board-info`, `param-tuner`), current (`current-plot`, `current-graph`, `current-module-settings`, `beam-control-panel`), monitoring (`stats/`, `metrics-settings`, `activity-log`, `notification-settings`, `grafana-settings`, `grafana-alert-manager`), the logbook (`logbook-table/`, `run-notes-editor`, `elog/`), and `ui/` (shadcn/ui primitives). |
 | `src/lib/` | `api.ts` (the Axios client with the JWT interceptor), `grafana-api.ts`, `histogram-config.ts`, `caen-registers.ts`, `load-jsroot.ts`, `chart-format.ts`. |
 | `src/store/` | Zustand stores: auth, run control, histograms, stats, metrics, Grafana alerts, dashboard tab, visualisation settings. |
-| `cache/` | Runtime UI state written by the Next.js process (`visualization-channels.json`, `wave-config.json`, `working-directories.json`, `server-control-state.json`). Not source; safe to delete. |
+| `cache/` | Runtime UI state written by the Next.js process (`visualization-channels.json`, `wave-config.json`). Not source; safe to delete. |
 | `package.json`, `next.config.mjs`, `tailwind.config.ts`, `tsconfig.json`, `components.json` | Build and tooling configuration. |
 
 ---

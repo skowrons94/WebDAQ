@@ -57,7 +57,7 @@ export function AuthForm({ onSubmit, type, askSetupCode = false }: AuthFormProps
             {/* Labelled, not a bare dot: whether the DAQ server answers is the
                 first thing to know when a login fails. */}
             <div className="mb-4 flex justify-center rounded-md border bg-muted/30">
-                <ServerStatus showLabel align="left" />
+                <ServerStatus showLabel />
             </div>
             <form onSubmit={form.handleSubmit((data) => onSubmit(data))} className="space-y-6">
                 <FormField

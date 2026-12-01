@@ -5,6 +5,8 @@ import { usePathname, useRouter } from 'next/navigation'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import useAuthStore from '@/store/auth-store'
 import { NotMemberGate } from '@/components/not-member'
+import { ServerGate } from '@/components/server-gate'
+import { useServerLink } from '@/store/server-link-store'
 
 // One QueryClient for the whole app (each page used to create its own).
 const queryClient = new QueryClient()
@@ -43,13 +45,24 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     }
   }, [hydrated, token, router, pathname])
 
+  // Another server answers than the one this browser was talking to (it was
+  // restarted, perhaps in another experiment): nothing kept from the one
+  // before is to be shown again. ServerGate remounts the page with it.
+  const generation = useServerLink((s) => s.link.generation)
+  useEffect(() => {
+    if (generation > 0) queryClient.resetQueries()
+  }, [generation])
+
   if (!isClient || !hydrated || !token) return null
 
+  // ServerGate: one calm state while the DAQ server does not answer.
   // NotMemberGate: an account that may not open this experiment gets one
   // screen that says so, instead of pages full of refused requests.
   return (
     <QueryClientProvider client={queryClient}>
-      <NotMemberGate>{children}</NotMemberGate>
+      <ServerGate>
+        <NotMemberGate>{children}</NotMemberGate>
+      </ServerGate>
     </QueryClientProvider>
   )
 }

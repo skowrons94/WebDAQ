@@ -84,6 +84,27 @@ def service_install_command(directory: str = '<working directory>', test: bool =
     return command
 
 
+SERVICE_ACTIONS = ('status', 'start', 'restart', 'stop', 'logs', 'uninstall')
+
+
+def service_command(action: str = 'status', system: Optional[str] = None) -> str:
+    """The command of one action on the installed service. The same words on
+    every system; the pages ship these texts for when the server does not
+    answer (frontend/src/lib/service-commands.ts — a test keeps them in step)."""
+    if action not in SERVICE_ACTIONS:
+        raise ValueError(action)
+    system = system or current_system()
+    return ('webdaq service ' if system == WINDOWS else 'python scripts/standalone.py service ') + action
+
+
+def service_shell(system: Optional[str] = None) -> str:
+    """Where those commands are typed."""
+    system = system or current_system()
+    if system == WINDOWS:
+        return 'In a Command Prompt opened with "Run as administrator", in the WebDAQ folder'
+    return 'In a terminal on the DAQ computer, in the WebDAQ folder'
+
+
 def reinstall_hint(system: Optional[str] = None, environment: Optional[str] = None) -> str:
     """Short form, for a parenthesis: 'install.sh', 'webdaq setup', …"""
     command = setup_command(system, environment)

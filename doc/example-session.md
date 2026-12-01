@@ -7,26 +7,22 @@ rest of the documentation is reference material.
 
 ## 1. Start the application
 
-Two processes: the **web app** (port 3000) and the **DAQ server** (port 5001).
-The web app runs all the time; the DAQ server is started for a working directory
-from the interface.
+There is nothing to start: the **DAQ server** runs as a service on the DAQ
+computer (port 5001), from the moment the computer is switched on, and serves
+the pages itself. If you look after the computer:
 
 ```bash
-LunaDAQ                 # start the web app
-LunaDAQ status          # what is running on which port
-LunaDAQ stop            # stop both, including after a crash
-LunaDAQ restart         # stop both, start the web app again
-LunaDAQ backend         # start the DAQ server in this terminal, without the UI
+python scripts/standalone.py service status     # installed? running? since when? in which experiment?
+python scripts/standalone.py service start
+python scripts/standalone.py service logs
 ```
 
-`stop` asks each process to exit and forces it only if it refuses; a port held by
-an unrelated program is reported and left alone. Use it when a start fails with
-*address already in use*.
+([Running it](installation.md#4-running-it) has the rest.)
 
-Open `http://localhost:3000` (or the DAQ machine's address from another PC) and
-log in. Then press **Start an Experiment**, choose the working directory for this
-campaign, and the DAQ server is launched there. That directory is where `conf/`,
-`calib/` and `data/` are created — everything below is relative to it.
+Open `http://localhost:5001` (or the DAQ machine's address from another PC) and
+log in. The header names the experiment that is open: its working directory is
+where `conf/`, `calib/` and `data/` are — everything below is relative to it. An
+administrator opens another one under *Settings → Experiments*.
 
 ---
 

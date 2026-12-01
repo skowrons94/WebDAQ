@@ -206,7 +206,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                             </div>
                             <HelpButton target={helpTarget} label="Help for this page" />
                             <div className="rounded-md border">
-                                <ServerStatus align="left" showLabel />
+                                <ServerStatus showLabel />
                             </div>
                         </div>
                     </SheetContent>

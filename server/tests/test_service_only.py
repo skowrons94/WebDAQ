@@ -639,6 +639,39 @@ class RestartFromTheSystemPage(unittest.TestCase):
         self.assertNotIn('diagnostics.restart_server', jwt_utils.PUBLIC_ENDPOINTS)
 
 
+class WhatThePagesSayWhenTheServerIsAway(unittest.TestCase):
+    """The commands shown while the server cannot be asked are shipped with
+    the pages; they are the ones utils/platform_hints.py gives."""
+
+    def test_the_commands_shipped_with_the_pages_are_the_servers(self):
+        from app.utils import platform_hints as hints
+        path = os.path.join(REPO, 'frontend', 'src', 'lib', 'service-commands.ts')
+        if not os.path.isfile(path):
+            self.skipTest('no frontend sources here')
+        with open(path, encoding='utf-8') as f:
+            shipped = f.read()
+        for system in (hints.LINUX, hints.WINDOWS):
+            for action in ('status', 'start', 'logs'):
+                self.assertIn(f"command: '{hints.service_command(action, system)}'", shipped)
+            self.assertIn(f"command: '{hints.service_install_command(system=system)}'", shipped)
+            self.assertIn(f"where: '{hints.service_shell(system)}'", shipped)
+
+    def test_the_same_words_on_both_systems(self):
+        from app.utils import platform_hints as hints
+        for action in hints.SERVICE_ACTIONS:
+            self.assertEqual(hints.service_command(action, hints.LINUX), f'python scripts/standalone.py service {action}')
+            self.assertEqual(hints.service_command(action, hints.WINDOWS), f'webdaq service {action}')
+        with self.assertRaises(ValueError):
+            hints.service_command('explode')
+        # Every one of them is an action the command line takes.
+        sys.path.insert(0, os.path.join(REPO, 'scripts'))
+        import standalone
+        with mock.patch.object(standalone.deploy, 'service', return_value=0) as called:
+            for action in hints.SERVICE_ACTIONS:
+                self.assertEqual(standalone.main(['service', action]), 0)
+        self.assertEqual([c.args[0] for c in called.call_args_list], list(hints.SERVICE_ACTIONS))
+
+
 class NothingOfTheLauncherIsLeft(unittest.TestCase):
     def test_main_no_longer_follows_a_launcher(self):
         with open(os.path.join(REPO, 'server', 'main.py'), encoding='utf-8') as f:

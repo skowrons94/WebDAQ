@@ -11,12 +11,11 @@ knowing about:
 
 * the **run status** — the run badge (see the table in §1.1) with an elapsed
   clock;
-* the **DAQ Server** badge, which starts and stops the server itself and shows
-  its log. While the server is up, starting or stopping it (and its log) needs
-  you to be logged in; while it is down, it can be started from the login page.
-  A server that is up but does not answer is never stopped from here (nothing
-  can check your login then): end it from the terminal
-  (`server/scripts/kill-server.sh [port]` on Linux and macOS, `taskkill /PID <id> /F` on Windows);
+* the **server dot**: green and *DAQ server connected* while the DAQ server
+  answers, red with a number when its own checks found a problem. It leads to
+  the **System** page. Nothing is started or stopped from it: the server runs
+  as a service on the DAQ computer and comes back by itself (see *When the
+  server does not answer* below);
 * the **bell**, which counts alerts nobody has looked at yet and turns amber when
   something was raised that reached nobody;
 * **Search**, a command palette that jumps to any page, any dashboard tab or any
@@ -25,6 +24,24 @@ knowing about:
 Logging in is per browser, and the session does not expire on its own. If it is
 cleared you are told plainly that the run is unaffected: the DAQ server keeps
 taking data with nobody logged in.
+
+### When the server does not answer
+
+Every page then shows the same message instead of its content: **The DAQ
+server is not answering. If it runs as a service it restarts by itself — this
+page reconnects automatically.** Under it is a countdown to the next try, a
+**Try now** button, and — folded away — what to type on the DAQ computer to see
+whether the service runs and to start it, for Linux, Windows and Docker.
+
+You do not have to do anything. A server that crashed is back within seconds,
+and the page carries on by itself; you are not logged out. If a run was going,
+the new server closes it properly when it starts (its data are kept), and the
+next run has to be started by hand. If the message stays for more than a
+minute, look at the DAQ computer, or at the network between it and yours.
+
+While an administrator restarts the server on purpose (the System page, or
+opening another experiment) the message reads **The DAQ server is
+restarting** instead.
 
 ---
 

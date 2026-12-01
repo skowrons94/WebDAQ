@@ -14,9 +14,16 @@ the only place the commands scripts/webdaq_deploy.py builds are run for real:
 * `standalone.py stop` stops it cleanly — the run it was taking is closed, the
   control token is gone, nothing is left listening — and the service manager
   does not take that for a failure and start it again;
-* `service stop` does the same;
-* a server that is killed is started again by the service manager;
-* `service remove` leaves nothing behind.
+* `service stop` does the same; `service restart` brings another server up;
+* `service status` says, in the same words on both systems, whether it is
+  installed and running, since when, in which experiment and on which port,
+  and afterwards how the last server ended and how often it was started again;
+* `service logs` shows the end of the server's log;
+* the System page calls it a service, and an administrator restarts it from
+  there: the server comes back, the session of before is still good;
+* a server that is killed is started again within seconds (by the supervisor
+  the service runs, on both systems);
+* `service uninstall` leaves nothing behind.
 
 --direct starts the server as a plain process instead (no service is
 installed): the same checks of the stop, for trying this script anywhere.
@@ -199,11 +206,35 @@ def main() -> int:
               == os.path.normcase(os.path.realpath(work)), str(body)[:300])
         check('it wrote its control token where an administrator finds it', os.path.isfile(token_file), token_file)
         if not args.direct:
-            check('service status says it runs', service('status')[0] == 0)
+            code, said = service('status')
+            check('service status says it runs', code == 0, said[-400:])
+            check('and says plainly: installed, running since when, which experiment, which port',
+                  'Service: installed' in said and 'Server: running since ' in said
+                  and f'Port: {port}' in said and 'Experiment directory: ' in said
+                  and os.path.basename(work) in said, said[-600:])
+            code, said = service('logs', '--lines', '5')
+            check('service logs shows the end of the server\'s log', code == 0 and 'server.log' in said
+                  and len(said.splitlines()) >= 3, said[-400:])
 
         run = None
         if args.simulated_run:
             token = login()
+            if not args.direct and token:
+                # What the pages are told: a service, which they can restart.
+                status, body = call(base, '/diagnostics/restart', token=token)
+                check('the server knows it runs as the service, and can be restarted from the System page',
+                      status == 200 and body.get('kind') == 'service' and body.get('possible') is True,
+                      f'{status} {str(body)[:300]}')
+                before = call(base, '/api/server-control')[1].get('instance')
+                status, body = call(base, '/diagnostics/restart', 'POST', {}, token=token)
+                check('an administrator restarts it from the page', status == 202, f'{status} {str(body)[:300]}')
+
+                def another():
+                    now = call(base, '/api/server-control')[1]
+                    return isinstance(now, dict) and bool(now.get('instance')) and now.get('instance') != before
+                check('and it is back by itself, as another server', wait_until(another, 240, 0.5), log_tail(6))
+                check('with the session of before still good',
+                      call(base, '/experiment/get_run_metadata', token=token)[0] == 200)
             if check('an account of the installation logs in', bool(token)):
                 call(base, '/experiment/add_board', 'POST', token=token, body={
                     'id': 0, 'dpp': 'DPP-PSD', 'link_type': 'USB', 'link_num': 0, 'vme': '0', 'name': 'V1730', 'chan': 16})
@@ -227,17 +258,25 @@ def main() -> int:
         if not args.direct:
             time.sleep(10)
             check('a clean stop is not taken for a failure: it is not started again', not port_open(port))
-            check('service status says it does not run', service('status')[0] != 0)
+            code, said = service('status')
+            check('service status says it does not run, and that it was stopped on purpose',
+                  code != 0 and 'Server: not running' in said and ', stopped' in said, said[-600:])
 
         code, said = service('start')
         check('it starts again', code == 0, said[-600:])
+        if not args.direct:
+            before = call(base, '/api/server-control')[1].get('instance')
+            code, said = service('restart')
+            now = call(base, '/api/server-control')[1]
+            check('service restart stops it cleanly and starts another',
+                  code == 0 and isinstance(now, dict) and now.get('instance') not in (None, before), said[-600:])
         code, said = service('stop')
         check('service stop stops it', code == 0, said[-600:])
         stopped_cleanly('after service stop')
 
         if not args.direct:
-            # Killed, as a crash would end it: the service manager starts it
-            # again (after a minute on Windows, five seconds under systemd).
+            # Killed, as a crash would end it: the supervisor the service runs
+            # starts it again after five seconds, on both systems.
             code, said = service('start')
             check('it starts a third time', code == 0, said[-600:])
             pids = listening_pids(port)
@@ -249,13 +288,18 @@ def main() -> int:
                     except Exception as e:
                         print(f'    could not kill {pid}: {e}')
                 check('killed, it is gone', wait_until(lambda: not port_open(port), 20))
-                check('and the service manager starts it again',
-                      wait_until(lambda: call(base, '/api/server-control')[0] == 200, 240, 2), log_tail(6))
+                began = time.time()
+                check('and it is started again',
+                      wait_until(lambda: call(base, '/api/server-control')[0] == 200, 240, 1), log_tail(6))
+                check('within seconds, not after a minute', time.time() - began < 50, f'{time.time() - began:.0f} s')
+                code, said = service('status')
+                check('service status says it ended unexpectedly and was started again',
+                      code == 0 and 'ended unexpectedly' in said and 'Started again 1 time(s)' in said, said[-600:])
             else:
                 check('the process that listens can be found, to kill it', False, f'pids {pids}')
 
-            code, said = service('remove')
-            check('service remove stops and removes it', code == 0, said[-600:])
+            code, said = service('uninstall')
+            check('service uninstall stops and removes it', code == 0, said[-600:])
             check('nothing is left listening', wait_until(lambda: not port_open(port), 20), f'pids {listening_pids(port)}')
             time.sleep(8)
             check('and nothing starts it again', not port_open(port))
