@@ -55,7 +55,7 @@ export default function JSROOTHistogram({
         }
       } catch (error) {
         console.error('Error fetching or drawing histogram:', error)
-        setError('Failed to load or draw histogram')
+        setError('Histogram not drawn')
       } finally {
         setIsLoading(false)
       }
@@ -97,9 +97,9 @@ export default function JSROOTHistogram({
   return (
     <div className="flex flex-col items-center">
       <h2 className="text-xl font-semibold mb-2" id={`histogram-title-${boardName}-${channelNumber}`}>
-        {boardName} - Channel {channelNumber}
+        {boardName}, channel {channelNumber}
       </h2>
-      {isLoading && <p>Loading histogram...</p>}
+      {isLoading && <p>Loading…</p>}
       {error && <p className="text-destructive">{error}</p>}
       <div 
         ref={histogramRef} 

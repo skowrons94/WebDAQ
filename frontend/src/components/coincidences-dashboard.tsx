@@ -145,8 +145,7 @@ function ChannelPicker({ open, onOpenChange, title, boards, value, other, domain
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            Click channels to add or remove them. Only channels on one clock can be in
-            coincidence: one board, or CAEN boards in a synchronised chain.
+            Only channels on one clock can be in coincidence: one board, or CAEN boards in a synchronised chain.
           </DialogDescription>
         </DialogHeader>
         <div className="max-h-[60vh] space-y-4 overflow-y-auto">
@@ -156,7 +155,7 @@ function ChannelPicker({ open, onOpenChange, title, boards, value, other, domain
               <div key={b.id} role="group" aria-label={boardLabel(b, b.id)} className={foreign ? 'opacity-50' : ''}>
                 <div className="mb-1 flex items-baseline justify-between gap-2">
                   <p className="whitespace-nowrap text-sm font-medium">{boardLabel(b, b.id)}</p>
-                  {foreign && <p className="text-xs text-muted-foreground">Different clock from the channels already chosen</p>}
+                  {foreign && <p className="text-xs text-muted-foreground">Different clock</p>}
                 </div>
                 {/* Four across on a phone: eight buttons of a dialog's width
                     each cut off the last one. */}
@@ -214,7 +213,7 @@ function GateEditor({ gate, boards, domains, problems, warnings, onChange, onDel
         <div className="ml-auto flex items-center gap-2">
           <Label htmlFor={`en-${gate.id}`} className="text-sm text-muted-foreground">On</Label>
           <Switch id={`en-${gate.id}`} checked={gate.enabled} onCheckedChange={(v) => set({ enabled: v })} />
-          <ConfirmAction title="Delete this gate?" description="It is removed when you save; its spectra are lost."
+          <ConfirmAction title="Delete this gate?" description="Its spectra are lost when you save."
                          confirmLabel="Delete" onConfirm={onDelete}
                          trigger={<Button variant="ghost" size="icon" aria-label="Delete gate"><Trash2 className="h-4 w-4" /></Button>} />
         </div>
@@ -254,8 +253,8 @@ function GateEditor({ gate, boards, domains, problems, warnings, onChange, onDel
       </div>
       <p className="text-xs text-muted-foreground">
         {veto
-          ? 'A hit is kept when none of the partners fires within the window around it — e.g. a Compton or cosmic veto.'
-          : 'A hit is kept when a partner fires within the window around it (before or after).'}
+          ? 'A hit is kept when no partner fires within the window.'
+          : 'A hit is kept when a partner fires within the window, before or after.'}
       </p>
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
@@ -308,8 +307,7 @@ function GateEditor({ gate, boards, domains, problems, warnings, onChange, onDel
           <p className={`text-xs ${sumBins > MAX_SUM_BINS ? 'text-warning' : 'text-muted-foreground'}`}>
             {sumBins > MAX_SUM_BINS
               ? `${sumBins.toLocaleString()} bins: at most ${MAX_SUM_BINS.toLocaleString()}. Widen the bins or shorten the range.`
-              : `Adds the calibrated energy (keV) of each hit that passes to that of ${gate.sum_partners === 'all'
-                  ? 'every partner hit in the window' : 'the nearest hit of each partner channel'}; ${sumBins.toLocaleString()} bins. Every channel of the gate needs an energy calibration.`}
+              : `${sumBins.toLocaleString()} bins. Every channel of the gate needs an energy calibration.`}
           </p>
         </div>
       )}
@@ -367,7 +365,7 @@ function GateResults({ gate, status, boards, onAligned }: {
     try {
       const res = await alignCoincGate(gate.id)
       const moved = Object.entries(res.offsets_ns).map(([k, v]) => `${label(k)}: ${v > 0 ? '+' : ''}${v.toFixed(1)} ns`)
-      toast({ title: 'Channels aligned in time', description: `${moved.join(', ')}. The gate starts over with the new offsets.` })
+      toast({ title: 'Channels aligned in time', description: `${moved.join(', ')}. The gate starts over.` })
       onAligned(res.offsets_ns)
     } catch (e: any) {
       toast({ title: 'Could not align', description: e?.response?.data?.error ?? String(e), variant: 'destructive' })
@@ -414,8 +412,8 @@ function GateResults({ gate, status, boards, onAligned }: {
                   say that the view is zoomed, and by how much. */}
               <p className="text-xs text-muted-foreground">
                 {dtRange
-                  ? `Zoomed to ±3 windows (±${dtZoom} ns) of the ±${gate.dt_range_ns} ns plot range`
-                  : `Whole plot range, ±${gate.dt_range_ns} ns`}
+                  ? `Showing ±${dtZoom} ns of ±${gate.dt_range_ns} ns`
+                  : `±${gate.dt_range_ns} ns`}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -437,7 +435,7 @@ function GateResults({ gate, status, boards, onAligned }: {
               )}
               <ConfirmAction
                 title="Align the partners in time?"
-                description={`Each partner's time offset is shifted so that its Δt peak against ${label(key(gate.channels[0]))} sits at 0. The gate's spectra start over.`}
+                description={`Shifts each partner's Δt peak against ${label(key(gate.channels[0]))} to 0. The gate's spectra start over.`}
                 confirmLabel="Align" onConfirm={align} variant="default"
                 trigger={<Button size="sm" variant="outline" className="h-7"><Crosshair className="mr-1 h-3 w-3" />Align in time</Button>} />
             </div>
@@ -445,11 +443,11 @@ function GateResults({ gate, status, boards, onAligned }: {
           <RootPlot fetch={() => getCoincDt(gate.id, bid, Number(chs), partner)} deps={[gate.id, channel, partner]}
                     xTitle="Δt (ns)" yTitle={COUNTS} xRange={dtRange} />
           <p className="mt-1 text-xs text-muted-foreground">
-            Real coincidences make a peak; the flat floor is chance. Set the window to cover the peak.
+            Set the window to cover the peak. The flat floor is chance.
           </p>
           {(status?.pairs_skipped ?? 0) > 0 && (
             <p className="mt-1 text-xs text-warning">
-              {formatCount(status!.pairs_skipped)} pairs were too many to plot in one go and are missing here: narrow the Δt range.
+              {formatCount(status!.pairs_skipped)} pairs not plotted. Narrow the Δt range.
             </p>
           )}
         </div>
@@ -459,8 +457,8 @@ function GateResults({ gate, status, boards, onAligned }: {
               <div className="min-w-0">
                 <p className="text-sm font-medium">Sum spectrum</p>
                 <p className="text-xs text-muted-foreground">
-                  Calibrated energy of each hit that passes plus {gate.sum_partners === 'all'
-                    ? 'every partner hit in the window' : 'the nearest hit of each partner channel'}.
+                  Each hit plus {gate.sum_partners === 'all'
+                    ? 'every partner hit in the window' : 'the nearest hit of each partner channel'}, in keV.
                 </p>
               </div>
               <label className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -482,7 +480,7 @@ function GateResults({ gate, status, boards, onAligned }: {
             </div>
             {status?.sum?.restarted && (
               <p className="mb-1 text-xs text-muted-foreground">
-                Started over at {formatTime(status.sum.since * 1000)}: a calibration of one of its channels changed.
+                Started over at {formatTime(status.sum.since * 1000)}. A channel calibration changed.
               </p>
             )}
             {status?.sum && status.sum.missing.length > 0 ? (
@@ -494,8 +492,7 @@ function GateResults({ gate, status, boards, onAligned }: {
                   <span>Not filled: {status.sum.missing.length === 1 ? 'one channel has' : `${status.sum.missing.length} channels have`} no energy calibration.</span>
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Calibrate {status.sum.missing.length === 1 ? 'it' : 'each one'} from its card on the Histograms page
-                  (the “ADC” badge beside its title). The sum starts as soon as all are calibrated.
+                  Calibrate {status.sum.missing.length === 1 ? 'it' : 'each one'} on the Histograms page. The sum starts once all are calibrated.
                 </p>
                 <Button size="sm" variant="outline" className="pointer-coarse:h-10" onClick={() => setTab('histograms')}>
                   Open the Histograms page
@@ -513,7 +510,7 @@ function GateResults({ gate, status, boards, onAligned }: {
             {/* The matrix is filled with raw energies; only the 1-D spectra
                 are mapped to keV. Said here so nobody reads keV off it. */}
             <p className="mb-1 text-xs text-muted-foreground">
-              Both axes in ADC channels, not calibrated (the gated spectrum above is in keV when its channel is calibrated).
+              Both axes in ADC channels, uncalibrated.
             </p>
             <RootPlot fetch={() => getCoincMatrix(gate.id)} deps={[gate.id]} twoD height={360}
                       xTitle={`${label(key(gate.channels[0]))} (ADC channel, uncalibrated)`} yTitle="Partner (ADC channel, uncalibrated)" />
@@ -577,7 +574,7 @@ export default function CoincidencesDashboard() {
       setSaved(cfg)
       setDraft(cfg)
       setGeneration((g) => g + 1)
-      toast({ title: 'Coincidences saved', description: status?.running ? 'The gates start over with the new settings.' : 'They apply from the next run.' })
+      toast({ title: 'Coincidences saved', description: status?.running ? 'The gates start over.' : 'Applies from the next run.' })
     } catch (e: any) {
       toast({ title: 'Not saved', description: e?.response?.data?.error ?? String(e), variant: 'destructive' })
     } finally {
@@ -612,20 +609,20 @@ export default function CoincidencesDashboard() {
               {/* The page heading already says "Coincidences". */}
               <CardTitle className="flex items-center gap-2"><GitMerge className="h-5 w-5" />Gates</CardTitle>
               <CardDescription>
-                Built live during the run; the data files keep every hit.
+                Built live. The data files keep every hit.
               </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {/* Collecting is the normal state during a run: green, not the rose of
                   an action or anything that reads as an error. */}
-              <Badge variant="outline" className={live ? 'border-success text-success' : ''}>{live ? 'Collecting' : 'Idle — start a run'}</Badge>
+              <Badge variant="outline" className={live ? 'border-success text-success' : ''}>{live ? 'Collecting' : 'Idle'}</Badge>
               {live && memory >= 0.1 && <Badge variant="outline" title="Hits waiting to be compared">{memory.toFixed(1)} MB pending</Badge>}
               {late > 0 && <Badge variant="outline" className="border-warning text-warning"
-                                  title="Hits that arrived after their time had been evaluated: raise the latency below">{formatCount(late)} late</Badge>}
+                                  title="Raise the wait for slower channels">{formatCount(late)} late</Badge>}
               {(status?.dropped ?? 0) > 0 && <Badge variant="outline" className="border-warning text-warning"
-                                                    title="Hits not collected in time and lost to the gates (the file has them)">{formatCount(status!.dropped)} hits not seen</Badge>}
+                                                    title="Missing from the gates, kept in the file">{formatCount(status!.dropped)} hits not seen</Badge>}
               {(status?.skipped_blocks ?? 0) > 0 && <Badge variant="outline" className="border-warning text-warning"
-                                                           title="Data blocks the online decoder skipped while behind: their hits are missing from the gates (the file has them)">{formatCount(status!.skipped_blocks)} blocks not decoded</Badge>}
+                                                           title="Missing from the gates, kept in the file">{formatCount(status!.skipped_blocks)} blocks not decoded</Badge>}
             </div>
           </div>
         </CardHeader>
@@ -640,7 +637,7 @@ export default function CoincidencesDashboard() {
           {/* Two different things: emptying the live spectra (settings
               kept) and storing the gate settings (spectra start over). */}
           <Button variant="outline" onClick={reset} disabled={!live}
-                  title="Empty the live gated spectra; the gate settings are kept">
+                  title="Gate settings are kept">
             <RotateCcw className="mr-1 h-4 w-4" />Clear live spectra
           </Button>
           <div className="ml-auto flex gap-2">
@@ -653,7 +650,7 @@ export default function CoincidencesDashboard() {
       {draft.gates.length === 0 && (
         <EmptyState icon={GitMerge} title="No coincidence gate yet"
                     action={<Button onClick={() => setDraft({ ...draft, gates: [newGate(1)] })}><Plus className="mr-1 h-4 w-4" />Add a gate</Button>}>
-          A gate shows the spectrum of channels with (or, for a veto, without) a partner hit within a time window.
+          A gate shows the spectrum of channels with a partner hit within a time window, or without one for a veto.
         </EmptyState>
       )}
 
@@ -677,7 +674,7 @@ export default function CoincidencesDashboard() {
                                setGeneration((g) => g + 1)
                              }} />
               )}
-              {!unchanged && <p className="text-xs text-muted-foreground">Not saved: save the gate settings to build it.</p>}
+              {!unchanged && <p className="text-xs text-muted-foreground">Not saved yet.</p>}
             </CardContent>
           </Card>
         )
@@ -690,7 +687,6 @@ export default function CoincidencesDashboard() {
               <CardTitle className="flex items-center gap-2 text-base">
                 <ChevronDown className="h-4 w-4" />Timing settings
               </CardTitle>
-              <CardDescription>Per-channel time offsets and how long hits wait for slower boards.</CardDescription>
             </CardHeader>
           </CollapsibleTrigger>
           <CollapsibleContent>
@@ -699,12 +695,12 @@ export default function CoincidencesDashboard() {
                 <Label htmlFor="latency">Wait for slower channels</Label>
                 <NumericInput id="latency" value={draft.latency_ms} min={100} step={500} className="h-8 w-28"
                               onValueChange={(v) => v >= 100 && setDraft({ ...draft, latency_ms: Math.round(v) })} />
-                <span className="text-muted-foreground">ms of data time. Raise it if hits show up as late (low-rate channels hold their events in the board longer).</span>
+                <span className="text-muted-foreground">ms of data time. Raise it if hits show up as late.</span>
               </div>
               <div>
                 <p className="mb-2 text-sm font-medium">Time offsets</p>
                 {offsets.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">None. "Align in time" on a gate sets them from its Δt peaks.</p>
+                  <p className="text-sm text-muted-foreground">None. "Align in time" on a gate sets them.</p>
                 ) : (
                   <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                     {offsets.map(([k, v]) => {
@@ -739,8 +735,8 @@ export default function CoincidencesDashboard() {
               <details className="mt-1 text-sm text-muted-foreground">
                 <summary className="cursor-pointer select-none rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">How to read it</summary>
                 <p className="mt-1 max-w-prose">
-                  A random source gives one smooth bump at 1/rate. A cut on its left is the dead time; a spike at short
-                  times is double triggering or ringing; sharp lines are a pulser or periodic noise.
+                  A random source gives one smooth bump at 1/rate. A cut on its left is the dead time. A spike at short
+                  times is double triggering or ringing. Sharp lines are a pulser or periodic noise.
                 </p>
               </details>
             </div>

@@ -81,8 +81,7 @@ export default function PSDDashboard() {
       .catch((error) => {
         console.error('Failed to load JSROOT:', error)
         toast({
-          title: "Error",
-          description: "Failed to load JSROOT. Some features may not work correctly.",
+          title: "Plotting library not loaded",
           variant: "destructive",
         })
       })
@@ -129,8 +128,7 @@ export default function PSDDashboard() {
     } catch (error) {
       console.error('Failed to fetch board configuration:', error)
       toast({
-        title: "Error",
-        description: "Failed to fetch board configuration. Please try again.",
+        title: "Could not read the board list",
         variant: "destructive",
       })
     }
@@ -226,8 +224,7 @@ export default function PSDDashboard() {
           } catch (error) {
             console.error(`Failed to fetch PSD histogram for ${histoId}:`, error)
             toast({
-              title: "Error",
-              description: `Failed to update the PSD plot of ${channelLabel(board, channelIndex)}`,
+              title: `PSD plot of ${channelLabel(board, channelIndex)} not updated`,
               variant: "destructive",
             })
           }
@@ -298,7 +295,7 @@ export default function PSDDashboard() {
                         onCheckedChange={(checked: boolean) => handleSelectAllChannels(board.id, checked)}
                       />
                       <Label htmlFor={`select-all-${board.id}`} className="text-sm font-medium">
-                        Select all channels
+                        All channels
                       </Label>
                     </div>
                   </div>

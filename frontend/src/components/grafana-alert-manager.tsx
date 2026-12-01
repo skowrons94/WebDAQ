@@ -106,14 +106,11 @@ export default function GrafanaAlertManager() {
       )
       toast({
         title: currentlyPaused ? 'Alert activated' : 'Alert silenced',
-        description: currentlyPaused
-          ? 'The alert rule is now active.'
-          : 'The alert rule has been paused.',
       })
     } catch (e: unknown) {
       toast({
-        title: 'Error',
-        description: e instanceof Error ? e.message : 'Failed to update alert.',
+        title: 'Alert not changed',
+        description: e instanceof Error ? e.message : undefined,
         variant: 'destructive',
       })
     } finally {
@@ -132,11 +129,11 @@ export default function GrafanaAlertManager() {
         prev.map((a) => (a.uid === uid ? { ...a, threshold } : a))
       )
       setEditingUid(null)
-      toast({ title: 'Threshold updated', description: `New value: ${threshold}` })
+      toast({ title: `Threshold set to ${threshold}` })
     } catch (e: unknown) {
       toast({
-        title: 'Error',
-        description: e instanceof Error ? e.message : 'Failed to update threshold.',
+        title: 'Threshold not changed',
+        description: e instanceof Error ? e.message : undefined,
         variant: 'destructive',
       })
     } finally {
@@ -196,8 +193,7 @@ export default function GrafanaAlertManager() {
                 <Shield className="h-5 w-5" />
               </div>
               <div>
-                <CardTitle>Alert manager</CardTitle>
-                <p className="text-sm text-muted-foreground">Grafana Alert Control Panel</p>
+                <CardTitle>Grafana alerts</CardTitle>
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -227,7 +223,7 @@ export default function GrafanaAlertManager() {
       {!loading && error && (
         <ErrorState
           // A 401/403 is an answer: Grafana is there but wants a token.
-          title={/\((401|403)\)/.test(error) ? 'Grafana needs a service-account token' : 'Grafana could not be reached'}
+          title={/\((401|403)\)/.test(error) ? 'Grafana needs a service-account token' : 'Grafana not reachable'}
           action={
             <>
               <Button onClick={() => loadAlerts()} variant="outline" size="sm">
@@ -332,12 +328,12 @@ export default function GrafanaAlertManager() {
         <Card>
           <CardContent className="flex items-center justify-center gap-3 py-16 text-muted-foreground">
             <RefreshCw className="h-4 w-4 animate-spin" />
-            Loading alerts…
+            Loading…
           </CardContent>
         </Card>
       ) : error ? null : filteredAlerts.length === 0 ? (
         <EmptyState title={search ? `No Grafana alerts match "${search}"` : 'No Grafana alerts'}>
-          Alert rules are defined in Grafana; the ones it reports appear here.
+          Alert rules are defined in Grafana.
         </EmptyState>
       ) : (
         <Card>
@@ -457,7 +453,7 @@ export default function GrafanaAlertManager() {
                                   setEditingUid(alert.uid)
                                   setEditingValue(alert.threshold!.toString())
                                 }}
-                                aria-label={`Edit the threshold of ${alert.title ?? 'this alert'}`}
+                                aria-label={`Edit threshold, ${alert.title ?? 'alert'}`}
                               >
                                 <Pencil className="h-3 w-3" />
                               </Button>
@@ -480,8 +476,8 @@ export default function GrafanaAlertManager() {
                             aria-label="Auto-manage with the run"
                             title={
                               isAuto
-                                ? 'Remove from auto-manage'
-                                : 'Add to auto-manage (activate on run start, silence on stop)'
+                                ? 'Stop following the run'
+                                : 'Activate on run start, silence on stop'
                             }
                           >
                             <Zap className="h-3.5 w-3.5" />
@@ -529,12 +525,12 @@ export default function GrafanaAlertManager() {
       {/* Footer */}
       {!error && <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
         <span>
-          Showing {filteredAlerts.length} of {alerts.length} alert rules
+          {filteredAlerts.length} of {alerts.length} alert rules
         </span>
         {autoManageUids.length > 0 && (
           <span className="flex items-center gap-1.5 font-medium text-primary">
             <Zap className="h-3.5 w-3.5" />
-            {autoManageUids.length} alert(s) linked to run lifecycle
+            {autoManageUids.length} alert(s) follow the run
           </span>
         )}
       </div>}

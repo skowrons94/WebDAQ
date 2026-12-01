@@ -57,9 +57,9 @@ describe('settingsSaveState', () => {
   it('says how many values, where, and when they apply', () => {
     expect(settingsSaveState(null, { running: false, online: false })).toBe('No unsaved changes.')
     expect(settingsSaveState({ board: { a: 1 }, channels: { '0': { t: 1, g: 2 } } }, { running: false, online: false }))
-      .toBe('3 unsaved values (board-wide and channel 0); saving applies at the next run.')
+      .toBe('3 unsaved values, board-wide and channel 0. Saving applies at the next run.')
     expect(settingsSaveState({ channels: { '0': { t: 1 }, '1': { t: 1 } } }, { running: true, online: true }))
-      .toBe('2 unsaved values (channels 0, 1); saving applies at once.')
+      .toBe('2 unsaved values, channels 0, 1. Saving applies at once.')
   })
 })
 

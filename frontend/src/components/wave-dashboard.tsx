@@ -223,8 +223,7 @@ export default function WaveformDashboard() {
       .catch((error) => {
         console.error('Failed to load JSROOT:', error)
         toast({
-          title: "Error",
-          description: "Failed to load JSROOT. Some features may not work correctly.",
+          title: "Plotting library not loaded",
           variant: "destructive",
         })
       })
@@ -270,8 +269,7 @@ export default function WaveformDashboard() {
     } catch (error) {
       console.error('Failed to fetch board configuration:', error)
       toast({
-        title: "Error",
-        description: "Failed to fetch board configuration. Please try again.",
+        title: "Could not read the board list",
         variant: "destructive",
       })
     }
@@ -536,7 +534,7 @@ export default function WaveformDashboard() {
           })
         } catch (error) {
           console.error(`Failed to fetch histogram for ${histoId}:`, error)
-          setPlotErrors((prev) => ({ ...prev, [histoId]: "Could not read this waveform — is the server up?" }))
+          setPlotErrors((prev) => ({ ...prev, [histoId]: "Waveform not read. Is the server up?" }))
         }
       }
     }
@@ -564,8 +562,7 @@ export default function WaveformDashboard() {
 
       if (!boardConfigReg) {
         toast({
-          title: "Error",
-          description: "Board Configuration register not found",
+          title: "Board Configuration register not found",
           variant: "destructive",
         })
         return
@@ -612,13 +609,11 @@ export default function WaveformDashboard() {
       }))
 
       toast({
-        title: "Success",
-        description: `Dual Trace ${enabled ? 'enabled' : 'disabled'} for ${boards.find(b => b.id === boardId)?.name}`,
+        title: `Dual trace ${enabled ? 'on' : 'off'}, ${boards.find(b => b.id === boardId)?.name}`,
       })
     } catch (error) {
       toast({
-        title: "Error",
-        description: "Failed to update Dual Trace setting",
+        title: "Dual trace not changed",
         variant: "destructive",
       })
     }
@@ -633,8 +628,7 @@ export default function WaveformDashboard() {
 
       if (!boardConfigReg) {
         toast({
-          title: "Error",
-          description: "Board Configuration register not found",
+          title: "Board Configuration register not found",
           variant: "destructive",
         })
         return
@@ -680,13 +674,11 @@ export default function WaveformDashboard() {
 
       const boardName = boards.find((b: BoardData) => b.id === boardId)?.name
       toast({
-        title: "Success",
-        description: `Trace ${traceNumber} updated for ${boardName}`,
+        title: `Trace ${traceNumber} set, ${boardName}`,
       })
     } catch (error) {
       toast({
-        title: "Error",
-        description: `Failed to update Trace ${traceNumber} setting`,
+        title: `Trace ${traceNumber} not changed`,
         variant: "destructive",
       })
     }
@@ -742,7 +734,7 @@ export default function WaveformDashboard() {
         (reg): reg is RegisterData => (reg as RegisterData).name?.includes("Board Configuration")
       )
       if (!boardConfigReg) {
-        toast({ title: "Error", description: "Board Configuration register not found", variant: "destructive" })
+        toast({ title: "Board Configuration register not found", variant: "destructive" })
         return
       }
       const regName = Object.keys(settings).find(key => settings[key] === boardConfigReg)
@@ -763,9 +755,9 @@ export default function WaveformDashboard() {
       setWaveformConfigs(prev => ({ ...prev, [boardId]: parseWaveformConfig(updatedSettings) }))
 
       const boardName = boards.find((b: BoardData) => b.id === boardId)?.name
-      toast({ title: "Success", description: `Digital Probe updated for ${boardName}` })
+      toast({ title: `Digital probe set, ${boardName}` })
     } catch (error) {
-      toast({ title: "Error", description: "Failed to update Digital Probe setting", variant: "destructive" })
+      toast({ title: "Digital probe not changed", variant: "destructive" })
     }
   }
 
@@ -793,18 +785,18 @@ export default function WaveformDashboard() {
             <span className="text-sm text-muted-foreground">Show</span>
             <ToggleGroup type="single" value={eventKind} size="sm"
                          onValueChange={(v) => v && setEventKind(v as WaveformKind)}
-                         aria-label="Which events to show the waveform of">
+                         aria-label="Event kind">
               {(Object.keys(KIND_LABELS) as WaveformKind[]).map((k) => (
                 <ToggleGroupItem key={k} value={k} className="px-3 text-xs"
-                                 title={k === 'any' ? 'The latest event, whatever it was'
-                                       : `The latest ${KIND_LABELS[k].toLowerCase()} event`}>
+                                 title={k === 'any' ? 'Latest event'
+                                       : `Latest ${KIND_LABELS[k].toLowerCase()} event`}>
                   {KIND_LABELS[k]}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
             <Button variant={frozen ? "default" : "outline"} size="sm" onClick={toggleFreeze}
                     disabled={!frozen && (!hasTrace || totalSelectedChannels === 0)}
-                    title={frozen ? "Resume refreshing" : hasTrace ? "Keep the current traces on screen" : "No trace to freeze yet"}>
+                    title={frozen ? undefined : hasTrace ? undefined : "No trace yet"}>
               {frozen ? <Play className="h-4 w-4 mr-1.5" /> : <Pause className="h-4 w-4 mr-1.5" />}
               {frozen ? "Resume" : "Freeze"}
             </Button>
@@ -812,7 +804,6 @@ export default function WaveformDashboard() {
               variant="outline"
               size="sm"
               onClick={handleShowAllChannels}
-              title="Show every channel of every board"
             >
               Show all
             </Button>
@@ -820,7 +811,6 @@ export default function WaveformDashboard() {
               variant="outline"
               size="sm"
               onClick={handleHideAllChannels}
-              title="Hide every channel of every board"
             >
               Hide all
             </Button>
@@ -862,8 +852,8 @@ export default function WaveformDashboard() {
                 </CardTitle>
                 {hasPage(board, 'sis3316') && (
                   <p className="text-sm text-muted-foreground">
-                    Raw ADC samples, as recorded with each event. Their length is set in the SIS3316
-                    settings (DAQ page). The SIS3316 has no saturation flag, so “Saturated” stays empty.
+                    Raw ADC samples. Length is set in the SIS3316 settings. No saturation flag,
+                    so Saturated stays empty.
                   </p>
                 )}
                 {config && isCaen(board) && (
@@ -949,7 +939,7 @@ export default function WaveformDashboard() {
                         onCheckedChange={(checked: boolean) => handleSelectAllChannels(board.id, checked)}
                       />
                       <Label htmlFor={`select-all-wave-${board.id}`} className="text-sm font-medium">
-                        Select all channels
+                        All channels
                       </Label>
                     </div>
                   </div>

@@ -69,9 +69,9 @@ export function psdLimitation(board: {
   const dpp = String(board.dpp ?? '').toUpperCase()
   const caen = (board.driver ?? (board.vendor === 'sis3316' ? 'sis3316' : 'caen')) === 'caen' && !board.simulated
   if (caen && dpp.startsWith('DPP-') && dpp !== 'DPP-PSD') {
-    return { kind: 'firmware', text: `${dpp} firmware records energies, not pulse shape. PSD needs DPP-PSD firmware, chosen when the board is added.` }
+    return { kind: 'firmware', text: `${dpp} firmware records no pulse shape. PSD needs DPP-PSD firmware, set on Boards.` }
   }
-  if (board.simulated) return { kind: 'board', text: 'The simulated board records energies, not pulse shape.' }
+  if (board.simulated) return { kind: 'board', text: 'The simulated board records no pulse shape.' }
   return { kind: 'board', text: 'This board records no pulse shape.' }
 }
 
@@ -94,7 +94,7 @@ export function settingsSaveState(
     channels.length ? `${channels.length === 1 ? 'channel' : 'channels'} ${channels.join(', ')}` : null,
   ].filter(Boolean).join(' and ')
   const applies = when.running ? (when.online ? 'applies at once' : 'applies at the next run') : 'applies at the next run'
-  return `${values} unsaved ${values === 1 ? 'value' : 'values'} (${where}); saving ${applies}.`
+  return `${values} unsaved ${values === 1 ? 'value' : 'values'}, ${where}. Saving ${applies}.`
 }
 
 /**

@@ -105,8 +105,7 @@ export function ControlsPanel({
   if (rows.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        No settings found for channel {channel}: the board&apos;s register file has none of the
-        {dpp.toUpperCase().includes('PSD') ? ' DPP-PSD' : ' DPP-PHA'} registers.
+        No {dpp.toUpperCase().includes('PSD') ? 'DPP-PSD' : 'DPP-PHA'} settings for channel {channel}.
       </p>
     )
   }
@@ -135,18 +134,18 @@ export function ControlsPanel({
               if (spec.id === 'dc') {
                 const r = dcOffsetReading(v, negative, timing)
                 notes.push({ text: `baseline ≈ ${r.baseline} LSB, headroom ≈ ${r.headroom} LSB (${r.headroomPct} %) for ${negative ? 'negative' : 'positive'} pulses` })
-                if (r.headroomPct < 15) notes.push({ text: 'Little headroom: large pulses will clip.', warn: true })
+                if (r.headroomPct < 15) notes.push({ text: 'Little headroom. Large pulses will clip.', warn: true })
                 if (measuredBaseline != null && Math.abs(measuredBaseline - r.baseline) > timing.adcMax * 0.1) {
-                  notes.push({ text: `The trace shows the baseline at ${Math.round(measuredBaseline)} LSB: trust the trace.`, warn: true })
+                  notes.push({ text: `The trace shows the baseline at ${Math.round(measuredBaseline)} LSB. Trust the trace.`, warn: true })
                 }
               }
               if ((spec.id === 'rise' || spec.id === 'decay' || spec.id === 'finegain' || spec.id === 'rescale') && changed) {
-                notes.push({ text: 'The energy gain depends on the rise and decay times, fine gain and rescaling: the peaks move, so check the calibration after this change.', warn: true })
+                notes.push({ text: 'The peaks move. Check the calibration.', warn: true })
               }
               if (spec.id === 'peaking') {
                 const flat = byId('flat')
                 if (flat && v >= valueOf(flat.spec, flat.key)) {
-                  notes.push({ text: 'Longer than the flat top: the energy is sampled on the falling edge.', warn: true })
+                  notes.push({ text: 'Longer than the flat top. The energy is sampled on the falling edge.', warn: true })
                 }
               }
               if (spec.id === 'sgate') {
@@ -223,11 +222,11 @@ export function ControlsPanel({
                     </Link>
                   )}
                   {online && (live ? (
-                    <span className="flex items-center gap-1 text-xs text-success" title="Written to the board as soon as you save">
+                    <span className="flex items-center gap-1 text-xs text-success" title="Written to the board on save">
                       <Zap className="h-3 w-3" aria-hidden="true" />live
                     </span>
                   ) : (
-                    <span className="text-xs text-muted-foreground" title="Not safe to change while the board is acquiring: saved to the configuration, applied at the next run">
+                    <span className="text-xs text-muted-foreground" title="Applies from the next run">
                       next run
                     </span>
                   ))}

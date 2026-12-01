@@ -220,9 +220,9 @@ export function WaveformPanel(p: Props) {
     try {
       await activateWaveformBoard(p.boardId)
       setRecording(true)
-      toast({ title: 'Waveforms on', description: 'This board records traces from the next run on.' })
+      toast({ title: 'Waveforms on', description: 'From the next run.' })
     } catch (e) {
-      toast({ title: 'Waveforms not switched on', description: (e as Error)?.message ?? 'The server refused.', variant: 'destructive' })
+      toast({ title: 'Waveforms not switched on', description: (e as Error)?.message, variant: 'destructive' })
     } finally {
       setSwitching(false)
     }
@@ -259,8 +259,8 @@ export function WaveformPanel(p: Props) {
             <Label htmlFor="tuner-record-waveforms" className="text-sm">Record waveforms for this board</Label>
             <p className="w-full text-xs text-muted-foreground">
               {p.running
-                ? 'Waveforms are off, so there is no trace to show. They can be switched on between runs: stop the run, switch on, start again.'
-                : 'Waveforms are off, so there is no trace to show. Switch on, then start a run (applies at the start).'}
+                ? 'Waveforms are off. Switch them on between runs.'
+                : 'Waveforms are off. Applies from the next run.'}
             </p>
           </div>
         )}
@@ -300,8 +300,7 @@ export function WaveformPanel(p: Props) {
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          The trace and probe choice belong to the board configuration: {p.online ? 'even in Online mode they ' : 'they '}
-          take effect at the next run.
+          {p.online ? 'Applies from the next run, even when Online.' : 'Applies from the next run.'}
         </p>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -353,8 +352,8 @@ function TraceReadout({
     rows.push(
       <Ok key="fit" ok={fit.ok}>
         {fit.ok
-          ? `Trapezoid fits the record: ${formatNs(fit.needNs)} of ${formatNs(fit.haveNs)}`
-          : `Pre-trigger + trapezoid = ${formatNs(fit.needNs)} > record ${formatNs(fit.haveNs)}: raise Record Length (next run), or the falling edge and the pole-zero cannot be judged.`}
+          ? `Trapezoid fits the record, ${formatNs(fit.needNs)} of ${formatNs(fit.haveNs)}`
+          : `Pre-trigger + trapezoid = ${formatNs(fit.needNs)} > record ${formatNs(fit.haveNs)}. Raise Record Length.`}
       </Ok>,
     )
   }
@@ -369,7 +368,7 @@ function TraceReadout({
       <Ok key="clip" ok={(metrics?.clipped ?? 0) === 0}>
         {(metrics?.clipped ?? 0) === 0
           ? `No clipped samples in the last ${metrics?.n ?? 0} traces`
-          : `${metrics?.clipped} of the last ${metrics?.n} traces clip the ADC: move the DC offset`}
+          : `${metrics?.clipped} of the last ${metrics?.n} traces clip the ADC. Move the DC offset.`}
       </Ok>,
     )
   }
@@ -378,23 +377,23 @@ function TraceReadout({
     rows.push(
       // No verdict on the top while the trapezoid does not fit the record.
       fit && !fit.ok
-        ? <span key="flat" className="text-muted-foreground">Flat top not judged: the trapezoid does not fit the record.</span>
+        ? <span key="flat" className="text-muted-foreground">Flat top not judged. The trapezoid does not fit the record.</span>
         : !t.flatTopOk
-        ? <Ok key="flat" ok={false}>No flat top: lengthen the flat top, or check the pole-zero (decay time).</Ok>
+        ? <Ok key="flat" ok={false}>No flat top. Lengthen it or check the decay time.</Ok>
         : <Ok key="flat" ok={Math.abs(t.flatSlopePctPerUs) < 1}>
-        Flat-top slope {t.flatSlopePctPerUs >= 0 ? '+' : ''}{t.flatSlopePctPerUs.toFixed(2)} %/µs{Math.abs(t.flatSlopePctPerUs) >= 1 ? ' (pole-zero mismatch or ballistic deficit)' : ''}
+        Flat-top slope {t.flatSlopePctPerUs >= 0 ? '+' : ''}{t.flatSlopePctPerUs.toFixed(2)} %/µs{Math.abs(t.flatSlopePctPerUs) >= 1 ? ' (pole-zero or ballistic deficit)' : ''}
       </Ok>,
       t.pzResidualPct === null || t.cutOff
-        ? <Ok key="pz" ok={false}>The trapezoid does not return to the baseline inside the record: pole-zero not measurable</Ok>
+        ? <Ok key="pz" ok={false}>Pole-zero not measurable. The trapezoid does not return to the baseline inside the record.</Ok>
         : <Ok key="pz" ok={Math.abs(t.pzResidualPct) < 1}>
-            Pole-zero residual {t.pzResidualPct >= 0 ? '+' : ''}{t.pzResidualPct.toFixed(1)} % {Math.abs(t.pzResidualPct) >= 1 ? '(adjust the decay time towards the preamplifier fall time)' : ''}
+            Pole-zero residual {t.pzResidualPct >= 0 ? '+' : ''}{t.pzResidualPct.toFixed(1)} % {Math.abs(t.pzResidualPct) >= 1 ? '(adjust the decay time)' : ''}
           </Ok>,
     )
   }
   if (!psd && !showsTrapezoid && onShowTrapezoid) {
     rows.push(
       <span key="sel" className="inline-flex flex-wrap items-center gap-2 text-muted-foreground">
-        Pole-zero and flat top are read from the trapezoid trace.
+        Pole-zero and flat top need the trapezoid trace.
         <Button size="sm" variant="outline" className="h-7" onClick={onShowTrapezoid}>Show the trapezoid (next run)</Button>
       </span>,
     )

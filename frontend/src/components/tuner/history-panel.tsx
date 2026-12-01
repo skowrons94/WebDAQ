@@ -15,7 +15,7 @@ import type { BoardSettings } from '@/components/tuner/controls-panel'
 import { formatRunDate } from '@/lib/run-rows'
 
 function DiffTable({ diffs, timing, aLabel, bLabel }: { diffs: ControlDiff[]; timing: BoardTiming; aLabel: string; bLabel: string }) {
-  if (!diffs.length) return <p className="text-sm text-muted-foreground">No differences in the Tuner&apos;s settings.</p>
+  if (!diffs.length) return <p className="text-sm text-muted-foreground">No differences.</p>
   return (
     <table className="w-full text-sm">
       <thead><tr className="text-left text-xs text-muted-foreground"><th className="font-normal">Setting</th><th className="font-normal">{aLabel}</th><th className="font-normal">{bLabel}</th></tr></thead>
@@ -119,7 +119,7 @@ export default function HistoryPanel({
           {entries.length > 0 && <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={onClearHistory}>Clear list</Button>}
         </div>
         {list.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Changes saved from the Tuner for this channel are listed here, with the resolution at the time when they reached the board. Undo stages the old value.</p>
+          <p className="text-sm text-muted-foreground">No saved changes for this channel.</p>
         ) : (
           <ol className="max-h-72 space-y-1.5 overflow-auto pr-1">
             {list.map((e, i) => {
@@ -130,8 +130,8 @@ export default function HistoryPanel({
                   <span className="flex-1">
                     {e.label}
                     <span className="block text-xs text-muted-foreground">
-                      {e.written ? 'on the board' : 'from the next run · not applied yet'}
-                      {f && ` · FWHM ${f.before.toFixed(2)}${f.after != null ? ` → ${f.after.toFixed(2)}` : ''} ${e.unit ?? ''}${f.n > 1 ? ` (all ${f.n} changes of this save together)` : ''}`}
+                      {e.written ? 'on the board' : 'from the next run'}
+                      {f && ` · FWHM ${f.before.toFixed(2)}${f.after != null ? ` → ${f.after.toFixed(2)}` : ''} ${e.unit ?? ''}${f.n > 1 ? ` (${f.n} changes together)` : ''}`}
                     </span>
                   </span>
                   <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => onUndo(e)}>Undo</Button>
@@ -147,7 +147,7 @@ export default function HistoryPanel({
         <div className="flex items-end gap-2">
           <div className="flex flex-1 flex-col gap-1">
             <Label htmlFor="preset-name" className="text-xs">Name</Label>
-            <Input id="preset-name" className="h-8" placeholder="e.g. HPGe-coax 4 µs" value={presetName} onChange={(e) => setPresetName(e.target.value)} />
+            <Input id="preset-name" className="h-8" placeholder="HPGe-coax 4 µs" value={presetName} onChange={(e) => setPresetName(e.target.value)} />
           </div>
           <Button size="sm" disabled={!presetName.trim()} onClick={() => { savePreset(presetName.trim(), dpp, now); setPresets(loadPresets(dpp)); setPresetName(''); onPresetSaved?.() }}>Save current</Button>
         </div>
@@ -164,13 +164,12 @@ export default function HistoryPanel({
           </ul>
         )}
         {cmpPreset && <DiffTable diffs={diffValues(dpp, now, cmpPreset.values)} timing={timing} aLabel="Now" bLabel={cmpPreset.name} />}
-        <p className="text-xs text-muted-foreground">Loading fills the unsaved changes; &quot;Save all&quot; applies them.</p>
       </section>
 
       <section aria-labelledby="hist-run" className="space-y-2">
         <h3 id="hist-run" className="text-sm font-semibold">Compare with a past run</h3>
         <Select value={run} onValueChange={setRun}>
-          <SelectTrigger className="h-8 w-full" aria-label="Past run"><SelectValue placeholder={runs.length ? 'Choose a run…' : 'No runs with data'} /></SelectTrigger>
+          <SelectTrigger className="h-8 w-full" aria-label="Past run"><SelectValue placeholder={runs.length ? 'Choose a run' : 'No runs with data'} /></SelectTrigger>
           <SelectContent>
             {runs.map((r) => (
               <SelectItem key={r.run_number} value={String(r.run_number)}>
@@ -186,7 +185,7 @@ export default function HistoryPanel({
             {diffValues(dpp, now, runValues).length > 0 && (
               <Button size="sm" variant="outline" onClick={() => onLoadValues(runValues, `run ${run}`)}>Load run {run}&apos;s values</Button>
             )}
-            <p className="text-xs text-muted-foreground">From the register file stored with the run (what was configured, not read back from the board).</p>
+            <p className="text-xs text-muted-foreground">As configured for the run, not read back from the board.</p>
           </>
         )}
       </section>

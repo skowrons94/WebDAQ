@@ -382,11 +382,11 @@ export function fitPeak(
   for (let i = 0; i < n; i++) top = Math.max(top, ys[i])
   const fallsBothSides = top - Math.max(eL, eR) / eN > 0.5 * p[0]
   const continuum = (p[1] > 0 && fwhm / p[1] >= 0.3) || p[0] < 3 * Math.sqrt(bgAtPeak) || p[0] < 0.3 * bgAtPeak || !fallsBothSides
-  const warning = continuum ? 'This looks like a continuum (an edge or a shoulder), not a peak: pick a line.'
-    : net < 200 ? 'Few counts in the peak: wait for more.'
-    : k === 1 && fwhm < 2 * binW ? 'The peak spans fewer than two spectrum bins: use a smaller rebin factor (Histograms) for a reliable width.'
-    : !(fwhmErr < 0.3 * fwhm) ? 'The width is poorly determined: wait for more counts or adjust the region.'
-    : chi2ndf > 5 ? 'Poor fit: a neighbouring peak in the region, or the region too narrow.'
+  const warning = continuum ? 'Looks like a continuum, not a peak.'
+    : net < 200 ? 'Few counts in the peak.'
+    : k === 1 && fwhm < 2 * binW ? 'The peak spans fewer than two bins. Use a smaller rebin factor.'
+    : !(fwhmErr < 0.3 * fwhm) ? 'Width poorly determined.'
+    : chi2ndf > 5 ? 'Poor fit. Check for a neighbouring peak or a narrow region.'
     : null
   return {
     centroid: p[1],

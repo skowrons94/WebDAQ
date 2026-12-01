@@ -27,21 +27,21 @@ export function healthWarnings(r: ChannelRates, windowNs: number, psd: boolean):
   if (satFrac > 0.01) {
     out.push({
       severity: satFrac > 0.1 ? 'error' : 'warn',
-      text: `${Math.round(satFrac * 100)} % of pulses clip the ADC (saturated events are not in the spectrum): move the DC offset for more headroom, or use the 2 Vpp input range (DAQ page, next run).`,
+      text: `${Math.round(satFrac * 100)} % of pulses clip the ADC and are missing from the spectrum. Move the DC offset, or use the 2 Vpp input range.`,
     })
   }
   if (puFrac > 0.01 && puFrac > 2 * exp) {
     out.push({
       severity: 'warn',
       text: psd
-        ? `Pile-up ${(puFrac * 100).toFixed(1)} % is more than twice the ${(exp * 100).toFixed(1)} % expected for this rate and long gate: noise triggers, or a gate longer than needed.`
-        : `Pile-up ${(puFrac * 100).toFixed(1)} % is more than twice the ${(exp * 100).toFixed(1)} % expected for this rate and trapezoid: noise triggers, or a pole-zero (decay time) mismatch.`,
+        ? `Pile-up ${(puFrac * 100).toFixed(1)} % is more than twice the ${(exp * 100).toFixed(1)} % expected. Noise triggers, or a long gate longer than needed?`
+        : `Pile-up ${(puFrac * 100).toFixed(1)} % is more than twice the ${(exp * 100).toFixed(1)} % expected. Noise triggers, or a wrong decay time?`,
     })
   }
   if (r.lost > 0) {
     out.push({
       severity: 'error',
-      text: `Events are lost at ${formatRate(r.lost)}: the board cannot keep up. Raise the threshold or lower the rate.`,
+      text: `Events are lost at ${formatRate(r.lost)}. Raise the threshold or lower the rate.`,
     })
   }
   return out
@@ -70,7 +70,7 @@ export function HealthStrip({
   if (!rates) {
     return (
       <div className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground" role="status">
-        Waiting for the first rates of this channel…
+        Waiting for rates…
       </div>
     )
   }
@@ -96,8 +96,8 @@ export function HealthStrip({
           <span className={`${k} flex items-center gap-1`}>
             Expected (model){psd ? ', approximate' : ''}
             <InfoTooltip side="bottom" text={psd
-              ? 'Approximate for DPP-PSD: 1 − e^(−R·(gate offset + long gate)), R the event rate; to be verified on hardware.'
-              : '1 − e^(−2·R·T): R the event rate, T = rise + sampling delay + peak hold-off; both pulses of a pair are flagged.'} />
+              ? '1 − e^(−R·(gate offset + long gate)), R the event rate. Not verified on hardware.'
+              : '1 − e^(−2·R·T), R the event rate, T = rise + sampling delay + peak hold-off.'} />
           </span>
           <span className={`${v} text-muted-foreground`}>{psd ? '≈ ' : ''}{(exp * 100).toFixed(1)} %</span>
         </div>
@@ -111,7 +111,7 @@ export function HealthStrip({
         </div>
         <div className={cell}>
           <span className={k}>Dead time</span>
-          <span className="text-xs text-muted-foreground" title="Not available from the server">not reported</span>
+          <span className="text-xs text-muted-foreground" >not reported</span>
         </div>
       </div>
       {warnings.length > 0 && (

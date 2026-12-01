@@ -95,7 +95,7 @@ export function CalibrationDialog({ open, onOpenChange, boardId, channel, label,
     const xmin = Number(fp?.zoom_xmin), xmax = Number(fp?.zoom_xmax)
     setFit(null)
     if (!fp || !(xmax > xmin)) {
-      setFitError('Zoom on a peak first: drag across it on the plot.')
+      setFitError('Drag across a peak to zoom on it first.')
       return
     }
     setFitting(true)
@@ -176,7 +176,7 @@ export function CalibrationDialog({ open, onOpenChange, boardId, channel, label,
             {current
               ? (current.calibrated
                 ? <span className="font-medium text-foreground">E = {fmt(current.offset)} + {fmt(current.slope)} × channel</span>
-                : 'not calibrated (the axis is in channels)')
+                : 'not calibrated')
               : '…'}
             {current?.updated && <> · from peaks on {current.updated.replace('T', ' ')}</>}
           </DialogDescription>
@@ -192,7 +192,7 @@ export function CalibrationDialog({ open, onOpenChange, boardId, channel, label,
             <div>
               <div className="mb-1 flex items-center justify-between gap-2">
                 <p className="text-sm text-muted-foreground">
-                  The spectrum in channels. Drag across a peak to zoom on it, then fit it.
+                  Drag across a peak to zoom, then fit.
                 </p>
                 <label className="flex items-center gap-1 text-xs text-muted-foreground">
                   <Checkbox checked={logy} onCheckedChange={(v) => setLogy(v === true)} />Log
@@ -210,7 +210,7 @@ export function CalibrationDialog({ open, onOpenChange, boardId, channel, label,
               <Button variant="outline" onClick={fitInView} disabled={fitting || !running}>
                 <Crosshair className="mr-1 h-4 w-4" />{fitting ? 'Fitting…' : 'Fit peak in view'}
               </Button>
-              {!running && <span className="text-xs text-muted-foreground">Peaks are fitted on the live spectrum: start a run.</span>}
+              {!running && <span className="text-xs text-muted-foreground">Start a run to fit peaks.</span>}
               {fitError && <span className="text-sm text-destructive">{fitError}</span>}
             </div>
 
@@ -231,7 +231,7 @@ export function CalibrationDialog({ open, onOpenChange, boardId, channel, label,
                                 onValueChange={(v) => { setEnergy(v); setLineName('') }} />
                   <span>keV</span>
                   <Select onValueChange={pickLine}>
-                    <SelectTrigger className="h-9 w-full sm:h-8 sm:w-44"><SelectValue placeholder="or pick a line" /></SelectTrigger>
+                    <SelectTrigger className="h-9 w-full sm:h-8 sm:w-44"><SelectValue placeholder="or a line" /></SelectTrigger>
                     <SelectContent>
                       {lines.map((l, i) => (
                         <SelectItem key={`${l.name}-${l.energy}`} value={String(i)}>{l.name} — {l.energy} keV</SelectItem>
@@ -276,7 +276,7 @@ export function CalibrationDialog({ open, onOpenChange, boardId, channel, label,
                 <>
                   <span className="font-medium">E = {fmt(solution.offset)} + {fmt(solution.slope)} × channel</span>
                   <span className="text-muted-foreground">
-                    {solution.method === 'line' ? ` — a line through ${points.length} peaks` : ' — through zero and one peak; add a second peak for the offset'}
+                    {solution.method === 'line' ? `, line through ${points.length} peaks` : ', through zero. A second peak gives the offset.'}
                   </span>
                 </>
               ) : solveError ? <span className="text-destructive">{solveError}</span>
@@ -300,7 +300,7 @@ export function CalibrationDialog({ open, onOpenChange, boardId, channel, label,
               </label>
             </div>
             <p className="text-xs text-muted-foreground">
-              E = offset + slope × channel. Offset 0 and slope 1 leave the axis in channels.
+              Offset 0 and slope 1 leave the axis in channels.
             </p>
           </TabsContent>
         </Tabs>

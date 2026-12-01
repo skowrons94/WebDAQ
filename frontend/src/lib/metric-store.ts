@@ -42,16 +42,16 @@ export function connectionLight(connection: MetricConnection | null, graphiteHos
   { state: 'checking' | 'ok' | 'down'; text: string; title: string } {
   const builtin = connection?.backend === 'builtin'
   if (connection === null) {
-    return { state: 'checking', text: 'Checking…', title: 'Checking where the metrics are kept…' }
+    return { state: 'checking', text: 'Checking…', title: 'Checking…' }
   }
   if (connection.reachable) {
     return builtin
-      ? { state: 'ok', text: 'Built-in store', title: 'Rates and trends are kept by WebDAQ itself (metrics.db in the experiment directory)' }
-      : { state: 'ok', text: `${graphiteHost} connected`, title: `Graphite at ${graphiteHost}:${graphitePort} is answering` }
+      ? { state: 'ok', text: 'Built-in store', title: 'metrics.db in the experiment directory' }
+      : { state: 'ok', text: `${graphiteHost} connected`, title: `Graphite at ${graphiteHost}:${graphitePort}` }
   }
   return builtin
-    ? { state: 'down', text: 'Built-in store not readable', title: connection.error || 'The built-in store cannot be read' }
-    : { state: 'down', text: `${graphiteHost} not answering`, title: connection.error || 'No answer from the Graphite server' }
+    ? { state: 'down', text: 'Built-in store not readable', title: connection.error || 'Built-in store not readable' }
+    : { state: 'down', text: `${graphiteHost} not answering`, title: connection.error || 'Graphite not answering' }
 }
 
 /**
@@ -69,13 +69,13 @@ export function metricFailure(error: unknown): string | null {
   const { reason, message, error: said, backend } = response.data ?? {}
   if (reason === 'unreachable' || response.status === 503) {
     return message || said || (backend === 'builtin'
-      ? 'The built-in store cannot be read.'
-      : 'The metric server is not answering.')
+      ? 'Built-in store not readable.'
+      : 'Metric server not answering.')
   }
   if (reason === 'bad_answer' || response.status === 502) {
-    return message || 'Something answered at the Graphite address, but it is not Graphite.'
+    return message || 'The Graphite address answers, but not Graphite.'
   }
-  if (reason === 'bad_request') return message || said || 'The server could not use that request.'
+  if (reason === 'bad_request') return message || said || 'Request refused.'
   return null
 }
 
@@ -98,7 +98,7 @@ export function retentionProblem(retention: Record<keyof Retention, number>, lim
     if (value < low || value > high) return `${labels[key]}: from ${low} to ${high} days.`
   }
   if (!(retention.raw_days < retention.minute_days && retention.minute_days < retention.ten_minute_days)) {
-    return 'Each coarser level is kept longer than the finer one.'
+    return 'Each coarser level must be kept longer than the finer one.'
   }
   return null
 }

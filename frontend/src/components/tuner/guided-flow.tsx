@@ -50,27 +50,27 @@ const unknown = (text: string) => ({ v: 'unknown' as const, text })
 
 const polarity: Step = {
   id: 'dc', title: 'Polarity and DC offset', target: 'tuner-dc', trace: { code: 0, name: 'Input' },
-  what: 'With trace 1 on Input, set "Negative input" to the pulse direction and move the DC offset so the baseline leaves room for the largest pulses and nothing clips.',
+  what: 'With trace 1 on Input, set "Negative input" to the pulse polarity. Move the DC offset until the largest pulses do not clip.',
   check: (s) => {
-    if (!s.showsInput || s.headroomPct === null) return unknown('Needs the Input trace with waveforms on.')
-    if ((s.clippedTraces ?? 0) > 0) return { v: 'warn', text: 'Some traces clip: more headroom.' }
-    if ((s.saturatedPct ?? 0) > 1) return { v: 'warn', text: `${s.saturatedPct!.toFixed(1)} % of pulses saturate: more headroom.` }
-    if (s.headroomPct < 15) return { v: 'warn', text: `Headroom ${s.headroomPct.toFixed(0)} %: move the DC offset.` }
+    if (!s.showsInput || s.headroomPct === null) return unknown('Needs the Input trace.')
+    if ((s.clippedTraces ?? 0) > 0) return { v: 'warn', text: 'Some traces clip. Add headroom.' }
+    if ((s.saturatedPct ?? 0) > 1) return { v: 'warn', text: `${s.saturatedPct!.toFixed(1)} % of pulses saturate. Add headroom.` }
+    if (s.headroomPct < 15) return { v: 'warn', text: `Headroom ${s.headroomPct.toFixed(0)} %. Move the DC offset.` }
     return { v: 'ok', text: `Headroom ${s.headroomPct.toFixed(0)} %, no clipping.` }
   },
 }
 const threshold: Step = {
   id: 'thr', title: 'Threshold', target: 'tuner-thr',
-  what: 'Lower the threshold until the rate starts to climb steeply (noise triggers), then raise it again by about a third. Watch rate, pile-up and losses in the strip above.',
+  what: 'Lower the threshold until the rate climbs steeply, then raise it by about a third.',
   confirm: 'This threshold is right',
   check: (s) => {
     if (!s.running || s.pileupPct === null) return unknown('Needs a run.')
-    if ((s.lostPerS ?? 0) > 0) return { v: 'warn', text: 'Events are being lost: raise the threshold.' }
+    if ((s.lostPerS ?? 0) > 0) return { v: 'warn', text: 'Events are lost. Raise the threshold.' }
     if (s.expectedPileupPct !== null && s.pileupPct > 1 && s.pileupPct > 2 * s.expectedPileupPct) {
-      return { v: 'warn', text: `Pile-up ${s.pileupPct.toFixed(1)} % against ${s.expectedPileupPct.toFixed(1)} % expected: noise triggers?` }
+      return { v: 'warn', text: `Pile-up ${s.pileupPct.toFixed(1)} % against ${s.expectedPileupPct.toFixed(1)} % expected. Noise triggers?` }
     }
-    if (!s.thresholdSet) return unknown('No excess pile-up, nothing lost. Change the threshold, or confirm it, to tick this step.')
-    return { v: 'ok', text: 'Threshold set; no excess pile-up, nothing lost.' }
+    if (!s.thresholdSet) return unknown('No excess pile-up, nothing lost. Change or confirm the threshold.')
+    return { v: 'ok', text: 'Threshold set. No excess pile-up, nothing lost.' }
   },
 }
 
@@ -79,35 +79,35 @@ const PHA: Step[] = [
   threshold,
   {
     id: 'pz', title: 'Decay / pole-zero', target: 'tuner-decay', trace: { code: 3, name: 'Trapezoid' },
-    what: 'With trace 1 on Trapezoid, set the decay time to the preamplifier\'s: after the trapezoid the trace must come back to the baseline (pole-zero residual near 0 %), with a flat top. Judge it at the rise time you will use: with short rise times the residual is small for any decay time.',
+    what: 'With trace 1 on Trapezoid, set the decay time to the preamplifier\'s. The trace must return to the baseline after the trapezoid, residual near 0 %. Judge it at the rise time you will use.',
     check: (s) => {
-      if (!s.showsTrapezoid || s.pzResidualPct === null) return unknown('Needs the Trapezoid trace, with its tail in the record.')
-      if (s.flatTopOk === false) return { v: 'warn', text: 'No flat top on the trapezoid: lengthen the flat top first.' }
+      if (!s.showsTrapezoid || s.pzResidualPct === null) return unknown('Needs the Trapezoid trace with its tail in the record.')
+      if (s.flatTopOk === false) return { v: 'warn', text: 'No flat top. Lengthen the flat top first.' }
       const r = Math.abs(s.pzResidualPct)
-      return r <= 1 ? { v: 'ok', text: `Residual ${s.pzResidualPct.toFixed(1)} %.` } : { v: 'warn', text: `Residual ${s.pzResidualPct.toFixed(1)} %: adjust the decay time.` }
+      return r <= 1 ? { v: 'ok', text: `Residual ${s.pzResidualPct.toFixed(1)} %.` } : { v: 'warn', text: `Residual ${s.pzResidualPct.toFixed(1)} %. Adjust the decay time.` }
     },
   },
   {
     id: 'rise', title: 'Rise and flat top', target: 'tuner-rise',
-    what: 'Pick a peak on the spectrum and try a few rise times, comparing the FWHM "since last change" for each. The flat top must cover the slowest pulses: a longer flat top must not move the peak.',
+    what: 'Pick a peak on the spectrum and compare the FWHM for a few rise times. A longer flat top must not move the peak.',
     check: (s) => {
       if (s.trapezoidFits === false) return { v: 'warn', text: 'The trapezoid does not fit the record.' }
-      if (s.flatTopOk === false) return { v: 'warn', text: 'The trapezoid has no flat top: lengthen it, or check the pole-zero.' }
+      if (s.flatTopOk === false) return { v: 'warn', text: 'No flat top. Lengthen it or check the pole-zero.' }
       if (!s.fitReliable) return unknown('Pick a peak on the spectrum.')
       // Earned: a near-Gaussian peak (no long tail) with the pole-zero right.
       const pzOk = s.pzResidualPct !== null && Math.abs(s.pzResidualPct) <= 1 && s.flatTopOk === true
-      if (s.fwtmRatio !== null && s.fwtmRatio > 2.5) return { v: 'warn', text: `${s.fitText ?? ''} FWTM/FWHM ${s.fwtmRatio.toFixed(2)}: a tail (pole-zero, ballistic deficit or charge trapping).` }
-      return pzOk ? { v: 'ok', text: s.fitText ?? 'Peak fitted.' } : unknown(`${s.fitText ?? 'Peak fitted.'} Check the pole-zero on the trapezoid trace to tick this step.`)
+      if (s.fwtmRatio !== null && s.fwtmRatio > 2.5) return { v: 'warn', text: `${s.fitText ?? ''} FWTM/FWHM ${s.fwtmRatio.toFixed(2)}. The peak has a tail.` }
+      return pzOk ? { v: 'ok', text: s.fitText ?? 'Peak fitted.' } : unknown(`${s.fitText ?? 'Peak fitted.'} Check the pole-zero on the trapezoid trace.`)
     },
   },
   {
     id: 'peaking', title: 'Sampling delay and peak mean', target: 'tuner-peaking',
-    what: 'The energy is sampled inside the flat top: the sampling delay must be shorter than the flat top; peak mean averages a few samples there.',
+    what: 'The sampling delay must be shorter than the flat top.',
     check: (s) => (s.samplingInFlatTop === null ? unknown('—') : s.samplingInFlatTop ? { v: 'ok', text: 'Sampled inside the flat top.' } : { v: 'warn', text: 'Sampling delay beyond the flat top.' }),
   },
   {
     id: 'gain', title: 'Gain / range', target: 'tuner-finegain',
-    what: 'Fine gain and rescaling place the energy range on the spectrum; the highest line of interest must stay on scale and nothing saturates.',
+    what: 'Keep the highest line of interest on scale. Use the energy-scale calculator.',
     check: (s) => (s.saturatedPct === null ? unknown('Needs a run.') : s.saturatedPct > 1 ? { v: 'warn', text: `${s.saturatedPct.toFixed(1)} % saturated.` } : { v: 'ok', text: 'No saturation.' }),
   },
 ]
@@ -117,29 +117,29 @@ const PSD: Step[] = [
   threshold,
   {
     id: 'goff', title: 'Gate offset', target: 'tuner-goff',
-    what: 'The gates open "gate offset" before the trigger: the whole pulse rise must be inside. Check on the Input trace (the Long gate digital probe shows the gate where the board provides it).',
+    what: 'The whole pulse rise must be inside the gates. Check on the Input trace.',
     check: () => unknown('Judged on the trace.'),
   },
   {
     id: 'lgate', title: 'Long gate', target: 'tuner-lgate',
-    what: 'Long enough to collect the slow component (best Q-long resolution on the fitted peak), short enough to keep pile-up low.',
-    check: (s) => (s.shortBelowLong === false ? { v: 'warn', text: 'Short gate ≥ long gate.' } : s.fitReliable ? unknown(`${s.fitText ?? 'Peak fitted.'} Compare it for a few long gates.`) : unknown('Pick a peak on the spectrum.')),
+    what: 'Long enough for the slow component, short enough to keep pile-up low. Compare the Q-long resolution on a fitted peak.',
+    check: (s) => (s.shortBelowLong === false ? { v: 'warn', text: 'Short gate ≥ long gate.' } : s.fitReliable ? unknown(`${s.fitText ?? 'Peak fitted.'} Compare a few long gates.`) : unknown('Pick a peak on the spectrum.')),
   },
   {
     id: 'sgate', title: 'Short gate', target: 'tuner-sgate',
-    what: 'With a neutron source, change the short gate in small steps and compare the neutron/gamma separation on the PSD plot (Histograms).',
+    what: 'With a neutron source, compare the n/γ separation on the PSD plot for a few short gates.',
     check: (s) => (s.shortBelowLong === null ? unknown('—') : s.shortBelowLong ? unknown('Judged on the PSD plot.') : { v: 'warn', text: 'Short gate ≥ long gate.' }),
   },
   {
     id: 'csens', title: 'Charge sensitivity', target: 'tuner-csens',
-    what: 'Choose the charge sensitivity so the largest pulses of interest stay on scale without saturating.',
+    what: 'Keep the largest pulses of interest on scale.',
     check: (s) => (s.saturatedPct === null ? unknown('Needs a run.') : s.saturatedPct > 1 ? { v: 'warn', text: `${s.saturatedPct.toFixed(1)} % saturated.` } : { v: 'ok', text: 'No saturation.' }),
   },
 ]
 
 const SAVE: Step = {
   id: 'save', title: 'Save preset', target: 'tuner-history',
-  what: 'Save all changes, then keep the result as a preset so it can be loaded again.',
+  what: 'Save all changes, then save them as a preset.',
   check: (s) => (s.presetSaved ? { v: 'ok', text: 'Preset saved.' } : unknown('Save a preset.')),
 }
 
