@@ -239,7 +239,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                     in the wrong one. */}
                 {experimentName && (
                     <span
-                        className="min-w-0 max-w-[40vw] shrink truncate border-l pl-2 text-sm text-muted-foreground sm:pl-3 lg:max-w-[16rem]"
+                        className="min-w-0 max-w-[40vw] shrink truncate border-l pl-2 text-base font-semibold text-foreground sm:pl-3 lg:max-w-[22rem]"
                         title={`Experiment: ${experimentName}`}
                     >
                         <span className="sr-only">Experiment: </span>
