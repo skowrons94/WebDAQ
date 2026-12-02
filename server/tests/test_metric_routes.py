@@ -172,11 +172,13 @@ class NoGraphiteAnywhere(MetricRouteCase):
         stamp = int(time.time()) - 3
         metrics.write([('lab.vacuum', 1.5e-6, stamp)])
         metric_store.get_store().flush()
+        # Windows has no time.tzset: there the request runs in the runner's own zone.
+        tzset = getattr(time, 'tzset', lambda: None)
         with mock.patch.dict(os.environ, {'TZ': 'Asia/Tokyo'}):
-            time.tzset()
+            tzset()
             series = self.get('/stats/metric/lab.vacuum?from=-30s').get_json()
             last = self.get('/stats/metric/lab.vacuum/last').get_json()
-        time.tzset()
+        tzset()
         moments = [parsedate_to_datetime(m) for m, v in series if v is not None]
         self.assertEqual(len(moments), 1)
         self.assertLessEqual(abs(moments[0].timestamp() - stamp), 10)
