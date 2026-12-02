@@ -67,9 +67,9 @@ if [ -z "${WEBDAQ_BACKEND_PORT:-}${LUNADAQ_BACKEND_PORT:-}${WEBDAQ_PORT:-}" ] &&
 fi
 
 # The conda environment install.sh built into. One variable for all of WebDAQ
-# (install.sh reads it too); 'luna' is the default because that is what
-# existing installations have.
-CONDA_ENV_NAME="${WEBDAQ_CONDA_ENV:-${LUNA_CONDA_ENV:-luna}}"
+# (install.sh reads it too): 'webdaq', or 'luna' for an older installation
+# that has no 'webdaq'.
+CONDA_ENV_NAME="${WEBDAQ_CONDA_ENV:-${LUNA_CONDA_ENV:-$(l="$(conda env list 2>/dev/null)"; for e in webdaq luna; do printf '%s\n' "$l" | grep -Eq "(^|/)$e( |$)" && { echo "$e"; exit; }; for b in "$(dirname "$(dirname "${CONDA_EXE:-/x/bin/conda}")")" "$HOME/miniforge3" "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/mambaforge"; do [ -d "$b/envs/$e" ] && { echo "$e"; exit; }; done; done; echo webdaq)}}"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"

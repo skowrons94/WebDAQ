@@ -5,7 +5,7 @@ hardware, without a picoammeter and without a Graphite or ELOG server: the tests
 either use `TEST_FLAG=True` (which substitutes the simulated digitizer and
 picoammeter) or fake the HTTP responses.
 
-Run them from the `server/` directory, with the `luna` environment active:
+Run them from the `server/` directory, with the `webdaq` environment active:
 
 ```bash
 cd server

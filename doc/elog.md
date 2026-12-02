@@ -31,7 +31,7 @@ unreachable host give different messages.
 `pip install py_elog` cannot work. Install it from PSI's conda channel:
 
 ```bash
-conda activate luna   # the environment install.sh made; another name if WEBDAQ_CONDA_ENV was set
+conda activate webdaq   # "luna" on an older installation; another name if WEBDAQ_CONDA_ENV was set
 conda install -c paulscherrerinstitute elog
 ```
 
@@ -117,7 +117,7 @@ the reasons.
 
 | Message | Cause |
 |---------|-------|
-| "The py_elog package is not installed" | Either it really is not installed — use the conda command above — or the server is running in the wrong environment. Check with `lsof -ti tcp:5001 -sTCP:LISTEN \| xargs ps -o command=`: the interpreter must be `…/envs/luna/bin/python`. See [Troubleshooting](troubleshooting.md#7-the-server). |
+| "The py_elog package is not installed" | Either it really is not installed — use the conda command above — or the server is running in the wrong environment. Check with `lsof -ti tcp:5001 -sTCP:LISTEN \| xargs ps -o command=`: the interpreter must be `…/envs/webdaq/bin/python` (`envs/luna` on an older installation). See [Troubleshooting](troubleshooting.md#7-the-server). |
 | "check the ELOG user and password" | Wrong credentials, or the account has no access to that logbook. |
 | "the ELOG server did not answer in time" | The logbook is unreachable — check the VPN. Every call gives up after 10 seconds so the DAQ is never held up by it. |
 | "ELOG rejected the entry" | A required attribute is missing or has a value the logbook does not allow. The message repeats what ELOG said. |

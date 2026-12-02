@@ -129,7 +129,7 @@ broken one. The header names the experiment that is open, and
 Linux for a DAQ machine, macOS for development. For real hardware, the CAEN
 libraries (CAENVMElib, CAENComm, CAENDigitizer); without them WebDAQ still runs
 in test mode with simulated boards. Everything else --- Python, ROOT, the
-acquisition module --- lives in a conda environment called \cmd{luna}, created by
+acquisition module --- lives in a conda environment called \cmd{webdaq}, created by
 the installer.
 
 \section{Installing}
@@ -143,7 +143,7 @@ cd WebDAQ
 The installer is idempotent: every step checks whether the work is already done,
 so running it again after an update is safe. It installs the build tools, checks
 out the CaenDAQ and RUReader submodules, installs Miniforge if conda is missing,
-creates the \cmd{luna} environment, builds RUReader and the \cmd{caendaq} module,
+creates the \cmd{webdaq} environment, builds RUReader and the \cmd{caendaq} module,
 writes \file{frontend/.env}, builds the interface, and adds the \cmd{LunaDAQ}
 command to \file{\textasciitilde/.bashrc}.
 
@@ -909,7 +909,7 @@ have insecure defaults; set them on a machine that is reachable from outside. \\
 
 \begin{shell}
 cd server
-conda activate luna   # the environment install.sh made; another name if WEBDAQ_CONDA_ENV was set
+conda activate webdaq   # "luna" on an older installation; another name if WEBDAQ_CONDA_ENV was set
 ./tests/run_tests.sh            # everything
 ./tests/run_tests.sh alerting   # only modules matching test_*alerting*.py
 \end{shell}

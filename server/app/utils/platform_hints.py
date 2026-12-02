@@ -40,8 +40,11 @@ def conda_environment_name() -> str:
     WEBDAQ_CONDA_ENV is the one variable for it (install.sh and scripts/lunadaq
     read the same); LUNA_CONDA_ENV is its older name.
     """
+    prefix = os.path.normpath(sys.prefix)
+    running_in = (os.path.basename(prefix)
+                  if os.path.basename(os.path.dirname(prefix)) == 'envs' else None)
     return (os.environ.get('WEBDAQ_CONDA_ENV') or os.environ.get('LUNA_CONDA_ENV')
-            or os.environ.get('CONDA_DEFAULT_ENV') or 'luna')
+            or os.environ.get('CONDA_DEFAULT_ENV') or running_in or 'webdaq')
 
 
 def current_environment(system: Optional[str] = None) -> str:

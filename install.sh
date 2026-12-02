@@ -18,7 +18,7 @@
 #   1. System build tools (git, cmake, make, g++, curl)
 #   2. Check out the git submodules (CaenDAQ, RUReader, SisDAQ)
 #   3. Install Miniforge (conda)            — skipped if conda is already present
-#   4. Create the conda environment (`luna` unless WEBDAQ_CONDA_ENV names
+#   4. Create the conda environment (`webdaq` unless WEBDAQ_CONDA_ENV names
 #      another)                             — updated if it already exists
 #   5. Build RUReader (offline .caendat → ROOT converter) and the caendaq
 #      Python module, and install sis3316daq (into that environment)
@@ -50,9 +50,9 @@ CAENDAQ_DIR="$NATIVE_DIR/caendaq"
 RUREADER_DIR="$NATIVE_DIR/rureader"
 SISDAQ_DIR="$NATIVE_DIR/sis3316daq"
 SRC_DIR="${WEBDAQ_SRC_DIR:-${LUNA_SRC_DIR:-$(dirname "$REPO_ROOT")}}"
-# The one place the environment's name is decided. 'luna' stays the default:
-# existing installations are built into it.
-ENV_NAME="${WEBDAQ_CONDA_ENV:-${LUNA_CONDA_ENV:-luna}}"
+# The one place the environment's name is decided: 'webdaq', or 'luna' where an
+# older installation already built that one and there is no 'webdaq'.
+ENV_NAME="${WEBDAQ_CONDA_ENV:-${LUNA_CONDA_ENV:-$(l="$(conda env list 2>/dev/null)"; for e in webdaq luna; do printf '%s\n' "$l" | grep -Eq "(^|/)$e( |$)" && { echo "$e"; exit; }; for b in "$(dirname "$(dirname "${CONDA_EXE:-/x/bin/conda}")")" "$HOME/miniforge3" "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/mambaforge"; do [ -d "$b/envs/$e" ] && { echo "$e"; exit; }; done; done; echo webdaq)}}"
 GITHUB_USER="skowrons94"
 MINIFORGE_DIR="$HOME/miniforge3"
 
@@ -167,7 +167,7 @@ ensure_conda() {
 }
 
 # ── 3. conda environment ────────────────────────────────────────────────────────
-ensure_luna_env() {
+ensure_conda_env() {
     step "Creating the '$ENV_NAME' conda environment"
     # -n on the commands below overrides the name written in environment.yml.
     if conda env list | awk -v name="$ENV_NAME" '$1 == name { found = 1 } END { exit !found }'; then
@@ -393,7 +393,7 @@ main() {
     ensure_build_tools
     ensure_submodules
     ensure_conda
-    ensure_luna_env
+    ensure_conda_env
     build_rureader
     build_caendaq
     install_sis3316daq

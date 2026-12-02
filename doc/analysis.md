@@ -247,7 +247,7 @@ it does not pretend partially converted output is ready for analysis.
 ## Install and test
 
 `environment.yml` includes `uproot>=5,<6` (scipy was already there); install it
-into the `luna` environment between runs (`conda install -n luna -c conda-forge
+into the `webdaq` environment between runs (`conda install -n webdaq -c conda-forge
 'uproot>=5,<6'`). Without it the server starts as before and the Analysis page
 says that uproot is missing. Frontend dependencies include
 `@xyflow/react`. The offline reader does not require a working PyROOT import,

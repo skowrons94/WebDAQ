@@ -42,7 +42,17 @@ class ShellSettingsTests(unittest.TestCase):
         self.assertEqual(self.lunadaq(), {
             'FRONTEND_PORT': '3000', 'BACKEND_PORT': '5001', 'KILL_TIMEOUT': '10',
             'LOG_DIR': '/home/someone/.local/state/lunadaq', 'START_TIMEOUT': '60',
-            'CONDA_ENV_NAME': 'luna'})
+            'CONDA_ENV_NAME': 'webdaq'})
+
+    def test_an_older_installation_keeps_its_luna_environment(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as home:
+            os.makedirs(os.path.join(home, 'miniforge3', 'envs', 'luna'))
+            self.assertEqual(self.lunadaq(HOME=home)['CONDA_ENV_NAME'], 'luna')
+            self.assertEqual(self.evaluate(INSTALL, ['ENV_NAME'], {'HOME': home})['ENV_NAME'], 'luna')
+            # Once a 'webdaq' environment exists, it is the one used.
+            os.makedirs(os.path.join(home, 'miniforge3', 'envs', 'webdaq'))
+            self.assertEqual(self.lunadaq(HOME=home)['CONDA_ENV_NAME'], 'webdaq')
 
     def test_the_webdaq_names_are_read(self):
         got = self.lunadaq(WEBDAQ_FRONTEND_PORT='3100', WEBDAQ_BACKEND_PORT='5100', WEBDAQ_KILL_TIMEOUT='3',
@@ -63,7 +73,7 @@ class ShellSettingsTests(unittest.TestCase):
 
     def test_the_installer_builds_into_the_environment_that_is_named(self):
         names = ['SRC_DIR', 'ENV_NAME']
-        self.assertEqual(self.evaluate(INSTALL, names, {}), {'SRC_DIR': '/opt', 'ENV_NAME': 'luna'})
+        self.assertEqual(self.evaluate(INSTALL, names, {}), {'SRC_DIR': '/opt', 'ENV_NAME': 'webdaq'})
         self.assertEqual(self.evaluate(INSTALL, names, {'WEBDAQ_CONDA_ENV': 'daq', 'WEBDAQ_SRC_DIR': '/src'}),
                          {'SRC_DIR': '/src', 'ENV_NAME': 'daq'})
         self.assertEqual(self.evaluate(INSTALL, names, {'LUNA_CONDA_ENV': 'old', 'LUNA_SRC_DIR': '/old'}),

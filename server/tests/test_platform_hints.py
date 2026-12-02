@@ -140,7 +140,10 @@ class WhereItRunsTests(unittest.TestCase):
             self.assertEqual(hints.current_environment(LINUX), STANDALONE)
 
     def test_the_environment_name_is_one_variable_and_the_old_one_still_works(self):
-        with mock.patch.dict(os.environ, {}, clear=True):
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(hints.sys, 'prefix', '/usr'):
+            self.assertEqual(hints.conda_environment_name(), 'webdaq')
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(hints.sys, 'prefix', '/home/someone/miniforge3/envs/luna'):
             self.assertEqual(hints.conda_environment_name(), 'luna')
         with mock.patch.dict(os.environ, {'CONDA_DEFAULT_ENV': 'base'}, clear=True):
             self.assertEqual(hints.conda_environment_name(), 'base')

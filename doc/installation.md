@@ -152,7 +152,7 @@ built against CAEN's libraries when they are installed:
 
 1. `git clone --recurse-submodules https://github.com/skowrons94/WebDAQ.git && cd WebDAQ`
 2. `./install.sh` — it installs the build tools and Miniforge if missing,
-   creates the `luna` environment, builds RUReader and the `caendaq` module,
+   creates the `webdaq` environment, builds RUReader and the `caendaq` module,
    builds the web interface and adds the `LunaDAQ` launcher to `~/.bashrc`.
    It is safe to run again after every update.
 3. Open a new terminal, then `LunaDAQ start`
@@ -189,8 +189,8 @@ The tests: `cd server && ./tests/run_tests.sh`, and in `frontend/`
 | **Operating system** | Linux for a DAQ machine; macOS works for development. |
 | **CAEN libraries** | CAENVMElib, CAENComm and CAENDigitizer, for real hardware. Without them WebDAQ still runs in test mode with simulated boards. |
 | **Build tools** | `git`, `cmake`, `make`, a C++ compiler, `curl`. The installer puts them in place on a fresh machine. |
-| **conda** | Miniforge, installed by the installer if no conda is present. Everything lives in an environment called `luna`. |
-| **ROOT** | Comes from the `luna` environment. It is needed for the offline converter (runs to ROOT files); the spectra are drawn without it too. |
+| **conda** | Miniforge, installed by the installer if no conda is present. Everything lives in an environment called `webdaq` (`luna` on an older installation). |
+| **ROOT** | Comes from the `webdaq` environment. It is needed for the offline converter (runs to ROOT files); the spectra are drawn without it too. |
 
 A DAQ computer needs no Docker: acquisition happens inside the server process
 through CaenDAQ. (There is a container image for trying WebDAQ and for
@@ -632,8 +632,9 @@ no server name. What a laboratory sets is in three places, all in the pages.
 - *Stats*: the metrics to monitor, and which of them are **pinned** to the top
   of the page — no accelerator's readings are built in. They are part of the
   template (see [Monitoring](monitoring-and-alerts.md#2-the-stats-page)).
-- The conda environment `install.sh` makes is called `luna` unless
-  `WEBDAQ_CONDA_ENV` names another (the name is only a name): set it before
+- The conda environment `install.sh` makes is called `webdaq` unless
+  `WEBDAQ_CONDA_ENV` names another. An older installation keeps its `luna`
+  environment as long as there is no `webdaq` one. Set the variable before
   `./install.sh` and wherever `lunadaq` is started
   (`~/.bashrc`). Settings read from the environment have
   `WEBDAQ_` names; the older `LUNA_…` and `LUNADAQ_…` ones still work.
@@ -1137,8 +1138,8 @@ prints the checks that do not need the running server.
 
 | Symptom | Usual cause |
 |---|---|
-| `caendaq` cannot be imported | The module was built into a different environment. Activate the one WebDAQ was installed in (`conda activate luna`, unless `WEBDAQ_CONDA_ENV` named another), then `pip install server/native/caendaq`. |
-| `No module named flask` when running the tests | The same thing, from the other direction: the shell is not in the `luna` environment. |
+| `caendaq` cannot be imported | The module was built into a different environment. Activate the one WebDAQ was installed in (`conda activate webdaq`, or `luna` on an older installation), then `pip install server/native/caendaq`. |
+| `No module named flask` when running the tests | The same thing, from the other direction: the shell is not in the `webdaq` environment. |
 | Port 5001 or 3000 is in use | `LunaDAQ status` names what holds it; `LunaDAQ stop` clears our own leftovers. A port held by an unrelated program is reported, not killed. |
 | The interface loads but every request fails | `NEXT_PUBLIC_API_URL` points somewhere the browser cannot reach, or the frontend was not rebuilt after it changed. |
 | An installed WebDAQ: the service does not start | `webdaq service status`, then the end of `server.log` in the experiment's folder; on Windows also `C:\Program Files\WebDAQ\install.log`. `webdaq support-bundle` collects all of it. |

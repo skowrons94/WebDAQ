@@ -14,7 +14,7 @@
 | `doc/` | The Sphinx/MyST source of this manual. |
 | `manual/` | A `Makefile` that builds the same material as a single PDF with pdflatex. |
 | `imgs/`, `doc/imgs/` | Screenshots used by the README and the manual. |
-| `environment.yml` | The conda environment (`luna`) the server and the tests expect. |
+| `environment.yml` | The conda environment (`webdaq`) the server and the tests expect. |
 | `install.sh` | Installation helper: CAEN libraries, the environment, the native modules. |
 | `.github/workflows/documentation.yml` | Builds the documentation in CI. |
 | `README.md`, `LICENSE`, `NOTICE` | Project readme, licence (Apache 2.0) and the credit notice that must go with every copy. |

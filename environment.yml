@@ -1,5 +1,5 @@
-# Environment file for the LUNA Run Control
-name: luna
+# The conda environment of WebDAQ (install.sh builds it)
+name: webdaq
 
 channels:
   - conda-forge
