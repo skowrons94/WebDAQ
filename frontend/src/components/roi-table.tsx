@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp } from 'lucide-react'
+import { ArrowDown, ArrowUp, LineChart } from 'lucide-react'
 
 import { Card } from '@/components/ui/card'
 import { ChannelLink } from '@/components/channel-link'
@@ -43,6 +43,16 @@ const POLL_MS = 1000
 // The server samples every 10 s (services/roi_history.py); asking more often gains nothing.
 const HISTORY_POLL_MS = 10000
 
+// The plot is this browser's choice (shown or not, and which ROIs), kept over reloads.
+const PLOT_KEY = 'roi-plot'
+const readPlot = (): { show: boolean; keys: string[] } => {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(PLOT_KEY) || 'null')
+    if (v && typeof v.show === 'boolean' && Array.isArray(v.keys)) return v
+  } catch { /* private window or bad value: plot hidden */ }
+  return { show: false, keys: [] }
+}
+
 const bound = (v: number) => Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 })
 
 export function RoiTable({ isRunning, runNumber, elapsed }: {
@@ -59,8 +69,19 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
   // just stopped unsaved has none, and is named as such).
   const [lastRecord, setLastRecord] = useState<number | null>(null)
   const [history, setHistory] = useState<RoiHistory | null>(null)
-  // The rows whose plot is open, by ROI key.
+  // Plot shown or not, and the rows picked for it (none picked: every ROI).
+  const [showPlot, setShowPlot] = useState(false)
   const [open, setOpen] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    const saved = readPlot()
+    setShowPlot(saved.show)
+    setOpen(new Set(saved.keys))
+  }, [])
+  const savePlot = (show: boolean, keys: Set<string>) => {
+    setShowPlot(show)
+    setOpen(keys)
+    try { window.localStorage.setItem(PLOT_KEY, JSON.stringify({ show, keys: Array.from(keys) })) } catch { /* see readPlot */ }
+  }
 
   useEffect(() => {
     getBoardsWithDrivers().then((r: any) => { boardsRef.current = r?.data ?? [] }).catch(() => {})
@@ -134,26 +155,39 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
   const basis = unsavedJustNow ? `Run ${unsavedRun}, not saved` : runBasis(isRunning, runNumber, lastRecord)
   const unit = (r: Row) => calib?.[r.boardId]?.[r.channel]?.calibrated ? 'keV' : 'ADC'
   const withCharge = !!history?.charge_known
-  const toggle = (key: string) => setOpen((prev) => {
-    const next = new Set(prev)
+  // A row click while the plot is hidden shows it with that ROI alone.
+  const toggle = (key: string) => {
+    if (!showPlot) return savePlot(true, new Set([key]))
+    const next = new Set(open)
     if (next.has(key)) next.delete(key)
     else next.add(key)
-    return next
-  })
+    savePlot(true, next)
+  }
+  const picked = (key: string) => showPlot && open.has(key)
   const reading = (r: Row) => {
     const column = columnFor(history, r.histogramId, r.roiId)
     if (!history || column < 0) return { column, yield: null, trend: null }
     const series = columnSeries(history, column, 'charge')
     return { column, yield: slopeThroughOrigin(series), trend: yieldTrend(series) }
   }
-  const plotted = rows.filter((r) => open.has(r.key)).map((r) => ({ r, column: reading(r).column }))
+  const anyPicked = rows.some((r) => open.has(r.key))
+  const plotted = (showPlot ? rows.filter((r) => !anyPicked || open.has(r.key)) : []).map((r) => ({ r, column: reading(r).column }))
     .filter((p) => p.column >= 0)
 
   return (
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-4 pt-3">
         <h2 className="text-sm font-semibold">ROI integrals</h2>
-        <p className="text-xs text-muted-foreground" data-reading>{basis}</p>
+        <div className="flex items-center gap-2">
+          <p className="text-xs text-muted-foreground" data-reading>{basis}</p>
+          {history && (
+            <button type="button" aria-pressed={showPlot} onClick={() => savePlot(!showPlot, open)}
+                    title={showPlot ? 'Hide plot' : withCharge ? 'Plot counts against charge' : 'Plot counts against time'}
+                    className={`rounded p-1 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${showPlot ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}>
+              <LineChart className="h-4 w-4" />
+            </button>
+          )}
+        </div>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
@@ -171,8 +205,8 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
             {rows.map((r) => {
               const now = reading(r)
               return (
-              <tr key={r.key} tabIndex={0} aria-expanded={open.has(r.key)}
-                  className={`cursor-pointer hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${open.has(r.key) ? 'bg-muted/40' : ''}`}
+              <tr key={r.key} tabIndex={0} aria-selected={picked(r.key)}
+                  className={`cursor-pointer hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${picked(r.key) ? 'bg-muted/40' : ''}`}
                   onClick={() => toggle(r.key)}
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(r.key) } }}>
                 <td className="max-w-[12rem] truncate px-4 py-1.5" onClick={(e) => e.stopPropagation()}>
