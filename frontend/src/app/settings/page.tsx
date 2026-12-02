@@ -115,7 +115,7 @@ function SettingsPageContent() {
 
     return (
         <Layout>
-            <PageHeader title="Settings" />
+            <PageHeader title="Settings" className="[&_h1]:text-2xl" />
             <div className="grid items-start gap-6 md:grid-cols-[192px_minmax(0,1fr)] lg:grid-cols-[216px_minmax(0,1fr)]">
                 {/* A compact index: one line per section, in labelled groups.
                     On a phone it is the whole page until a section is picked,
@@ -124,7 +124,10 @@ function SettingsPageContent() {
                      className={`gap-4 md:sticky md:top-4 md:grid md:gap-3 md:border-r md:pr-3 ${picked ? 'hidden' : 'grid'}`}>
                     {GROUPS.map(({ group, sections }) => (
                         <div key={group} role="group" aria-labelledby={`settings-group-${group}`} className="grid gap-0.5">
-                            <p id={`settings-group-${group}`} className="px-2 pb-0.5 text-xs font-semibold text-muted-foreground">{group}</p>
+                            <p id={`settings-group-${group}`} className="mb-1 flex items-center gap-2 px-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+                                {group}
+                                <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                            </p>
                             {sections.map((s) => {
                                 const on = current.id === s.id
                                 return (
@@ -134,7 +137,7 @@ function SettingsPageContent() {
                                         aria-current={on ? 'page' : undefined}
                                         onClick={() => selectView(s.id)}
                                         title={s.summary}
-                                        className={`flex items-center gap-2 rounded-sm px-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-12 max-md:border max-md:bg-card max-md:py-2 md:min-h-8 md:py-1 ${
+                                        className={`flex items-center gap-2 rounded-sm px-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-12 max-md:border max-md:bg-card max-md:py-2 md:min-h-8 md:py-1 md:pl-3 ${
                                             on ? 'md:bg-primary/10 md:font-medium md:text-primary' : 'hover:bg-muted'}`}
                                     >
                                         <span className="min-w-0 flex-1">

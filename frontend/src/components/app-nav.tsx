@@ -120,10 +120,13 @@ export function NavList({ collapsed = false, onNavigate, wrap }: {
   return (
     <nav aria-label="Main" className="grid gap-4">
       {groups.map((group) => (
-        <div key={group.title} className="grid gap-0.5">
+        <div key={group.title} role="group" aria-label={group.title} className="grid gap-0.5">
           {collapsed
             ? <div className="mx-2 my-1 border-t first:hidden" aria-hidden="true" />
-            : <p className="px-2 pb-1 text-xs font-semibold text-muted-foreground">{group.title}</p>}
+            : <p className="mb-1 flex items-center gap-2 px-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+                {group.title}
+                <span className="h-px flex-1 bg-border" aria-hidden="true" />
+              </p>}
           {group.items.map((item) => {
             const on = active === item
             const Icon = item.icon
