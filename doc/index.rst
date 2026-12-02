@@ -1,5 +1,5 @@
-WebDAQ — data acquisition for the LUNA experiment
-=================================================
+WebDAQ — data acquisition in a browser
+======================================
 
 WebDAQ reads the CAEN digitizers, writes the data, shows the spectra while they
 fill, records what the beam was doing and says something when a board stops.

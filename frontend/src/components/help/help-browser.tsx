@@ -91,8 +91,10 @@ export function HelpBrowser() {
   return (
     <>
       <PageHeader title="Help" />
-      <div className="grid items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
-        <div className="space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pr-1">
+      {/* Chapters | text | sections of the chapter (wide screens only). The
+          text column grows to a readable measure; the side columns stick. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8 2xl:grid-cols-[15rem_minmax(0,60rem)_minmax(11rem,14rem)] 2xl:gap-12">
+        <div className="space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pr-3 lg:[scrollbar-width:none] lg:[&::-webkit-scrollbar]:hidden">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
             <Input
@@ -142,7 +144,7 @@ export function HelpBrowser() {
           </nav>
         </div>
 
-        <div className="min-w-0 max-w-3xl">
+        <div className="min-w-0">
           {searching ? (
             <div aria-live="polite">
               <h2 className="mb-3 text-lg font-semibold">
@@ -173,23 +175,28 @@ export function HelpBrowser() {
             <EmptyState title="This chapter is not there">Choose another from the list.</EmptyState>
           ) : (
             <>
-              {inPage.length > 2 && (
-                <nav aria-label="In this chapter" className="mb-4 rounded-md border bg-muted/30 px-3 py-2 text-sm">
-                  <p className="mb-1 text-xs font-semibold text-muted-foreground">In this chapter</p>
-                  <ul className="flex flex-wrap gap-x-4 gap-y-1">
-                    {inPage.map((heading) => (
-                      <li key={heading.anchor}>
-                        <a href={helpHref(doc!, heading.anchor)} onClick={(e) => { e.preventDefault(); go(doc!, heading.anchor) }}
-                           className="text-primary underline-offset-2 hover:underline">{heading.title}</a>
-                      </li>
-                    ))}
-                  </ul>
-                </nav>
-              )}
               <HelpMarkdown doc={doc!} markdown={markdown} onNavigate={go} shift={1} />
             </>
           )}
         </div>
+
+        {!searching && inPage.length > 2 && (
+          <nav aria-label="In this chapter"
+               className="hidden text-sm 2xl:sticky 2xl:top-20 2xl:block 2xl:max-h-[calc(100vh-6rem)] 2xl:overflow-y-auto 2xl:[scrollbar-width:none]">
+            <ul className="grid gap-0.5 border-l">
+              {inPage.map((heading) => (
+                <li key={heading.anchor}>
+                  <a href={helpHref(doc!, heading.anchor)} onClick={(e) => { e.preventDefault(); go(doc!, heading.anchor) }}
+                     className={`-ml-px block border-l py-1 pl-3 ${heading.anchor === anchor
+                       ? 'border-primary font-medium text-foreground'
+                       : 'border-transparent text-muted-foreground hover:border-muted-foreground hover:text-foreground'}`}>
+                    {heading.title}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
       </div>
     </>
   )

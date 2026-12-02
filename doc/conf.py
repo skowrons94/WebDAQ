@@ -5,9 +5,9 @@
 # deploys it from main (see .github/workflows/documentation.yml).
 
 project = 'WebDAQ'
-copyright = '2026, LUNA collaboration'
+copyright = '2024-2026, Jakub Skowronski and Alessandro Compagnucci'
 author = 'A. Compagnucci and J. Skowronski'
-release = '5.0'
+release = '6.0'
 
 extensions = ['myst_parser']
 
