@@ -10,16 +10,14 @@ import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Card, CardContent } from '@/components/ui/card'
 import { ConfirmAction } from '@/components/ui/confirm-action'
-import {
-  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
-} from '@/components/ui/dialog'
+import { ExperimentOpeningStatus, useExperimentOpening } from '@/components/experiment-opening'
 import { useToast } from '@/components/ui/use-toast'
 import {
-  addExistingExperiment, createExperiment, getCurrentExperiment, getRunStatus, listExperiments,
-  openExperiment, setExperimentArchived, setExperimentsBase,
+  addExistingExperiment, createExperiment, getRunStatus, listExperiments,
+  setExperimentArchived, setExperimentsBase,
 } from '@/lib/api'
 import {
-  cannotOpen, experimentLabel, newNameProblem, runsText, sizeText, visibleExperiments, waitForExperiment,
+  cannotOpen, experimentLabel, newNameProblem, runsText, sizeText, visibleExperiments,
   type Experiment, type ExperimentList,
 } from '@/lib/experiments'
 import { formatDate } from '@/lib/datetime'
@@ -45,10 +43,7 @@ export function ExperimentsSettings() {
   const [existing, setExisting] = useState('')
   const [base, setBase] = useState('')
 
-  // While the server is away: which experiment it is going to, and whether
-  // it has taken too long.
-  const [opening, setOpening] = useState<Experiment | null>(null)
-  const [late, setLate] = useState(false)
+  const experimentOpening = useExperimentOpening()
 
   const load = useCallback(async () => {
     try {
@@ -67,6 +62,13 @@ export function ExperimentsSettings() {
   }, [])
 
   useEffect(() => { load() }, [load])
+
+  const ready = list !== null && !failed
+  useEffect(() => {
+    if (ready && window.location.hash === '#new-experiment') {
+      document.getElementById('new-experiment')?.scrollIntoView()
+    }
+  }, [ready])
 
   /** One change to the list; the server's refusal is shown as it is. */
   async function change(key: string, action: () => Promise<unknown>, done: string, notDone: string) {
@@ -95,27 +97,10 @@ export function ExperimentsSettings() {
   }
 
   async function open(experiment: Experiment) {
-    try {
-      setBusy(experiment.id)
-      await openExperiment(experiment.id)
-    } catch (error) {
-      toast({ title: 'Experiment not opened', description: said(error, 'The server refused it.'), variant: 'destructive' })
-      setBusy(null)
-      await load()
-      return
-    }
-    // The server has answered and is now stopping. Wait until it answers
-    // again from the other experiment, then load every page afresh: nothing
-    // this browser holds (runs, boards, settings) is that experiment's.
-    setLate(false)
-    setOpening(experiment)
-    const back = await waitForExperiment(getCurrentExperiment, experiment.id, { timeoutMs: 120_000 })
-    if (back) {
-      window.location.assign('/dashboard')
-      return
-    }
-    setLate(true)
+    setBusy(experiment.id)
+    const accepted = await experimentOpening.startOpening(experiment)
     setBusy(null)
+    if (!accepted) await load()
   }
 
   if (failed) {
@@ -242,7 +227,7 @@ export function ExperimentsSettings() {
 
       <Card>
         <CardContent className="space-y-4 pt-6">
-          <form onSubmit={handleCreate} className="space-y-3">
+          <form id="new-experiment" onSubmit={handleCreate} className="scroll-mt-24 space-y-3">
             <div>
               <h3 className="text-sm font-semibold">New experiment</h3>
               <p className="text-sm text-muted-foreground">
@@ -301,28 +286,7 @@ export function ExperimentsSettings() {
         </CardContent>
       </Card>
 
-      {/* Cannot be closed while the server is away: there is nothing to go back to. */}
-      <Dialog open={!!opening} onOpenChange={(isOpen) => { if (!isOpen && late) setOpening(null) }}>
-        <DialogContent onInteractOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => { if (!late) e.preventDefault() }}>
-          <DialogHeader>
-            <DialogTitle>{late ? 'The DAQ server is not back' : `Opening ${opening ? experimentLabel(opening) : ''}…`}</DialogTitle>
-            <DialogDescription>
-              {late
-                ? 'No answer for two minutes. See server.log in the experiment folder on the DAQ computer.'
-                : 'The DAQ server is restarting. This page reloads when it is back.'}
-            </DialogDescription>
-          </DialogHeader>
-          {late ? (
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => window.location.reload()}>Try again</Button>
-            </div>
-          ) : (
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" /> Waiting for the server…
-            </p>
-          )}
-        </DialogContent>
-      </Dialog>
+      <ExperimentOpeningStatus {...experimentOpening} />
     </>
   )
 }
