@@ -1,0 +1,436 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="./">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Daily use &mdash; WebDAQ 5.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
+      <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+
+  
+      <script src="_static/jquery.js?v=5d32c60e"></script>
+      <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="_static/documentation_options.js?v=d8874676"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="For administrators" href="administration.html" />
+    <link rel="prev" title="Getting started" href="getting-started.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="index.html" class="icon icon-home">
+            WebDAQ
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="getting-started.html">Getting started</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Daily use</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#starting-a-run">Starting a run</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#stopping-a-run">Stopping a run</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#while-a-run-is-going">While a run is going</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#writing-in-the-logbook">Writing in the logbook</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#notes-of-a-run">Notes of a run</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#flagging-runs">Flagging runs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#what-the-alerts-mean">What the alerts mean</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#when-a-board-drops">When a board drops</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#the-run-state-turns-red-board-failure">The run state turns red: Board failure</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#a-board-is-disconnected">A board is disconnected</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#troubleshoot-and-system-where-to-look">Troubleshoot and System: where to look</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#keyboard">Keyboard</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#at-the-end-of-a-shift">At the end of a shift</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="administration.html">For administrators</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Taking data</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="welcome.html">About WebDAQ</a></li>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="example-session.html">A complete session, start to finish</a></li>
+<li class="toctree-l1"><a class="reference internal" href="usage.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">Using WebDAQ from a script</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Subsystems</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="caen-settings.html">CAEN digitizers: settings, filters and synchronisation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sis3316.html">Struck SIS3316 digitizers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="histograms-and-rois.html">Spectra, ROIs and the histogram dashboard</a></li>
+<li class="toctree-l1"><a class="reference internal" href="coincidences.html">Online coincidences</a></li>
+<li class="toctree-l1"><a class="reference internal" href="current-and-charge.html">Beam current and accumulated charge</a></li>
+<li class="toctree-l1"><a class="reference internal" href="metrics.html">Rates and trends without a Graphite server</a></li>
+<li class="toctree-l1"><a class="reference internal" href="monitoring-and-alerts.html">Monitoring: Graphite, Grafana, alerts and notifications</a></li>
+<li class="toctree-l1"><a class="reference internal" href="run-data.html">Run data and conversion</a></li>
+<li class="toctree-l1"><a class="reference internal" href="export-and-deposit.html">Exporting data and depositing it in a repository</a></li>
+<li class="toctree-l1"><a class="reference internal" href="analysis.html">Offline Analysis</a></li>
+<li class="toctree-l1"><a class="reference internal" href="elog.html">The ELOG logbook</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">How it works</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="details.html">How WebDAQ works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="directory-structure.html">Directory structure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="server-architecture.html">Server architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="hardware-plugins.html">Adding your own hardware</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="index.html">WebDAQ</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">Daily use</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="_sources/daily-use.md.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="daily-use">
+<h1>Daily use<a class="headerlink" href="#daily-use" title="Link to this heading"></a></h1>
+<p>This page is for the person on shift. It covers what you do every day: start
+and stop runs, write in the logbook, mark runs as good or bad, understand an
+alert, and recover when a board stops. If you have never used the program,
+read <a class="reference internal" href="getting-started.html"><span class="std std-doc">Getting started</span></a> first.</p>
+<p>Names in <strong>bold</strong> are the words you see on the screen.</p>
+<section id="starting-a-run">
+<h2>Starting a run<a class="headerlink" href="#starting-a-run" title="Link to this heading"></a></h2>
+<p>Runs are started on <strong>Overview</strong>, in the run panel at the top.</p>
+<ol class="arabic simple">
+<li><p>Check the first line: <strong>Next: run N</strong> is the number the run will get.
+Click it to change it. While the page is still asking the server, it says
+<strong>Checking run state</strong> and <strong>Start run</strong> waits.</p></li>
+<li><p>Check <strong>Save raw data</strong> beside <strong>Start run</strong>: it must be on for the data to
+be kept. When it is off, it says <strong>Off: the next run is not recorded</strong> in red.</p></li>
+<li><p>Fill in <strong>Run name</strong> and <strong>Run type</strong> (both optional: an empty name is
+recorded as <em>Untitled run</em>). If your experiment records more with each run
+(a voltage, a target), those fields are below them. The name and type of
+the last run are filled in for you.</p></li>
+<li><p>Press <strong>Start run</strong>.</p></li>
+</ol>
+<p>The run state at the top of every page changes to <strong>Running</strong>, with the time
+since the start.</p>
+<p>If run N already has data, the program asks <strong>Overwrite run N?</strong> before it
+starts. Choose <strong>Start as run M instead</strong> to keep the earlier run. Choose
+<strong>Overwrite run N</strong> only if the earlier run is worthless.</p>
+<p>On a phone, a bar at the bottom of every page shows the run. Its <strong>Start…</strong>
+button takes you to the same card.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>A run with <strong>Save raw data</strong> off leaves nothing on disk, and its number is used
+again by the next run. Use it to look at spectra, not to measure.</p>
+</div>
+</section>
+<section id="stopping-a-run">
+<h2>Stopping a run<a class="headerlink" href="#stopping-a-run" title="Link to this heading"></a></h2>
+<ol class="arabic simple">
+<li><p>Press <strong>Stop run</strong>.</p></li>
+<li><p>The program asks <strong>Stop run N?</strong> and says how long the run has been going.
+Confirm with <strong>Stop run N</strong>.</p></li>
+</ol>
+<p>With saving on, the run is closed, its files are kept, and the run number moves
+on by one. Starting again makes a new run.</p>
+<p>If the run does not stop, a red box says <strong>The run did not stop.</strong> Press <strong>Stop
+run</strong> once more. If it still fails, press <strong>Force reset acquisition</strong> in that
+box, then start a new run.</p>
+</section>
+<section id="while-a-run-is-going">
+<h2>While a run is going<a class="headerlink" href="#while-a-run-is-going" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p><strong>Histograms</strong>: the energy spectrum of each channel, filling as the data arrives.</p></li>
+<li><p><strong>Channel rates</strong>: counts per second for each channel.</p></li>
+<li><p><strong>Board health</strong>: what each board has read, written and lost during this run.</p></li>
+<li><p><strong>Add note</strong> in the run panel: one line into the notes of this run,
+without leaving the page.</p></li>
+<li><p>Beside <strong>Save raw data</strong> the panel shows what is actually written
+(<strong>Writing 23 kB/s</strong>). <strong>On, but nothing is being written</strong> means the run is
+saving but no data reaches the disk: look at the boards.</p></li>
+<li><p><strong>ROI integrals</strong> lists every region of interest under the run its counts
+belong to (<strong>Run 7, since start</strong>; after the stop, <strong>Run 7, completed</strong>).
+<strong>Counts/µC</strong> is the yield so far; an arrow beside it means it is moving.
+Click a row for its counts against the charge.</p></li>
+<li><p>A monitored value shows the time of its sample. <strong>Stale</strong> means the source
+has stopped updating, not that the value is zero.</p></li>
+</ul>
+<p>You can close the browser. The server keeps taking data with nobody logged in.</p>
+</section>
+<section id="writing-in-the-logbook">
+<h2>Writing in the logbook<a class="headerlink" href="#writing-in-the-logbook" title="Link to this heading"></a></h2>
+<p>Open <strong>Logbook</strong>. The <strong>Timeline</strong> tab shows what was written and what was run,
+in the order it happened.</p>
+<p>To write an entry:</p>
+<ol class="arabic simple">
+<li><p>Press <strong>New entry</strong>.</p></li>
+<li><p>Choose the <strong>Kind of entry</strong>: <strong>Note</strong>, <strong>Shift summary</strong>, <strong>Problem</strong>,
+<strong>Hardware change</strong>, <strong>Calibration</strong>, <strong>Beam tuning</strong> or <strong>To do</strong>. Your
+laboratory may have changed this list.</p></li>
+<li><p>Type a <strong>Subject</strong> in a few words, and the <strong>Text</strong>. A screenshot can be
+pasted into the text; <strong>Attach files</strong> adds pictures or files.</p></li>
+<li><p><strong>About run</strong> ties the entry to a run. It is filled in with the current run.</p></li>
+<li><p>Press <strong>Add to logbook</strong>.</p></li>
+</ol>
+<p><strong>Problem</strong> and <strong>To do</strong> entries stay <strong>Open</strong> until someone presses <strong>Mark
+done</strong> on them. Open entries are listed at the top of the timeline, so the next
+shift sees them.</p>
+<p>Other things you can do with an entry: <strong>Answer</strong> it, <strong>Edit</strong> it (your own
+entries; an administrator can edit any), and look at its <strong>History</strong>.</p>
+<p>The <strong>Search</strong> box finds words in subjects, texts and run notes. <strong>Export</strong> saves
+the timeline as a text file, as JSON, or as a zip with the attachments.</p>
+<p><strong>Quick entry</strong> on the <strong>Overview</strong> does the same in one small window.</p>
+<section id="notes-of-a-run">
+<h3>Notes of a run<a class="headerlink" href="#notes-of-a-run" title="Link to this heading"></a></h3>
+<p>Each run has its own notes.</p>
+<ul class="simple">
+<li><p>In <strong>Logbook</strong>, <strong>Runs</strong>: click the <strong>Notes</strong> cell of the run, type, and press
+<strong>Save</strong>.</p></li>
+<li><p>On the run’s own page: the <strong>Notes</strong> tab, then <strong>Save notes</strong>.</p></li>
+</ul>
+<p>To open a run’s page, click its number in the <strong>Run #</strong> column. The page has the
+tabs <strong>Overview</strong>, <strong>Notes</strong>, <strong>Beam current</strong>, <strong>Stats</strong>, <strong>Boards</strong>, <strong>Convert</strong>
+and <strong>History</strong>.</p>
+</section>
+</section>
+<section id="flagging-runs">
+<h2>Flagging runs<a class="headerlink" href="#flagging-runs" title="Link to this heading"></a></h2>
+<p>Every run has a flag that says whether its data can be trusted. It is set by
+the shift, in <strong>Logbook</strong>, <strong>Runs</strong>, column <strong>Flag</strong>:</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Flag</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><strong>Good</strong></p></td>
+<td><p>The run is fine to analyse.</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>Bad</strong></p></td>
+<td><p>Something went wrong; do not use it without checking.</p></td>
+</tr>
+<tr class="row-even"><td><p><strong>Not flagged</strong></p></td>
+<td><p>Nobody has judged it yet.</p></td>
+</tr>
+</tbody>
+</table>
+<p>Flag a run when you stop it, while you still remember what happened. If the
+flag is <strong>Bad</strong>, say why in the run’s notes.</p>
+<p>A run that was stopped by an automatic restart after a board failure is flagged
+<strong>Bad</strong> by the program, and its notes say why.</p>
+</section>
+<section id="what-the-alerts-mean">
+<h2>What the alerts mean<a class="headerlink" href="#what-the-alerts-mean" title="Link to this heading"></a></h2>
+<p>An alert appears in three places: on the <strong>bell</strong> at the top, in the history on
+<strong>Troubleshoot</strong>, and, if your laboratory set it up, as a message on Telegram or
+Zulip.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Alert</p></th>
+<th class="head"><p>What happened</p></th>
+<th class="head"><p>What to do</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><strong>Board failure</strong></p></td>
+<td><p>A board raised its FAIL flag during a run. The data from that moment may have holes.</p></td>
+<td><p>See <a class="reference internal" href="#when-a-board-drops">When a board drops</a>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>Board stopped producing data</strong></p></td>
+<td><p>A board has read nothing new for a while, without raising FAIL.</p></td>
+<td><p>Check the board, its link and the trigger. Look at <strong>Board health</strong>.</p></td>
+</tr>
+<tr class="row-even"><td><p><strong>No board is producing data</strong></p></td>
+<td><p>A run is going but no board reports anything.</p></td>
+<td><p>The acquisition may have stopped. Stop the run, then use <strong>Troubleshoot</strong>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>Beam current</strong> (or the name your laboratory gave it)</p></td>
+<td><p>The beam current left its range for longer than allowed.</p></td>
+<td><p>Check the beam. The run keeps going.</p></td>
+</tr>
+<tr class="row-even"><td><p>A monitored value, by its name</p></td>
+<td><p>A value such as a voltage or a pressure left its range.</p></td>
+<td><p>Check that instrument. The run keeps going.</p></td>
+</tr>
+</tbody>
+</table>
+<p>Each alert is sent once when the problem starts. A second message, such as
+<em>Board is producing data again</em>, may follow when it ends.</p>
+<p>Press the <strong>bell</strong>, then <strong>Mark read</strong>, when you have seen the alerts. That
+marks all of them as read for everyone.</p>
+<p>If the bell shows <strong>!</strong>, something on <strong>Troubleshoot</strong> needs attention even if
+no alert was sent.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>Alerts reach a phone only if notifications are set up. The bell and the overview say <strong>No alert destination configured</strong> when they
+are not. An administrator sets them up under
+<strong>Settings</strong>, <strong>Notifications</strong>.</p>
+</div>
+</section>
+<section id="when-a-board-drops">
+<h2>When a board drops<a class="headerlink" href="#when-a-board-drops" title="Link to this heading"></a></h2>
+<p>A board can fail in two ways. The screen tells you which.</p>
+<section id="the-run-state-turns-red-board-failure">
+<h3>The run state turns red: Board failure<a class="headerlink" href="#the-run-state-turns-red-board-failure" title="Link to this heading"></a></h3>
+<p>The board raised its FAIL flag during the run. Its data has holes from that
+moment. The boards cannot be reset during a run, so:</p>
+<ol class="arabic simple">
+<li><p><strong>Stop the run</strong>.</p></li>
+<li><p>Open <strong>Troubleshoot</strong> and press <strong>Reset</strong> next to <strong>Reset the acquisition</strong>.</p></li>
+<li><p><strong>Start a new run</strong>.</p></li>
+<li><p>Flag the stopped run <strong>Bad</strong> if the failure matters for the measurement, and
+write what happened in its notes.</p></li>
+</ol>
+<p>If your laboratory switched on <strong>Auto-restart on board failure</strong>, the program
+does steps 1 to 3 by itself after a short delay: it stops the run, flags it
+<strong>Bad</strong>, writes the reason in its notes and starts the next run with the same
+name and type. The alert says whether auto-restart is on.</p>
+</section>
+<section id="a-board-is-disconnected">
+<h3>A board is disconnected<a class="headerlink" href="#a-board-is-disconnected" title="Link to this heading"></a></h3>
+<p><strong>Troubleshoot</strong> says <em>Board(s) N are disconnected</em>, and the <strong>System</strong> page shows
+that board in red. No run can read it.</p>
+<ol class="arabic simple">
+<li><p>Check that the crate is powered and the optical or USB link is plugged in.</p></li>
+<li><p>If a run is going, stop it.</p></li>
+<li><p>On <strong>Troubleshoot</strong>, press <strong>Reopen</strong> next to <strong>Reopen the boards</strong>.</p></li>
+</ol>
+<p>If the board stays disconnected, tell whoever looks after the hardware. The
+<a class="reference internal" href="troubleshooting.html"><span class="std std-doc">troubleshooting chapter</span></a> has more.</p>
+</section>
+</section>
+<section id="troubleshoot-and-system-where-to-look">
+<h2>Troubleshoot and System: where to look<a class="headerlink" href="#troubleshoot-and-system-where-to-look" title="Link to this heading"></a></h2>
+<p>Two pages answer the question “is something wrong?”.</p>
+<ul class="simple">
+<li><p><strong>Troubleshoot</strong> is for the run in front of you. It lists the recovery
+actions (<strong>Reopen the boards</strong>, <strong>Reset the acquisition</strong>, <strong>Reconnect the
+current monitor</strong>, <strong>Restart the statistics</strong>, <strong>Re-check Graphite</strong>) and the
+history of every alert. Nothing there runs by itself; you press what you want
+to happen.</p></li>
+<li><p><strong>System</strong> is for the computer and the installation. Each line is green,
+amber or red and says what to do: free disk space and how long it will last,
+the database, the backups, each board, the clock, and the recent errors of
+the server.</p></li>
+</ul>
+<p>The dot at the top of the page turns red, with a number, when a line of the
+<strong>System</strong> page is red. Click it to see which.</p>
+</section>
+<section id="keyboard">
+<h2>Keyboard<a class="headerlink" href="#keyboard" title="Link to this heading"></a></h2>
+<p>There is one shortcut that works everywhere:</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Keys</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Ctrl+K (⌘K on a Mac)</p></td>
+<td><p>Opens <strong>Search</strong>, to jump to any page.</p></td>
+</tr>
+</tbody>
+</table>
+<p>A few text boxes have their own:</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Where</p></th>
+<th class="head"><p>Keys</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Logbook entry, quick note</p></td>
+<td><p>Ctrl+Enter</p></td>
+<td><p>Saves the entry.</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>Notes</strong> cell in the runs table</p></td>
+<td><p>Ctrl+Enter, Esc</p></td>
+<td><p>Saves, cancels.</p></td>
+</tr>
+<tr class="row-even"><td><p>Run notes editor</p></td>
+<td><p>Ctrl+S, Ctrl+B, Ctrl+I</p></td>
+<td><p>Saves, bold, italic.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="at-the-end-of-a-shift">
+<h2>At the end of a shift<a class="headerlink" href="#at-the-end-of-a-shift" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p>Stop the run, or leave it running if the next shift takes over; say which in
+the logbook.</p></li>
+<li><p>Flag the runs you took.</p></li>
+<li><p>Write a <strong>Shift summary</strong> entry: what was measured, what went wrong, what is
+still open.</p></li>
+<li><p>Mark the <strong>Problem</strong> and <strong>To do</strong> entries you solved as done.</p></li>
+</ul>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="getting-started.html" class="btn btn-neutral float-left" title="Getting started" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="administration.html" class="btn btn-neutral float-right" title="For administrators" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2024-2026, Jakub Skowronski and Alessandro Compagnucci.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>

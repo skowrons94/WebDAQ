@@ -1,0 +1,892 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="./">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Adding your own hardware &mdash; WebDAQ 5.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
+      <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+
+  
+      <script src="_static/jquery.js?v=5d32c60e"></script>
+      <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="_static/documentation_options.js?v=d8874676"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="prev" title="Server architecture" href="server-architecture.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="index.html" class="icon icon-home">
+            WebDAQ
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="getting-started.html">Getting started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="daily-use.html">Daily use</a></li>
+<li class="toctree-l1"><a class="reference internal" href="administration.html">For administrators</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Taking data</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="welcome.html">About WebDAQ</a></li>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="example-session.html">A complete session, start to finish</a></li>
+<li class="toctree-l1"><a class="reference internal" href="usage.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">Using WebDAQ from a script</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Subsystems</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="caen-settings.html">CAEN digitizers: settings, filters and synchronisation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sis3316.html">Struck SIS3316 digitizers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="histograms-and-rois.html">Spectra, ROIs and the histogram dashboard</a></li>
+<li class="toctree-l1"><a class="reference internal" href="coincidences.html">Online coincidences</a></li>
+<li class="toctree-l1"><a class="reference internal" href="current-and-charge.html">Beam current and accumulated charge</a></li>
+<li class="toctree-l1"><a class="reference internal" href="metrics.html">Rates and trends without a Graphite server</a></li>
+<li class="toctree-l1"><a class="reference internal" href="monitoring-and-alerts.html">Monitoring: Graphite, Grafana, alerts and notifications</a></li>
+<li class="toctree-l1"><a class="reference internal" href="run-data.html">Run data and conversion</a></li>
+<li class="toctree-l1"><a class="reference internal" href="export-and-deposit.html">Exporting data and depositing it in a repository</a></li>
+<li class="toctree-l1"><a class="reference internal" href="analysis.html">Offline Analysis</a></li>
+<li class="toctree-l1"><a class="reference internal" href="elog.html">The ELOG logbook</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">How it works</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="details.html">How WebDAQ works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="directory-structure.html">Directory structure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="server-architecture.html">Server architecture</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Adding your own hardware</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#a-current-module-of-your-own">1. A current module of your own</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#what-you-write">1.1 What you write</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#settings">1.2 Settings</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#installing-it">1.3 Installing it</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#testing-it">1.4 Testing it</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#what-you-inherit-precisely">1.5 What you inherit, precisely</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#writing-a-driver-for-your-digitizer">2. Writing a driver for your digitizer</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#id1">2.1 What you write</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#the-threading-rules">2.2 The threading rules</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#capabilities">2.3 Capabilities</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#id2">2.4 Settings</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#the-list-mode-file">2.5 The list-mode file</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#testing-a-driver-the-conformance-kit">2.6 Testing a driver: the conformance kit</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#shipping-it">2.7 Shipping it</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#installing-a-plug-in-from-the-settings-page">3. Installing a plug-in from the Settings page</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#boards-of-an-added-driver-on-the-pages">4. Boards of an added driver on the pages</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#caen-and-sis3316-behind-the-interface-where-things-stand">5. CAEN and SIS3316 behind the interface: where things stand</a></li>
+</ul>
+</li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="index.html">WebDAQ</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">Adding your own hardware</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="_sources/hardware-plugins.md.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="adding-your-own-hardware">
+<h1>Adding your own hardware<a class="headerlink" href="#adding-your-own-hardware" title="Link to this heading"></a></h1>
+<p>WebDAQ was written around the instruments of one laboratory. This chapter is
+for the next one: how to add <strong>your own beam-current instrument</strong> and <strong>your
+own digitizer</strong> as plug-ins, without changing WebDAQ.</p>
+<hr class="docutils" />
+<section id="a-current-module-of-your-own">
+<span id="1-a-current-module-of-your-own"></span><h2>1. A current module of your own<a class="headerlink" href="#a-current-module-of-your-own" title="Link to this heading"></a></h2>
+<p>A <em>current module</em> is whatever measures the beam current: a picoammeter, a
+current integrator, a value read from the accelerator. Four are built in (none,
+TetrAMM, RBD 9103, a monitored Graphite value — see
+<a class="reference internal" href="current-and-charge.html"><span class="std std-doc">Beam current and accumulated charge</span></a>). Anything else is
+a Python file of about sixty lines.</p>
+<section id="what-you-write">
+<span id="11-what-you-write"></span><h3>1.1 What you write<a class="headerlink" href="#what-you-write" title="Link to this heading"></a></h3>
+<p>A class with three methods. Everything else — the sampling thread, trying
+again when the instrument does not answer, the plot’s history, the accumulated
+charge of the run and of the target, the run’s <code class="docutils literal notranslate"><span class="pre">current.txt</span></code>, the Settings
+page — is inherited.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">app.hardware.current</span><span class="w"> </span><span class="kn">import</span> <span class="n">CurrentModule</span><span class="p">,</span> <span class="n">SettingField</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Keithley6485</span><span class="p">(</span><span class="n">CurrentModule</span><span class="p">):</span>
+    <span class="n">key</span> <span class="o">=</span> <span class="s1">'keithley6485'</span>              <span class="c1"># what conf/current.json calls it</span>
+    <span class="n">label</span> <span class="o">=</span> <span class="s1">'Keithley 6485'</span>           <span class="c1"># what the pages call it</span>
+    <span class="n">sample_interval_s</span> <span class="o">=</span> <span class="mf">0.5</span>           <span class="c1"># how often read() is called</span>
+
+    <span class="n">settings_schema</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="n">SettingField</span><span class="p">(</span><span class="s1">'address'</span><span class="p">,</span> <span class="s1">'Serial port'</span><span class="p">,</span> <span class="s1">'text'</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s1">'COM3'</span><span class="p">),</span>
+        <span class="n">SettingField</span><span class="p">(</span><span class="s1">'range'</span><span class="p">,</span> <span class="s1">'Range'</span><span class="p">,</span> <span class="s1">'choice'</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s1">'auto'</span><span class="p">,</span>
+                     <span class="n">choices</span><span class="o">=</span><span class="p">(</span><span class="s1">'auto'</span><span class="p">,</span> <span class="s1">'2uA'</span><span class="p">,</span> <span class="s1">'20uA'</span><span class="p">)),</span>
+    <span class="p">]</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">connect</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>                <span class="c1"># open the device; raise if it cannot be opened</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">port</span> <span class="o">=</span> <span class="n">serial</span><span class="o">.</span><span class="n">Serial</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">settings</span><span class="p">[</span><span class="s1">'address'</span><span class="p">],</span> <span class="mi">9600</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">read</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>                   <span class="c1"># one reading, in µA</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">port</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="sa">b</span><span class="s1">'READ?</span><span class="se">\r</span><span class="s1">'</span><span class="p">)</span>
+        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">port</span><span class="o">.</span><span class="n">readline</span><span class="p">()</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="sa">b</span><span class="s1">','</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">rstrip</span><span class="p">(</span><span class="sa">b</span><span class="s1">'A'</span><span class="p">))</span> <span class="o">*</span> <span class="mf">1e6</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">close</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>                  <span class="c1"># let go of it</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">port</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">doc/examples/current_module_example.py</span></code> is a complete, commented one (a
+simulated instrument, so it runs anywhere). Start from a copy of it.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>You declare</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">key</span></code></p></td>
+<td><p>The module’s name in <code class="docutils literal notranslate"><span class="pre">conf/current.json</span></code>: lower-case letters, digits and <code class="docutils literal notranslate"><span class="pre">_</span></code>, starting with a letter. Do not change it once experiments use it. It cannot be one of the built-in keys (<code class="docutils literal notranslate"><span class="pre">none</span></code>, <code class="docutils literal notranslate"><span class="pre">tetramm</span></code>, <code class="docutils literal notranslate"><span class="pre">rbd9103</span></code>, <code class="docutils literal notranslate"><span class="pre">graphite</span></code>).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">label</span></code>, <code class="docutils literal notranslate"><span class="pre">description</span></code></p></td>
+<td><p>What the pages show; <code class="docutils literal notranslate"><span class="pre">description</span></code> is the line in the list of modules.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">single_channel</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> (the default): <code class="docutils literal notranslate"><span class="pre">read()</span></code> returns one number. <code class="docutils literal notranslate"><span class="pre">False</span></code>: set <code class="docutils literal notranslate"><span class="pre">channels</span> <span class="pre">=</span> <span class="pre">N</span></code> and return a list of N numbers.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">sample_interval_s</span></code></p></td>
+<td><p>Seconds between two readings.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">settings_schema</span></code></p></td>
+<td><p>The settings the operator can change (below).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">graphite_metric</span></code></p></td>
+<td><p>Optional. When set, every reading is also sent to the Graphite server of Settings → Monitoring under this name (<code class="docutils literal notranslate"><span class="pre">&lt;name&gt;.ch&lt;N&gt;</span></code> per channel for a multi-channel module), and the plot of a long run can reach back further than the server’s memory.</p></td>
+</tr>
+</tbody>
+</table>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>You implement</p></th>
+<th class="head"><p>Contract</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">connect()</span></code></p></td>
+<td><p>Open the device. <strong>Raise</strong> if it cannot be opened: the message appears on the Settings page as <em>Last error</em>, and the attempt is repeated every 5 s. The server never stops because of it. Leave it out if there is nothing to open.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">read()</span></code></p></td>
+<td><p>One reading <strong>in µA</strong>. Return <code class="docutils literal notranslate"><span class="pre">None</span></code> for “nothing new this time”. <strong>Raise</strong> when the device has failed: it is closed and connected again. A reading that is not a finite number is dropped.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">close()</span></code></p></td>
+<td><p>Let go of the device. It is also called after a fault, and possibly twice: it must not mind a device that is already closed.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">settings_changed(changed)</span></code></p></td>
+<td><p>Optional. Called after the operator saved settings; <code class="docutils literal notranslate"><span class="pre">self.settings</span></code> already holds the new values. Call <code class="docutils literal notranslate"><span class="pre">self.reset()</span></code> here if the change needs a new connection.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">acquire()</span></code></p></td>
+<td><p>Optional, <strong>instead of</strong> <code class="docutils literal notranslate"><span class="pre">read()</span></code>, for an instrument that streams by itself: loop <code class="docutils literal notranslate"><span class="pre">while</span> <span class="pre">not</span> <span class="pre">self.stopping():</span></code>, hand each reading to <code class="docutils literal notranslate"><span class="pre">self.add_sample(value,</span> <span class="pre">timestamp=None)</span></code>, and pause with <code class="docutils literal notranslate"><span class="pre">self.wait(seconds)</span></code> rather than <code class="docutils literal notranslate"><span class="pre">time.sleep</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+<p>Units are fixed: µA, seconds, µC. Convert in <code class="docutils literal notranslate"><span class="pre">read()</span></code>.</p>
+</section>
+<section id="settings">
+<span id="12-settings"></span><h3>1.2 Settings<a class="headerlink" href="#settings" title="Link to this heading"></a></h3>
+<p>A setting is described once and drawn by the Settings page without the page
+knowing the module:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">SettingField</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">label</span><span class="p">,</span> <span class="nb">type</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">unit</span><span class="o">=</span><span class="s1">''</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s1">''</span><span class="p">,</span>
+             <span class="n">choices</span><span class="o">=</span><span class="p">(),</span> <span class="n">minimum</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">maximum</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">type</span></code> is <code class="docutils literal notranslate"><span class="pre">number</span></code>, <code class="docutils literal notranslate"><span class="pre">text</span></code>, <code class="docutils literal notranslate"><span class="pre">choice</span></code> (with <code class="docutils literal notranslate"><span class="pre">choices</span></code>) or <code class="docutils literal notranslate"><span class="pre">boolean</span></code>. The server
+checks every value against the description before your class sees it — a
+number outside <code class="docutils literal notranslate"><span class="pre">minimum</span></code>…<code class="docutils literal notranslate"><span class="pre">maximum</span></code>, a choice that is not offered or a setting
+the module does not have is refused with a sentence for the operator, and
+nothing is changed. In your code they are simply <code class="docutils literal notranslate"><span class="pre">self.settings['address']</span></code>.</p>
+<p>The values are stored with the experiment, in <code class="docutils literal notranslate"><span class="pre">conf/current.json</span></code> under
+<code class="docutils literal notranslate"><span class="pre">&quot;plugins&quot;</span></code>, by module key:</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="w"> </span><span class="nt">"module_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"keithley6485"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"plugins"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"keithley6485"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"address"</span><span class="p">:</span><span class="w"> </span><span class="s2">"COM3"</span><span class="p">,</span><span class="w"> </span><span class="nt">"range"</span><span class="p">:</span><span class="w"> </span><span class="s2">"auto"</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span>
+</pre></div>
+</div>
+<p>They are therefore copied with the rest of <code class="docutils literal notranslate"><span class="pre">conf/</span></code>, and become part of the
+experiment template when an administrator saves one.</p>
+<p>A multi-channel module that lets the operator choose which input is the beam
+declares a <code class="docutils literal notranslate"><span class="pre">choice</span></code> setting called <code class="docutils literal notranslate"><span class="pre">charge_channel</span></code> (<code class="docutils literal notranslate"><span class="pre">'0'</span></code>, <code class="docutils literal notranslate"><span class="pre">'1'</span></code>, …); the
+readout, the history and the charge follow it.</p>
+</section>
+<section id="installing-it">
+<span id="13-installing-it"></span><h3>1.3 Installing it<a class="headerlink" href="#installing-it" title="Link to this heading"></a></h3>
+<p>Either of:</p>
+<ul>
+<li><p><strong>A file.</strong> Copy it into <code class="docutils literal notranslate"><span class="pre">plugins/current/</span></code> of the <em>installation directory</em>
+— <code class="docutils literal notranslate"><span class="pre">server/instance/plugins/current/</span></code> unless <code class="docutils literal notranslate"><span class="pre">WEBDAQ_HOME</span></code> says otherwise.
+The directory is created the first time the server lists its modules.
+Files whose name starts with <code class="docutils literal notranslate"><span class="pre">_</span></code> are not loaded, so a plug-in can keep
+helpers next to itself.</p></li>
+<li><p><strong>A package.</strong> Install it into the server’s Python environment with an entry
+point in the group <code class="docutils literal notranslate"><span class="pre">webdaq.current_modules</span></code> that names the class (or a list
+of classes, or a module containing them):</p>
+<div class="highlight-toml notranslate"><div class="highlight"><pre><span></span><span class="k">[project.entry-points.</span><span class="s2">"webdaq.current_modules"</span><span class="k">]</span>
+<span class="n">keithley6485</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"lab_meters.keithley:Keithley6485"</span>
+</pre></div>
+</div>
+</li>
+</ul>
+<p>Then <strong>restart the server</strong>. Plug-ins are looked for once, at start: the code
+that measures the beam is not exchanged under a running acquisition. The
+module now appears under Settings → Current module, with a settings card drawn
+from its schema.</p>
+<p>A plug-in is code the server runs with all its rights. The plug-in directory is
+inside the installation directory for that reason: only somebody who administers
+the computer can write there. An administrator of the installation can also
+install the file from the Settings page (§3), where a new file is loaded
+without a restart.</p>
+<p><strong>When it does not load</strong> — a syntax error, a package that is not installed, a
+key already in use — the server starts as always, the reason is in the server
+log, and the Settings page lists the file under <em>Added to this installation but
+not loaded</em> with that reason. If the experiment’s chosen module is the one that
+is missing, runs are taken without a beam current until it is fixed (the choice
+is kept, so putting the file back and restarting restores it).</p>
+<p><strong>Test mode</strong> (<code class="docutils literal notranslate"><span class="pre">TEST_FLAG</span></code>) replaces the TetrAMM and the RBD 9103 by a
+simulated picoammeter. A plug-in is not replaced: it runs as itself.</p>
+</section>
+<section id="testing-it">
+<span id="14-testing-it"></span><h3>1.4 Testing it<a class="headerlink" href="#testing-it" title="Link to this heading"></a></h3>
+<p>Without the server, in a Python prompt started in <code class="docutils literal notranslate"><span class="pre">server/</span></code>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">app.hardware.current</span><span class="w"> </span><span class="kn">import</span> <span class="n">registry</span>
+<span class="n">registry</span><span class="o">.</span><span class="n">load_plugins</span><span class="p">()</span>
+<span class="p">[(</span><span class="n">m</span><span class="o">.</span><span class="n">key</span><span class="p">,</span> <span class="n">m</span><span class="o">.</span><span class="n">available</span><span class="p">,</span> <span class="n">m</span><span class="o">.</span><span class="n">error</span><span class="p">)</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">registry</span><span class="o">.</span><span class="n">modules</span><span class="p">()]</span>
+
+<span class="n">meter</span> <span class="o">=</span> <span class="n">registry</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="s1">'keithley6485'</span><span class="p">,</span> <span class="p">{</span><span class="s1">'address'</span><span class="p">:</span> <span class="s1">'COM3'</span><span class="p">})</span>
+<span class="n">meter</span><span class="o">.</span><span class="n">initialize</span><span class="p">()</span>                 <span class="c1"># connects and starts reading</span>
+<span class="n">meter</span><span class="o">.</span><span class="n">is_connected</span><span class="p">(),</span> <span class="n">meter</span><span class="o">.</span><span class="n">last_error</span>
+<span class="n">meter</span><span class="o">.</span><span class="n">get_data</span><span class="p">()</span>                   <span class="c1"># µA</span>
+<span class="n">meter</span><span class="o">.</span><span class="n">get_history</span><span class="p">()[</span><span class="o">-</span><span class="mi">3</span><span class="p">:]</span>           <span class="c1"># [[unix time, µA], ...]</span>
+<span class="n">meter</span><span class="o">.</span><span class="n">disconnect</span><span class="p">()</span>
+</pre></div>
+</div>
+<p>With the server, the routes the pages use (all need a session token):</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Route</p></th>
+<th class="head"><p></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/current/modules</span></code></p></td>
+<td><p>Every module with its label, <code class="docutils literal notranslate"><span class="pre">single_channel</span></code>, settings <code class="docutils literal notranslate"><span class="pre">schema</span></code>, and for one that did not load <code class="docutils literal notranslate"><span class="pre">available:</span> <span class="pre">false</span></code> and the <code class="docutils literal notranslate"><span class="pre">error</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/current/module_type</span></code> <code class="docutils literal notranslate"><span class="pre">{&quot;module_type&quot;:</span> <span class="pre">key}</span></code></p></td>
+<td><p>Choose it.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/current/status</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">connected</span></code>, <code class="docutils literal notranslate"><span class="pre">acquiring</span></code>, <code class="docutils literal notranslate"><span class="pre">last_error</span></code>, <code class="docutils literal notranslate"><span class="pre">latest_measurement</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/current/data</span></code>, <code class="docutils literal notranslate"><span class="pre">/current/history?seconds=30</span></code></p></td>
+<td><p>The reading and the plot’s samples.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span></code>, <code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/current/modules/&lt;key&gt;/settings</span></code></p></td>
+<td><p>Read and change a plug-in’s settings (also before it is chosen).</p></td>
+</tr>
+</tbody>
+</table>
+<p><code class="docutils literal notranslate"><span class="pre">server/tests/test_current_plugins.py</span></code> drives the example through exactly these
+and is a template for a test of your own module’s arithmetic: <code class="docutils literal notranslate"><span class="pre">add_sample(value,</span> <span class="pre">timestamp)</span></code> lets a test feed readings with exact times.</p>
+</section>
+<section id="what-you-inherit-precisely">
+<span id="15-what-you-inherit-precisely"></span><h3>1.5 What you inherit, precisely<a class="headerlink" href="#what-you-inherit-precisely" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p><strong>Charge.</strong> Readings are joined by straight lines. The run’s charge covers
+the run from start to stop: the first reading is held back to the start, the
+last one up to the stop. A silence longer than 10 s (or five sampling
+intervals, if that is longer) is not filled in; it is counted as time without
+a measurement and noted on the run. These are the rules of the built-in
+modules and of the Data page, so the three figures agree.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">current.txt</span></code>.</strong> The same file every module writes
+(<code class="docutils literal notranslate"><span class="pre">#</span> <span class="pre">Time(s)	Current(uA)</span></code>, or one column per channel), so the Data page and
+the analysis read it unchanged.</p></li>
+<li><p><strong>Faults.</strong> A failed <code class="docutils literal notranslate"><span class="pre">read()</span></code> closes the device and reconnects every 5 s; the
+fault is logged once, not once per attempt.</p></li>
+<li><p><strong>Stopping.</strong> A <code class="docutils literal notranslate"><span class="pre">read()</span></code> that blocks is waited for 2 s on disconnect, then
+left to end by itself. Give your device a timeout.</p></li>
+</ul>
+<p>The built-in controllers (<code class="docutils literal notranslate"><span class="pre">server/app/utils/tetramm.py</span></code>, <code class="docutils literal notranslate"><span class="pre">rbd9103.py</span></code>,
+<code class="docutils literal notranslate"><span class="pre">graphite_current.py</span></code>) are older than this base class and are deliberately not
+derived from it: they are listed by the same registry
+(<code class="docutils literal notranslate"><span class="pre">server/app/hardware/current/registry.py</span></code>) but their device code and their
+hand-written settings cards are unchanged.</p>
+</section>
+</section>
+<hr class="docutils" />
+<section id="writing-a-driver-for-your-digitizer">
+<span id="2-writing-a-driver-for-your-digitizer"></span><h2>2. Writing a driver for your digitizer<a class="headerlink" href="#writing-a-driver-for-your-digitizer" title="Link to this heading"></a></h2>
+<p>A <em>driver</em> is what reads one kind of digitizer: another vendor’s board, a
+list-mode MCA, a sound-card-like ADC, an oscilloscope. Three are built in —
+CAEN boards (through the <code class="docutils literal notranslate"><span class="pre">caendaq</span></code> module), the Struck SIS3316, and the
+simulated board of demo mode. Anything else is a Python file, added without
+changing WebDAQ.</p>
+<p>A board of an added driver is a board like any other: it is added on the
+Boards page, takes part in runs, shows its spectra, rates and (if it has them)
+waveforms, raises the board-failure alert, and its data, its settings and the
+name and version of its driver are recorded with every run.</p>
+<section id="id1">
+<span id="21-what-you-write"></span><h3>2.1 What you write<a class="headerlink" href="#id1" title="Link to this heading"></a></h3>
+<p>For almost every device, a class with four methods, derived from
+<code class="docutils literal notranslate"><span class="pre">EventDriver</span></code>. Everything else — one reader thread per board, the energy
+spectra, the count rates, the list-mode file of a saved run, the failure flag
+behind the alerts and the automatic restart, reconnecting after a fault, the
+settings page — is inherited.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">app.hardware.daq</span><span class="w"> </span><span class="kn">import</span> <span class="n">EventDriver</span><span class="p">,</span> <span class="n">SettingField</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">MyDigitizer</span><span class="p">(</span><span class="n">EventDriver</span><span class="p">):</span>
+    <span class="n">key</span> <span class="o">=</span> <span class="s1">'mydigitizer'</span>               <span class="c1"># what conf/settings.json calls it</span>
+    <span class="n">label</span> <span class="o">=</span> <span class="s1">'My digitizer'</span>            <span class="c1"># what the pages call it</span>
+    <span class="n">version</span> <span class="o">=</span> <span class="s1">'1.0'</span>                   <span class="c1"># recorded with every run</span>
+    <span class="n">energy_bins</span> <span class="o">=</span> <span class="mi">16384</span>               <span class="c1"># the energy axis: 0 .. 16383</span>
+    <span class="n">default_channels</span> <span class="o">=</span> <span class="mi">8</span>
+
+    <span class="n">connection_schema</span> <span class="o">=</span> <span class="p">[</span>             <span class="c1"># how a board is reached: the "add a board" form</span>
+        <span class="n">SettingField</span><span class="p">(</span><span class="s1">'address'</span><span class="p">,</span> <span class="s1">'IP address'</span><span class="p">,</span> <span class="s1">'text'</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s1">'192.168.0.20'</span><span class="p">),</span>
+    <span class="p">]</span>
+    <span class="n">channel_schema</span> <span class="o">=</span> <span class="p">[</span>                <span class="c1"># one value per channel: the settings page</span>
+        <span class="n">SettingField</span><span class="p">(</span><span class="s1">'threshold'</span><span class="p">,</span> <span class="s1">'Threshold'</span><span class="p">,</span> <span class="s1">'number'</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">unit</span><span class="o">=</span><span class="s1">'mV'</span><span class="p">,</span>
+                     <span class="n">minimum</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">maximum</span><span class="o">=</span><span class="mi">2000</span><span class="p">),</span>
+    <span class="p">]</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">probe</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">board</span><span class="p">):</span>           <span class="c1"># is it there, and what is it? raise if not</span>
+        <span class="n">dev</span> <span class="o">=</span> <span class="n">mylib</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">board</span><span class="p">[</span><span class="s1">'connection'</span><span class="p">][</span><span class="s1">'address'</span><span class="p">],</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">{</span><span class="s1">'model'</span><span class="p">:</span> <span class="n">dev</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="s1">'serial'</span><span class="p">:</span> <span class="n">dev</span><span class="o">.</span><span class="n">serial</span><span class="p">,</span> <span class="s1">'channels'</span><span class="p">:</span> <span class="n">dev</span><span class="o">.</span><span class="n">channels</span><span class="p">}</span>
+        <span class="k">finally</span><span class="p">:</span>
+            <span class="n">dev</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">connect</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">board</span><span class="p">):</span>         <span class="c1"># open it for a run; raise if it cannot be opened</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">dev</span> <span class="o">=</span> <span class="n">mylib</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">board</span><span class="p">[</span><span class="s1">'connection'</span><span class="p">][</span><span class="s1">'address'</span><span class="p">])</span>
+        <span class="k">for</span> <span class="n">ch</span><span class="p">,</span> <span class="n">values</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">settings_of</span><span class="p">(</span><span class="n">board</span><span class="p">)[</span><span class="s1">'channels'</span><span class="p">]):</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">dev</span><span class="o">.</span><span class="n">set_threshold</span><span class="p">(</span><span class="n">ch</span><span class="p">,</span> <span class="n">values</span><span class="p">[</span><span class="s1">'threshold'</span><span class="p">])</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">read</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">board</span><span class="p">):</span>            <span class="c1"># the next events; wait a second at most</span>
+        <span class="k">return</span> <span class="p">[(</span><span class="n">e</span><span class="o">.</span><span class="n">time_ns</span><span class="p">,</span> <span class="n">e</span><span class="o">.</span><span class="n">channel</span><span class="p">,</span> <span class="n">e</span><span class="o">.</span><span class="n">energy</span><span class="p">)</span> <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">dev</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="n">timeout</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)]</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">disconnect</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">board</span><span class="p">):</span>      <span class="c1"># let go of it</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">dev</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">doc/examples/daq_driver_example.py</span></code> is a complete, commented driver that
+reads events from a text file or a TCP socket, so it runs anywhere. Start from
+a copy of it.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>You declare</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">key</span></code></p></td>
+<td><p>The driver’s name in <code class="docutils literal notranslate"><span class="pre">conf/settings.json</span></code>: lower-case letters, digits and <code class="docutils literal notranslate"><span class="pre">_</span></code>, starting with a letter. Do not change it once experiments use it. Not <code class="docutils literal notranslate"><span class="pre">caen</span></code>, <code class="docutils literal notranslate"><span class="pre">sis3316</span></code> or <code class="docutils literal notranslate"><span class="pre">demo</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">label</span></code>, <code class="docutils literal notranslate"><span class="pre">description</span></code></p></td>
+<td><p>What the pages show.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">version</span></code></p></td>
+<td><p>Recorded with every run (in the run’s metadata, its RO-Crate and the list-mode file). Raise it when the data change meaning.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">energy_bins</span></code></p></td>
+<td><p>The length of the energy axis. An energy beyond it is counted in the last bin.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">default_channels</span></code></p></td>
+<td><p>Channels of a board when <code class="docutils literal notranslate"><span class="pre">probe()</span></code> does not say.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">capabilities</span></code></p></td>
+<td><p>What the driver offers (§2.3).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">connection_schema</span></code>, <code class="docutils literal notranslate"><span class="pre">board_schema</span></code>, <code class="docutils literal notranslate"><span class="pre">channel_schema</span></code></p></td>
+<td><p>How a board is reached; one value per board; one value per channel (§2.4).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">max_board_id</span></code></p></td>
+<td><p>The largest board id (default 9999).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">probe_timeout_s</span></code>, <code class="docutils literal notranslate"><span class="pre">start_timeout_s</span></code>, <code class="docutils literal notranslate"><span class="pre">stop_timeout_s</span></code></p></td>
+<td><p>How long the pages wait for <code class="docutils literal notranslate"><span class="pre">probe()</span></code>/<code class="docutils literal notranslate"><span class="pre">scan()</span></code>, for a start and for a stop (5, 15 and 15 s).</p></td>
+</tr>
+</tbody>
+</table>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>You implement</p></th>
+<th class="head"><p>Contract</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">probe(board)</span></code></p></td>
+<td><p>Return <code class="docutils literal notranslate"><span class="pre">{'model',</span> <span class="pre">'serial',</span> <span class="pre">'firmware',</span> <span class="pre">'channels'}</span></code> (any may be missing) or <strong>raise</strong> with a message for the operator. <code class="docutils literal notranslate"><span class="pre">board['connection']</span></code> holds the checked values of <code class="docutils literal notranslate"><span class="pre">connection_schema</span></code>. The model becomes part of the board’s file names.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">connect(board)</span></code></p></td>
+<td><p>Open the device for a run and program it from <code class="docutils literal notranslate"><span class="pre">self.settings_of(board)</span></code>. <strong>Raise</strong> if it cannot be opened: at a start the run is refused with your message.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">read(board)</span></code></p></td>
+<td><p>The next events, or <code class="docutils literal notranslate"><span class="pre">None</span></code> when there are none yet. <strong>Raise</strong> when the device failed: the board is flagged <em>failed</em> (alert, auto-restart if enabled), closed, and <code class="docutils literal notranslate"><span class="pre">connect()</span></code> is tried again every 5 s.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">disconnect(board)</span></code></p></td>
+<td><p>Let go of the device. Also called after a fault, and possibly twice.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">scan()</span></code></p></td>
+<td><p>Optional (<code class="docutils literal notranslate"><span class="pre">capabilities.scan</span></code>): find boards without being told where; return <code class="docutils literal notranslate"><span class="pre">[{'label',</span> <span class="pre">'connection':</span> <span class="pre">{...},</span> <span class="pre">'model',</span> <span class="pre">'serial',</span> <span class="pre">'channels'}]</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">settings_changed(board,</span> <span class="pre">settings)</span></code></p></td>
+<td><p>Optional: the operator saved settings. Between runs, and during one only if <code class="docutils literal notranslate"><span class="pre">capabilities.online_settings</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">board_added(board)</span></code>, <code class="docutils literal notranslate"><span class="pre">board_removed(board)</span></code></p></td>
+<td><p>Optional hooks.</p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Events</strong> are <code class="docutils literal notranslate"><span class="pre">(timestamp</span> <span class="pre">in</span> <span class="pre">ns,</span> <span class="pre">channel,</span> <span class="pre">energy</span> <span class="pre">in</span> <span class="pre">ADC</span> <span class="pre">channels[,</span> <span class="pre">flags])</span></code>.
+<code class="docutils literal notranslate"><span class="pre">read()</span></code> returns a list of such rows, a tuple of columns
+<code class="docutils literal notranslate"><span class="pre">(timestamps,</span> <span class="pre">channels,</span> <span class="pre">energies[,</span> <span class="pre">flags])</span></code> (numpy arrays: use this for high
+rates), or a record array from <code class="docutils literal notranslate"><span class="pre">listmode.events_array</span></code>. Flags:
+<code class="docutils literal notranslate"><span class="pre">listmode.FLAG_PILEUP</span></code> (1), <code class="docutils literal notranslate"><span class="pre">listmode.FLAG_SATURATED</span></code> (2). Timestamps count
+from any origin that stays fixed during the run; hardware without a clock
+uses <code class="docutils literal notranslate"><span class="pre">self.run_elapsed_ns()</span></code>. An event with energy 0 is counted but not filled
+into the spectrum. The spectra are kept apart by flag, so the Histograms page
+can leave pile-up or saturated events out of a run already counted.</p>
+<p><strong>Waveforms</strong>: set <code class="docutils literal notranslate"><span class="pre">capabilities</span> <span class="pre">=</span> <span class="pre">Capabilities(waveforms=True)</span></code> and call
+<code class="docutils literal notranslate"><span class="pre">self.add_waveform(board,</span> <span class="pre">channel,</span> <span class="pre">samples,</span> <span class="pre">kind)</span></code> from <code class="docutils literal notranslate"><span class="pre">read()</span></code> with the
+latest trace (<code class="docutils literal notranslate"><span class="pre">kind</span></code> is <code class="docutils literal notranslate"><span class="pre">'good'</span></code>, <code class="docutils literal notranslate"><span class="pre">'pileup'</span></code> or <code class="docutils literal notranslate"><span class="pre">'saturated'</span></code>).</p>
+<p>A device that is not a stream of events (a scope, an MCA that only returns
+histograms) derives from <code class="docutils literal notranslate"><span class="pre">DaqDriver</span></code> instead and implements the whole
+interface of <code class="docutils literal notranslate"><span class="pre">server/app/hardware/daq/base.py</span></code> itself: <code class="docutils literal notranslate"><span class="pre">open</span></code>, <code class="docutils literal notranslate"><span class="pre">configure</span></code>,
+<code class="docutils literal notranslate"><span class="pre">arm</span></code>, <code class="docutils literal notranslate"><span class="pre">start</span></code>, <code class="docutils literal notranslate"><span class="pre">stop</span></code>, <code class="docutils literal notranslate"><span class="pre">close</span></code>, <code class="docutils literal notranslate"><span class="pre">health</span></code>, <code class="docutils literal notranslate"><span class="pre">stats</span></code>, <code class="docutils literal notranslate"><span class="pre">counters</span></code>, <code class="docutils literal notranslate"><span class="pre">spectrum</span></code>,
+<code class="docutils literal notranslate"><span class="pre">waveform</span></code>, <code class="docutils literal notranslate"><span class="pre">events</span></code>, <code class="docutils literal notranslate"><span class="pre">board_info</span></code>. The text at the top of that file is the
+reference. Set <code class="docutils literal notranslate"><span class="pre">spectra_by_event_class</span> <span class="pre">=</span> <span class="pre">True</span></code> only if your <code class="docutils literal notranslate"><span class="pre">spectrum()</span></code> also
+takes <code class="docutils literal notranslate"><span class="pre">pileup=</span></code> and <code class="docutils literal notranslate"><span class="pre">saturated=</span></code> (False: without those events).</p>
+</section>
+<section id="the-threading-rules">
+<span id="22-the-threading-rules"></span><h3>2.2 The threading rules<a class="headerlink" href="#the-threading-rules" title="Link to this heading"></a></h3>
+<p>Three kinds of caller, and what each may do:</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Called from</p></th>
+<th class="head"><p>Methods</p></th>
+<th class="head"><p>Rule</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><strong>A web request</strong> (somebody’s page is waiting)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">probe</span></code>, <code class="docutils literal notranslate"><span class="pre">scan</span></code>, <code class="docutils literal notranslate"><span class="pre">connected</span></code>, <code class="docutils literal notranslate"><span class="pre">reconnect</span></code>, <code class="docutils literal notranslate"><span class="pre">settings_changed</span></code>; and, inherited: <code class="docutils literal notranslate"><span class="pre">spectrum</span></code>, <code class="docutils literal notranslate"><span class="pre">waveform</span></code>, <code class="docutils literal notranslate"><span class="pre">events</span></code>, <code class="docutils literal notranslate"><span class="pre">stats</span></code>, <code class="docutils literal notranslate"><span class="pre">health</span></code>, <code class="docutils literal notranslate"><span class="pre">counters</span></code>, <code class="docutils literal notranslate"><span class="pre">board_info</span></code></p></td>
+<td><p>Must answer quickly. <code class="docutils literal notranslate"><span class="pre">probe</span></code> and <code class="docutils literal notranslate"><span class="pre">scan</span></code> within <code class="docutils literal notranslate"><span class="pre">probe_timeout_s</span></code>: the server gives up on them after that and tells the operator the driver did not answer. The inherited ones answer from memory — if you override one, <strong>never ask the device in it</strong>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>The run lock</strong> (a start or a stop, one at a time)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">connect</span></code> (through <code class="docutils literal notranslate"><span class="pre">open</span></code>), <code class="docutils literal notranslate"><span class="pre">disconnect</span></code> (through <code class="docutils literal notranslate"><span class="pre">close</span></code>), and for a <code class="docutils literal notranslate"><span class="pre">DaqDriver</span></code>: <code class="docutils literal notranslate"><span class="pre">open</span></code>, <code class="docutils literal notranslate"><span class="pre">configure</span></code>, <code class="docutils literal notranslate"><span class="pre">arm</span></code>, <code class="docutils literal notranslate"><span class="pre">start</span></code>, <code class="docutils literal notranslate"><span class="pre">stop</span></code>, <code class="docutils literal notranslate"><span class="pre">close</span></code></p></td>
+<td><p>May take what the hardware needs, within <code class="docutils literal notranslate"><span class="pre">start_timeout_s</span></code> / <code class="docutils literal notranslate"><span class="pre">stop_timeout_s</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><strong>The board’s own thread</strong></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">read</span></code>, and <code class="docutils literal notranslate"><span class="pre">connect</span></code>/<code class="docutils literal notranslate"><span class="pre">disconnect</span></code> when reconnecting after a fault</p></td>
+<td><p>The only place that waits for the device. Wait <strong>at most about a second</strong> per call, or a Stop is held up; use <code class="docutils literal notranslate"><span class="pre">self.wait(seconds)</span></code> instead of <code class="docutils literal notranslate"><span class="pre">time.sleep</span></code> (it wakes at once on a stop) and <code class="docutils literal notranslate"><span class="pre">self.stopping()</span></code> in a loop of your own.</p></td>
+</tr>
+</tbody>
+</table>
+<p>A <code class="docutils literal notranslate"><span class="pre">read()</span></code> that never returns is waited for until <code class="docutils literal notranslate"><span class="pre">stop_timeout_s</span></code> at a stop
+and then left to end by itself; the run stops regardless. Give your device a
+timeout.</p>
+<p><code class="docutils literal notranslate"><span class="pre">stop()</span></code> and <code class="docutils literal notranslate"><span class="pre">close()</span></code> must be harmless when called twice, before a start, or
+after the device disappeared. <code class="docutils literal notranslate"><span class="pre">EventDriver</span></code> sees to that; a <code class="docutils literal notranslate"><span class="pre">DaqDriver</span></code> of
+your own has to.</p>
+<p>Do not touch the device when the file is imported or in <code class="docutils literal notranslate"><span class="pre">__init__</span></code>: one driver
+object is made when the server starts, for all its boards, and a plug-in that
+has not finished loading within 10 s is given up on.</p>
+</section>
+<section id="capabilities">
+<span id="23-capabilities"></span><h3>2.3 Capabilities<a class="headerlink" href="#capabilities" title="Link to this heading"></a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">app.hardware.daq</span><span class="w"> </span><span class="kn">import</span> <span class="n">Capabilities</span>
+<span class="n">capabilities</span> <span class="o">=</span> <span class="n">Capabilities</span><span class="p">(</span><span class="n">waveforms</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">online_settings</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>The pages show only what a driver offers.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Capability</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">energy_spectra</span></code></p></td>
+<td><p>yes</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">spectrum(board,</span> <span class="pre">channel,</span> <span class="pre">'energy')</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">psd</span></code></p></td>
+<td><p>no</p></td>
+<td><p>Also <code class="docutils literal notranslate"><span class="pre">'qshort'</span></code>, <code class="docutils literal notranslate"><span class="pre">'qlong'</span></code> and the two-dimensional <code class="docutils literal notranslate"><span class="pre">'psd'</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">time_between_hits</span></code></p></td>
+<td><p>no</p></td>
+<td><p>The <code class="docutils literal notranslate"><span class="pre">'interval'</span></code> spectrum.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">waveforms</span></code>, <code class="docutils literal notranslate"><span class="pre">waveform_switch</span></code></p></td>
+<td><p>no</p></td>
+<td><p>Traces; and whether recording them can be switched on and off.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">list_mode_files</span></code></p></td>
+<td><p>yes</p></td>
+<td><p>A saved run gets event files.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">rates</span></code>, <code class="docutils literal notranslate"><span class="pre">timestamps</span></code></p></td>
+<td><p>yes</p></td>
+<td><p>Count rates; events carry a time.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">online_settings</span></code></p></td>
+<td><p>no</p></td>
+<td><p>Settings may be changed during a run. Otherwise a change made during a run is saved and applies from the next one.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">scan</span></code></p></td>
+<td><p>no</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">scan()</span></code> finds boards.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">free_running</span></code></p></td>
+<td><p>yes</p></td>
+<td><p>Its boards can take data next to boards of <strong>other</strong> drivers, each kind on its own clock.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">synchronisation</span></code></p></td>
+<td><p>no</p></td>
+<td><p>Its own boards can share one time origin.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">simulated</span></code></p></td>
+<td><p>no</p></td>
+<td><p>The events are generated: its runs are marked <em>simulated</em> for good.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">variants</span></code></p></td>
+<td><p>none</p></td>
+<td><p>Firmware variants a board can be.</p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Mixing drivers in one run.</strong> Boards of different drivers have no common
+start signal and no common clock. Such a run is allowed only when every driver
+in it says <code class="docutils literal notranslate"><span class="pre">free_running</span></code>, and the run page then says, in so many words, that
+the boards are not time-synchronised. Coincidences across kinds of board are
+not built.</p>
+</section>
+<section id="id2">
+<span id="24-settings"></span><h3>2.4 Settings<a class="headerlink" href="#id2" title="Link to this heading"></a></h3>
+<p>Described with the same <code class="docutils literal notranslate"><span class="pre">SettingField</span></code> as a current module’s (§1.2), plus
+<code class="docutils literal notranslate"><span class="pre">group=</span></code> — a heading the field is drawn under on a long page:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">SettingField</span><span class="p">(</span><span class="s1">'gain'</span><span class="p">,</span> <span class="s1">'Gain'</span><span class="p">,</span> <span class="s1">'choice'</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s1">'1'</span><span class="p">,</span> <span class="n">choices</span><span class="o">=</span><span class="p">(</span><span class="s1">'1'</span><span class="p">,</span> <span class="s1">'2'</span><span class="p">,</span> <span class="s1">'4'</span><span class="p">),</span> <span class="n">group</span><span class="o">=</span><span class="s1">'Input'</span><span class="p">)</span>
+</pre></div>
+</div>
+<ul>
+<li><p><code class="docutils literal notranslate"><span class="pre">connection_schema</span></code> — asked when a board is added, stored with the board in
+<code class="docutils literal notranslate"><span class="pre">conf/settings.json</span></code> as <code class="docutils literal notranslate"><span class="pre">&quot;connection&quot;</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">board_schema</span></code>, <code class="docutils literal notranslate"><span class="pre">channel_schema</span></code> — the board’s settings page: the board’s
+fields, then a table with one row per channel. Stored in
+<code class="docutils literal notranslate"><span class="pre">conf/&lt;model&gt;_&lt;id&gt;.json</span></code>:</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="w"> </span><span class="nt">"driver"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mydigitizer"</span><span class="p">,</span><span class="w"> </span><span class="nt">"driver_version"</span><span class="p">:</span><span class="w"> </span><span class="s2">"1.0"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"board"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"gain"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2"</span><span class="w"> </span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"channels"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"threshold"</span><span class="p">:</span><span class="w"> </span><span class="mi">50</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"threshold"</span><span class="p">:</span><span class="w"> </span><span class="mi">80</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">]</span><span class="w"> </span><span class="p">}</span>
+</pre></div>
+</div>
+<p>The file is copied into every saved run next to the data, is part of every
+backup and of the experiment template, and is checked against the schema
+every time it is read: a value that no longer fits (a hand edit, an older
+version of the driver) falls back to its default.</p>
+</li>
+</ul>
+<p>In the driver they are <code class="docutils literal notranslate"><span class="pre">self.settings_of(board)['board']['gain']</span></code> and
+<code class="docutils literal notranslate"><span class="pre">self.settings_of(board)['channels'][3]['threshold']</span></code>.</p>
+</section>
+<section id="the-list-mode-file">
+<span id="25-the-list-mode-file"></span><h3>2.5 The list-mode file<a class="headerlink" href="#the-list-mode-file" title="Link to this heading"></a></h3>
+<p>A saved run of an <code class="docutils literal notranslate"><span class="pre">EventDriver</span></code> board holds
+<code class="docutils literal notranslate"><span class="pre">run_&lt;N&gt;_&lt;model&gt;_&lt;board</span> <span class="pre">id&gt;.wdlm</span></code> (with <code class="docutils literal notranslate"><span class="pre">_0001</span></code>, <code class="docutils literal notranslate"><span class="pre">_0002</span></code> … when the size limit
+splits it). The format is as simple as could be made and is described in the
+run’s metadata, so the data can be read without WebDAQ:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">WDLM1</span>                                   <span class="n">the</span> <span class="n">text</span> <span class="s2">"WDLM1"</span> <span class="ow">and</span> <span class="n">a</span> <span class="n">line</span> <span class="n">feed</span>
+<span class="p">{</span><span class="s2">"format"</span><span class="p">:</span> <span class="s2">"webdaq-listmode"</span><span class="p">,</span> <span class="o">...</span><span class="p">}</span>      <span class="n">one</span> <span class="n">line</span> <span class="n">of</span> <span class="n">JSON</span> <span class="p">(</span><span class="n">UTF</span><span class="o">-</span><span class="mi">8</span><span class="p">)</span>
+<span class="o">&lt;</span><span class="mi">16</span><span class="o">-</span><span class="n">byte</span> <span class="n">records</span> <span class="n">until</span> <span class="n">the</span> <span class="n">end</span><span class="o">&gt;</span>         <span class="n">little</span><span class="o">-</span><span class="n">endian</span><span class="p">:</span>
+    <span class="n">uint64</span>  <span class="n">timestamp</span>   <span class="ow">in</span> <span class="n">ns</span><span class="p">,</span> <span class="n">counted</span> <span class="kn">from</span><span class="w"> </span><span class="nn">the</span> <span class="n">header</span><span class="s1">'s "time_origin"</span>
+    <span class="n">uint16</span>  <span class="n">channel</span>
+    <span class="n">uint16</span>  <span class="n">flags</span>       <span class="n">bit</span> <span class="mi">0</span> <span class="n">pile</span><span class="o">-</span><span class="n">up</span><span class="p">,</span> <span class="n">bit</span> <span class="mi">1</span> <span class="n">saturated</span>
+    <span class="n">uint32</span>  <span class="n">energy</span>      <span class="ow">in</span> <span class="n">ADC</span> <span class="n">channels</span><span class="p">,</span> <span class="mi">0</span> <span class="o">..</span> <span class="n">energy_bins</span> <span class="o">-</span> <span class="mi">1</span>
+</pre></div>
+</div>
+<p>The header names the run, the board, the driver and its version, the number of
+channels, <code class="docutils literal notranslate"><span class="pre">energy_bins</span></code>, <code class="docutils literal notranslate"><span class="pre">time_origin</span></code> (ISO 8601), the record layout again
+(<code class="docutils literal notranslate"><span class="pre">record</span></code>), the part number, and <code class="docutils literal notranslate"><span class="pre">simulated</span></code> (true for generated events).
+Reading it:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">json</span><span class="o">,</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+
+<span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s1">'run_12_ListFile_3.wdlm'</span><span class="p">,</span> <span class="s1">'rb'</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">f</span><span class="o">.</span><span class="n">readline</span><span class="p">()</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="o">==</span> <span class="sa">b</span><span class="s1">'WDLM1'</span>
+    <span class="n">header</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">readline</span><span class="p">())</span>
+    <span class="n">events</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">fromfile</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="p">[(</span><span class="s1">'timestamp'</span><span class="p">,</span> <span class="s1">'&lt;u8'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'channel'</span><span class="p">,</span> <span class="s1">'&lt;u2'</span><span class="p">),</span>
+                                   <span class="p">(</span><span class="s1">'flags'</span><span class="p">,</span> <span class="s1">'&lt;u2'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'energy'</span><span class="p">,</span> <span class="s1">'&lt;u4'</span><span class="p">)])</span>
+
+<span class="n">spectrum</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">bincount</span><span class="p">(</span><span class="n">events</span><span class="p">[</span><span class="s1">'energy'</span><span class="p">][</span><span class="n">events</span><span class="p">[</span><span class="s1">'channel'</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">],</span>
+                       <span class="n">minlength</span><span class="o">=</span><span class="n">header</span><span class="p">[</span><span class="s1">'energy_bins'</span><span class="p">])</span>
+</pre></div>
+</div>
+<p>That <code class="docutils literal notranslate"><span class="pre">spectrum</span></code> is, count for count, what the Histograms page showed for
+channel 0 when the run stopped. <strong>A demo run is saved in this format too</strong>: the
+simulated board is a driver like yours, and its file holds the very events its
+spectra were filled from (<code class="docutils literal notranslate"><span class="pre">&quot;simulated&quot;:</span> <span class="pre">true</span></code> in the header, and in every
+record of the run).</p>
+<p>Calibrations (<code class="docutils literal notranslate"><span class="pre">calib/&lt;model&gt;_&lt;id&gt;.cal</span></code>), ROIs and the run’s <code class="docutils literal notranslate"><span class="pre">metadata.json</span></code>
+work as for any board. Conversion to ROOT (RUReader) is for CAEN data only.</p>
+</section>
+<section id="testing-a-driver-the-conformance-kit">
+<span id="26-testing-a-driver-the-conformance-kit"></span><h3>2.6 Testing a driver: the conformance kit<a class="headerlink" href="#testing-a-driver-the-conformance-kit" title="Link to this heading"></a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">server/app/hardware/daq/testing.py</span></code> walks a driver through what the server
+does with it and checks what comes back. Run it against the device (or its
+simulator) before you install the driver. In <code class="docutils literal notranslate"><span class="pre">server/</span></code>:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python</span> <span class="o">-</span><span class="n">m</span> <span class="n">app</span><span class="o">.</span><span class="n">hardware</span><span class="o">.</span><span class="n">daq</span><span class="o">.</span><span class="n">testing</span> <span class="n">path</span><span class="o">/</span><span class="n">to</span><span class="o">/</span><span class="n">my_digitizer</span><span class="o">.</span><span class="n">py</span> <span class="n">address</span><span class="o">=</span><span class="mf">192.168.0.20</span>
+</pre></div>
+</div>
+<p>(the <code class="docutils literal notranslate"><span class="pre">name=value</span></code> pairs are the values of <code class="docutils literal notranslate"><span class="pre">connection_schema</span></code>), or from a test
+of your own, where more can be said:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">app.hardware.daq.testing</span><span class="w"> </span><span class="kn">import</span> <span class="n">conformance_case</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">my_digitizer</span><span class="w"> </span><span class="kn">import</span> <span class="n">MyDigitizer</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">MyDigitizerConforms</span><span class="p">(</span><span class="n">conformance_case</span><span class="p">(</span>
+        <span class="n">MyDigitizer</span><span class="p">,</span> <span class="p">{</span><span class="s1">'address'</span><span class="p">:</span> <span class="s1">'192.168.0.20'</span><span class="p">},</span>
+        <span class="n">missing_connection</span><span class="o">=</span><span class="p">{</span><span class="s1">'address'</span><span class="p">:</span> <span class="s1">'192.168.0.99'</span><span class="p">},</span>   <span class="c1"># nothing answers there</span>
+        <span class="n">break_device</span><span class="o">=</span><span class="n">simulator</span><span class="o">.</span><span class="n">kill</span><span class="p">,</span> <span class="n">restore_device</span><span class="o">=</span><span class="n">simulator</span><span class="o">.</span><span class="n">start</span><span class="p">)):</span>
+    <span class="k">pass</span>                                                  <span class="c1"># python -m unittest</span>
+</pre></div>
+</div>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>It checks</p></th>
+<th class="head"><p></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Identity and schemas</p></td>
+<td><p>Key, label, version; every default is a value its field accepts; the data formats are described.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">probe()</span></code></p></td>
+<td><p>Answers within <code class="docutils literal notranslate"><span class="pre">probe_timeout_s</span></code>; with <code class="docutils literal notranslate"><span class="pre">missing_connection</span></code>, raises — in time — when nothing is there.</p></td>
+</tr>
+<tr class="row-even"><td><p>The lifecycle</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">open</span> <span class="pre">→</span> <span class="pre">configure</span> <span class="pre">→</span> <span class="pre">arm</span> <span class="pre">→</span> <span class="pre">start</span> <span class="pre">→</span> <span class="pre">stop</span> <span class="pre">→</span> <span class="pre">close</span></code> within the stated timeouts; <code class="docutils literal notranslate"><span class="pre">start()</span></code> before <code class="docutils literal notranslate"><span class="pre">open()</span></code> is refused; a second run starts clean.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Idempotent stop</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">stop()</span></code> and <code class="docutils literal notranslate"><span class="pre">close()</span></code> twice, without a start, and after <code class="docutils literal notranslate"><span class="pre">open()</span></code> alone.</p></td>
+</tr>
+<tr class="row-even"><td><p>Shapes</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">stats()</span></code> (one entry per board, <code class="docutils literal notranslate"><span class="pre">board_id</span></code>, <code class="docutils literal notranslate"><span class="pre">channels</span></code> with <code class="docutils literal notranslate"><span class="pre">channel</span></code> and <code class="docutils literal notranslate"><span class="pre">event_rate</span></code>), <code class="docutils literal notranslate"><span class="pre">health()</span></code>, spectra (one-dimensional, not negative; <code class="docutils literal notranslate"><span class="pre">events()</span></code> at least their sum; <code class="docutils literal notranslate"><span class="pre">None</span></code> for a channel or board that does not exist), waveforms.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Files</p></td>
+<td><p>A saved run leaves files matching <code class="docutils literal notranslate"><span class="pre">data_formats</span></code>; an unsaved one leaves nothing.</p></td>
+</tr>
+<tr class="row-even"><td><p>No blocking</p></td>
+<td><p>Everything a page asks during a run answers within a second.</p></td>
+</tr>
+<tr class="row-odd"><td><p>The device disappears</p></td>
+<td><p>With <code class="docutils literal notranslate"><span class="pre">break_device</span></code>: the board is flagged failed within 15 s, the pages’ questions still answer, and the stop still works in time.</p></td>
+</tr>
+</tbody>
+</table>
+<p><code class="docutils literal notranslate"><span class="pre">expect_events=False</span></code> is for hardware with no source connected. The server’s
+own tests run the kit on the three built-in drivers and on the example
+(<code class="docutils literal notranslate"><span class="pre">server/tests/test_daq_drivers.py</span></code>), and on a deliberately careless driver to
+see that it is caught.</p>
+</section>
+<section id="shipping-it">
+<span id="27-shipping-it"></span><h3>2.7 Shipping it<a class="headerlink" href="#shipping-it" title="Link to this heading"></a></h3>
+<ul>
+<li><p><strong>A file</strong>: installed from the Settings page (§3), or copied into
+<code class="docutils literal notranslate"><span class="pre">plugins/daq/</span></code> of the installation directory (<code class="docutils literal notranslate"><span class="pre">server/instance/plugins/daq/</span></code>
+unless <code class="docutils literal notranslate"><span class="pre">WEBDAQ_HOME</span></code> says otherwise). Files whose name starts with <code class="docutils literal notranslate"><span class="pre">_</span></code> are
+not loaded, so a driver can keep helpers next to itself.</p></li>
+<li><p><strong>A package</strong>, for a driver that needs more than one file or is shared
+between laboratories: install it into the server’s Python environment with
+an entry point in the group <code class="docutils literal notranslate"><span class="pre">webdaq.daq_drivers</span></code> naming the class (or a list
+of classes, or a module containing them):</p>
+<div class="highlight-toml notranslate"><div class="highlight"><pre><span></span><span class="k">[project.entry-points.</span><span class="s2">"webdaq.daq_drivers"</span><span class="k">]</span>
+<span class="n">mydigitizer</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"lab_daq.mydigitizer:MyDigitizer"</span>
+</pre></div>
+</div>
+</li>
+</ul>
+<p>A vendor library the driver imports must be installed in that environment too;
+if it is not, the driver is listed as <em>not loaded</em> with the import error, and
+everything else works.</p>
+<p><strong>Test mode</strong> (<code class="docutils literal notranslate"><span class="pre">TEST_FLAG</span></code>) replaces CAEN and SIS3316 boards by their mock
+sources. A plug-in is not replaced: it runs as itself (its <code class="docutils literal notranslate"><span class="pre">RunContext</span></code> says
+<code class="docutils literal notranslate"><span class="pre">test_mode</span></code>, should it want to know).</p>
+</section>
+</section>
+<hr class="docutils" />
+<section id="installing-a-plug-in-from-the-settings-page">
+<span id="3-installing-a-plug-in-from-the-settings-page"></span><h2>3. Installing a plug-in from the Settings page<a class="headerlink" href="#installing-a-plug-in-from-the-settings-page" title="Link to this heading"></a></h2>
+<p><em>Settings → Digitizer drivers</em> (administrators of the installation only) lists
+the drivers there are — built in, added, and those that could not be loaded,
+with the reason — and the plug-in files of both kinds, digitizer drivers and
+current modules.</p>
+<p><strong>Install a plug-in</strong> takes a <code class="docutils literal notranslate"><span class="pre">.py</span></code> file. Read the warning there before you
+tick the box: <strong>a plug-in is a program. It runs inside the DAQ server with all
+of the server’s rights — it can read and change every file the server can.</strong>
+Install only files you wrote or trust. For that reason installing is closed to
+API tokens and to everyone who does not administer the installation, and every
+installation and removal is in the audit trail.</p>
+<ul class="simple">
+<li><p>A <strong>new</strong> file is loaded at once (it is checked to be valid Python first):
+the driver can be chosen on the Boards page straight away.</p></li>
+<li><p>A file that <strong>replaces</strong> one already loaded takes effect when the DAQ server
+is restarted — the code that takes data is never exchanged under a running
+acquisition. The same holds for <strong>removing</strong> a file: what it provided stays
+usable until the restart.</p></li>
+<li><p>A file that does not load — a syntax error inside a function is found only
+when it runs, a package that is not installed, a key already in use — is
+listed with the reason, here and on the <em>System</em> page. The server itself is
+never stopped by a plug-in.</p></li>
+</ul>
+<p>A board whose driver is missing (the file was removed, or the experiment was
+copied to an installation without it) stays in the board list with its
+settings; the Boards page and the System page say which driver it needs, and a
+run does not start until the driver is back or the board is removed.</p>
+</section>
+<hr class="docutils" />
+<section id="boards-of-an-added-driver-on-the-pages">
+<span id="4-boards-of-an-added-driver-on-the-pages"></span><h2>4. Boards of an added driver on the pages<a class="headerlink" href="#boards-of-an-added-driver-on-the-pages" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p><strong>Boards</strong> — <em>Add a board</em> asks which driver, then draws that driver’s
+connection fields, with <em>Check connection</em> (its <code class="docutils literal notranslate"><span class="pre">probe()</span></code>) and, if the
+driver can, <em>Find boards</em> (its <code class="docutils literal notranslate"><span class="pre">scan()</span></code>). Every board shows its driver’s
+name and version.</p></li>
+<li><p><strong>Its settings page</strong> is drawn from the driver’s schemas: the board’s
+fields under their group headings, then one row per channel. A value outside
+its range is refused with a sentence and nothing is changed. During a run the
+page says whether the change is in effect or waits for the next run.</p></li>
+<li><p><strong>Histograms, Rates, Board health, Waveforms</strong> show the board like any
+other, as far as its driver offers them. The CAEN register editor, the tuner
+and the pulse-shape page are for CAEN boards; the SIS3316 page for that
+board.</p></li>
+<li><p><strong>Hardware info</strong> and every run’s record (<code class="docutils literal notranslate"><span class="pre">metadata.json</span></code>, the RO-Crate, a
+dataset export) name the driver, its version, the board as <code class="docutils literal notranslate"><span class="pre">probe()</span></code>
+described it, its settings, and the format of its files.</p></li>
+<li><p><strong>The run page</strong> says so when the boards of the run are read by different
+drivers: they are not time-synchronised.</p></li>
+</ul>
+<p>The simulated board of <strong>demo mode</strong> is such a board: two channels, an energy
+spectrum each, waveforms, a count rate and a threshold as settings, and a
+list-mode file per saved run.</p>
+</section>
+<hr class="docutils" />
+<section id="caen-and-sis3316-behind-the-interface-where-things-stand">
+<span id="5-caen-and-sis3316-behind-the-interface-where-things-stand"></span><h2>5. CAEN and SIS3316 behind the interface: where things stand<a class="headerlink" href="#caen-and-sis3316-behind-the-interface-where-things-stand" title="Link to this heading"></a></h2>
+<p>The driver interface was drawn from what the two existing acquisition paths
+and the rest of the program need from “a board”. The registry lists <code class="docutils literal notranslate"><span class="pre">caen</span></code>
+and <code class="docutils literal notranslate"><span class="pre">sis3316</span></code> next to the others, the pages ask the registry what each offers
+and which pages it has, and the conformance kit runs against both (on their
+mock sources). <strong>Their acquisition code, however, was not moved</strong>: the two
+built-in driver classes (<code class="docutils literal notranslate"><span class="pre">server/app/hardware/daq/builtin.py</span></code>) present
+<code class="docutils literal notranslate"><span class="pre">services/caen_acquisition.py</span></code> and <code class="docutils literal notranslate"><span class="pre">services/sis3316_acquisition.py</span></code> through
+the interface, while the core still calls that code directly for their boards.
+That code takes data at running laboratories; moving it is worth doing only
+with a run on hardware as its test.</p>
+<p>How a run reaches a board today: routes and services talk to one front,
+<code class="docutils literal notranslate"><span class="pre">CaenAcquisition</span></code> (<code class="docutils literal notranslate"><span class="pre">get_caen_acquisition()</span></code>). It splits the board list three
+ways — CAEN boards to a <code class="docutils literal notranslate"><span class="pre">caendaq.DAQ</span></code> of its own, SIS3316 boards to
+<code class="docutils literal notranslate"><span class="pre">Sis3316Acquisition</span></code>, and <strong>every other board to <code class="docutils literal notranslate"><span class="pre">services/driver_runs.py</span></code>,
+which reaches it through the driver interface alone</strong> — and merges what the
+three report (<code class="docutils literal notranslate"><span class="pre">stats</span></code>, <code class="docutils literal notranslate"><span class="pre">board_health</span></code>, <code class="docutils literal notranslate"><span class="pre">board_diagnostics</span></code>, <code class="docutils literal notranslate"><span class="pre">board_info_all</span></code>,
+and the spy’s arrays through <code class="docutils literal notranslate"><span class="pre">_MixedDaq</span></code>), so no caller needs to know which
+board is which.</p>
+<p>What remains to be moved, in the order it should be done:</p>
+<ol class="arabic simple">
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">CaenAcquisition</span></code> → a neutral front.</strong> Move its <code class="docutils literal notranslate"><span class="pre">caendaq</span></code> half
+(<code class="docutils literal notranslate"><span class="pre">_construct_daq</span></code>, the <code class="docutils literal notranslate"><span class="pre">add_board</span></code> loop, register read/write, the scaling
+of the lost-trigger rates, the energy warnings, the diagnostic counters)
+into <code class="docutils literal notranslate"><span class="pre">CaenDriver.open/start/stop/stats/counters/...</span></code>, and its SIS3316 calls
+into <code class="docutils literal notranslate"><span class="pre">Sis3316Driver</span></code> (which then owns <code class="docutils literal notranslate"><span class="pre">Sis3316Acquisition</span></code>). The front
+keeps only the loop over the drivers of the run that <code class="docutils literal notranslate"><span class="pre">DriverRuns</span></code> already
+is. Tests that reach into <code class="docutils literal notranslate"><span class="pre">acq.daq</span></code>, <code class="docutils literal notranslate"><span class="pre">acq._caendaq</span></code>, <code class="docutils literal notranslate"><span class="pre">acq._sis()</span></code>
+(<code class="docutils literal notranslate"><span class="pre">test_board_diagnostics</span></code>, <code class="docutils literal notranslate"><span class="pre">test_coincidences</span></code>, <code class="docutils literal notranslate"><span class="pre">test_sis3316_routes</span></code>)
+move with it.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">daq_manager</span></code>.</strong> <code class="docutils literal notranslate"><span class="pre">add_board</span></code>, <code class="docutils literal notranslate"><span class="pre">remove_board</span></code>, <code class="docutils literal notranslate"><span class="pre">_repair_board_configs</span></code>,
+<code class="docutils literal notranslate"><span class="pre">check_board_connectivity</span></code>, <code class="docutils literal notranslate"><span class="pre">refresh_board_connection</span></code>,
+<code class="docutils literal notranslate"><span class="pre">release_digitizers</span></code>/<code class="docutils literal notranslate"><span class="pre">reacquire_digitizers</span></code> and the register snapshot still
+branch on CAEN / SIS3316 / driver board. They become <code class="docutils literal notranslate"><span class="pre">board_added</span></code>,
+<code class="docutils literal notranslate"><span class="pre">board_removed</span></code>, <code class="docutils literal notranslate"><span class="pre">connected</span></code>, <code class="docutils literal notranslate"><span class="pre">reconnect</span></code> and two new hooks (<em>before a
+run</em>, <em>after a run</em>) of the two drivers; <code class="docutils literal notranslate"><span class="pre">DigitizerContainer</span></code> becomes
+private to <code class="docutils literal notranslate"><span class="pre">CaenDriver</span></code>.</p></li>
+<li><p><strong>Hit streams.</strong> <code class="docutils literal notranslate"><span class="pre">services/coincidences.py</span></code> takes hits from the vendor
+objects (<code class="docutils literal notranslate"><span class="pre">take_hits</span></code>). An optional <code class="docutils literal notranslate"><span class="pre">hits(board)</span></code> on the interface would let
+any driver feed coincidences within its own clock domain.</p></li>
+<li><p><strong>Rates to the metric store.</strong> <code class="docutils literal notranslate"><span class="pre">caendaq</span></code> and <code class="docutils literal notranslate"><span class="pre">sis3316daq</span></code> push their own
+rates to Carbon. A driver board’s rates are shown live and kept in the
+run’s rate history, but are not pushed; a push from <code class="docutils literal notranslate"><span class="pre">DriverRuns</span></code> would
+close that gap for every driver at once.</p></li>
+<li><p><strong>Vendor pages as driver pages.</strong> <code class="docutils literal notranslate"><span class="pre">routes/digitizer.py</span></code>, <code class="docutils literal notranslate"><span class="pre">routes/sis3316.py</span></code>
+and the board scanner stay CAEN- and SIS3316-specific blueprints; they
+refuse boards of other drivers.</p></li>
+</ol>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="server-architecture.html" class="btn btn-neutral float-left" title="Server architecture" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2024-2026, Jakub Skowronski and Alessandro Compagnucci.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>

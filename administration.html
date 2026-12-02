@@ -1,0 +1,468 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="./">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>For administrators &mdash; WebDAQ 5.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
+      <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+
+  
+      <script src="_static/jquery.js?v=5d32c60e"></script>
+      <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="_static/documentation_options.js?v=d8874676"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="About WebDAQ" href="welcome.html" />
+    <link rel="prev" title="Daily use" href="daily-use.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="index.html" class="icon icon-home">
+            WebDAQ
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="getting-started.html">Getting started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="daily-use.html">Daily use</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">For administrators</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#accounts">Accounts</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#who-may-open-an-experiment">Who may open an experiment</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#api-tokens">API tokens</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#backups">Backups</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#experiments">Experiments</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#updates">Updates</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#knowing-that-there-is-a-new-version">Knowing that there is a new version</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#installing-it">Installing it</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#the-system-page">The System page</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#restarting-the-server">Restarting the server</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#asking-for-help-the-support-bundle">Asking for help: the support bundle</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#if-the-server-does-not-start">If the server does not start</a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Taking data</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="welcome.html">About WebDAQ</a></li>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="example-session.html">A complete session, start to finish</a></li>
+<li class="toctree-l1"><a class="reference internal" href="usage.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">Using WebDAQ from a script</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Subsystems</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="caen-settings.html">CAEN digitizers: settings, filters and synchronisation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sis3316.html">Struck SIS3316 digitizers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="histograms-and-rois.html">Spectra, ROIs and the histogram dashboard</a></li>
+<li class="toctree-l1"><a class="reference internal" href="coincidences.html">Online coincidences</a></li>
+<li class="toctree-l1"><a class="reference internal" href="current-and-charge.html">Beam current and accumulated charge</a></li>
+<li class="toctree-l1"><a class="reference internal" href="metrics.html">Rates and trends without a Graphite server</a></li>
+<li class="toctree-l1"><a class="reference internal" href="monitoring-and-alerts.html">Monitoring: Graphite, Grafana, alerts and notifications</a></li>
+<li class="toctree-l1"><a class="reference internal" href="run-data.html">Run data and conversion</a></li>
+<li class="toctree-l1"><a class="reference internal" href="export-and-deposit.html">Exporting data and depositing it in a repository</a></li>
+<li class="toctree-l1"><a class="reference internal" href="analysis.html">Offline Analysis</a></li>
+<li class="toctree-l1"><a class="reference internal" href="elog.html">The ELOG logbook</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">How it works</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="details.html">How WebDAQ works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="directory-structure.html">Directory structure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="server-architecture.html">Server architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="hardware-plugins.html">Adding your own hardware</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="index.html">WebDAQ</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">For administrators</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="_sources/administration.md.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="for-administrators">
+<h1>For administrators<a class="headerlink" href="#for-administrators" title="Link to this heading"></a></h1>
+<p>This page is for the person who looks after an installation: the accounts, the
+tokens that scripts use, the backups, the experiments and the updates. It also
+explains the <strong>System</strong> page and the support bundle, which are what to use
+when something is wrong and there is nobody next door to ask.</p>
+<p>Names in <strong>bold</strong> are the words you see on the screen. Everything here is under
+<strong>Settings</strong> unless it says otherwise.</p>
+<p>There are two kinds of administrator. An <strong>administrator of the installation</strong>
+manages the accounts, the experiments, the backups and the installation’s own
+settings. An <strong>administrator of one experiment</strong> only decides who may open that
+experiment. The sections <strong>Users</strong>, <strong>Installation</strong>,
+<strong>Experiments</strong> and <strong>Backups</strong> are shown to administrators of the installation
+only.</p>
+<section id="accounts">
+<h2>Accounts<a class="headerlink" href="#accounts" title="Link to this heading"></a></h2>
+<p>Open <strong>Settings</strong>, <strong>Users</strong>.</p>
+<p>To add someone:</p>
+<ol class="arabic simple">
+<li><p>In the card <strong>Add an account</strong>, type a <strong>Username</strong> and a password, and
+choose a <strong>Role</strong>: <strong>Viewer</strong>, <strong>Operator</strong> or <strong>Administrator</strong>.</p></li>
+<li><p>Press <strong>Add account</strong>.</p></li>
+<li><p>Give the person the password. They change it under <strong>My account</strong>.</p></li>
+</ol>
+<p>In the list of accounts you can:</p>
+<ul class="simple">
+<li><p>change a role with the select next to the name;</p></li>
+<li><p>press <strong>New password</strong> for someone who lost theirs. Every browser logged in
+with that account has to log in again;</p></li>
+<li><p>press <strong>Deactivate</strong> to stop an account from logging in without removing it;</p></li>
+<li><p>remove an account with the bin icon.</p></li>
+</ul>
+<p>Give each person their own account. The logbook, the run records and <strong>Who did
+what</strong> on the <strong>Troubleshoot</strong> page all carry the name of the account.</p>
+<section id="who-may-open-an-experiment">
+<h3>Who may open an experiment<a class="headerlink" href="#who-may-open-an-experiment" title="Link to this heading"></a></h3>
+<p>By default every account can open every experiment. To keep one experiment to a
+group, open <strong>Settings</strong>, <strong>Access</strong> in that experiment:</p>
+<ol class="arabic simple">
+<li><p>Switch on <strong>Only members can open this experiment</strong>.</p></li>
+<li><p>In <strong>Add a member</strong>, choose the <strong>Account</strong> and its <strong>Role in this
+experiment</strong>, and press <strong>Add member</strong>.</p></li>
+</ol>
+<p>A person can be an operator in one experiment and a viewer in another.
+Administrators of the installation always have access.</p>
+</section>
+</section>
+<section id="api-tokens">
+<h2>API tokens<a class="headerlink" href="#api-tokens" title="Link to this heading"></a></h2>
+<p>A token lets a script read or act without a password. Each person makes their
+own, under <strong>Settings</strong>, <strong>My account</strong>, <strong>API tokens</strong>.</p>
+<ol class="arabic simple">
+<li><p>Type a <strong>Name</strong> that says what the token is for.</p></li>
+<li><p>Choose the <strong>Role</strong>: <strong>Viewer</strong> reads everything and changes nothing;
+<strong>Operator</strong> can also start and stop runs and write notes. A token is never
+more than the person who made it. Tick <strong>Only reads</strong> to be sure.</p></li>
+<li><p>Choose <strong>Expires after</strong>.</p></li>
+<li><p>Press <strong>Make the token</strong>.</p></li>
+</ol>
+<p>The token is shown once, in a window titled <strong>Copy the token … now</strong>. Copy it
+then; it cannot be shown again. A script sends it as
+<code class="docutils literal notranslate"><span class="pre">Authorization:</span> <span class="pre">Bearer</span> <span class="pre">&lt;token&gt;</span></code>. The <a class="reference internal" href="api.html"><span class="std std-doc">scripting chapter</span></a> has examples.</p>
+<p>Press <strong>Revoke</strong> to end a token. An administrator can revoke anyone’s token
+under <strong>Settings</strong>, <strong>Users</strong>, <strong>API tokens of every account</strong>.</p>
+<p>A token can never manage accounts, change the installation, switch experiments
+or take backups.</p>
+</section>
+<section id="backups">
+<h2>Backups<a class="headerlink" href="#backups" title="Link to this heading"></a></h2>
+<p>Open <strong>Settings</strong>, <strong>Backups</strong>.</p>
+<p>A backup is one archive with the run database (which holds the logbook), every
+settings file, the calibrations and the small record files of each run.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>The raw data are not in a backup. Copy the <code class="docutils literal notranslate"><span class="pre">data</span></code> directory of the experiment
+to another disk yourself.</p>
+</div>
+<ul class="simple">
+<li><p><strong>Make a backup every day</strong> keeps the automatic backups on. The server makes
+one when it starts and one a day while it runs, and keeps the newest seven.
+It skips a day on which nothing changed.</p></li>
+<li><p><strong>Back up now</strong> makes one at once. <strong>Leave out the passwords</strong> makes an
+archive you can hand to someone else. <strong>Include trends</strong> adds the stored
+rates and trends, which can be large.</p></li>
+<li><p><strong>Download</strong> saves an archive to your computer. Keep some copies off the DAQ
+computer: a backup on the disk that fails is no backup.</p></li>
+</ul>
+<p>Restoring is done from a terminal on the DAQ computer, into a new directory. It
+never overwrites an experiment:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python</span> <span class="n">scripts</span><span class="o">/</span><span class="n">standalone</span><span class="o">.</span><span class="n">py</span> <span class="n">backup</span> <span class="n">verify</span>  <span class="o">&lt;</span><span class="n">archive</span><span class="o">.</span><span class="n">zip</span><span class="o">&gt;</span>
+<span class="n">python</span> <span class="n">scripts</span><span class="o">/</span><span class="n">standalone</span><span class="o">.</span><span class="n">py</span> <span class="n">backup</span> <span class="n">restore</span> <span class="o">&lt;</span><span class="n">archive</span><span class="o">.</span><span class="n">zip</span><span class="o">&gt;</span> <span class="o">&lt;</span><span class="n">new</span> <span class="n">directory</span><span class="o">&gt;</span>
+</pre></div>
+</div>
+<p>Then copy the raw data into the new directory and start the server there. The
+card <strong>Restoring one</strong> on the page says the same.</p>
+<p>The accounts are copied every day too, into <code class="docutils literal notranslate"><span class="pre">backups</span></code> of the installation
+directory.</p>
+</section>
+<section id="experiments">
+<h2>Experiments<a class="headerlink" href="#experiments" title="Link to this heading"></a></h2>
+<p>One server works on one experiment at a time: one directory with its own run
+database, settings and data. Open <strong>Settings</strong>, <strong>Experiments</strong>.</p>
+<ul class="simple">
+<li><p><strong>New experiment</strong>: type a <strong>Name</strong> and press <strong>Make the experiment</strong>. It
+starts with the settings saved as the template, if there is one. Making an
+experiment does not open it.</p></li>
+<li><p><strong>Open</strong>: switches the server to that experiment. The server restarts, which
+takes about half a minute. It is refused while a run is going.</p></li>
+<li><p><strong>Archive</strong>: hides an experiment that is finished. Nothing is deleted.
+<strong>Show the archive</strong> lists them again.</p></li>
+</ul>
+<p>The name of the open experiment is always at the top of the page. Check it
+before starting a run.</p>
+<p>If the page says <strong>Another experiment cannot be opened from here</strong>, the server
+was started for one experiment only, or in a way that cannot restart itself.
+The page gives the reason. Stop the server and start it in the other directory
+instead.</p>
+<p>To make new experiments start like this one, open <strong>Settings</strong>, <strong>Installation</strong>,
+card <strong>Defaults</strong>, and press <strong>Save this experiment as the template</strong>.</p>
+</section>
+<section id="updates">
+<h2>Updates<a class="headerlink" href="#updates" title="Link to this heading"></a></h2>
+<p>Open <strong>Settings</strong>, <strong>Installation</strong>, card <strong>Maintenance</strong>. The
+version that runs is shown there, on the System page and at the foot of every
+page.</p>
+<section id="knowing-that-there-is-a-new-version">
+<h3>Knowing that there is a new version<a class="headerlink" href="#knowing-that-there-is-a-new-version" title="Link to this heading"></a></h3>
+<p>With <strong>Check for new versions</strong> on, the server asks GitHub once a day for the
+latest release and compares it with the version that is running. The request
+says nothing about your installation, and asking installs nothing. <strong>Check
+now</strong> asks at once.</p>
+<p>On a network without a way out, the page says it could not check. That is
+normal. Switch the check off to stop it asking; switched off, nobody is
+contacted, not even by <strong>Check now</strong>.</p>
+<ul class="simple">
+<li><p><strong>Which releases count:</strong> <em>Releases only</em>, or <em>Releases and pre-releases</em>
+for a computer that tests new versions before the others get them.</p></li>
+<li><p><strong>Stay at one version:</strong> write a version (<code class="docutils literal notranslate"><span class="pre">v6.1.0</span></code>) and only that one is
+offered; newer releases are not. Empty the field to follow releases again.</p></li>
+<li><p>A fork that publishes its own releases sets <code class="docutils literal notranslate"><span class="pre">&quot;update_repository&quot;:</span> <span class="pre">&quot;owner/name&quot;</span></code>
+in <code class="docutils literal notranslate"><span class="pre">site.json</span></code> in the installation directory.</p></li>
+</ul>
+</section>
+<section id="installing-it">
+<h3>Installing it<a class="headerlink" href="#installing-it" title="Link to this heading"></a></h3>
+<p>Where WebDAQ was installed with the Windows installer or the Linux package,
+the card offers <strong>Install</strong> when a newer release exists. Nothing is ever
+installed without someone pressing that button, or choosing a time for it.
+<strong>What is new</strong> shows the notes of the release. The dialog says what happens:</p>
+<ol class="arabic simple">
+<li><p>The release for this computer is downloaded and compared with the checksum
+its release lists.</p></li>
+<li><p>Backups are made: the records of the open experiment, the accounts, the
+settings of the installation (<a class="reference internal" href="#backups">Backups</a>).</p></li>
+<li><p>The DAQ server restarts with the new version. The pages are away for about
+a minute. Nobody is logged out.</p></li>
+<li><p>If the new version does not come up within five minutes, the version that
+ran before is started again by itself, and the card says so. The part of
+the program that decides this is the old version, not the new one.</p></li>
+<li><p>The version that ran before stays on the computer.</p></li>
+</ol>
+<p>It is <strong>refused while a run is going</strong>. Stop the run first.</p>
+<p><strong>What is checked, and what is not.</strong> The download is compared with
+<code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code> of the same release, fetched over HTTPS from the repository. That
+shows the file arrived whole and is the one the release page lists. It does
+not prove who published the release: the project does not sign its releases
+yet, and the card says so. <a class="reference internal" href="installation.html#verifying-a-release"><span class="std std-ref">Verifying a release</span></a>
+describes how to check a download yourself, and what changes once releases
+are signed.</p>
+<p><strong>At a chosen time.</strong> Choose a day and a time next to <em>Install</em> and press
+<strong>Plan it</strong> — for example tonight at 03:00. The time is the DAQ computer’s
+clock. At that time the update is installed as above <strong>if no run is going</strong>.
+If one is, nothing is installed and the plan ends; the card says what
+happened. <strong>Cancel the plan</strong> removes it.</p>
+<p><strong>Go back.</strong> After an update the card offers <strong>Go back to version X</strong>. The
+server restarts with that version. Records written since the update stay as
+they are.</p>
+<p><strong>From a file.</strong> On a DAQ computer without internet, open <em>Install from a
+file</em> and give it two files downloaded elsewhere from the release page: the
+release for this computer and <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code>. The file is checked against the
+list and unpacked; <strong>Install</strong> then appears as for a downloaded one. From a
+terminal: <code class="docutils literal notranslate"><span class="pre">webdaq</span> <span class="pre">update</span> <span class="pre">--from</span> <span class="pre">&lt;file&gt;</span></code>
+(<a class="reference internal" href="installation.html#updating"><span class="std std-ref">Updating</span></a>).</p>
+<p><strong>Where the card shows commands instead.</strong> A git checkout is updated with git,
+a container by pulling the image of the new version, a portable archive by
+unpacking the next one. The card shows the commands for your installation.</p>
+<p>Each of these actions is written to the <a class="reference internal" href="usage.html#who-did-what-the-audit-trail"><span class="std std-ref">audit trail</span></a> with
+who asked for it, and none can be done with an API token.</p>
+</section>
+</section>
+<section id="the-system-page">
+<h2>The System page<a class="headerlink" href="#the-system-page" title="Link to this heading"></a></h2>
+<p><strong>System</strong>, in the list on the left, is the first place to look when something
+is wrong. It shows every check the server makes about itself. Each line has a
+colour, says what was found, and says in one sentence what to do.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Colour</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Green, <strong>OK</strong></p></td>
+<td><p>Checked, and fine.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Amber, <strong>Check</strong></p></td>
+<td><p>Works, but needs attention soon.</p></td>
+</tr>
+<tr class="row-even"><td><p>Red, <strong>Problem</strong></p></td>
+<td><p>Something is broken or about to be.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Grey, <strong>Unknown</strong></p></td>
+<td><p>It could not be checked. The line says why.</p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Details</strong> on a line shows the numbers behind it. Operators see the lines and
+the buttons that fix things. Administrators also see paths, the update check
+and the support bundle.</p>
+<p>What is checked:</p>
+<ul class="simple">
+<li><p><strong>Each board</strong>: whether its link is open, and the last failure in the alert
+history.</p></li>
+<li><p><strong>Beam-current monitor</strong>, <strong>Run statistics</strong>, <strong>Rates and trends</strong>: whether
+each is working. Where there is a fix, its button is on the line.</p></li>
+<li><p><strong>Disk space for the data</strong>: how much is free, and in about how many days the
+disk is full at the rate of the last runs. An administrator sets the warning
+level under <strong>Details</strong>: <em>Warn when less than this is free</em>. The line turns
+red below a quarter of it, or when the disk fills within a day.</p></li>
+<li><p><strong>Run database</strong>: its size, and whether it is at the version the program
+expects. <strong>Check the databases for damage</strong> asks the database to check
+itself; it changes nothing.</p></li>
+<li><p><strong>Backups</strong>: how old the newest one is, and whether the last automatic backup
+worked.</p></li>
+<li><p><strong>Version</strong>, the acquisition modules, and <strong>How the server runs</strong>: how it was
+started, for how long, and whether the hardware is simulated. The server is
+meant to run as a service, so that it starts with the computer and is
+started again if it stops. Started in a terminal window (<code class="docutils literal notranslate"><span class="pre">serve</span></code>), in the
+background by a script, or by hand, the line is amber, says what is
+missing — it ends with the window, or does not come back after a power cut,
+or nothing restarts it — and gives the command that installs the service for
+this experiment (<a class="reference internal" href="installation.html#running-it"><span class="std std-ref">the installation guide</span></a>
+explains it).</p></li>
+<li><p><strong>Clock</strong>: the time on the DAQ computer and its difference from the clock of
+the computer you are sitting at. Nothing outside the laboratory is asked. If
+the two differ, check the DAQ computer first: runs are stamped with its time.</p></li>
+<li><p><strong>Updates</strong>: what the update check last found.</p></li>
+<li><p><strong>Recent warnings and errors</strong>: the latest warnings and errors of the server
+log. A message that repeats is shown once, with how often it came. Under
+<strong>Details</strong>, operators can also read the end of the log as it is on the DAQ
+computer (<strong>Show the end of the server log</strong>).</p></li>
+</ul>
+<p>When a line is red, the dot at the top of every page turns red and shows how
+many problems there are.</p>
+<section id="restarting-the-server">
+<h3>Restarting the server<a class="headerlink" href="#restarting-the-server" title="Link to this heading"></a></h3>
+<p>The server is not started or stopped from the pages: it runs as a service on
+the DAQ computer (<a class="reference internal" href="installation.html#running-it"><span class="std std-ref">Running it</span></a>). The one thing
+an administrator of the installation can do from a browser is restart it, with
+<strong>Restart server</strong> at the bottom of the System page — for example after a
+change on the DAQ computer.</p>
+<ul class="simple">
+<li><p>The server stops cleanly and its service starts it again. It is away for
+about ten seconds; every open page says <em>The DAQ server is restarting</em>, waits
+and carries on. Nobody is logged out.</p></li>
+<li><p><strong>During a run</strong> you are asked to confirm: the run is closed properly first
+(its data are kept, its end time recorded), and nothing is acquired until
+someone starts the next run.</p></li>
+<li><p>The restart is written in <strong>Who did what</strong>, with who asked for it.</p></li>
+<li><p>If the card says <strong>It cannot be restarted from here</strong>, the server was started
+by hand (<code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">server/main.py</span></code>): nothing would start it again. The card
+shows the command that installs the service for this experiment.</p></li>
+</ul>
+<p>To <em>stop</em> the server and leave it stopped, or to start it, use the service
+commands on the DAQ computer: <code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">stop</span></code>, <code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">start</span></code>, <code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">status</span></code>, <code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">logs</span></code>.</p>
+</section>
+</section>
+<section id="asking-for-help-the-support-bundle">
+<h2>Asking for help: the support bundle<a class="headerlink" href="#asking-for-help-the-support-bundle" title="Link to this heading"></a></h2>
+<p>When you need help from outside the laboratory, send one file: the support
+bundle. An administrator of the installation downloads it at the bottom of the
+<strong>System</strong> page with <strong>Download the support bundle</strong>.</p>
+<p>The page lists what is in it before you download. In short:</p>
+<ul class="simple">
+<li><p>everything the <strong>System</strong> page shows;</p></li>
+<li><p>the end of the server log;</p></li>
+<li><p>the settings files of the experiment and of the installation;</p></li>
+<li><p>the last entries of <strong>Who did what</strong>;</p></li>
+<li><p>the list of installed Python packages, and the operating system.</p></li>
+</ul>
+<p>It never holds run data, the run database, the accounts, or any password,
+token, bot key or webhook address. Those are replaced by <code class="docutils literal notranslate"><span class="pre">[removed]</span></code>, also
+where one of them was written into the log. A settings file the program does
+not know is left out, and the file <code class="docutils literal notranslate"><span class="pre">README.txt</span></code> in the bundle names it.</p>
+<p>The bundle is a plain zip of text files. Open it and read it before you send
+it if you wish. The program sends it nowhere by itself.</p>
+<section id="if-the-server-does-not-start">
+<h3>If the server does not start<a class="headerlink" href="#if-the-server-does-not-start" title="Link to this heading"></a></h3>
+<p>Make the same file from a terminal on the DAQ computer:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python</span> <span class="n">scripts</span><span class="o">/</span><span class="n">standalone</span><span class="o">.</span><span class="n">py</span> <span class="n">support</span><span class="o">-</span><span class="n">bundle</span> <span class="o">--</span><span class="nb">dir</span> <span class="o">&lt;</span><span class="n">experiment</span> <span class="n">directory</span><span class="o">&gt;</span>
+</pre></div>
+</div>
+<p>It needs only Python, not a working installation. Add <code class="docutils literal notranslate"><span class="pre">--print</span></code> to read the
+checks in the terminal instead of writing a file. What only a running server
+knows, such as the state of the boards, is marked <em>unknown</em>.</p>
+</section>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="daily-use.html" class="btn btn-neutral float-left" title="Daily use" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="welcome.html" class="btn btn-neutral float-right" title="About WebDAQ" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2024-2026, Jakub Skowronski and Alessandro Compagnucci.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>

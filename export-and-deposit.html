@@ -1,0 +1,314 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="./">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Exporting data and depositing it in a repository &mdash; WebDAQ 5.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
+      <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+
+  
+      <script src="_static/jquery.js?v=5d32c60e"></script>
+      <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="_static/documentation_options.js?v=d8874676"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Offline Analysis" href="analysis.html" />
+    <link rel="prev" title="Run data and conversion" href="run-data.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="index.html" class="icon icon-home">
+            WebDAQ
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="getting-started.html">Getting started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="daily-use.html">Daily use</a></li>
+<li class="toctree-l1"><a class="reference internal" href="administration.html">For administrators</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Taking data</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="welcome.html">About WebDAQ</a></li>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="example-session.html">A complete session, start to finish</a></li>
+<li class="toctree-l1"><a class="reference internal" href="usage.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">Using WebDAQ from a script</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Subsystems</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="caen-settings.html">CAEN digitizers: settings, filters and synchronisation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sis3316.html">Struck SIS3316 digitizers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="histograms-and-rois.html">Spectra, ROIs and the histogram dashboard</a></li>
+<li class="toctree-l1"><a class="reference internal" href="coincidences.html">Online coincidences</a></li>
+<li class="toctree-l1"><a class="reference internal" href="current-and-charge.html">Beam current and accumulated charge</a></li>
+<li class="toctree-l1"><a class="reference internal" href="metrics.html">Rates and trends without a Graphite server</a></li>
+<li class="toctree-l1"><a class="reference internal" href="monitoring-and-alerts.html">Monitoring: Graphite, Grafana, alerts and notifications</a></li>
+<li class="toctree-l1"><a class="reference internal" href="run-data.html">Run data and conversion</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Exporting data and depositing it in a repository</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#exporting-runs">1. Exporting runs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#what-a-dataset-is">2. What a dataset is</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#how-to-cite">3. How to cite</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#depositing-in-a-repository">4. Depositing in a repository</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="analysis.html">Offline Analysis</a></li>
+<li class="toctree-l1"><a class="reference internal" href="elog.html">The ELOG logbook</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">How it works</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="details.html">How WebDAQ works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="directory-structure.html">Directory structure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="server-architecture.html">Server architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="hardware-plugins.html">Adding your own hardware</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="index.html">WebDAQ</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">Exporting data and depositing it in a repository</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="_sources/export-and-deposit.md.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="exporting-data-and-depositing-it-in-a-repository">
+<h1>Exporting data and depositing it in a repository<a class="headerlink" href="#exporting-data-and-depositing-it-in-a-repository" title="Link to this heading"></a></h1>
+<p>A run directory describes one run. What is handed to a collaborator, put on an
+archive disk or deposited in a repository is several runs together, and it has
+to say of itself what it is. This chapter is about getting data out: a
+<strong>dataset</strong> of chosen runs, the run table as a file, how to cite, and a deposit
+in Zenodo (or another repository) that gives the data a DOI.</p>
+<hr class="docutils" />
+<section id="exporting-runs">
+<span id="1-exporting-runs"></span><h2>1. Exporting runs<a class="headerlink" href="#exporting-runs" title="Link to this heading"></a></h2>
+<p><strong>Logbook → Runs</strong>: tick the runs and press <strong>Export data…</strong> — or press it with
+nothing ticked to export the runs the table shows with its filters, or to choose
+by date, run type and quality flag. On a run’s own page the button is
+<strong>Export…</strong>. Operators and administrators can export; viewers cannot.</p>
+<p>The dialog asks what goes in, and shows the size of each part and of the whole
+before anything is written:</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p></p></th>
+<th class="head"><p></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Raw data files</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">.caendat</span></code>, <code class="docutils literal notranslate"><span class="pre">.h5</span></code>, <code class="docutils literal notranslate"><span class="pre">.wdlm</span></code> (list-mode events of a board read through a driver, and of demo runs) — most of the size</p></td>
+</tr>
+<tr class="row-odd"><td><p>Converted files</p></td>
+<td><p>the ROOT file of each run that was converted</p></td>
+</tr>
+<tr class="row-even"><td><p>Run records</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">metadata.json</span></code> and <code class="docutils literal notranslate"><span class="pre">ro-crate-metadata.json</span></code> of each run</p></td>
+</tr>
+<tr class="row-odd"><td><p>Calibration</p></td>
+<td><p>the <code class="docutils literal notranslate"><span class="pre">.cal</span></code> files and <code class="docutils literal notranslate"><span class="pre">calib_history.jsonl</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Board configuration</p></td>
+<td><p>the register dumps, histogram and coincidence settings, regions of interest</p></td>
+</tr>
+<tr class="row-odd"><td><p>Beam current and statistics</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">current.txt</span></code>, <code class="docutils literal notranslate"><span class="pre">stats.csv</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Logbook entries</p></td>
+<td><p>what was written about these runs, with the attachments</p></td>
+</tr>
+<tr class="row-odd"><td><p>Run report</p></td>
+<td><p>a summary of each run to read</p></td>
+</tr>
+</tbody>
+</table>
+<p>It is written as one zip, one zip per run, or a directory, on the acquisition
+computer in <code class="docutils literal notranslate"><span class="pre">exports/</span></code> of the experiment, in the background: the dialog shows
+how far it is, <strong>Logbook → Exports</strong> shows it after the page was closed or
+reloaded, and it can be stopped. Data files are stored in the zip as they are
+unless <em>Compress the data files</em> is ticked (smaller and much slower).</p>
+<p>What protects the measurement:</p>
+<ul class="simple">
+<li><p>an export is refused when it would leave less than 1 GB free on the disk;</p></li>
+<li><p>the run being taken is left out;</p></li>
+<li><p>exports are removed after 14 days (<em>Settings → Data repository</em>), and are not
+part of the backups: an export is a copy and can be made again.</p></li>
+</ul>
+<p>A zip up to 1 GB can be downloaded from the page. A larger one stays in the
+folder; <strong>Exports</strong> shows where, and a <code class="docutils literal notranslate"><span class="pre">curl</span></code> command that fetches it with an
+API token and goes on after an interruption.</p>
+<p><strong>Another folder.</strong> An administrator of the experiment can have a dataset
+written somewhere else — an archive disk — but only to a folder whoever looks
+after the computer has allowed, in <code class="docutils literal notranslate"><span class="pre">export_locations.json</span></code> of the installation
+directory:</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">"locations"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Archive disk"</span><span class="p">,</span><span class="w"> </span><span class="nt">"path"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/mnt/archive/webdaq"</span><span class="p">}]}</span>
+</pre></div>
+</div>
+<p>(or in the environment variable <code class="docutils literal notranslate"><span class="pre">WEBDAQ_EXPORT_LOCATIONS</span></code>). The page sends the
+name, never a path. What is written there is not removed after 14 days.</p>
+</section>
+<section id="what-a-dataset-is">
+<span id="2-what-a-dataset-is"></span><h2>2. What a dataset is<a class="headerlink" href="#what-a-dataset-is" title="Link to this heading"></a></h2>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>ro-crate-metadata.json   the dataset for programs (RO-Crate 1.1): the experiment, its
+                         people and licence, every run as a nested dataset, every file
+                         with its size and SHA-256
+README.md                the same for a person: what the experiment is, the table of
+                         runs, the layout, how to read the files, the licence, how to cite
+runs.csv, runs.json      the run table with every run parameter
+manifest-sha256.txt      the checksums once more, for `sha256sum -c`
+verify.py                checks every file against the crate; needs only Python
+logbook/                 logbook.md, logbook.json and the attachments
+runs/run&lt;N&gt;/             the files of the run, metadata.json, ro-crate-metadata.json, report.md
+</pre></div>
+</div>
+<p>A dataset written as one zip per run unpacks into the same directory.</p>
+<p><code class="docutils literal notranslate"><span class="pre">metadata.json</span></code> and <code class="docutils literal notranslate"><span class="pre">ro-crate-metadata.json</span></code> of each run are written anew for
+the dataset: they list the files that are in it, with their checksums, and name
+under <code class="docutils literal notranslate"><span class="pre">&quot;Not</span> <span class="pre">In</span> <span class="pre">This</span> <span class="pre">Dataset&quot;</span></code> the files of the run that were left out.</p>
+<p><strong>Checking a copy.</strong> In the dataset’s directory, <code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">verify.py</span></code> (or
+<code class="docutils literal notranslate"><span class="pre">sha256sum</span> <span class="pre">-c</span> <span class="pre">manifest-sha256.txt</span></code>) compares every file with its checksum. For
+an export still on the acquisition computer, <strong>Check</strong> under <em>Logbook → Exports</em>
+does the same and also checks that the dataset is the RO-Crate it says it is.</p>
+<p><strong>The run table alone</strong>, without an export: the links <em>runs.csv</em> and <em>runs.json</em>
+at the bottom of the dialog, or</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>GET /exports/run-table?format=csv            every run
+GET /exports/run-table?format=json&amp;runs=41,42,50-53
+GET /exports/run-table?from=2026-03-01&amp;to=2026-03-31&amp;run_type=longrun&amp;flag=good
+</pre></div>
+</div>
+</section>
+<section id="how-to-cite">
+<span id="3-how-to-cite"></span><h2>3. How to cite<a class="headerlink" href="#how-to-cite" title="Link to this heading"></a></h2>
+<p>A run’s page shows <strong>Cite this</strong> with a copy button, deposit or not. Before the
+data have a DOI the sentence ends with the run’s permanent identifier:</p>
+<blockquote>
+<div><p>Maria Rossi; Luca Bianchi (2026). Run 41 of Alpha capture on 14N [Data set]. LUNA 400 kV. urn:uuid:…</p>
+</div></blockquote>
+<p>and once the run is part of a published deposit, with the DOI of that deposit.
+The same sentence is <code class="docutils literal notranslate"><span class="pre">&quot;Citation&quot;</span></code> in <code class="docutils literal notranslate"><span class="pre">metadata.json</span></code> (schema version 5) and the
+<code class="docutils literal notranslate"><span class="pre">citation</span></code> of the run’s RO-Crate. Fill in <em>Settings → Experiment description</em>
+(title, creators with ORCID iDs, licence) first: it is what all of this is made
+of.</p>
+</section>
+<section id="depositing-in-a-repository">
+<span id="4-depositing-in-a-repository"></span><h2>4. Depositing in a repository<a class="headerlink" href="#depositing-in-a-repository" title="Link to this heading"></a></h2>
+<p>A repository keeps a copy for good and gives it a DOI. WebDAQ talks to
+<strong>Zenodo</strong> and to any other repository that runs InvenioRDM.</p>
+<p><strong>Setting it up</strong> (<em>Settings → Data repository</em>, administrators of the
+experiment):</p>
+<ul class="simple">
+<li><p><strong>Which repository.</strong> The Zenodo <em>sandbox</em> until you choose otherwise: it
+works like Zenodo, but its records are not kept and its DOIs are not real. Do
+the first deposit there. Zenodo itself, or another repository by its address,
+is an explicit choice.</p></li>
+<li><p><strong>Access token.</strong> Made in your account on the repository (on Zenodo:
+<em>Applications → Personal access tokens</em>, scopes <code class="docutils literal notranslate"><span class="pre">deposit:write</span></code> and
+<code class="docutils literal notranslate"><span class="pre">deposit:actions</span></code>; the sandbox has accounts and tokens of its own). It is
+kept in <code class="docutils literal notranslate"><span class="pre">conf/repository_settings.json</span></code>, never shown again, never sent to
+another address, and is in a backup only when the backup includes passwords.
+<strong>Try the token</strong> asks the repository whether it works.</p></li>
+<li><p><strong>Community</strong> (optional) and a default licence.</p></li>
+</ul>
+<p><strong>Making a deposit</strong> — administrators of the experiment only, and never an API
+token:</p>
+<ol class="arabic simple">
+<li><p>Choose the runs and what goes in, as for an export, and press <strong>Deposit in a
+repository…</strong>.</p></li>
+<li><p>The form is filled in from the experiment description: title, description,
+creators with ORCID iDs, keywords, licence, the dates the data were taken,
+related works. Correct what needs it.</p></li>
+<li><p><strong>Create draft.</strong> The repository makes a draft record and reserves a DOI.
+The dataset is then written with that DOI in its README, its crate and each
+run’s record, and sent: <code class="docutils literal notranslate"><span class="pre">README.md</span></code>, <code class="docutils literal notranslate"><span class="pre">runs.csv</span></code> and <code class="docutils literal notranslate"><span class="pre">ro-crate-metadata.json</span></code>
+to read on the record’s page, and the dataset as one zip per run. <em>Logbook →
+Exports</em> shows how far it is. If the connection breaks or the server is
+restarted, <strong>Go on</strong> sends what has not arrived; files that arrived are not
+sent again.</p></li>
+<li><p><strong>Read the draft on the repository.</strong> Nothing is public yet.</p></li>
+<li><p><strong>Publish</strong> — there, or with <strong>Publish…</strong> here, which asks you to confirm
+that it cannot be undone. WebDAQ never publishes by itself. With a community
+set, publishing sends the record to its curators instead.</p></li>
+<li><p>The DOI is written to each run: its <code class="docutils literal notranslate"><span class="pre">doi</span></code>, its <code class="docutils literal notranslate"><span class="pre">metadata.json</span></code>, its RO-Crate
+(as identifier and citation), and it is shown on the run’s page. A record
+published on the repository itself is noticed when an administrator opens
+<em>Logbook → Exports</em>.</p></li>
+</ol>
+<p>A draft can be discarded. A published record cannot be removed; a <strong>new
+version</strong> of it can be deposited (<em>New version…</em>), which is another record of
+the same family with a DOI of its own. A deposit made on a test repository can
+be taken off the list again, which gives the runs back the DOI they had before.
+Simulated runs (demo mode) are only accepted by a test repository.</p>
+<p>Zenodo takes 50 GB and 100 files in one record: deposit a large campaign in
+several parts, or without the raw data.</p>
+<p>Everything here is recorded in the audit trail (<em>kind: Exports and deposits</em>).</p>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="run-data.html" class="btn btn-neutral float-left" title="Run data and conversion" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="analysis.html" class="btn btn-neutral float-right" title="Offline Analysis" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2024-2026, Jakub Skowronski and Alessandro Compagnucci.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>

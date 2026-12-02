@@ -1,0 +1,283 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="./">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Getting started &mdash; WebDAQ 5.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
+      <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+
+  
+      <script src="_static/jquery.js?v=5d32c60e"></script>
+      <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="_static/documentation_options.js?v=d8874676"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Daily use" href="daily-use.html" />
+    <link rel="prev" title="WebDAQ — data acquisition in a browser" href="index.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="index.html" class="icon icon-home">
+            WebDAQ
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul class="current">
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Getting started</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#logging-in">Logging in</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#what-your-account-can-do">What your account can do</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#finding-your-way">Finding your way</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#your-first-run">Your first run</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#trying-the-program-without-hardware">Trying the program without hardware</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#the-very-first-start">The very first start</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="daily-use.html">Daily use</a></li>
+<li class="toctree-l1"><a class="reference internal" href="administration.html">For administrators</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Taking data</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="welcome.html">About WebDAQ</a></li>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="example-session.html">A complete session, start to finish</a></li>
+<li class="toctree-l1"><a class="reference internal" href="usage.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">Using WebDAQ from a script</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Subsystems</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="caen-settings.html">CAEN digitizers: settings, filters and synchronisation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sis3316.html">Struck SIS3316 digitizers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="histograms-and-rois.html">Spectra, ROIs and the histogram dashboard</a></li>
+<li class="toctree-l1"><a class="reference internal" href="coincidences.html">Online coincidences</a></li>
+<li class="toctree-l1"><a class="reference internal" href="current-and-charge.html">Beam current and accumulated charge</a></li>
+<li class="toctree-l1"><a class="reference internal" href="metrics.html">Rates and trends without a Graphite server</a></li>
+<li class="toctree-l1"><a class="reference internal" href="monitoring-and-alerts.html">Monitoring: Graphite, Grafana, alerts and notifications</a></li>
+<li class="toctree-l1"><a class="reference internal" href="run-data.html">Run data and conversion</a></li>
+<li class="toctree-l1"><a class="reference internal" href="export-and-deposit.html">Exporting data and depositing it in a repository</a></li>
+<li class="toctree-l1"><a class="reference internal" href="analysis.html">Offline Analysis</a></li>
+<li class="toctree-l1"><a class="reference internal" href="elog.html">The ELOG logbook</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">How it works</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="details.html">How WebDAQ works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="directory-structure.html">Directory structure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="server-architecture.html">Server architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="hardware-plugins.html">Adding your own hardware</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="index.html">WebDAQ</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">Getting started</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="_sources/getting-started.md.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="getting-started">
+<h1>Getting started<a class="headerlink" href="#getting-started" title="Link to this heading"></a></h1>
+<p>This page is for someone who sits down in front of the program for the first
+time. It takes you from the login screen to a first run. It assumes the program
+is already installed and the server is running; the <a class="reference internal" href="installation.html"><span class="std std-doc">installation guide</span></a>
+covers that.</p>
+<p>Names in <strong>bold</strong> are the words you see on the screen.</p>
+<section id="logging-in">
+<h2>Logging in<a class="headerlink" href="#logging-in" title="Link to this heading"></a></h2>
+<p>Open the address of the DAQ computer in a browser. You see the <strong>Log in</strong> screen.</p>
+<ol class="arabic simple">
+<li><p>Type your <strong>Username</strong> and <strong>Password</strong>.</p></li>
+<li><p>Press <strong>Log in</strong>. You land on the <strong>Overview</strong>.</p></li>
+</ol>
+<p>The small coloured dot at the top says whether the DAQ server answers. Green
+means it does. If the server does not answer, the whole page says so — <strong>The
+DAQ server is not answering</strong> — and tries again by itself every few seconds.
+The server runs as a service and normally comes back within seconds; you do not
+need to do anything, and you stay logged in. If the message stays for more than
+a minute, ask whoever looks after the DAQ computer: the message has a section
+<strong>What to do on the DAQ computer</strong> with the commands to type there.</p>
+<p>If the screen says <strong>Create the administrator</strong> instead of <strong>Log in</strong>, nobody
+has an account yet. See <a class="reference internal" href="#the-very-first-start">The very first start</a>.</p>
+<p>If your session ends, you are sent back to <strong>Log in</strong>. The run is not affected:
+the server keeps taking data with nobody logged in.</p>
+</section>
+<section id="what-your-account-can-do">
+<h2>What your account can do<a class="headerlink" href="#what-your-account-can-do" title="Link to this heading"></a></h2>
+<p>There are three kinds of account.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Account</p></th>
+<th class="head"><p>What it can do</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><strong>Viewer</strong></p></td>
+<td><p>Sees everything, changes nothing.</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>Operator</strong></p></td>
+<td><p>Runs the experiment: starts and stops runs, writes in the logbook, changes settings.</p></td>
+</tr>
+<tr class="row-even"><td><p><strong>Administrator</strong></p></td>
+<td><p>An operator who also manages the accounts.</p></td>
+</tr>
+</tbody>
+</table>
+<p>A viewer sees the line <em>Read-only account: you can follow the experiment, not
+change it.</em> at the top of every page. Buttons are still shown, but the server
+refuses them.</p>
+<p>Your name and your role are in the round account menu at the top right. <strong>My
+account</strong> in that menu is where you change your password.</p>
+</section>
+<section id="finding-your-way">
+<h2>Finding your way<a class="headerlink" href="#finding-your-way" title="Link to this heading"></a></h2>
+<p>The list on the left is the whole program. On a phone it is behind the menu
+button at the top left.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Group</p></th>
+<th class="head"><p>Pages</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><strong>Run</strong></p></td>
+<td><p><strong>Overview</strong> (start and stop runs), <strong>Data rates</strong>, <strong>Stats</strong>, <strong>Board health</strong></p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>Spectra</strong></p></td>
+<td><p><strong>Histograms</strong>, <strong>Waveforms</strong>, <strong>PSD</strong>, <strong>Coincidences</strong></p></td>
+</tr>
+<tr class="row-even"><td><p><strong>Setup</strong></p></td>
+<td><p><strong>Boards</strong>, <strong>DAQ settings</strong>, <strong>Tuner</strong></p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>Records</strong></p></td>
+<td><p><strong>Logbook</strong>, <strong>Analysis</strong></p></td>
+</tr>
+<tr class="row-even"><td><p><strong>System</strong></p></td>
+<td><p><strong>Alerts</strong>, <strong>Troubleshoot</strong>, <strong>System</strong>, <strong>Settings</strong>, <strong>Help</strong></p></td>
+</tr>
+</tbody>
+</table>
+<p>Some pages are missing if your laboratory does not use them.</p>
+<p>Three things are always at the top of the page:</p>
+<ul class="simple">
+<li><p>the name of the experiment that is open, next to the program’s name;</p></li>
+<li><p>the run state: <strong>Running</strong> with the elapsed time, <strong>Stopped</strong>, or <strong>Board failure</strong>;</p></li>
+<li><p>the bell, with the alerts nobody has read yet.</p></li>
+</ul>
+<p><strong>Search…</strong> (or Ctrl+K) jumps to any page by name.</p>
+<p>The small <strong>?</strong> at the top opens the help for the page you are on, without
+leaving it. Each section of <strong>Settings</strong> has its own.</p>
+</section>
+<section id="your-first-run">
+<h2>Your first run<a class="headerlink" href="#your-first-run" title="Link to this heading"></a></h2>
+<ol class="arabic simple">
+<li><p>Open <strong>Overview</strong>. Find the card <strong>Run setup &amp; control</strong>.</p></li>
+<li><p>Type a <strong>Run name</strong> and choose a <strong>Run type</strong>. Both are optional, but the
+logbook is easier to read with them.</p></li>
+<li><p>Look at the card <strong>Run status</strong>. It shows <strong>Next: run N</strong> and the switch
+<strong>Save to disk</strong>. Leave the switch on unless you only want to look at spectra.</p></li>
+<li><p>Press <strong>Start run</strong>.</p></li>
+<li><p>Watch the spectra fill under <strong>Histograms</strong>, and the counting rates under
+<strong>Data rates</strong>.</p></li>
+<li><p>Press <strong>Stop run</strong>, then confirm with <strong>Stop run N</strong>.</p></li>
+</ol>
+<p>The run is now in the <strong>Logbook</strong>, with its name, type, start and end.</p>
+<p><a class="reference internal" href="daily-use.html"><span class="std std-doc">Daily use</span></a> explains each of these steps, the logbook, the alerts
+and what to do when a board stops.</p>
+</section>
+<section id="trying-the-program-without-hardware">
+<h2>Trying the program without hardware<a class="headerlink" href="#trying-the-program-without-hardware" title="Link to this heading"></a></h2>
+<p>An experiment in demo mode has simulated boards. Every page then shows <em>Demo
+mode: simulated data, nothing is measured.</em> You can start runs, write
+logbook entries and try every button without touching real hardware. An
+administrator switches demo mode on and off under <strong>Settings</strong>, <strong>Demo mode</strong>.</p>
+</section>
+<section id="the-very-first-start">
+<h2>The very first start<a class="headerlink" href="#the-very-first-start" title="Link to this heading"></a></h2>
+<p>A new installation has no account. The first person to open the page creates
+the administrator.</p>
+<ol class="arabic simple">
+<li><p>The screen says <strong>Create the administrator</strong>. Type a <strong>Username</strong> and a
+<strong>Password</strong> (at least 8 characters), and the password again.</p></li>
+<li><p>If you are not sitting at the DAQ computer, the page also asks for a <strong>Setup
+code</strong>. The code is on the DAQ computer: in <code class="docutils literal notranslate"><span class="pre">server.log</span></code> of the experiment
+directory.</p></li>
+<li><p>Press <strong>Create administrator</strong>.</p></li>
+</ol>
+<p>The <strong>Setup guide</strong> opens next. It has seven steps: <strong>Names</strong>, <strong>Modules</strong>,
+<strong>Hardware</strong>, <strong>Run record</strong>, <strong>Data</strong>, <strong>People</strong> and <strong>Test</strong>. Each step can be
+skipped with <strong>Skip this step</strong>, and the guide can be left with <strong>Not now</strong>.
+Everything it sets can be changed later under <strong>Settings</strong>. The last step,
+<strong>Start a 10-second test run</strong>, checks that data arrives; nothing is saved and
+no run number is used.</p>
+<p>The <a class="reference internal" href="administration.html"><span class="std std-doc">administrator’s guide</span></a> continues from there.</p>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="index.html" class="btn btn-neutral float-left" title="WebDAQ — data acquisition in a browser" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="daily-use.html" class="btn btn-neutral float-right" title="Daily use" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2024-2026, Jakub Skowronski and Alessandro Compagnucci.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>

@@ -1,0 +1,1399 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="./">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Installation &mdash; WebDAQ 5.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
+      <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+
+  
+      <script src="_static/jquery.js?v=5d32c60e"></script>
+      <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="_static/documentation_options.js?v=d8874676"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="A complete session, start to finish" href="example-session.html" />
+    <link rel="prev" title="About WebDAQ" href="welcome.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="index.html" class="icon icon-home">
+            WebDAQ
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="getting-started.html">Getting started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="daily-use.html">Daily use</a></li>
+<li class="toctree-l1"><a class="reference internal" href="administration.html">For administrators</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Taking data</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="welcome.html">About WebDAQ</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Installation</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#windows-the-installer">Windows: the installer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#linux-the-package">Linux: the package</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#docker">Docker</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#from-source-developers">From source (developers)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#what-a-computer-built-from-source-needs">What a computer built from source needs</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#what-is-where">What is where</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#caen-boards">CAEN boards</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#verifying-a-release">Verifying a release</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#updating">Updating</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#uninstalling">Uninstalling</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#the-working-directory">The working directory</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#accounts">Accounts</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="#keeping-an-experiment-to-its-members">Keeping an experiment to its members</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="#backups">Backups</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#making-it-yours">Making it yours</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#running-it">Running it</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#as-a-service">As a service</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#in-a-terminal-trying-it-or-a-computer-that-is-not-a-daq-computer-yet">In a terminal: trying it, or a computer that is not a DAQ computer yet</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#for-development">For development</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#more-than-one-experiment">More than one experiment</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#trying-it-without-hardware-demo-mode">Trying it without hardware: demo mode</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#in-a-container">In a container</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#on-windows">On Windows</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#without-hardware">Without hardware</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#checking-the-installation">Checking the installation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#if-the-installation-itself-fails">If the installation itself fails</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="example-session.html">A complete session, start to finish</a></li>
+<li class="toctree-l1"><a class="reference internal" href="usage.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">Using WebDAQ from a script</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Subsystems</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="caen-settings.html">CAEN digitizers: settings, filters and synchronisation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sis3316.html">Struck SIS3316 digitizers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="histograms-and-rois.html">Spectra, ROIs and the histogram dashboard</a></li>
+<li class="toctree-l1"><a class="reference internal" href="coincidences.html">Online coincidences</a></li>
+<li class="toctree-l1"><a class="reference internal" href="current-and-charge.html">Beam current and accumulated charge</a></li>
+<li class="toctree-l1"><a class="reference internal" href="metrics.html">Rates and trends without a Graphite server</a></li>
+<li class="toctree-l1"><a class="reference internal" href="monitoring-and-alerts.html">Monitoring: Graphite, Grafana, alerts and notifications</a></li>
+<li class="toctree-l1"><a class="reference internal" href="run-data.html">Run data and conversion</a></li>
+<li class="toctree-l1"><a class="reference internal" href="export-and-deposit.html">Exporting data and depositing it in a repository</a></li>
+<li class="toctree-l1"><a class="reference internal" href="analysis.html">Offline Analysis</a></li>
+<li class="toctree-l1"><a class="reference internal" href="elog.html">The ELOG logbook</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">How it works</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="details.html">How WebDAQ works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="directory-structure.html">Directory structure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="server-architecture.html">Server architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="hardware-plugins.html">Adding your own hardware</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="index.html">WebDAQ</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">Installation</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="_sources/installation.md.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="installation">
+<h1>Installation<a class="headerlink" href="#installation" title="Link to this heading"></a></h1>
+<p>Four ways to put WebDAQ on a computer. Pick by what the computer is for.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Way</p></th>
+<th class="head"><p>For</p></th>
+<th class="head"><p>What you get</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><a class="reference internal" href="#windows-the-installer">Windows installer</a></p></td>
+<td><p>a DAQ or office computer with Windows</p></td>
+<td><p>a service that starts with Windows, a Start menu entry, updates from the page</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#linux-the-package">Linux package</a></p></td>
+<td><p>a DAQ computer or server with Linux</p></td>
+<td><p>a systemd service, the <code class="docutils literal notranslate"><span class="pre">webdaq</span></code> command, updates from the page</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#docker">Docker</a></p></td>
+<td><p>trying it, simulated set-ups, instruments reached over the network</p></td>
+<td><p>one container; no CAEN boards on USB or optical link</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#from-source-developers">From source</a></p></td>
+<td><p>developers, and installations with ROOT and the ELOG client</p></td>
+<td><p>a git checkout you build and update yourself</p></td>
+</tr>
+</tbody>
+</table>
+<p>The installer and the package contain everything WebDAQ needs, including its
+own Python: nothing else has to be installed first, and the computer needs no
+internet connection during the installation. They do <strong>not</strong> contain CAEN’s
+libraries, which the project may not pass on: a new installation runs
+simulated boards, the demo mode and Struck boards at once, and CAEN boards
+after <a class="reference internal" href="#caen-boards">one more step</a>.</p>
+<p>If WebDAQ is already installed and you want to know how it runs, go to
+<a class="reference internal" href="#running-it">Running it</a>.</p>
+<hr class="docutils" />
+<section id="windows-the-installer">
+<h2>Windows: the installer<a class="headerlink" href="#windows-the-installer" title="Link to this heading"></a></h2>
+<p>Windows 10 or later, 64-bit. You need to be an administrator of the computer.</p>
+<ol class="arabic simple">
+<li><p>From the <a class="reference external" href="https://github.com/skowrons94/WebDAQ/releases">release page</a>,
+download <code class="docutils literal notranslate"><span class="pre">webdaq-&lt;version&gt;-windows-x64-setup.exe</span></code> and <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code>.</p></li>
+<li><p>Check the download (<a class="reference internal" href="#verifying-a-release">Verifying a release</a>). The
+installer is not code-signed, so Windows says “unknown publisher” and may
+show “Windows protected your PC”: choose <strong>More info</strong>, <strong>Run anyway</strong> once
+the checksum matches.</p></li>
+<li><p>Run it. It asks three things:</p>
+<ul class="simple">
+<li><p>the <strong>port</strong> of the pages (keep 5001 unless something else uses it);</p></li>
+<li><p>the <strong>folder for experiments</strong> — choose a disk with room for the data;</p></li>
+<li><p><strong>Reachable from other computers</strong> — leave it unticked to use WebDAQ on
+this computer only. Ticked, other computers on the network can open it,
+and a rule for the port is added to the Windows firewall.</p></li>
+</ul>
+</li>
+<li><p>Press <strong>Finish</strong> with <em>Open WebDAQ in the browser</em> ticked. The first visit
+creates the administrator. From another computer the page also asks for the
+<strong>setup code</strong>, which the last page of the installer shows.</p></li>
+<li><p>Follow the checklist the first page shows (<a class="reference internal" href="getting-started.html"><span class="std std-doc">Getting started</span></a>).</p></li>
+</ol>
+<p>WebDAQ now runs as a service: it starts with Windows, with nobody logged in,
+and is started again if it stops. The Start menu, <strong>WebDAQ</strong>, has <em>Open WebDAQ</em>,
+<em>Stop</em> and <em>Start WebDAQ service</em>, <em>Documentation</em> and <em>Uninstall</em>. In a
+Command Prompt opened as administrator the command is
+<code class="docutils literal notranslate"><span class="pre">&quot;C:\Program</span> <span class="pre">Files\WebDAQ\webdaq.cmd&quot;</span></code> — <code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">status</span></code>, <code class="docutils literal notranslate"><span class="pre">users</span> <span class="pre">add</span> <span class="pre">&lt;name&gt;</span></code>,
+<code class="docutils literal notranslate"><span class="pre">backup</span> <span class="pre">create</span></code>, <code class="docutils literal notranslate"><span class="pre">update</span> <span class="pre">status</span></code>.</p>
+<p><strong>Installing on many computers, without questions:</strong></p>
+<div class="highlight-bat notranslate"><div class="highlight"><pre><span></span>webdaq-v6.1.0-windows-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART <span class="se">^</span>
+<span class="se"> </span>   /PORT=5001 /EXPERIMENTS=<span class="s2">"D:\experiments"</span> /LAN=1 /LOG=<span class="s2">"C:\webdaq-install.log"</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">/PORT</span></code>, <code class="docutils literal notranslate"><span class="pre">/EXPERIMENTS</span></code>, <code class="docutils literal notranslate"><span class="pre">/DATA</span></code> (default <code class="docutils literal notranslate"><span class="pre">C:\ProgramData\WebDAQ</span></code>) and <code class="docutils literal notranslate"><span class="pre">/LAN</span></code>
+(1 = reachable from other computers; default 0) are all optional. What the
+set-up did is in <code class="docutils literal notranslate"><span class="pre">C:\Program</span> <span class="pre">Files\WebDAQ\install.log</span></code>.</p>
+<p><strong>Upgrading:</strong> run the installer of the newer version over the old one. It
+stops the service (a run in progress is closed properly — better to stop it
+yourself first), puts the new version next to the old one, and starts the
+service again. Accounts, settings, experiments and the choices above are kept.
+Or update from the page: <a class="reference internal" href="#updating">Updating</a>.</p>
+<p><strong>Without installing:</strong> <code class="docutils literal notranslate"><span class="pre">webdaq-&lt;version&gt;-windows-x64.zip</span></code> is the same program
+as an archive. Unpack it anywhere and run <code class="docutils literal notranslate"><span class="pre">webdaq.bat</span> <span class="pre">serve</span> <span class="pre">C:\experiments\test</span> <span class="pre">--demo</span></code>.
+It does not start with Windows and does not update itself.</p>
+</section>
+<hr class="docutils" />
+<section id="linux-the-package">
+<h2>Linux: the package<a class="headerlink" href="#linux-the-package" title="Link to this heading"></a></h2>
+<p>A 64-bit Linux with systemd and glibc 2.28 or later (RHEL, Alma or Rocky 8 and
+later, Debian 10 and later, Ubuntu 20.04 and later). You need <code class="docutils literal notranslate"><span class="pre">sudo</span></code>.</p>
+<ol class="arabic simple">
+<li><p>From the <a class="reference external" href="https://github.com/skowrons94/WebDAQ/releases">release page</a>,
+download <code class="docutils literal notranslate"><span class="pre">webdaq-&lt;version&gt;-linux-x86_64.tar.gz</span></code> and <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code> into one
+folder.</p></li>
+<li><p>Check the download: <code class="docutils literal notranslate"><span class="pre">sha256sum</span> <span class="pre">-c</span> <span class="pre">--ignore-missing</span> <span class="pre">SHA256SUMS</span></code>
+(<a class="reference internal" href="#verifying-a-release">Verifying a release</a>).</p></li>
+<li><p>Unpack it: <code class="docutils literal notranslate"><span class="pre">tar</span> <span class="pre">-xzf</span> <span class="pre">webdaq-&lt;version&gt;-linux-x86_64.tar.gz</span></code></p></li>
+<li><p>Install it: <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">./webdaq-&lt;version&gt;/install.sh</span></code>
+Add <code class="docutils literal notranslate"><span class="pre">--lan</span></code> to make it reachable from other computers, <code class="docutils literal notranslate"><span class="pre">--port</span> <span class="pre">8080</span></code> for
+another port, <code class="docutils literal notranslate"><span class="pre">--experiments</span> <span class="pre">/data/experiments</span></code> to keep experiments on
+another disk. <code class="docutils literal notranslate"><span class="pre">./install.sh</span> <span class="pre">--help</span></code> lists everything.</p></li>
+<li><p>Open the address it prints (<code class="docutils literal notranslate"><span class="pre">http://localhost:5001</span></code>) on that computer. The
+first visit creates the administrator. From another computer the page also
+asks for the <strong>setup code</strong>, which the installer printed.</p></li>
+<li><p>Follow the checklist the first page shows (<a class="reference internal" href="getting-started.html"><span class="std std-doc">Getting started</span></a>).</p></li>
+</ol>
+<p>Steps 1 to 4 as one script, which downloads, checks the checksum and installs
+— download it, read it, then run it:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>curl<span class="w"> </span>-fLO<span class="w"> </span>https://github.com/skowrons94/WebDAQ/releases/latest/download/get-webdaq.sh
+less<span class="w"> </span>get-webdaq.sh
+sh<span class="w"> </span>get-webdaq.sh<span class="w">              </span><span class="c1"># or: sh get-webdaq.sh v6.1.0 --lan</span>
+</pre></div>
+</div>
+<p>WebDAQ now runs as the systemd service <code class="docutils literal notranslate"><span class="pre">webdaq</span></code>, as an account of its own
+(<code class="docutils literal notranslate"><span class="pre">webdaq</span></code>, no login), and starts with the computer. The command is <code class="docutils literal notranslate"><span class="pre">webdaq</span></code>:
+<code class="docutils literal notranslate"><span class="pre">webdaq</span> <span class="pre">service</span> <span class="pre">status</span></code>, <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">webdaq</span> <span class="pre">service</span> <span class="pre">stop</span></code>, <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">webdaq</span> <span class="pre">users</span> <span class="pre">add</span> <span class="pre">&lt;name&gt;</span></code>,
+<code class="docutils literal notranslate"><span class="pre">webdaq</span> <span class="pre">update</span> <span class="pre">status</span></code>. Its log is <code class="docutils literal notranslate"><span class="pre">journalctl</span> <span class="pre">-u</span> <span class="pre">webdaq</span></code> and <code class="docutils literal notranslate"><span class="pre">server.log</span></code> in
+the experiment’s folder.</p>
+<ul class="simple">
+<li><p><strong>A firewall</strong> on the computer is not changed. With <code class="docutils literal notranslate"><span class="pre">--lan</span></code>, open the port
+yourself, for example <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">firewall-cmd</span> <span class="pre">--add-port=5001/tcp</span> <span class="pre">--permanent</span> <span class="pre">&amp;&amp;</span> <span class="pre">sudo</span> <span class="pre">firewall-cmd</span> <span class="pre">--reload</span></code>.</p></li>
+<li><p><strong>Serial instruments</strong> (a picoammeter on USB): the account <code class="docutils literal notranslate"><span class="pre">webdaq</span></code> is put in
+the group <code class="docutils literal notranslate"><span class="pre">dialout</span></code> where there is one.</p></li>
+<li><p><strong>Upgrading:</strong> unpack the newer release and run its <code class="docutils literal notranslate"><span class="pre">install.sh</span></code> the same
+way, with no options: it keeps the port, the folders and the <code class="docutils literal notranslate"><span class="pre">--lan</span></code> choice.
+Or update from the page: <a class="reference internal" href="#updating">Updating</a>.</p></li>
+<li><p>There is no <code class="docutils literal notranslate"><span class="pre">.deb</span></code> or <code class="docutils literal notranslate"><span class="pre">.rpm</span></code>: the archive carries its own Python and binary
+packages and works the same on both families, which a package for each
+would only repeat.</p></li>
+</ul>
+</section>
+<hr class="docutils" />
+<section id="docker">
+<h2>Docker<a class="headerlink" href="#docker" title="Link to this heading"></a></h2>
+<p>For trying WebDAQ, for simulated set-ups, and for instruments reached over the
+network (Struck SIS3316, a TetrAMM). CAEN boards on USB or optical link need
+the installer or the package instead.</p>
+<ol class="arabic simple">
+<li><p>Install Docker with the compose plug-in.</p></li>
+<li><p>Get <code class="docutils literal notranslate"><span class="pre">docker-compose.yml</span></code> from the repository (or clone it).</p></li>
+<li><p>To use a released image instead of building one, set in <code class="docutils literal notranslate"><span class="pre">docker-compose.yml</span></code>:
+<code class="docutils literal notranslate"><span class="pre">image:</span> <span class="pre">ghcr.io/skowrons94/webdaq:&lt;version&gt;</span></code> and remove the <code class="docutils literal notranslate"><span class="pre">build:</span></code> block.</p></li>
+<li><p>Start it: <code class="docutils literal notranslate"><span class="pre">docker</span> <span class="pre">compose</span> <span class="pre">up</span> <span class="pre">-d</span></code> (with <code class="docutils literal notranslate"><span class="pre">--build</span></code> when building from a clone).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">docker</span> <span class="pre">compose</span> <span class="pre">logs</span> <span class="pre">webdaq</span></code> shows the <strong>setup code</strong> of a new installation.</p></li>
+<li><p>Open <code class="docutils literal notranslate"><span class="pre">http://localhost:5001</span></code> and create the administrator with that code.</p></li>
+</ol>
+<p>The accounts and the experiments are on named volumes and survive a new image.
+<strong>Updating</strong> is pulling the image of the new version and <code class="docutils literal notranslate"><span class="pre">docker</span> <span class="pre">compose</span> <span class="pre">up</span> <span class="pre">-d</span></code>;
+the Updates page says which. More, including a folder of the computer as the
+experiment: <a class="reference internal" href="#running-it">Running it</a>.</p>
+</section>
+<hr class="docutils" />
+<section id="from-source-developers">
+<h2>From source (developers)<a class="headerlink" href="#from-source-developers" title="Link to this heading"></a></h2>
+<p>A git checkout that you build. This is the way to work on WebDAQ, and the one
+that gives ROOT (the conversion of runs to ROOT files) and the PSI ELOG
+client, which only conda provides.</p>
+<p><strong>With conda, on Linux or macOS</strong> — everything, including the CAEN module
+built against CAEN’s libraries when they are installed:</p>
+<ol class="arabic simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">clone</span> <span class="pre">--recurse-submodules</span> <span class="pre">https://github.com/skowrons94/WebDAQ.git</span> <span class="pre">&amp;&amp;</span> <span class="pre">cd</span> <span class="pre">WebDAQ</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">./install.sh</span></code> — it installs the build tools and Miniforge if missing,
+creates the <code class="docutils literal notranslate"><span class="pre">webdaq</span></code> environment, builds RUReader and the <code class="docutils literal notranslate"><span class="pre">caendaq</span></code> module,
+builds the web interface and adds the <code class="docutils literal notranslate"><span class="pre">LunaDAQ</span></code> launcher to <code class="docutils literal notranslate"><span class="pre">~/.bashrc</span></code>.
+It is safe to run again after every update.</p></li>
+<li><p>Open a new terminal, then <code class="docutils literal notranslate"><span class="pre">LunaDAQ</span> <span class="pre">start</span></code>
+(<a class="reference internal" href="#for-development">For development</a>).</p></li>
+</ol>
+<p><strong>Without conda, on any system</strong> — Python 3.10 or later and, to build the
+pages, Node.js 20:</p>
+<ol class="arabic simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">clone</span> <span class="pre">--recurse-submodules</span> <span class="pre">https://github.com/skowrons94/WebDAQ.git</span> <span class="pre">&amp;&amp;</span> <span class="pre">cd</span> <span class="pre">WebDAQ</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">scripts/standalone.py</span> <span class="pre">setup</span></code> (Windows: <code class="docutils literal notranslate"><span class="pre">webdaq</span> <span class="pre">setup</span></code>) — a <code class="docutils literal notranslate"><span class="pre">.venv</span></code>,
+the server’s packages, the acquisition modules that can be built, the pages.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">scripts/standalone.py</span> <span class="pre">serve</span> <span class="pre">&lt;working</span> <span class="pre">directory&gt;</span> <span class="pre">--demo</span></code> and open
+<code class="docutils literal notranslate"><span class="pre">http://localhost:5001</span></code>.</p></li>
+<li><p>To start it with the computer:
+<code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">scripts/standalone.py</span> <span class="pre">service</span> <span class="pre">install</span> <span class="pre">&lt;working</span> <span class="pre">directory&gt;</span></code>
+(<a class="reference internal" href="#running-it">Running it</a>).</p></li>
+</ol>
+<p><strong>Updating a checkout</strong> is git, and the Updates page shows the same commands:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>git<span class="w"> </span>fetch<span class="w"> </span>--tags<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>git<span class="w"> </span>checkout<span class="w"> </span>&lt;tag&gt;<span class="w">        </span><span class="c1"># or: git pull</span>
+git<span class="w"> </span>submodule<span class="w"> </span>update<span class="w"> </span>--init<span class="w"> </span>--recursive
+./install.sh<span class="w">                                  </span><span class="c1"># or: python scripts/standalone.py setup</span>
+LunaDAQ<span class="w"> </span>restart<span class="w">                               </span><span class="c1"># or restart the service</span>
+</pre></div>
+</div>
+<p>The tests: <code class="docutils literal notranslate"><span class="pre">cd</span> <span class="pre">server</span> <span class="pre">&amp;&amp;</span> <span class="pre">./tests/run_tests.sh</span></code>, and in <code class="docutils literal notranslate"><span class="pre">frontend/</span></code>
+<code class="docutils literal notranslate"><span class="pre">npx</span> <span class="pre">tsc</span> <span class="pre">--noEmit</span> <span class="pre">-p</span> <span class="pre">.</span> <span class="pre">&amp;&amp;</span> <span class="pre">npx</span> <span class="pre">vitest</span> <span class="pre">run</span> <span class="pre">-c</span> <span class="pre">tests/unit/vitest.config.mts</span></code>.</p>
+<section id="what-a-computer-built-from-source-needs">
+<h3>What a computer built from source needs<a class="headerlink" href="#what-a-computer-built-from-source-needs" title="Link to this heading"></a></h3>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p></p></th>
+<th class="head"><p></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><strong>Operating system</strong></p></td>
+<td><p>Linux for a DAQ machine; macOS works for development.</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>CAEN libraries</strong></p></td>
+<td><p>CAENVMElib, CAENComm and CAENDigitizer, for real hardware. Without them WebDAQ still runs in test mode with simulated boards.</p></td>
+</tr>
+<tr class="row-even"><td><p><strong>Build tools</strong></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">git</span></code>, <code class="docutils literal notranslate"><span class="pre">cmake</span></code>, <code class="docutils literal notranslate"><span class="pre">make</span></code>, a C++ compiler, <code class="docutils literal notranslate"><span class="pre">curl</span></code>. The installer puts them in place on a fresh machine.</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>conda</strong></p></td>
+<td><p>Miniforge, installed by the installer if no conda is present. Everything lives in an environment called <code class="docutils literal notranslate"><span class="pre">webdaq</span></code> (<code class="docutils literal notranslate"><span class="pre">luna</span></code> on an older installation).</p></td>
+</tr>
+<tr class="row-even"><td><p><strong>ROOT</strong></p></td>
+<td><p>Comes from the <code class="docutils literal notranslate"><span class="pre">webdaq</span></code> environment. It is needed for the offline converter (runs to ROOT files); the spectra are drawn without it too.</p></td>
+</tr>
+</tbody>
+</table>
+<p>A DAQ computer needs no Docker: acquisition happens inside the server process
+through CaenDAQ. (There is a container image for trying WebDAQ and for
+simulated or network-only set-ups; see <a class="reference internal" href="#docker">Docker</a>.)</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>Versions before 4.0 ran acquisition as XDAQ inside a Docker container, with a
+separate spy server on port 6060. If a procedure tells you to start a container
+or to check port 6060, it predates 4.0 and does not apply.</p>
+</div>
+<p><strong>The API address is baked into the Next.js interface at build time</strong> (the
+launcher’s two-process set-up only). <code class="docutils literal notranslate"><span class="pre">frontend/.env</span></code> holds
+<code class="docutils literal notranslate"><span class="pre">NEXT_PUBLIC_API_URL</span></code>; if the DAQ server is reached from other machines, set
+it to an address they can resolve — not <code class="docutils literal notranslate"><span class="pre">127.0.0.1</span></code> — and run <code class="docutils literal notranslate"><span class="pre">npm</span> <span class="pre">run</span> <span class="pre">build</span></code>
+in <code class="docutils literal notranslate"><span class="pre">frontend/</span></code> again. Forgetting the rebuild is the most common mistake there:
+the interface loads and then fails every request. An installation that runs as
+one process has no such address.</p>
+</section>
+</section>
+<hr class="docutils" />
+<section id="what-is-where">
+<h2>What is where<a class="headerlink" href="#what-is-where" title="Link to this heading"></a></h2>
+<p>An installation made by the installer or the package keeps the program and the
+data apart. Nothing is ever written into the program folder while WebDAQ runs.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p></p></th>
+<th class="head"><p>Windows</p></th>
+<th class="head"><p>Linux</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>The program</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">C:\Program</span> <span class="pre">Files\WebDAQ</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">/opt/webdaq</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>… one folder per installed version</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">…\versions\&lt;version&gt;</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">…/versions/&lt;version&gt;</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>… the version in use</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">…\current</span></code> (a junction)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">…/current</span></code> (a link)</p></td>
+</tr>
+<tr class="row-odd"><td><p>… what was built on this computer (the CAEN module)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">…\local</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">…/local</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Accounts, settings, the session key (<code class="docutils literal notranslate"><span class="pre">WEBDAQ_HOME</span></code>)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">C:\ProgramData\WebDAQ\home</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">/var/lib/webdaq</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Experiments (asked at installation)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">C:\ProgramData\WebDAQ\experiments</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">/var/lib/webdaq/experiments</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>What the installer was told</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">…\webdaq.json</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">…/webdaq.json</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>The service</p></td>
+<td><p>the task <strong>WebDAQ</strong> in the Task Scheduler, run as SYSTEM</p></td>
+<td><p>the unit <code class="docutils literal notranslate"><span class="pre">webdaq.service</span></code>, run as <code class="docutils literal notranslate"><span class="pre">webdaq</span></code></p></td>
+</tr>
+</tbody>
+</table>
+<p>Each version carries its own Python and packages, so two versions never share
+a file. An update puts the new version next to the old one and re-points
+<code class="docutils literal notranslate"><span class="pre">current</span></code>; the old one stays for going back.</p>
+<p>On Windows the accounts folder can be read by the system and by administrators
+only. The experiments folder follows the folder it is in.</p>
+</section>
+<hr class="docutils" />
+<section id="caen-boards">
+<h2>CAEN boards<a class="headerlink" href="#caen-boards" title="Link to this heading"></a></h2>
+<p>The installer and the package contain the CAEN acquisition module <strong>built
+without CAEN’s libraries</strong>: it reads simulated boards. The System page says so
+under <em>CAEN acquisition module</em>. Demo mode, Struck SIS3316 boards and
+everything else work as they are. To read real CAEN boards:</p>
+<ol class="arabic simple">
+<li><p>Install CAEN’s libraries on the DAQ computer, from caen.it: <strong>CAENVMELib</strong>,
+<strong>CAENComm</strong> and <strong>CAENDigitizer</strong>, with their headers (and the driver of
+your link: USB, A3818, A4818 …).</p></li>
+<li><p>Install a C++ compiler: on Linux <code class="docutils literal notranslate"><span class="pre">gcc-c++</span></code> (or <code class="docutils literal notranslate"><span class="pre">g++</span></code>) and <code class="docutils literal notranslate"><span class="pre">make</span></code>; on
+Windows the <em>Build Tools for Visual Studio</em> with “Desktop development with
+C++”.</p></li>
+<li><p>Build the module against them:
+<code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">webdaq</span> <span class="pre">caen</span> <span class="pre">build</span></code> (Windows, in a Command Prompt opened as
+administrator: <code class="docutils literal notranslate"><span class="pre">&quot;C:\Program</span> <span class="pre">Files\WebDAQ\webdaq.cmd&quot;</span> <span class="pre">caen</span> <span class="pre">build</span></code>).
+It needs internet access once, to fetch CMake and pybind11, unless they are
+installed already.</p></li>
+<li><p>Restart the service: <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">webdaq</span> <span class="pre">service</span> <span class="pre">stop</span> <span class="pre">&amp;&amp;</span> <span class="pre">sudo</span> <span class="pre">webdaq</span> <span class="pre">service</span> <span class="pre">start</span></code>.</p></li>
+<li><p>The System page now reads <em>Installed, with the CAEN libraries</em>; add the
+boards under <strong>Settings → Boards</strong> (<strong>Scan for boards</strong> finds them).</p></li>
+</ol>
+<p>The module is built into the installation’s <code class="docutils literal notranslate"><span class="pre">local</span></code> folder, outside the
+versions, so <strong>an update keeps it</strong>. Build it again after an update whose
+release notes say that the CAEN module changed, and after a new Python (the
+System page then shows the module as built for simulated boards only again).</p>
+<p><em>Why it is not included:</em> the module links against CAEN’s proprietary
+libraries, which only CAEN may distribute, and it must be built for the
+library versions that are on the DAQ computer. A release cannot carry either.
+The module that is included is built in the release workflow from the same
+source with the vendor part switched off.</p>
+</section>
+<hr class="docutils" />
+<section id="verifying-a-release">
+<h2>Verifying a release<a class="headerlink" href="#verifying-a-release" title="Link to this heading"></a></h2>
+<p>Every release carries <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code>, the SHA-256 checksum of each of its files,
+and a GitHub <em>build provenance attestation</em>: a signed statement that the files
+were built by the project’s release workflow from the tagged source.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Linux: the files in one folder</span>
+sha256sum<span class="w"> </span>-c<span class="w"> </span>--ignore-missing<span class="w"> </span>SHA256SUMS
+</pre></div>
+</div>
+<div class="highlight-bat notranslate"><div class="highlight"><pre><span></span><span class="c1">rem Windows: compare the output with the line of that file in SHA256SUMS</span>
+certutil -hashfile webdaq-v6.1.0-windows-x64-setup.exe SHA256
+</pre></div>
+</div>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Who built it, with GitHub's command-line tool (any system):</span>
+gh<span class="w"> </span>attestation<span class="w"> </span>verify<span class="w"> </span>webdaq-v6.1.0-windows-x64-setup.exe<span class="w"> </span>--repo<span class="w"> </span>skowrons94/WebDAQ
+</pre></div>
+</div>
+<p>The checksum shows that the file arrived whole and is the one the release
+page lists. A checksum downloaded from the same place as the file does not
+show who published the release: that is what the attestation is for.</p>
+<p><strong>What WebDAQ itself checks when it updates</strong> (from the page or with
+<code class="docutils literal notranslate"><span class="pre">webdaq</span> <span class="pre">update</span> <span class="pre">--from</span></code>): the downloaded file against <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code>, fetched over
+HTTPS from the repository the installation is set to. It cannot check GitHub’s
+attestation. Releases are <strong>not signed</strong> with a key of the project yet; the
+Updates page says so. The mechanism exists: a release that carries
+<code class="docutils literal notranslate"><span class="pre">SHA256SUMS.sig</span></code> is checked against the keys in <code class="docutils literal notranslate"><span class="pre">server/release_keys.json</span></code> of
+the installed version, and an installation that has a key there refuses any
+release not signed with it (<code class="docutils literal notranslate"><span class="pre">.github/workflows/release.yml</span></code> says how a fork or
+the project switches signing on).</p>
+<p>The Windows installer is <strong>not code-signed</strong>: that needs a certificate the
+project does not have. Download it only from the project’s release page, and
+check its checksum.</p>
+<p>The pages alone, for a checkout without Node.js:
+<code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">scripts/standalone.py</span> <span class="pre">pages</span> <span class="pre">--from</span> <span class="pre">webdaq-pages-&lt;version&gt;.zip</span> <span class="pre">--sums</span> <span class="pre">SHA256SUMS</span></code>.</p>
+</section>
+<hr class="docutils" />
+<section id="updating">
+<h2>Updating<a class="headerlink" href="#updating" title="Link to this heading"></a></h2>
+<p>How an installation is updated depends on how it was installed. The page
+<strong>Settings → Installation → Maintenance</strong> shows the right way for
+yours (<a class="reference internal" href="administration.html#updates"><span class="std std-ref">Updates</span></a>).</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Installed with</p></th>
+<th class="head"><p>Updated by</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>the Windows installer, the Linux package</p></td>
+<td><p><strong>Install</strong> on the Updates page; or the newer installer or <code class="docutils literal notranslate"><span class="pre">install.sh</span></code> over the old one; or <code class="docutils literal notranslate"><span class="pre">webdaq</span> <span class="pre">update</span> <span class="pre">--from</span> <span class="pre">&lt;file&gt;</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Docker</p></td>
+<td><p>the image of the new version: <code class="docutils literal notranslate"><span class="pre">docker</span> <span class="pre">pull</span> <span class="pre">…</span></code>, <code class="docutils literal notranslate"><span class="pre">docker</span> <span class="pre">compose</span> <span class="pre">up</span> <span class="pre">-d</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>a git checkout</p></td>
+<td><p>git, then <code class="docutils literal notranslate"><span class="pre">./install.sh</span></code> or <code class="docutils literal notranslate"><span class="pre">standalone.py</span> <span class="pre">setup</span></code> (<a class="reference internal" href="#from-source-developers">From source</a>)</p></td>
+</tr>
+<tr class="row-odd"><td><p>the portable archive</p></td>
+<td><p>unpacking the next one in its place</p></td>
+</tr>
+</tbody>
+</table>
+<p>Never during a run: every way restarts the DAQ server, and the page refuses
+while one is going.</p>
+<p><strong>From a file, on a DAQ computer without internet.</strong> On another computer,
+download the release for the DAQ computer and <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code>. Then either upload
+both on the Updates page (<em>Install from a file</em>), or copy them to the DAQ
+computer, into one folder, and run:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>webdaq<span class="w"> </span>update<span class="w"> </span>--from<span class="w"> </span>webdaq-v6.1.0-linux-x86_64.tar.gz<span class="w">     </span><span class="c1"># Windows: webdaq.cmd update --from …zip</span>
+webdaq<span class="w"> </span>update<span class="w"> </span>status
+sudo<span class="w"> </span>webdaq<span class="w"> </span>update<span class="w"> </span>--go-back<span class="w">                                    </span><span class="c1"># back to the version before</span>
+</pre></div>
+</div>
+<p>The command checks the file against <code class="docutils literal notranslate"><span class="pre">SHA256SUMS</span></code>, makes a backup of the open
+experiment, unpacks the version next to the one in use, restarts the service
+and reports whether the new version came up. If it did not, the version
+before is running again.</p>
+<p>The database of an experiment and the accounts are brought to the new
+version’s layout when the server starts; there is nothing to migrate by hand.
+<code class="docutils literal notranslate"><span class="pre">migrations/</span></code> is part of the program — do not delete it, and do not run
+<code class="docutils literal notranslate"><span class="pre">flask</span> <span class="pre">db</span> <span class="pre">init</span></code>.</p>
+</section>
+<hr class="docutils" />
+<section id="uninstalling">
+<h2>Uninstalling<a class="headerlink" href="#uninstalling" title="Link to this heading"></a></h2>
+<p><strong>Windows:</strong> Start menu → WebDAQ → <em>Uninstall WebDAQ</em>, or <em>Apps</em> in the
+Windows settings. It stops and removes the service and the firewall rule and
+deletes the program folder. It asks whether to delete the accounts and
+settings too; the answer <em>No</em> is the default. <strong>The experiments are never
+deleted.</strong> Silent: <code class="docutils literal notranslate"><span class="pre">&quot;C:\Program</span> <span class="pre">Files\WebDAQ\uninstall\unins000.exe&quot;</span> <span class="pre">/VERYSILENT</span> <span class="pre">/SUPPRESSMSGBOXES</span></code>
+(add <code class="docutils literal notranslate"><span class="pre">/PURGE=1</span></code> to delete the accounts and settings).</p>
+<p><strong>Linux:</strong> <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">/opt/webdaq/current/uninstall.sh</span></code> removes the service, the
+<code class="docutils literal notranslate"><span class="pre">webdaq</span></code> command and <code class="docutils literal notranslate"><span class="pre">/opt/webdaq</span></code>. <code class="docutils literal notranslate"><span class="pre">/var/lib/webdaq</span></code> — accounts, settings and
+experiments — stays; with <code class="docutils literal notranslate"><span class="pre">--purge</span></code> the accounts and settings go, the
+experiments still stay. The account <code class="docutils literal notranslate"><span class="pre">webdaq</span></code> is left (it owns the data):
+<code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">userdel</span> <span class="pre">webdaq</span></code> when the data is gone too.</p>
+<p>Installing WebDAQ again finds what was kept, as it was.</p>
+</section>
+<hr class="docutils" />
+<section id="the-working-directory">
+<h2>The working directory<a class="headerlink" href="#the-working-directory" title="Link to this heading"></a></h2>
+<p><strong>The working directory is the experiment.</strong> Everything the server reads and
+writes is relative to the directory it was started in: <code class="docutils literal notranslate"><span class="pre">conf/</span></code> (board
+configurations, the histogram dashboard, credentials), <code class="docutils literal notranslate"><span class="pre">calib/</span></code>, <code class="docutils literal notranslate"><span class="pre">data/</span></code> and the
+<code class="docutils literal notranslate"><span class="pre">app.db</span></code> database. Two working directories are two independent experiments that
+share one installation.</p>
+<p>You do not have to create any of it by hand. The first launch creates the
+directories and brings the database schema up, so an empty directory is a valid
+starting point for a new campaign.</p>
+<section id="accounts">
+<h3>Accounts<a class="headerlink" href="#accounts" title="Link to this heading"></a></h3>
+<p>Accounts belong to the installation, not to a working directory: whoever can
+log in for one experiment can log in for the next. There is no built-in
+account. The first time the page is opened it asks you to create the
+<strong>administrator</strong>, who then adds everyone else under <em>Settings → Users</em>.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Role</p></th>
+<th class="head"><p>May</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Viewer</p></td>
+<td><p>see everything, change nothing — for a colleague following a run</p></td>
+</tr>
+<tr class="row-odd"><td><p>Operator</p></td>
+<td><p>run the experiment: start and stop runs, change settings</p></td>
+</tr>
+<tr class="row-even"><td><p>Administrator</p></td>
+<td><p>everything an operator may, and manage the accounts</p></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><p>Creating the administrator from the DAQ computer itself needs nothing more.
+From another computer the page also asks for a <strong>setup code</strong>, so that the
+first visitor on the network cannot claim a new installation: it is printed
+in the DAQ server log (<code class="docutils literal notranslate"><span class="pre">server.log</span></code> in the working directory) and stored in
+<code class="docutils literal notranslate"><span class="pre">server/instance/setup.code</span></code>.</p></li>
+<li><p>Without a browser, or when the administrator password is lost, use the
+terminal — it does not disturb a running acquisition:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>lunadaq<span class="w"> </span>users<span class="w"> </span>list
+lunadaq<span class="w"> </span>users<span class="w"> </span>add<span class="w"> </span>&lt;name&gt;<span class="w"> </span><span class="o">[</span>--role<span class="w"> </span>viewer<span class="p">|</span>operator<span class="p">|</span>admin<span class="o">]</span>
+lunadaq<span class="w"> </span>users<span class="w"> </span>passwd<span class="w"> </span>&lt;name&gt;
+</pre></div>
+</div>
+</li>
+<li><p>Changing or resetting a password, deactivating or removing an account ends
+the sessions that account had open. The installation cannot be left without
+an active administrator.</p></li>
+<li><p>The accounts (<code class="docutils literal notranslate"><span class="pre">accounts.db</span></code>) and the key that signs the sessions
+(<code class="docutils literal notranslate"><span class="pre">secret.key</span></code>) are in <code class="docutils literal notranslate"><span class="pre">server/instance/</span></code>; set <code class="docutils literal notranslate"><span class="pre">WEBDAQ_HOME</span></code> to keep them
+somewhere else. Keep that directory private; the accounts are copied to its
+<code class="docutils literal notranslate"><span class="pre">backups/</span></code> every day (see <em>Backups</em> below).</p></li>
+<li><p>Sessions do not expire by default (a control-room browser stays logged in
+for a campaign). Set <code class="docutils literal notranslate"><span class="pre">WEBDAQ_SESSION_HOURS</span></code> to make them expire.</p></li>
+<li><p><strong>Wrong passwords are slowed down, not locked out.</strong> After 8 wrong passwords
+for one name from one address within 5 minutes, further attempts for that
+name from that address are refused (<code class="docutils literal notranslate"><span class="pre">429</span></code>, with the time to wait) until the
+oldest of them is 5 minutes old. It is counted per name <em>and</em> address, so a
+mistyped password in the control room never locks the same account out
+elsewhere, and nothing is ever locked for good. The count is kept in the
+server’s memory only: restarting the server clears it (so does a correct
+password), and it is not shared between two servers. It slows guessing
+down; it does not replace a good password — and from outside the
+laboratory network, HTTPS in front of the server. Wrong API tokens are
+slowed down the same way, per address.</p></li>
+</ul>
+<section id="keeping-an-experiment-to-its-members">
+<h4>Keeping an experiment to its members<a class="headerlink" href="#keeping-an-experiment-to-its-members" title="Link to this heading"></a></h4>
+<p>An installation shared by several groups can say “this experiment is ours”.
+Under <em>Settings → Access</em>, switch on <strong>Only members can open this experiment</strong>
+and list who belongs to it, each with a role <em>in this experiment</em>: someone can
+be an operator here and only a viewer — or nothing — in the experiment next
+door. The list is <code class="docutils literal notranslate"><span class="pre">conf/access.json</span></code> in the working directory. It is not part
+of the experiment template: the next experiment starts open, with no members.</p>
+<ul>
+<li><p>While the switch is off (every experiment made before this existed, and
+every new one) nothing changes: every account gets in, with its own role.
+The list is kept but decides nothing.</p></li>
+<li><p>While it is on, an account gets in only if it is listed, with the role the
+list gives it. A name can be listed before its account exists; removing an
+account needs nothing done to the lists.</p></li>
+<li><p>There are two kinds of administrator:</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p></p></th>
+<th class="head"><p>Decides</p></th>
+<th class="head"><p>Gets into</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><strong>Administrator of the installation</strong> (the account’s own role)</p></td>
+<td><p>the accounts, the installation’s name, modules and template, the backups — and everything below</p></td>
+<td><p>every experiment, as administrator, whatever its list says</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>Administrator of an experiment</strong> (the role the list gives a member)</p></td>
+<td><p>who may open that experiment, and everything an operator may in it</p></td>
+<td><p>that experiment</p></td>
+</tr>
+</tbody>
+</table>
+<p>An administrator of an experiment cannot take their own role away (leave
+the list, lower their role, or switch the restriction off): another of its
+administrators, or one of the installation, does that. Restricting an
+experiment is for an administrator of the installation, who can also always
+repair a list that locks everyone out.</p>
+</li>
+<li><p>Someone who logs in with a good account that is not on the list sees one
+screen: <em>“You have an account on this installation, but not access to the
+experiment … Ask …”</em>, naming the experiment’s administrators. They can log
+out and change their own password, nothing else; every other request is
+refused (<code class="docutils literal notranslate"><span class="pre">403</span></code>, code <code class="docutils literal notranslate"><span class="pre">not_member</span></code>).</p></li>
+<li><p>If <code class="docutils literal notranslate"><span class="pre">conf/access.json</span></code> is edited by hand into something that cannot be read,
+the experiment is treated as restricted with no members — only
+administrators of the installation get in — until one of them saves the
+list again from the page (the damaged file is kept beside the new one).
+Deleting the file opens the experiment to every account.</p></li>
+</ul>
+</section>
+</section>
+<section id="backups">
+<h3>Backups<a class="headerlink" href="#backups" title="Link to this heading"></a></h3>
+<p>The server keeps copies of an experiment’s records, so that a failed disk or a
+mistake does not cost the logbook of a campaign.</p>
+<p><strong>What is saved.</strong> One zip archive holding</p>
+<ul class="simple">
+<li><p>the run database (<code class="docutils literal notranslate"><span class="pre">app.db</span></code>: every run, its labels, notes and parameters),
+copied with SQLite’s own backup so that it is consistent even in the middle
+of a run;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">conf/</span></code> and <code class="docutils literal notranslate"><span class="pre">calib/</span></code> in full;</p></li>
+<li><p>from each <code class="docutils literal notranslate"><span class="pre">data/run&lt;N&gt;/</span></code> the small record files — <code class="docutils literal notranslate"><span class="pre">metadata.json</span></code>,
+<code class="docutils literal notranslate"><span class="pre">roi.json</span></code>, <code class="docutils literal notranslate"><span class="pre">current.txt</span></code>, <code class="docutils literal notranslate"><span class="pre">stats.csv</span></code> and any other <code class="docutils literal notranslate"><span class="pre">.json</span></code>, <code class="docutils literal notranslate"><span class="pre">.csv</span></code> or
+<code class="docutils literal notranslate"><span class="pre">.txt</span></code> file up to 5 MB;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">logbook/</span></code>: the attachments of the logbook’s entries (see below for where
+the automatic archives keep them);</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">manifest.json</span></code>: when it was made, by which WebDAQ version, for which
+experiment, what is in it, and a SHA-256 of every file.</p></li>
+</ul>
+<p><strong>The trends are saved only when asked for.</strong> <code class="docutils literal notranslate"><span class="pre">metrics.db</span></code>, the built-in store
+of rates and monitored values, is large and changes every second, and what a
+run needs of it is already in the run’s <code class="docutils literal notranslate"><span class="pre">stats.csv</span></code> and <code class="docutils literal notranslate"><span class="pre">current.txt</span></code>. Tick
+“Include trends” (or <code class="docutils literal notranslate"><span class="pre">--with-trends</span></code>) for an archive that holds it too; see
+<a class="reference internal" href="metrics.html"><span class="std std-doc">Rates and trends</span></a>.</p>
+<p><strong>What is NOT saved: the raw data.</strong> The data files of the runs (<code class="docutils literal notranslate"><span class="pre">.caendat</span></code>,
+<code class="docutils literal notranslate"><span class="pre">.h5</span></code>, <code class="docutils literal notranslate"><span class="pre">.root</span></code>) are never in an archive — they are thousands of times larger
+than everything else together. Copy them with whatever the laboratory uses
+for its data (rsync to a file server, tape). An archive is what makes those
+files an experiment again: which run was what, taken with which settings.</p>
+<p><strong>Where and when.</strong> Archives are written to <code class="docutils literal notranslate"><span class="pre">backups/</span></code> in the working
+directory, named <code class="docutils literal notranslate"><span class="pre">backup-&lt;UTC</span> <span class="pre">time&gt;-auto.zip</span></code> or <code class="docutils literal notranslate"><span class="pre">-manual.zip</span></code>. The server
+makes one when it starts and one a day while it runs; one that would be
+identical to the last archive is not written. The newest 7 automatic ones are
+kept. An administrator can make one at any time under <strong>Settings → Backups</strong>
+(“Back up now”), download it there, and remove it; those are kept until
+removed. From a terminal, in the working directory (safe during a run):</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>lunadaq<span class="w"> </span>backup<span class="w"> </span>create<span class="w">                        </span><span class="c1"># or: python scripts/standalone.py backup create</span>
+lunadaq<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>--without-credentials<span class="w">  </span><span class="c1"># without the logbook/Grafana/Telegram/Zulip settings</span>
+lunadaq<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>--with-trends<span class="w">          </span><span class="c1"># with metrics.db (the Stats page's history; can be large)</span>
+lunadaq<span class="w"> </span>backup<span class="w"> </span>list
+</pre></div>
+</div>
+<p><strong>The logbook’s attachments are kept once.</strong> Photographs and files attached
+to logbook entries never change once they are there, and a campaign’s worth is
+soon gigabytes. Seven daily archives each holding all of them would be seven
+copies, written again every day. So:</p>
+<ul class="simple">
+<li><p>an <strong>automatic</strong> archive does not hold the attachments. They are kept once,
+next to the archives, in <code class="docutils literal notranslate"><span class="pre">backups/attachments/</span></code> (each file under its
+SHA-256), and the archive’s manifest lists which ones belong to it. Each
+day only the attachments added since are copied there. A file is removed
+from that folder when no archive that is kept names it any more;</p></li>
+<li><p>a backup made <strong>by hand</strong> (“Back up now”, <code class="docutils literal notranslate"><span class="pre">backup</span> <span class="pre">create</span></code>) holds everything
+in the one file, attachments included. That is the one to hand to someone
+or to carry to another computer.</p></li>
+</ul>
+<p>Copy <code class="docutils literal notranslate"><span class="pre">backups/</span></code> as a whole (the <code class="docutils literal notranslate"><span class="pre">rsync</span></code> line below does) and every archive in
+it can be restored. An automatic archive copied on its own restores everything
+except the attachments: <code class="docutils literal notranslate"><span class="pre">restore</span></code> then refuses and says so, and
+<code class="docutils literal notranslate"><span class="pre">restore</span> <span class="pre">--without-attachments</span></code> restores the rest. <code class="docutils literal notranslate"><span class="pre">verify</span></code> checks the
+attachments next to an archive as well.</p>
+<p>An archive normally contains the passwords and tokens stored in <code class="docutils literal notranslate"><span class="pre">conf/</span></code>; it is
+written readable by its owner only, and only administrators can list or
+download archives. Use <code class="docutils literal notranslate"><span class="pre">--without-credentials</span></code> (or “Leave out the passwords”
+on the page) for one that is handed to someone else.</p>
+<p>On the same schedule the accounts database, the list of experiments and the
+installation’s own settings (<code class="docutils literal notranslate"><span class="pre">site.json</span></code>, the logo) are copied to <code class="docutils literal notranslate"><span class="pre">backups/</span></code> in the
+installation directory (<code class="docutils literal notranslate"><span class="pre">server/instance/</span></code>, or <code class="docutils literal notranslate"><span class="pre">WEBDAQ_HOME</span></code>), newest 7 kept.
+To get the accounts back, stop the server and copy the newest
+<code class="docutils literal notranslate"><span class="pre">accounts-&lt;time&gt;.db</span></code> over <code class="docutils literal notranslate"><span class="pre">accounts.db</span></code>. The session key (<code class="docutils literal notranslate"><span class="pre">secret.key</span></code>) is
+not copied: without it everybody simply logs in again.</p>
+<p><strong>Keep them off the DAQ computer.</strong> <code class="docutils literal notranslate"><span class="pre">backups/</span></code> is on the same disk as the
+experiment, so on its own it protects against a mistake, not against a dead
+disk. Copy it elsewhere regularly, for instance from cron on the file server:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>rsync<span class="w"> </span>-a<span class="w"> </span>daq-pc:/path/to/experiment/backups/<span class="w"> </span>/srv/daq-backups/experiment/
+</pre></div>
+</div>
+<p>or download archives from the page. They are a few megabytes each (a backup
+made by hand is as large as the logbook’s attachments make it).</p>
+<p><strong>Restoring.</strong> From a terminal, into a directory that does not exist yet (or
+is empty) — never over an experiment, so a restore cannot overwrite anything.
+This is also how an experiment is moved to another computer:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>lunadaq<span class="w"> </span>backup<span class="w"> </span>verify<span class="w">  </span>backup-20260301T080000Z-auto.zip<span class="w">    </span><span class="c1"># checks every checksum</span>
+lunadaq<span class="w"> </span>backup<span class="w"> </span>restore<span class="w"> </span>backup-20260301T080000Z-auto.zip<span class="w"> </span>/data/experiment-restored
+lunadaq<span class="w"> </span>backup<span class="w"> </span>restore<span class="w"> </span>&lt;archive&gt;<span class="w"> </span>&lt;new<span class="w"> </span>directory&gt;<span class="w"> </span>--without-attachments<span class="w">   </span><span class="c1"># an automatic archive without its attachments folder</span>
+</pre></div>
+</div>
+<p>The archive is checked against its manifest first; one that is damaged or was
+altered is refused and nothing is written. The restored experiment is marked
+as not running. Then copy the raw data into its <code class="docutils literal notranslate"><span class="pre">data/run&lt;N&gt;/</span></code> directories
+and start the server in the new directory. If the archive was made without
+credentials, enter the logbook and notification settings again under Settings.</p>
+</section>
+<section id="making-it-yours">
+<h3>Making it yours<a class="headerlink" href="#making-it-yours" title="Link to this heading"></a></h3>
+<p>Nothing about one laboratory is built into the program: no instrument address,
+no server name. What a laboratory sets is in three places, all in the pages.</p>
+<p><strong>For the installation</strong> — <em>Settings → Installation</em>
+(administrators; stored in <code class="docutils literal notranslate"><span class="pre">server/instance/site.json</span></code>):</p>
+<ul class="simple">
+<li><p><strong>Name</strong>: what the header, the browser tab and the login page call the
+program (<code class="docutils literal notranslate"><span class="pre">WebDAQ</span></code> until you choose one). It also signs a drafted logbook
+entry and a test notification.</p></li>
+<li><p><strong>Laboratory or institute</strong> (optional): shown under the name on the login
+page, and named as the publisher of a run packaged for a data repository
+(<code class="docutils literal notranslate"><span class="pre">ro-crate-metadata.json</span></code>) and in each run’s <code class="docutils literal notranslate"><span class="pre">metadata.json</span></code>.</p></li>
+<li><p><strong>Logo and colour</strong>: an image shown next to the name — PNG, JPEG, GIF, WebP
+or SVG, at most 512 kB, stored as <code class="docutils literal notranslate"><span class="pre">site-logo.&lt;type&gt;</span></code> next to <code class="docutils literal notranslate"><span class="pre">site.json</span></code> —
+and the colour of links and buttons (<code class="docutils literal notranslate"><span class="pre">#rrggbb</span></code>). The logo is on the login
+page, so anybody who can reach the server can fetch it. What is stored is
+decided by the file’s content, not its name. An SVG is accepted only when it
+is a plain drawing: one with scripts, event handlers, styles, links, other
+documents or embedded images is refused with the reason (nothing is
+“cleaned” silently), and the logo is served with a policy under which a
+browser runs nothing from it.</p></li>
+<li><p><strong>Dates and times</strong>: the time zone the pages show — each person’s own (the
+default), UTC, or one zone for everybody such as <code class="docutils literal notranslate"><span class="pre">Europe/Rome</span></code> — and the
+order of a date (the browser’s, <code class="docutils literal notranslate"><span class="pre">2026-10-22</span> <span class="pre">15:45</span></code>, <code class="docutils literal notranslate"><span class="pre">22/10/2026</span> <span class="pre">15:45</span></code>, or
+<code class="docutils literal notranslate"><span class="pre">10/22/2026</span> <span class="pre">3:45</span> <span class="pre">PM</span></code>). This changes only what is <em>shown</em>. See
+<a class="reference internal" href="run-data.html#times"><span class="std std-ref">Run data</span></a> for what is stored and exported.</p></li>
+<li><p><strong>Modules</strong>: Monitoring (Graphite, Grafana), the ELOG logbook, Struck SIS3316
+boards, online coincidences, Analysis, the Tuner. A module that is switched
+off is not offered anywhere in the pages. Nothing it stored is removed.</p></li>
+<li><p><strong>What a new experiment starts with</strong>: set up one experiment the way your
+set-up is (the current module and its address, the monitoring server, the
+logbook, the notification channels, the run types and parameters, the alert
+rules), then press <em>Save this experiment as the template</em>. Every
+experiment started in a new working directory then begins with those
+settings. The boards, the run number, the calibrations, the dashboard layout
+and the accumulated charge are never part of it, and an experiment that
+already has its own settings keeps them.</p></li>
+</ul>
+<p><strong>For an experiment</strong> — in its working directory’s <code class="docutils literal notranslate"><span class="pre">conf/</span></code>:</p>
+<ul class="simple">
+<li><p><em>Settings → Run types and parameters</em>: the kinds of run the experiment tells
+apart, and what it records with each run (see
+<a class="reference internal" href="run-data.html#run-parameters"><span class="std std-ref">Run data</span></a>).</p></li>
+<li><p><em>Settings → Current module</em>: a TetrAMM, an RBD 9103, a value monitored in
+Graphite, or <strong>None</strong> for a set-up that measures no beam current — runs are
+then taken without a current log and the pages show no current. A new
+experiment starts with None unless the template says otherwise.</p></li>
+<li><p><em>Settings → Monitoring</em>, <em>External logbook (ELOG)</em>, <em>Notifications</em>: the servers and
+channels, where those modules are in use.</p></li>
+<li><p><em>Stats</em>: the metrics to monitor, and which of them are <strong>pinned</strong> to the top
+of the page — no accelerator’s readings are built in. They are part of the
+template (see <a class="reference internal" href="monitoring-and-alerts.html#the-stats-page"><span class="std std-ref">Monitoring</span></a>).</p></li>
+<li><p>The conda environment <code class="docutils literal notranslate"><span class="pre">install.sh</span></code> makes is called <code class="docutils literal notranslate"><span class="pre">webdaq</span></code> unless
+<code class="docutils literal notranslate"><span class="pre">WEBDAQ_CONDA_ENV</span></code> names another. An older installation keeps its <code class="docutils literal notranslate"><span class="pre">luna</span></code>
+environment as long as there is no <code class="docutils literal notranslate"><span class="pre">webdaq</span></code> one. Set the variable before
+<code class="docutils literal notranslate"><span class="pre">./install.sh</span></code> and wherever <code class="docutils literal notranslate"><span class="pre">lunadaq</span></code> is started
+(<code class="docutils literal notranslate"><span class="pre">~/.bashrc</span></code>). Settings read from the environment have
+<code class="docutils literal notranslate"><span class="pre">WEBDAQ_</span></code> names; the older <code class="docutils literal notranslate"><span class="pre">LUNA_…</span></code> and <code class="docutils literal notranslate"><span class="pre">LUNADAQ_…</span></code> ones still work.</p></li>
+</ul>
+<p><strong>Upgrading an installation that relied on the old built-in addresses:</strong> an
+experiment that never saved its own Grafana address used <code class="docutils literal notranslate"><span class="pre">lunaserver:3000</span></code>,
+and the server detection always tried <code class="docutils literal notranslate"><span class="pre">lunaserver</span></code>. Neither is assumed any
+more: enter the address once under <em>Settings → Monitoring</em>, then save the
+template so new experiments have it. Existing working directories keep the
+current-module settings they have.</p>
+<p><strong>Upgrading an installation from before the program was made for any
+laboratory</strong> — nothing an experiment already has is changed without being
+asked:</p>
+<ul class="simple">
+<li><p><em>Run parameters.</em> An experiment that has runs and never chose its run
+parameters keeps the terminal voltage and the probe voltage (this is written
+to <code class="docutils literal notranslate"><span class="pre">conf/run_fields.json</span></code> the first time the server opens it). A new
+experiment starts with none; the setup guide offers ready-made sets, among
+them <em>Electrostatic accelerator</em> with those two.</p></li>
+<li><p><em>Metric prefix.</em> An experiment that publishes its counting rates under
+<code class="docutils literal notranslate"><span class="pre">ancillary.rates</span></code> goes on doing so, so its trends continue. A new experiment
+uses <code class="docutils literal notranslate"><span class="pre">daq.rates</span></code>. Either can be changed under <em>Settings → Monitoring</em>.</p></li>
+<li><p><em>Name.</em> An installation that never set its name was shown as <code class="docutils literal notranslate"><span class="pre">LUNADAQ</span></code> and
+is now shown as <code class="docutils literal notranslate"><span class="pre">WebDAQ</span></code>: type the name you want under <em>Settings →
+Installation</em>.</p></li>
+<li><p><em>Run times.</em> They are stored as before (the DAQ computer’s local time); what
+the pages receive and what is exported now carries the offset from UTC.</p></li>
+</ul>
+<p><strong>Upgrading an installation that had the <code class="docutils literal notranslate"><span class="pre">luna</span></code> account:</strong> it is taken over as
+an administrator, with the password it had, so you can still log in. That
+password is published with the source code — the page reminds you to change
+it until you do.</p>
+</section>
+</section>
+<hr class="docutils" />
+<section id="running-it">
+<h2>Running it<a class="headerlink" href="#running-it" title="Link to this heading"></a></h2>
+<p><strong>The DAQ server runs as a service.</strong> It starts with the computer, with nobody
+logged in, and is started again by itself if it fails. The web pages neither
+start nor stop it: they show whether it answers, and wait for it when it does
+not. Everything about its running is done on the DAQ computer, with one
+command that has the same words on Linux and on Windows.</p>
+<section id="as-a-service">
+<h3>As a service<a class="headerlink" href="#as-a-service" title="Link to this heading"></a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>service<span class="w"> </span>install<span class="w"> </span>&lt;working<span class="w"> </span>directory&gt;<span class="w"> </span><span class="o">[</span>--test<span class="o">]</span><span class="w"> </span><span class="o">[</span>--port<span class="w"> </span>N<span class="o">]</span><span class="w"> </span><span class="o">[</span>--user<span class="w"> </span>NAME<span class="o">]</span>
+python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>service<span class="w"> </span>start
+python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>service<span class="w"> </span>status
+python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>service<span class="w"> </span>logs<span class="w"> </span><span class="o">[</span>-f<span class="o">]</span><span class="w"> </span><span class="o">[</span>--lines<span class="w"> </span><span class="m">50</span><span class="o">]</span>
+python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>service<span class="w"> </span>restart
+python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>service<span class="w"> </span>stop<span class="w">        </span><span class="c1"># a clean stop: the run is closed first</span>
+python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>service<span class="w"> </span>uninstall<span class="w">   </span><span class="c1"># the working directory and the accounts stay</span>
+</pre></div>
+</div>
+<p>On Windows the same, as <code class="docutils literal notranslate"><span class="pre">webdaq</span> <span class="pre">service</span> <span class="pre">…</span></code> in a Command Prompt opened with <em>Run
+as administrator</em>. Then open <code class="docutils literal notranslate"><span class="pre">http://&lt;the</span> <span class="pre">computer&gt;:5001</span></code>.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Command</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">install</span> <span class="pre">&lt;dir&gt;</span></code></p></td>
+<td><p>Installs the service for the experiment in <code class="docutils literal notranslate"><span class="pre">&lt;dir&gt;</span></code> (created if missing) and enables it: from now on it starts with the computer. <code class="docutils literal notranslate"><span class="pre">--test</span></code>: simulated hardware. <code class="docutils literal notranslate"><span class="pre">--port</span> <span class="pre">N</span></code>. <code class="docutils literal notranslate"><span class="pre">--pin</span></code>: this experiment only (see <em>More than one experiment</em>). <code class="docutils literal notranslate"><span class="pre">--no-watchdog</span></code>: see below. To change any of these, install again.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">start</span></code></p></td>
+<td><p>Starts it now and waits until the server answers.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">status</span></code></p></td>
+<td><p>Says whether it is installed, whether the server runs and since when, in which experiment directory and on which port, how the last server ended and how often it was started again. Exit code 0 when it runs, 3 when not.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">logs</span></code></p></td>
+<td><p>The end of the server’s log (<code class="docutils literal notranslate"><span class="pre">&lt;working</span> <span class="pre">directory&gt;/server.log</span></code>); <code class="docutils literal notranslate"><span class="pre">-f</span></code> keeps showing what is added.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">restart</span></code></p></td>
+<td><p>A clean stop, then a start.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">stop</span></code></p></td>
+<td><p>Asks the server to stop cleanly — a run in progress is closed first — and leaves it stopped until <code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">start</span></code> or the next start of the computer.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">uninstall</span></code></p></td>
+<td><p>Stops it and removes the service. Nothing of the experiment or the accounts is touched. (<code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">remove</span></code> is the same.)</p></td>
+</tr>
+</tbody>
+</table>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>$ python scripts/standalone.py service status
+  + Service: installed (/etc/systemd/system/webdaq.service; it starts with the computer)
+  + Server: running since 2026-12-01 08:03:11 (6 h)
+  · Experiment directory: /data/experiments/2026-12C
+  · Port: 5001  (http://localhost:5001)
+  · Last exit: 2026-12-01 08:03:05, ended unexpectedly (exit code -9)
+  · Started again 1 time(s) since 2026-11-28 17:40:02
+</pre></div>
+</div>
+<p><strong>What keeps it running.</strong> The service does not run the server directly but a
+small supervisor (<code class="docutils literal notranslate"><span class="pre">scripts/webdaq_deploy.py</span> <span class="pre">supervise</span></code>), the same on every
+system, which runs the server and looks after three things:</p>
+<ul class="simple">
+<li><p><em>A server that ends badly</em> — a crash, the process ended from outside — is
+started again after five seconds. If it keeps failing straight away the
+pause grows, up to a minute, so a server that cannot start does not spin.</p></li>
+<li><p><em>A restart that was asked for</em> — an administrator pressed <strong>Restart server</strong>
+on the System page, or opened another experiment — is done at once.</p></li>
+<li><p><em>A server that hangs</em> — still there, but answering nothing — is ended and
+started again. The supervisor asks the server every 15 seconds whether it
+answers (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/healthz</span></code>, which says nothing but “ok”); after two minutes
+without any answer it ends the server. Nothing counts during the first five
+minutes after a start. <code class="docutils literal notranslate"><span class="pre">WEBDAQ_WATCHDOG_MINUTES</span></code> and
+<code class="docutils literal notranslate"><span class="pre">WEBDAQ_WATCHDOG_GRACE_MINUTES</span></code> change the two times;
+<code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">install</span> <span class="pre">…</span> <span class="pre">--no-watchdog</span></code> (or <code class="docutils literal notranslate"><span class="pre">WEBDAQ_WATCHDOG=off</span></code>) switches it off.</p></li>
+</ul>
+<p>A server that was <em>stopped on purpose</em> (<code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">stop</span></code>, the stop command,
+Ctrl+C) exits with code 0 and stays stopped. A run that was open when a server
+was killed, hung or lost power is closed by the next server at its start: it
+gets the time of its last data as its end, and the run number moves on.</p>
+<p><strong>What the pages show.</strong> The dot at the top right (and on the login page) says
+<em>DAQ server connected</em>; it turns red with a count when the server’s own checks
+found a problem, and leads to the <strong>System</strong> page. When the server does not
+answer, every open page gives way to one message — <em>The DAQ server is not
+answering. If it runs as a service it restarts by itself — this page
+reconnects automatically</em> — with a countdown to the next try and, folded away,
+these commands. Nobody is logged out, and the page carries on by itself when
+the server is back. An administrator of the installation can <strong>restart</strong> the
+server from the System page (during a run only after confirming: the run is
+closed properly first); that is offered where the server runs under the
+supervisor, which is every way of starting it described here except
+<code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">server/main.py</span></code> by hand.</p>
+<p>The service runs <code class="docutils literal notranslate"><span class="pre">&lt;environment's</span> <span class="pre">python&gt;</span> <span class="pre">scripts/webdaq_deploy.py</span> <span class="pre">supervise</span> <span class="pre">--as</span> <span class="pre">service</span> <span class="pre">-X</span> <span class="pre">utf8</span> <span class="pre">server/main.py</span> <span class="pre">--default-dir</span> <span class="pre">&lt;working</span> <span class="pre">directory&gt;</span></code>; its
+log is the server’s own, <code class="docutils literal notranslate"><span class="pre">&lt;working</span> <span class="pre">directory&gt;/server.log</span></code>.
+<code class="docutils literal notranslate"><span class="pre">--name</span></code> gives the service another name, for a second installation on one
+computer. Environment variables are not part of a service: <code class="docutils literal notranslate"><span class="pre">WEBDAQ_HOME</span></code>,
+<code class="docutils literal notranslate"><span class="pre">WEBDAQ_UI_DIR</span></code>, <code class="docutils literal notranslate"><span class="pre">WEBDAQ_HOST</span></code>, <code class="docutils literal notranslate"><span class="pre">WEBDAQ_BEHIND_PROXY</span></code> and the watchdog’s are
+copied into the systemd unit if they are set when it is installed; on Windows
+set them for the whole system (<code class="docutils literal notranslate"><span class="pre">setx</span> <span class="pre">/M</span></code>).</p>
+<p><em>Linux (systemd).</em> Root is not needed. The unit is made from <code class="docutils literal notranslate"><span class="pre">scripts/webdaq.service</span></code> with this
+installation’s paths. Run with <code class="docutils literal notranslate"><span class="pre">sudo</span></code>, it is a system unit
+(<code class="docutils literal notranslate"><span class="pre">/etc/systemd/system/webdaq.service</span></code>) that runs the server as the account
+that called sudo, or as <code class="docutils literal notranslate"><span class="pre">--user</span> <span class="pre">NAME</span></code>, and starts with the computer. Run
+without, it is a unit of your own systemd (<code class="docutils literal notranslate"><span class="pre">~/.config/systemd/user/</span></code>), which
+starts when you log in <strong>and stops when your last session ends</strong> — logging out
+of the SSH session that installed it would end a run. To keep it running, and
+to start it with the computer, an administrator runs <code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">loginctl</span> <span class="pre">enable-linger</span> <span class="pre">&lt;account&gt;</span></code> once; or install it as a system unit. Under <code class="docutils literal notranslate"><span class="pre">sudo</span></code>
+the environment is reset: to keep <code class="docutils literal notranslate"><span class="pre">WEBDAQ_HOME</span></code> and the like in the unit, pass
+them through (<code class="docutils literal notranslate"><span class="pre">sudo</span> <span class="pre">--preserve-env=WEBDAQ_HOME,WEBDAQ_PORT</span> <span class="pre">…</span></code>). <code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">install</span> <span class="pre">--print</span></code> only shows
+the unit and the commands; where systemd is not there, or refuses, the command
+says exactly what to write and run by hand. Stopping goes through <code class="docutils literal notranslate"><span class="pre">systemctl</span> <span class="pre">stop</span></code>: its SIGTERM goes to the supervisor, which passes it to the server, and
+the server takes it as Ctrl+C. <code class="docutils literal notranslate"><span class="pre">journalctl</span> <span class="pre">-u</span> <span class="pre">webdaq</span></code> (<code class="docutils literal notranslate"><span class="pre">--user</span></code> for a unit of
+your own) has what the supervisor and the server printed.</p>
+<p><em>Windows (Task Scheduler).</em> The service is a scheduled task named <code class="docutils literal notranslate"><span class="pre">WebDAQ</span></code>,
+installed and controlled from a Command Prompt opened with <em>Run as
+administrator</em> (<code class="docutils literal notranslate"><span class="pre">webdaq</span> <span class="pre">service</span> <span class="pre">install</span> <span class="pre">C:\experiments\run1</span></code>). The Task
+Scheduler is part of Windows; nothing else is installed.</p>
+<ul class="simple">
+<li><p><strong>Account.</strong> The task runs as the SYSTEM account unless <code class="docutils literal notranslate"><span class="pre">--user</span> <span class="pre">NAME</span></code> names
+another. SYSTEM starts at boot with nobody logged in and has no password to
+store or to expire — a task under a person’s account stops starting,
+silently, the day that password changes. What follows from it: the runs,
+<code class="docutils literal notranslate"><span class="pre">server.log</span></code>, and the accounts and session key in <code class="docutils literal notranslate"><span class="pre">server\instance\</span></code> are
+written by SYSTEM and take the permissions of the folder they are in.
+Administrators can always read them; other accounts only where the folder
+lets them, so put the working directory where the people who analyse the
+data may read. SYSTEM reaches the network as the computer, not as a person:
+for a working directory on a network share use <code class="docutils literal notranslate"><span class="pre">--user</span> <span class="pre">NAME</span></code> (Windows then
+asks for that account’s password once; WebDAQ never sees or stores it).
+And git does not answer SYSTEM about a checkout that belongs to someone
+else, so the version recorded with each run would be <code class="docutils literal notranslate"><span class="pre">unknown</span></code>: once, as
+administrator, <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">config</span> <span class="pre">--system</span> <span class="pre">--add</span> <span class="pre">safe.directory</span> <span class="pre">C:/path/to/WebDAQ</span></code>.</p></li>
+<li><p><strong>Stopping.</strong> <code class="docutils literal notranslate"><span class="pre">webdaq</span> <span class="pre">service</span> <span class="pre">stop</span></code> (and <code class="docutils literal notranslate"><span class="pre">webdaq</span> <span class="pre">stop</span></code>) asks the server to
+stop cleanly with the control token — which is in the installation
+directory, not in anyone’s profile, exactly so that the administrator finds
+the one the SYSTEM-run server wrote — and only then ends the task. <em>End</em> in
+the Task Scheduler’s own window ends the process without closing the run.</p></li>
+<li><p><strong>Restart.</strong> The task runs the supervisor, as on every system: a server
+that ends with an error, is ended from outside or stops answering is started
+again within seconds, as often as needed; the start closes the run that was
+open. A clean stop is left stopped. Should the supervisor itself fail, the
+Task Scheduler starts the task again after one minute.</p></li>
+<li><p><strong>Settings of the task.</strong> No time limit (the default would end it after 72
+hours), normal priority (tasks default to below normal), not stopped on
+battery power, one instance at a time, started 30 seconds after boot.</p></li>
+<li><p><strong>Shutting Windows down</strong> with the service running has not been confirmed to
+be a clean stop:
+stop the service first, or let the next start close the run.</p></li>
+</ul>
+<p><em>macOS.</em> Not supported yet: <code class="docutils literal notranslate"><span class="pre">service</span></code> says so. Use <code class="docutils literal notranslate"><span class="pre">serve</span></code> (<a class="reference internal" href="#in-a-terminal-trying-it-or-a-computer-that-is-not-a-daq-computer-yet">In a terminal</a>) and
+<code class="docutils literal notranslate"><span class="pre">stop</span></code>.</p>
+<p><em>In a container.</em> <code class="docutils literal notranslate"><span class="pre">docker</span> <span class="pre">compose</span> <span class="pre">up</span> <span class="pre">-d</span></code> (<a class="reference internal" href="#in-a-container">In a container</a>): the container is the
+service. <code class="docutils literal notranslate"><span class="pre">restart:</span> <span class="pre">unless-stopped</span></code> starts it with the computer, and inside it
+the server runs under the same supervisor.</p>
+</section>
+<section id="in-a-terminal-trying-it-or-a-computer-that-is-not-a-daq-computer-yet">
+<h3>In a terminal: trying it, or a computer that is not a DAQ computer yet<a class="headerlink" href="#in-a-terminal-trying-it-or-a-computer-that-is-not-a-daq-computer-yet" title="Link to this heading"></a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>serve<span class="w"> </span>&lt;working<span class="w"> </span>directory&gt;<span class="w"> </span><span class="o">[</span>--test<span class="o">]</span><span class="w"> </span><span class="o">[</span>--port<span class="w"> </span>N<span class="o">]</span><span class="w">     </span><span class="c1"># Windows: webdaq serve …</span>
+</pre></div>
+</div>
+<p>The server runs in that window, under the same supervisor: it is started again
+if it fails or hangs, and can be restarted from the System page. But it ends
+when the window is closed or the person who started it logs out, and it does
+not start with the computer — so the System page shows <em>How the server runs</em> in
+amber, with the command that installs the service. Ctrl+C in the window stops
+it cleanly.</p>
+<p>On Linux with the conda installation, <code class="docutils literal notranslate"><span class="pre">lunadaq</span> <span class="pre">serve</span> <span class="pre">&lt;working</span> <span class="pre">directory&gt;</span></code> does
+the same in the background (it survives the terminal being closed, not a
+restart of the computer; <code class="docutils literal notranslate"><span class="pre">lunadaq</span> <span class="pre">stop</span></code> stops it), and builds the pages first
+if they are not built:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>lunadaq<span class="w"> </span>serve<span class="w"> </span>/data/experiments/2026-12C<span class="w"> </span>--test<span class="w">     </span><span class="c1"># --test: simulated hardware</span>
+<span class="c1"># open http://&lt;the computer&gt;:5001</span>
+lunadaq<span class="w"> </span>status
+lunadaq<span class="w"> </span>stop<span class="w">       </span><span class="c1"># refused while a run is going: stop the run first, or add --force</span>
+</pre></div>
+</div>
+</section>
+<section id="for-development">
+<h3>For development<a class="headerlink" href="#for-development" title="Link to this heading"></a></h3>
+<p>The pages can also be served by the Next.js server (<code class="docutils literal notranslate"><span class="pre">npm</span> <span class="pre">run</span> <span class="pre">dev</span></code> or <code class="docutils literal notranslate"><span class="pre">npm</span> <span class="pre">run</span> <span class="pre">start</span></code> in <code class="docutils literal notranslate"><span class="pre">frontend/</span></code>, port 3000) talking to a DAQ server on port 5001
+(<code class="docutils literal notranslate"><span class="pre">NEXT_PUBLIC_API_URL</span></code>). <code class="docutils literal notranslate"><span class="pre">lunadaq</span></code> starts both, the DAQ server under the
+supervisor as above:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>lunadaq<span class="w"> </span>start<span class="w"> </span>&lt;working<span class="w"> </span>directory&gt;<span class="w"> </span><span class="o">[</span>--test<span class="o">]</span><span class="w">   </span><span class="c1"># both in the background (the directory can be left out once an experiment was opened)</span>
+lunadaq<span class="w"> </span>run<span class="w"> </span>&lt;working<span class="w"> </span>directory&gt;<span class="w"> </span><span class="o">[</span>--test<span class="o">]</span><span class="w">     </span><span class="c1"># the frontend in this terminal instead (tmux, debugging)</span>
+lunadaq<span class="w"> </span>backend<span class="w"> </span>&lt;working<span class="w"> </span>directory&gt;<span class="w">          </span><span class="c1"># only the DAQ server, in this terminal</span>
+lunadaq<span class="w"> </span>restart<span class="w">                              </span><span class="c1"># stop both, start them again in the same experiment</span>
+lunadaq<span class="w"> </span>logs<span class="w">                                 </span><span class="c1"># follow the frontend's log</span>
+</pre></div>
+</div>
+<p>The Next.js server does not start or stop the DAQ server. <code class="docutils literal notranslate"><span class="pre">lunadaq</span> <span class="pre">stop</span></code> only
+ever stops processes that look like ours — an unrelated program on port 3000
+is reported and left alone.</p>
+<p>By hand, with nothing around it:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>server/main.py<span class="w"> </span>--dir<span class="w"> </span>&lt;working<span class="w"> </span>directory&gt;<span class="w"> </span><span class="o">[</span>--test<span class="o">]</span><span class="w"> </span><span class="o">[</span>--port<span class="w"> </span><span class="m">5001</span><span class="o">]</span><span class="w"> </span><span class="o">[</span>--host<span class="w"> </span><span class="m">127</span>.0.0.1<span class="o">]</span>
+</pre></div>
+</div>
+<p>That works on any system and is what a developer runs under a debugger. Nothing
+starts such a server again, so the System page shows it in amber and does not
+offer <strong>Restart server</strong>.</p>
+</section>
+<section id="more-than-one-experiment">
+<h3>More than one experiment<a class="headerlink" href="#more-than-one-experiment" title="Link to this heading"></a></h3>
+<p>One server works in one experiment at a time: its working directory. The
+installation keeps a list of the experiments it knows (<code class="docutils literal notranslate"><span class="pre">experiments.json</span></code> in
+the installation directory), and an administrator manages it under
+<em>Settings → Experiments</em>: make a new one from the laboratory’s template, put an
+existing folder on the list, archive one (nothing is ever deleted from there),
+and <strong>open</strong> another. The name of the open experiment is shown in the header.</p>
+<p>Opening another experiment restarts the DAQ server in it: the server stops
+cleanly and is started again in the other directory, which takes some seconds.
+It is refused while a run is going. Nobody is logged out — accounts and
+sessions belong to the installation, not to an experiment — and every open page
+waits and loads afresh when the server is back.</p>
+<p>Whether the page can do this depends on how the server was started:</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Started with</p></th>
+<th class="head"><p>Where it starts</p></th>
+<th class="head"><p>Can the page open another?</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">main.py</span> <span class="pre">--dir</span> <span class="pre">X</span></code></p></td>
+<td><p>always <code class="docutils literal notranslate"><span class="pre">X</span></code></p></td>
+<td><p>No: the server is pinned to <code class="docutils literal notranslate"><span class="pre">X</span></code>, and the page says so.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">main.py</span> <span class="pre">--open</span> <span class="pre">X</span></code> (what <code class="docutils literal notranslate"><span class="pre">lunadaq</span> <span class="pre">serve</span> <span class="pre">X</span></code> and <code class="docutils literal notranslate"><span class="pre">standalone.py</span> <span class="pre">serve</span> <span class="pre">X</span></code> run)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">X</span></code>, which is remembered</p></td>
+<td><p>Yes.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">main.py</span> <span class="pre">--default-dir</span> <span class="pre">X</span></code> (the systemd unit, the Windows task, the container)</p></td>
+<td><p>the experiment opened last; <code class="docutils literal notranslate"><span class="pre">X</span></code> where there is none yet</p></td>
+<td><p>Yes.</p></td>
+</tr>
+</tbody>
+</table>
+<p><code class="docutils literal notranslate"><span class="pre">serve</span> <span class="pre">&lt;dir&gt;</span> <span class="pre">--pin</span></code> and <code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">install</span> <span class="pre">&lt;dir&gt;</span> <span class="pre">--pin</span></code> use <code class="docutils literal notranslate"><span class="pre">--dir</span></code>, for a
+computer that must stay on one experiment. The server exits asking its
+supervisor to start it again, which it does at once in the experiment chosen.
+A server started by hand with <code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">server/main.py</span> <span class="pre">--open</span> <span class="pre">X</span></code> replaces itself
+on Linux; on Windows it cannot be switched. If the
+experiment opened last is not there at a start (a disk that is not mounted),
+the server starts in <code class="docutils literal notranslate"><span class="pre">X</span></code> and says so in its log. A run database set with
+<code class="docutils literal notranslate"><span class="pre">DATABASE_URL</span></code> does not follow the directory, so switching is off there too.</p>
+<ul>
+<li><p>The working directory is created if it does not exist; its log is
+<code class="docutils literal notranslate"><span class="pre">&lt;working</span> <span class="pre">directory&gt;/server.log</span></code>. <code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">logs</span></code> shows its end; so does the
+System page (<em>Recent warnings and errors → Details → Show the end of the
+server log</em>, for operators).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">WEBDAQ_UI_DIR</span></code> points at the built pages if they are not in <code class="docutils literal notranslate"><span class="pre">frontend/out/</span></code>
+(for a packaged installation); <code class="docutils literal notranslate"><span class="pre">WEBDAQ_HOME</span></code> at the accounts and the session
+key; <code class="docutils literal notranslate"><span class="pre">WEBDAQ_PORT</span></code> and <code class="docutils literal notranslate"><span class="pre">WEBDAQ_HOST</span></code> do what the options do.</p></li>
+<li><p><strong>Stopping it.</strong> <code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">stop</span></code>, Ctrl+C in its window, the stop command
+below or <code class="docutils literal notranslate"><span class="pre">lunadaq</span> <span class="pre">stop</span></code>: all of them close a run in progress properly, and
+the server then stays stopped. It is not stopped from a page. On Windows, closing the console window does too, but Windows gives
+it only a few seconds; ending the process from the Task Manager does not. A
+run left open that way — or by a power cut — is closed at the next start: it
+gets the time of its last data as its end, and the run number moves on.</p></li>
+<li><p><strong>The stop command</strong>, for a script, a service manager or another terminal:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>stop<span class="w"> </span><span class="o">[</span>--port<span class="w"> </span><span class="m">5001</span><span class="o">]</span><span class="w">      </span><span class="c1"># Windows: webdaq stop</span>
+</pre></div>
+</div>
+<p>It asks the server to stop the way Ctrl+C would, waits until its port is
+free (60 s; <code class="docutils literal notranslate"><span class="pre">--timeout</span></code>), and says what happened. Its exit code is 0 when
+the server stopped, 1 when none was running, 2 when it could not be asked
+and 3 when it did not stop in time. It needs no account: at start the server
+writes a random <em>control token</em> to <code class="docutils literal notranslate"><span class="pre">control-&lt;port&gt;.token</span></code> in the
+installation directory (<code class="docutils literal notranslate"><span class="pre">server/instance/</span></code>, or <code class="docutils literal notranslate"><span class="pre">WEBDAQ_HOME</span></code>), readable only
+by the account it runs as, and removes it when it exits. The server accepts
+a stop without a session only from this computer’s own address, not through
+a proxy, and only with that token — so the command works for the account
+that runs the server and for an administrator, and for nobody else. Whoever
+can read the file could already end the process; the token only makes the
+stop a clean one. A server that listens on one address only
+(<code class="docutils literal notranslate"><span class="pre">--host</span> <span class="pre">192.168.1.5</span></code>) writes that address next to the token
+(<code class="docutils literal notranslate"><span class="pre">control-&lt;port&gt;.address</span></code>), and the command asks it there.
+<code class="docutils literal notranslate"><span class="pre">lunadaq</span> <span class="pre">stop</span></code> uses this command first and falls back to signals.</p>
+</li>
+<li><p><strong>From outside the laboratory network</strong>, put a web server that speaks HTTPS
+in front of it and let the DAQ server listen on this computer only;
+passwords and sessions otherwise cross the network in clear. Tell the DAQ
+server it is behind one with <code class="docutils literal notranslate"><span class="pre">WEBDAQ_BEHIND_PROXY=1</span></code>: every visitor then
+arrives from this computer’s own address, and without that setting the
+first-run setup would take all of them for someone sitting at it.</p>
+<div class="highlight-nginx notranslate"><div class="highlight"><pre><span></span><span class="k">server</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kn">listen</span><span class="w"> </span><span class="mi">443</span><span class="w"> </span><span class="s">ssl</span><span class="p">;</span>
+<span class="w">    </span><span class="kn">server_name</span><span class="w"> </span><span class="s">daq.example.org</span><span class="p">;</span>
+<span class="w">    </span><span class="c1"># ssl_certificate …; ssl_certificate_key …;</span>
+<span class="w">    </span><span class="kn">location</span><span class="w"> </span><span class="s">/</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="kn">proxy_pass</span><span class="w"> </span><span class="s">http://127.0.0.1:5001</span><span class="p">;</span>
+<span class="w">        </span><span class="kn">proxy_set_header</span><span class="w"> </span><span class="s">Host</span><span class="w"> </span><span class="nv">$host</span><span class="p">;</span>
+<span class="w">        </span><span class="kn">proxy_set_header</span><span class="w"> </span><span class="s">X-Forwarded-For</span><span class="w"> </span><span class="nv">$remote_addr</span><span class="p">;</span>
+<span class="w">        </span><span class="kn">proxy_read_timeout</span><span class="w"> </span><span class="s">120s</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nv">WEBDAQ_BEHIND_PROXY</span><span class="o">=</span><span class="m">1</span><span class="w"> </span>python<span class="w"> </span>server/main.py<span class="w"> </span>--dir<span class="w"> </span>&lt;working<span class="w"> </span>directory&gt;<span class="w"> </span>--host<span class="w"> </span><span class="m">127</span>.0.0.1
+</pre></div>
+</div>
+</li>
+</ul>
+<p><strong>Without conda.</strong> The server itself needs only what is in
+<code class="docutils literal notranslate"><span class="pre">server/requirements.txt</span></code>:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>-m<span class="w"> </span>venv<span class="w"> </span>.venv<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>.<span class="w"> </span>.venv/bin/activate<span class="w">        </span><span class="c1"># Windows: .venv\Scripts\activate</span>
+pip<span class="w"> </span>install<span class="w"> </span>-r<span class="w"> </span>server/requirements.txt
+pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span>server/native/sis3316daq<span class="w">             </span><span class="c1"># Struck SIS3316 backend, pure Python</span>
+pip<span class="w"> </span>install<span class="w"> </span>server/native/caendaq<span class="w">                   </span><span class="c1"># CAEN backend; needs a C++ compiler</span>
+</pre></div>
+</div>
+<p>The spectra, waveforms and PSD maps are drawn without ROOT installed: where
+PyROOT is missing the server builds the same plot data itself
+(<code class="docutils literal notranslate"><span class="pre">server/app/utils/hist.py</span></code>). conda remains the way to a complete DAQ
+computer: it brings ROOT for the RUReader converter (runs to ROOT files), the
+ELOG client and the compilers.</p>
+<p><strong>One script for all of it, on any system</strong> — what <code class="docutils literal notranslate"><span class="pre">install.sh</span></code> and <code class="docutils literal notranslate"><span class="pre">lunadaq</span></code>
+are on Linux, in plain Python:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>git<span class="w"> </span>submodule<span class="w"> </span>update<span class="w"> </span>--init<span class="w"> </span>server/native/caendaq<span class="w"> </span>server/native/sis3316daq
+python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>setup<span class="w">                       </span><span class="c1"># .venv/, the modules, the pages</span>
+python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>serve<span class="w"> </span>&lt;working<span class="w"> </span>directory&gt;<span class="w"> </span>--test<span class="w">     </span><span class="c1"># try it, in this terminal</span>
+python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>users<span class="w"> </span>add<span class="w"> </span>&lt;name&gt;
+python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>check<span class="w">                       </span><span class="c1"># what is and is not in place</span>
+python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>service<span class="w"> </span>install<span class="w"> </span>&lt;working<span class="w"> </span>directory&gt;<span class="w">  </span><span class="c1"># then: run it as a service</span>
+python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>service<span class="w"> </span>start
+</pre></div>
+</div>
+</section>
+<section id="trying-it-without-hardware-demo-mode">
+<h3>Trying it without hardware: demo mode<a class="headerlink" href="#trying-it-without-hardware-demo-mode" title="Link to this heading"></a></h3>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python</span> <span class="n">scripts</span><span class="o">/</span><span class="n">standalone</span><span class="o">.</span><span class="n">py</span> <span class="n">serve</span> <span class="o">&lt;</span><span class="n">a</span> <span class="n">new</span><span class="p">,</span> <span class="n">empty</span> <span class="n">directory</span><span class="o">&gt;</span> <span class="o">--</span><span class="n">demo</span>
+</pre></div>
+</div>
+<p>(<code class="docutils literal notranslate"><span class="pre">webdaq</span> <span class="pre">serve</span> <span class="pre">C:\experiments\demo</span> <span class="pre">--demo</span></code> on Windows, <code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">server/main.py</span> <span class="pre">--dir</span> <span class="pre">&lt;directory&gt;</span> <span class="pre">--demo</span></code>
+anywhere.) The experiment in that directory is then in <strong>demo mode</strong>: a simulated board can be added
+from the Boards page like a real one, runs start and stop, the spectra fill with peaks on a background
+at a rate that follows a simulated beam current, and the statistics have values. The same switch is
+under Settings → Demo mode and in the setup guide a new installation opens with (“Just try it”).</p>
+<p>Demo mode is a property of the experiment directory (<code class="docutils literal notranslate"><span class="pre">conf/demo.json</span></code>), so a demo experiment and a
+real one can exist side by side. Every page says “Demo mode — simulated data” while it is on; real and
+simulated boards cannot take data together; each run taken this way has <code class="docutils literal notranslate"><span class="pre">&quot;Simulated&quot;:</span> <span class="pre">true</span></code> in its
+<code class="docutils literal notranslate"><span class="pre">metadata.json</span></code>, says so in its RO-Crate and is marked in the run list. Switching demo mode off deletes
+nothing and un-marks nothing. The simulated board has two channels (a germanium detector and a
+scintillator). The event file of a demo run (<code class="docutils literal notranslate"><span class="pre">run_&lt;N&gt;_Demo_&lt;id&gt;.wdlm</span></code>) holds the very events its
+spectra were filled from, in a simple list-mode format that <a class="reference internal" href="hardware-plugins.html"><span class="std std-doc">Adding your own
+hardware</span></a> describes with a three-line reader; its header says <code class="docutils literal notranslate"><span class="pre">&quot;simulated&quot;:</span> <span class="pre">true</span></code>.
+(<code class="docutils literal notranslate"><span class="pre">--test</span></code> is the developers’ switch: it simulates
+every board of any directory and is what the tests use.)</p>
+<p><code class="docutils literal notranslate"><span class="pre">setup</span></code> installs nothing outside the checkout. It builds the pages if Node.js
+is installed; otherwise take them from the project’s releases
+(<code class="docutils literal notranslate"><span class="pre">webdaq-pages-&lt;version&gt;.zip</span></code>), checked before they are unpacked into
+<code class="docutils literal notranslate"><span class="pre">frontend/out/</span></code> — see <a class="reference internal" href="#verifying-a-release">Verifying a release</a>:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>pages<span class="w"> </span>--from<span class="w"> </span>webdaq-pages-v6.1.zip<span class="w"> </span>--sums<span class="w"> </span>SHA256SUMS
+</pre></div>
+</div>
+<p><strong>As a service.</strong> Section 4.1: <code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">install</span></code> works the same from this environment.</p>
+</section>
+<section id="in-a-container">
+<h3>In a container<a class="headerlink" href="#in-a-container" title="Link to this heading"></a></h3>
+<p>For trying WebDAQ, for simulated set-ups and for instruments reached over the
+network:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>git<span class="w"> </span>submodule<span class="w"> </span>update<span class="w"> </span>--init<span class="w"> </span>server/native/caendaq<span class="w"> </span>server/native/sis3316daq
+docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>--build<span class="w"> </span>-d
+docker<span class="w"> </span>compose<span class="w"> </span>logs<span class="w"> </span>webdaq<span class="w">          </span><span class="c1"># a new installation prints its setup code here</span>
+</pre></div>
+</div>
+<p>then open <code class="docutils literal notranslate"><span class="pre">http://localhost:5001</span></code>. The container is the service: it starts
+with the computer (<code class="docutils literal notranslate"><span class="pre">restart:</span> <span class="pre">unless-stopped</span></code>), <code class="docutils literal notranslate"><span class="pre">docker</span> <span class="pre">compose</span> <span class="pre">stop</span></code> stops it
+cleanly, <code class="docutils literal notranslate"><span class="pre">docker</span> <span class="pre">compose</span> <span class="pre">logs</span> <span class="pre">webdaq</span></code> shows what it printed, and inside it the
+server runs under the supervisor described <a class="reference internal" href="#as-a-service">above</a>. The experiment is in
+<code class="docutils literal notranslate"><span class="pre">./experiment</span></code>, the accounts in the <code class="docutils literal notranslate"><span class="pre">webdaq-home</span></code> volume. The image has no CAEN libraries (they
+cannot be redistributed), so CAEN boards are simulated only, and no ROOT, so
+runs are not converted to ROOT files in it. A DAQ computer with CAEN boards on
+USB or an optical link is installed with <code class="docutils literal notranslate"><span class="pre">install.sh</span></code>.</p>
+</section>
+<section id="on-windows">
+<h3>On Windows<a class="headerlink" href="#on-windows" title="Link to this heading"></a></h3>
+<p>What it needs: Python 3.10 or later (python.org, with “Add
+python.exe to PATH” ticked), Git, Node.js (to build the pages; or unpack the
+pages of a release), and — to build the CAEN backend — Microsoft’s C++ Build
+Tools. Then, in a Command Prompt in the checkout:</p>
+<div class="highlight-bat notranslate"><div class="highlight"><pre><span></span>git submodule update --init server\native\caendaq server\native\sis3316daq
+webdaq setup
+webdaq serve C:\experiments\test --test
+</pre></div>
+</div>
+<p>and, once it works, in a Command Prompt opened with <em>Run as administrator</em>:</p>
+<div class="highlight-bat notranslate"><div class="highlight"><pre><span></span>webdaq service install C:\experiments\run1
+webdaq service start
+webdaq service status
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">webdaq.bat</span></code> is <code class="docutils literal notranslate"><span class="pre">scripts\standalone.py</span></code> for a Windows prompt. The first start
+makes Windows ask whether to let Python through the firewall: allow it on
+private networks, or other computers cannot open the page. The accounts and
+the session key are in <code class="docutils literal notranslate"><span class="pre">server\instance\</span></code>; on Windows they are protected by
+that folder’s permissions, so keep the checkout somewhere only the DAQ account
+can read.</p>
+<p>The server, the pages and the simulated hardware run on Windows this way. At every change the tests are run on a
+Windows machine, and the server is started there and used (first
+administrator, login, settings, the pages), also as a scheduled task that is
+stopped cleanly in the middle of a simulated run, killed, and restarted from the
+page. No DAQ has been run on Windows
+with real instruments yet: treat that part as new. Not available there: <code class="docutils literal notranslate"><span class="pre">lunadaq</span></code> and <code class="docutils literal notranslate"><span class="pre">install.sh</span></code> (shell scripts),
+and RUReader/ROOT. Real CAEN boards need <code class="docutils literal notranslate"><span class="pre">caendaq</span></code>
+built against CAEN’s Windows libraries, which has not been tried.</p>
+<p><strong>The same versions everywhere.</strong> <code class="docutils literal notranslate"><span class="pre">frontend/package-lock.json</span></code> is committed and
+installed with <code class="docutils literal notranslate"><span class="pre">npm</span> <span class="pre">ci</span></code>. The Python side is pinned by the conda environment
+you create; <code class="docutils literal notranslate"><span class="pre">server/requirements.txt</span></code> gives minimum versions.</p>
+</section>
+</section>
+<section id="without-hardware">
+<h2>Without hardware<a class="headerlink" href="#without-hardware" title="Link to this heading"></a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>scripts/standalone.py<span class="w"> </span>serve<span class="w"> </span>&lt;working<span class="w"> </span>directory&gt;<span class="w"> </span>--test<span class="w">      </span><span class="c1"># or: service install &lt;working directory&gt; --test</span>
+</pre></div>
+</div>
+<p>Test mode (<code class="docutils literal notranslate"><span class="pre">--test</span></code>, or <code class="docutils literal notranslate"><span class="pre">TEST_FLAG=True</span></code> in the environment) fabricates CAEN-style data for simulated boards and simulates the
+picoammeter, so the whole chain — readout, data file, spectra, rates, run
+metadata — works on a laptop with no digitizers attached.</p>
+<p>Set the variable or leave it unset; <strong>never set it to <code class="docutils literal notranslate"><span class="pre">False</span></code></strong>. Most of the code
+reads it as “any value at all means test mode”, so <code class="docutils literal notranslate"><span class="pre">TEST_FLAG=False</span></code> puts the
+server into test mode while one part of it believes the hardware is real.</p>
+</section>
+<hr class="docutils" />
+<section id="checking-the-installation">
+<h2>Checking the installation<a class="headerlink" href="#checking-the-installation" title="Link to this heading"></a></h2>
+<p>With the server running and a login in hand:</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Check</p></th>
+<th class="head"><p>Where</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>The server answers</p></td>
+<td><p>The dot at the top right reads <em>DAQ server connected</em>; on the DAQ computer, <code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">status</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p>It runs as a service</p></td>
+<td><p><strong>System → How the server runs</strong> is green and says <em>as a service</em>.</p></td>
+</tr>
+<tr class="row-even"><td><p>The boards answer</p></td>
+<td><p><strong>Settings → Boards</strong>: each board shows <em>Connected</em>. Use <strong>Scan for boards</strong> to find them rather than typing their settings from memory.</p></td>
+</tr>
+<tr class="row-odd"><td><p>The acquisition module is installed</p></td>
+<td><p><strong>DAQ → Hardware Info</strong> names the CaenDAQ version, and says <code class="docutils literal notranslate"><span class="pre">hardware</span></code> rather than <code class="docutils literal notranslate"><span class="pre">mock</span> <span class="pre">/</span> <span class="pre">test</span> <span class="pre">mode</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p>A run works</p></td>
+<td><p>Take a short run with saving on, then open it in the Logbook: there should be a <code class="docutils literal notranslate"><span class="pre">.caendat</span></code> file and, with a current module configured, a <code class="docutils literal notranslate"><span class="pre">current.txt</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p>The converter is installed</p></td>
+<td><p><strong>Logbook → the run → Convert</strong> offers options instead of <em>RUReader is not installed</em>.</p></td>
+</tr>
+</tbody>
+</table>
+<p>The server’s own log is <code class="docutils literal notranslate"><span class="pre">server.log</span></code> <strong>in the working directory of the
+experiment</strong>: <code class="docutils literal notranslate"><span class="pre">service</span> <span class="pre">logs</span></code> shows its end, and so does the System page
+(<strong>Recent warnings and errors → Details</strong>).</p>
+<p>The <strong>System</strong> page shows all of this at once, and more: free disk space and how
+long it lasts, the run database, the backups, the clock and the recent errors
+of the log, each with what to do about it
+(<a class="reference internal" href="administration.html#the-system-page"><span class="std std-ref">the System page</span></a>). From a terminal,
+<code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">scripts/standalone.py</span> <span class="pre">support-bundle</span> <span class="pre">--print</span> <span class="pre">--dir</span> <span class="pre">&lt;working</span> <span class="pre">directory&gt;</span></code>
+prints the checks that do not need the running server.</p>
+<hr class="docutils" />
+</section>
+<hr class="docutils" />
+<section id="if-the-installation-itself-fails">
+<h2>If the installation itself fails<a class="headerlink" href="#if-the-installation-itself-fails" title="Link to this heading"></a></h2>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Symptom</p></th>
+<th class="head"><p>Usual cause</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">caendaq</span></code> cannot be imported</p></td>
+<td><p>The module was built into a different environment. Activate the one WebDAQ was installed in (<code class="docutils literal notranslate"><span class="pre">conda</span> <span class="pre">activate</span> <span class="pre">webdaq</span></code>, or <code class="docutils literal notranslate"><span class="pre">luna</span></code> on an older installation), then <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">server/native/caendaq</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">No</span> <span class="pre">module</span> <span class="pre">named</span> <span class="pre">flask</span></code> when running the tests</p></td>
+<td><p>The same thing, from the other direction: the shell is not in the <code class="docutils literal notranslate"><span class="pre">webdaq</span></code> environment.</p></td>
+</tr>
+<tr class="row-even"><td><p>Port 5001 or 3000 is in use</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">LunaDAQ</span> <span class="pre">status</span></code> names what holds it; <code class="docutils literal notranslate"><span class="pre">LunaDAQ</span> <span class="pre">stop</span></code> clears our own leftovers. A port held by an unrelated program is reported, not killed.</p></td>
+</tr>
+<tr class="row-odd"><td><p>The interface loads but every request fails</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">NEXT_PUBLIC_API_URL</span></code> points somewhere the browser cannot reach, or the frontend was not rebuilt after it changed.</p></td>
+</tr>
+<tr class="row-even"><td><p>An installed WebDAQ: the service does not start</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">webdaq</span> <span class="pre">service</span> <span class="pre">status</span></code>, then the end of <code class="docutils literal notranslate"><span class="pre">server.log</span></code> in the experiment’s folder; on Windows also <code class="docutils literal notranslate"><span class="pre">C:\Program</span> <span class="pre">Files\WebDAQ\install.log</span></code>. <code class="docutils literal notranslate"><span class="pre">webdaq</span> <span class="pre">support-bundle</span></code> collects all of it.</p></td>
+</tr>
+<tr class="row-odd"><td><p>After an update the old version is running again</p></td>
+<td><p>The new version did not come up and the server went back by itself. The Updates page says why; the server log of that minute has the error.</p></td>
+</tr>
+<tr class="row-even"><td><p>The boards are listed but never connect</p></td>
+<td><p>The CAEN libraries are missing, or another process still holds the links — including a WebDAQ backend that did not exit.</p></td>
+</tr>
+</tbody>
+</table>
+<p><a class="reference internal" href="troubleshooting.html"><span class="std std-doc">Troubleshooting</span></a> covers what to do once it is installed and
+something stops working during a shift.</p>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="welcome.html" class="btn btn-neutral float-left" title="About WebDAQ" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="example-session.html" class="btn btn-neutral float-right" title="A complete session, start to finish" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2024-2026, Jakub Skowronski and Alessandro Compagnucci.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>

@@ -1,0 +1,400 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="./">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Using WebDAQ from a script &mdash; WebDAQ 5.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
+      <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+
+  
+      <script src="_static/jquery.js?v=5d32c60e"></script>
+      <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="_static/documentation_options.js?v=d8874676"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Troubleshooting" href="troubleshooting.html" />
+    <link rel="prev" title="User guide" href="usage.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="index.html" class="icon icon-home">
+            WebDAQ
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="getting-started.html">Getting started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="daily-use.html">Daily use</a></li>
+<li class="toctree-l1"><a class="reference internal" href="administration.html">For administrators</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Taking data</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="welcome.html">About WebDAQ</a></li>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="example-session.html">A complete session, start to finish</a></li>
+<li class="toctree-l1"><a class="reference internal" href="usage.html">User guide</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Using WebDAQ from a script</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#an-api-token-instead-of-a-password">1. An API token instead of a password</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#two-examples-read-the-run-list-push-a-note">2. Two examples: read the run list, push a note</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#python">Python</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#curl">curl</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#the-addresses-most-useful-to-a-script">3. The addresses most useful to a script</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Subsystems</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="caen-settings.html">CAEN digitizers: settings, filters and synchronisation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sis3316.html">Struck SIS3316 digitizers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="histograms-and-rois.html">Spectra, ROIs and the histogram dashboard</a></li>
+<li class="toctree-l1"><a class="reference internal" href="coincidences.html">Online coincidences</a></li>
+<li class="toctree-l1"><a class="reference internal" href="current-and-charge.html">Beam current and accumulated charge</a></li>
+<li class="toctree-l1"><a class="reference internal" href="metrics.html">Rates and trends without a Graphite server</a></li>
+<li class="toctree-l1"><a class="reference internal" href="monitoring-and-alerts.html">Monitoring: Graphite, Grafana, alerts and notifications</a></li>
+<li class="toctree-l1"><a class="reference internal" href="run-data.html">Run data and conversion</a></li>
+<li class="toctree-l1"><a class="reference internal" href="export-and-deposit.html">Exporting data and depositing it in a repository</a></li>
+<li class="toctree-l1"><a class="reference internal" href="analysis.html">Offline Analysis</a></li>
+<li class="toctree-l1"><a class="reference internal" href="elog.html">The ELOG logbook</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">How it works</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="details.html">How WebDAQ works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="directory-structure.html">Directory structure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="server-architecture.html">Server architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="hardware-plugins.html">Adding your own hardware</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="index.html">WebDAQ</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">Using WebDAQ from a script</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="_sources/api.md.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="using-webdaq-from-a-script">
+<h1>Using WebDAQ from a script<a class="headerlink" href="#using-webdaq-from-a-script" title="Link to this heading"></a></h1>
+<p>Everything the pages do, they do by asking the DAQ server over HTTP, and a
+script can ask the same questions: an analysis job that wants the run list, a
+slow-control system that writes a note into the running run, a cron job that
+watches the beam current. This page says how a script gets in, and which
+addresses are most useful to it.</p>
+<p>The server listens on port 5001 unless it was started with another
+(<code class="docutils literal notranslate"><span class="pre">http://&lt;DAQ</span> <span class="pre">computer&gt;:5001</span></code>). Answers are JSON. A refusal carries a <code class="docutils literal notranslate"><span class="pre">message</span></code>
+written for a person, and usually a <code class="docutils literal notranslate"><span class="pre">code</span></code> for a program.</p>
+<hr class="docutils" />
+<section id="an-api-token-instead-of-a-password">
+<span id="1-an-api-token-instead-of-a-password"></span><h2>1. An API token instead of a password<a class="headerlink" href="#an-api-token-instead-of-a-password" title="Link to this heading"></a></h2>
+<p>A script should not hold a person’s password. It gets an <strong>API token</strong>: a long
+random string that acts as the account that made it, with a role of its own,
+and that can be taken away without touching anything else.</p>
+<p><strong>Making one.</strong> Settings → My account → API tokens → <em>New token</em>:</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>What it means</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Name</p></td>
+<td><p>What will use it, for example <code class="docutils literal notranslate"><span class="pre">night-shift</span> <span class="pre">monitor</span></code>. It is what the audit trail shows.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Role</p></td>
+<td><p><em>Viewer</em> reads. <em>Operator</em> also acts: starts and stops runs, writes notes, changes settings. Never more than your own role, and never administrator.</p></td>
+</tr>
+<tr class="row-even"><td><p>Only reads</p></td>
+<td><p>An operator token that still changes nothing.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Expires</p></td>
+<td><p>After a year unless you choose otherwise. <em>Never</em> has to be chosen on purpose.</p></td>
+</tr>
+</tbody>
+</table>
+<p>The token is shown <strong>once</strong>. Copy it then; the server keeps only a fingerprint
+of it and cannot show it again. If it is lost, revoke it and make another.</p>
+<p>From a terminal on the DAQ computer (no login needed there):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">python</span> <span class="n">server</span><span class="o">/</span><span class="n">scripts</span><span class="o">/</span><span class="n">users</span><span class="o">.</span><span class="n">py</span> <span class="n">token</span> <span class="n">create</span> <span class="n">ana</span> <span class="s2">"night-shift monitor"</span> <span class="o">--</span><span class="n">role</span> <span class="n">viewer</span>
+<span class="n">python</span> <span class="n">server</span><span class="o">/</span><span class="n">scripts</span><span class="o">/</span><span class="n">users</span><span class="o">.</span><span class="n">py</span> <span class="n">token</span> <span class="nb">list</span>
+<span class="n">python</span> <span class="n">server</span><span class="o">/</span><span class="n">scripts</span><span class="o">/</span><span class="n">users</span><span class="o">.</span><span class="n">py</span> <span class="n">token</span> <span class="n">revoke</span> <span class="n">ana</span> <span class="s2">"night-shift monitor"</span>
+</pre></div>
+</div>
+<p>(<code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">scripts/standalone.py</span> <span class="pre">users</span> <span class="pre">token</span> <span class="pre">...</span></code> does the same on an installation
+set up with <code class="docutils literal notranslate"><span class="pre">standalone.py</span></code>.)</p>
+<p><strong>Using it.</strong> Send it with every request:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>Authorization: Bearer wdq_3f9c1e0a7b2d_…
+</pre></div>
+</div>
+<p>Keep it out of the script itself: read it from an environment variable or from
+a file only the script’s account can read.</p>
+<p><strong>When it stops working.</strong> At once when it is revoked (by you, or by an
+administrator under Settings → Users), on its expiry date, and when your
+account is deactivated, removed, or given a lower role than the token has.
+Changing your password does not end it. Where an experiment is kept to its
+members (Settings → Access), a token gets in where you do.</p>
+<p><strong>What a token can never do</strong>, whatever its role: make or revoke tokens, change
+a password, manage accounts, change the installation’s settings, open another
+experiment, make or download backups, change who may open an experiment, read
+the server log or stop the server. Those need a person, logged in; the answer
+is <code class="docutils literal notranslate"><span class="pre">403</span></code> with the code <code class="docutils literal notranslate"><span class="pre">token_not_allowed</span></code>.</p>
+<p><strong>Answers you may get</strong></p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Status</p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">code</span></code></p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>401</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">token_invalid</span></code></p></td>
+<td><p>Not a token of this installation (mistyped, or cut short).</p></td>
+</tr>
+<tr class="row-odd"><td><p>401</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">token_revoked</span></code>, <code class="docutils literal notranslate"><span class="pre">token_expired</span></code></p></td>
+<td><p>It was taken away, or its date has passed.</p></td>
+</tr>
+<tr class="row-even"><td><p>401</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">token_owner</span></code>, <code class="docutils literal notranslate"><span class="pre">token_role</span></code></p></td>
+<td><p>Its account is deactivated or gone, or no longer has the token’s role.</p></td>
+</tr>
+<tr class="row-odd"><td><p>403</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">read_only</span></code></p></td>
+<td><p>The token only reads, and this would change something.</p></td>
+</tr>
+<tr class="row-even"><td><p>403</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">token_not_allowed</span></code></p></td>
+<td><p>Not for tokens at all (see above).</p></td>
+</tr>
+<tr class="row-odd"><td><p>403</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">not_member</span></code></p></td>
+<td><p>This experiment is not open to the token’s account.</p></td>
+</tr>
+<tr class="row-even"><td><p>429</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">token_throttled</span></code></p></td>
+<td><p>Too many wrong tokens from this address; wait as long as <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code> says.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<hr class="docutils" />
+<section id="two-examples-read-the-run-list-push-a-note">
+<span id="2-two-examples-read-the-run-list-push-a-note"></span><h2>2. Two examples: read the run list, push a note<a class="headerlink" href="#two-examples-read-the-run-list-push-a-note" title="Link to this heading"></a></h2>
+<section id="python">
+<h3>Python<a class="headerlink" href="#python" title="Link to this heading"></a></h3>
+<p>Nothing but the standard library:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">urllib.request</span>
+
+<span class="n">URL</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'WEBDAQ_URL'</span><span class="p">,</span> <span class="s1">'http://localhost:5001'</span><span class="p">)</span>
+<span class="n">TOKEN</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s1">'WEBDAQ_TOKEN'</span><span class="p">]</span>            <span class="c1"># wdq_...</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">call</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">body</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+    <span class="n">request</span> <span class="o">=</span> <span class="n">urllib</span><span class="o">.</span><span class="n">request</span><span class="o">.</span><span class="n">Request</span><span class="p">(</span>
+        <span class="n">URL</span> <span class="o">+</span> <span class="n">path</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">,</span>
+        <span class="n">data</span><span class="o">=</span><span class="kc">None</span> <span class="k">if</span> <span class="n">body</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">body</span><span class="p">)</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s1">'utf-8'</span><span class="p">),</span>
+        <span class="n">headers</span><span class="o">=</span><span class="p">{</span><span class="s1">'Authorization'</span><span class="p">:</span> <span class="s1">'Bearer '</span> <span class="o">+</span> <span class="n">TOKEN</span><span class="p">,</span> <span class="s1">'Content-Type'</span><span class="p">:</span> <span class="s1">'application/json'</span><span class="p">})</span>
+    <span class="k">with</span> <span class="n">urllib</span><span class="o">.</span><span class="n">request</span><span class="o">.</span><span class="n">urlopen</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span> <span class="k">as</span> <span class="n">answer</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">json</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">answer</span><span class="p">)</span>
+
+
+<span class="c1"># Every recorded run, newest first.</span>
+<span class="n">runs</span> <span class="o">=</span> <span class="n">call</span><span class="p">(</span><span class="s1">'GET'</span><span class="p">,</span> <span class="s1">'/data/runs'</span><span class="p">)[</span><span class="s1">'runs'</span><span class="p">]</span>
+<span class="k">for</span> <span class="n">run</span> <span class="ow">in</span> <span class="n">runs</span><span class="p">[:</span><span class="mi">5</span><span class="p">]:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">run</span><span class="p">[</span><span class="s1">'run_number'</span><span class="p">],</span> <span class="n">run</span><span class="p">[</span><span class="s1">'start_time'</span><span class="p">],</span> <span class="n">run</span><span class="p">[</span><span class="s1">'run_type'</span><span class="p">],</span> <span class="n">run</span><span class="p">[</span><span class="s1">'accumulated_charge'</span><span class="p">])</span>
+
+<span class="c1"># One line added to the notes of the newest run (needs an operator token).</span>
+<span class="k">if</span> <span class="n">runs</span><span class="p">:</span>
+    <span class="n">call</span><span class="p">(</span><span class="s1">'POST'</span><span class="p">,</span> <span class="s1">'/experiment/append_run_note'</span><span class="p">,</span>
+         <span class="p">{</span><span class="s1">'run_number'</span><span class="p">:</span> <span class="n">runs</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="s1">'run_number'</span><span class="p">],</span> <span class="s1">'text'</span><span class="p">:</span> <span class="s1">'Cooling water 18.2 C'</span><span class="p">,</span>
+          <span class="s1">'author'</span><span class="p">:</span> <span class="s1">'slow control'</span><span class="p">})</span>
+</pre></div>
+</div>
+<p>A refusal raises <code class="docutils literal notranslate"><span class="pre">urllib.error.HTTPError</span></code>; <code class="docutils literal notranslate"><span class="pre">json.load(error)</span></code> gives its
+<code class="docutils literal notranslate"><span class="pre">message</span></code> and <code class="docutils literal notranslate"><span class="pre">code</span></code>.</p>
+</section>
+<section id="curl">
+<h3>curl<a class="headerlink" href="#curl" title="Link to this heading"></a></h3>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><span class="nb">export</span><span class="w"> </span><span class="nv">WEBDAQ_URL</span><span class="o">=</span>http://localhost:5001
+<span class="nb">export</span><span class="w"> </span><span class="nv">WEBDAQ_TOKEN</span><span class="o">=</span>wdq_...
+
+curl<span class="w"> </span>-s<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$WEBDAQ_TOKEN</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$WEBDAQ_URL</span><span class="s2">/data/runs"</span>
+
+curl<span class="w"> </span>-s<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$WEBDAQ_TOKEN</span><span class="s2">"</span><span class="w"> </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">     </span>-d<span class="w"> </span><span class="s1">'{"run_number": 412, "text": "Cooling water 18.2 C", "author": "slow control"}'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">     </span><span class="s2">"</span><span class="nv">$WEBDAQ_URL</span><span class="s2">/experiment/append_run_note"</span>
+</pre></div>
+</div>
+<p>The note is stamped with the server’s time and the author
+(<code class="docutils literal notranslate"><span class="pre">[22</span> <span class="pre">Oct</span> <span class="pre">02:10</span> <span class="pre">slow</span> <span class="pre">control]</span> <span class="pre">Cooling</span> <span class="pre">water</span> <span class="pre">18.2</span> <span class="pre">C</span></code>); without <code class="docutils literal notranslate"><span class="pre">author</span></code> it is
+the token’s account. The audit trail records the request as
+<em>ana via token night-shift monitor</em>.</p>
+</section>
+</section>
+<hr class="docutils" />
+<section id="the-addresses-most-useful-to-a-script">
+<span id="3-the-addresses-most-useful-to-a-script"></span><h2>3. The addresses most useful to a script<a class="headerlink" href="#the-addresses-most-useful-to-a-script" title="Link to this heading"></a></h2>
+<p><em>Viewer</em> rows only read, and any token may use them. <em>Operator</em> rows change
+something: they need an operator token that is not limited to reading.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Address</p></th>
+<th class="head"><p>Token</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/me</span></code></p></td>
+<td><p>viewer</p></td>
+<td><p>Who the token is: account, role in this experiment, the token’s name and expiry. A good first request.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/experiment/run_active</span></code></p></td>
+<td><p>none needed</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;running&quot;:</span> <span class="pre">true,</span> <span class="pre">&quot;run&quot;:</span> <span class="pre">412}</span></code> — open to anyone, for a quick check.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/experiment/get_run_status</span></code></p></td>
+<td><p>viewer</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">true</span></code> while a run is going.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/experiment/get_run_number</span></code></p></td>
+<td><p>viewer</p></td>
+<td><p>The number of the running run, or of the next one.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/experiment/get_start_time</span></code></p></td>
+<td><p>viewer</p></td>
+<td><p>When the running run started.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/data/runs</span></code></p></td>
+<td><p>viewer</p></td>
+<td><p>Every recorded run, newest first: times, type, target, parameters, charge, flag, notes, what is on disk.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/data/runs/&lt;n&gt;</span></code></p></td>
+<td><p>viewer</p></td>
+<td><p>One run in full, with its files.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/data/runs/&lt;n&gt;/current</span></code></p></td>
+<td><p>viewer</p></td>
+<td><p>The beam current recorded during run <em>n</em>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/data/runs/&lt;n&gt;/stats</span></code></p></td>
+<td><p>viewer</p></td>
+<td><p>The rates and metrics recorded during run <em>n</em>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/experiment/get_run_metadata/&lt;n&gt;</span></code></p></td>
+<td><p>viewer</p></td>
+<td><p>The logbook record of run <em>n</em>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/experiment/stats</span></code></p></td>
+<td><p>viewer</p></td>
+<td><p>Live rates per board and channel.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/current/data</span></code></p></td>
+<td><p>viewer</p></td>
+<td><p>The beam current now.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/current/accumulated</span></code></p></td>
+<td><p>viewer</p></td>
+<td><p>The charge accumulated in the running run.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/experiment/info</span></code></p></td>
+<td><p>viewer</p></td>
+<td><p>The experiment’s description: title, people, identifier.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/experiment/append_run_note</span></code></p></td>
+<td><p>operator</p></td>
+<td><p>Add one line to a run’s notes: <code class="docutils literal notranslate"><span class="pre">{&quot;run_number&quot;,</span> <span class="pre">&quot;text&quot;,</span> <span class="pre">&quot;author&quot;}</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/experiment/update_run_flag</span></code></p></td>
+<td><p>operator</p></td>
+<td><p>Flag a run: <code class="docutils literal notranslate"><span class="pre">{&quot;run_number&quot;,</span> <span class="pre">&quot;flag&quot;}</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/experiment/start_run</span></code></p></td>
+<td><p>operator</p></td>
+<td><p>Start a run.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/experiment/stop_run</span></code></p></td>
+<td><p>operator</p></td>
+<td><p>Stop the running run.</p></td>
+</tr>
+</tbody>
+</table>
+<p><code class="docutils literal notranslate"><span class="pre">&lt;n&gt;</span></code> is a run number. The pages use many more addresses (boards, histograms,
+calibrations, alerts); they work with a token in the same way, within the
+token’s role. They are not listed here because they follow the pages and may
+change between versions; the ones above are kept stable.</p>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="usage.html" class="btn btn-neutral float-left" title="User guide" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="troubleshooting.html" class="btn btn-neutral float-right" title="Troubleshooting" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2024-2026, Jakub Skowronski and Alessandro Compagnucci.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>

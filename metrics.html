@@ -1,0 +1,534 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="./">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rates and trends without a Graphite server &mdash; WebDAQ 5.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
+      <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+
+  
+      <script src="_static/jquery.js?v=5d32c60e"></script>
+      <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="_static/documentation_options.js?v=d8874676"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Monitoring: Graphite, Grafana, alerts and notifications" href="monitoring-and-alerts.html" />
+    <link rel="prev" title="Beam current and accumulated charge" href="current-and-charge.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="index.html" class="icon icon-home">
+            WebDAQ
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="getting-started.html">Getting started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="daily-use.html">Daily use</a></li>
+<li class="toctree-l1"><a class="reference internal" href="administration.html">For administrators</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Taking data</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="welcome.html">About WebDAQ</a></li>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="example-session.html">A complete session, start to finish</a></li>
+<li class="toctree-l1"><a class="reference internal" href="usage.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">Using WebDAQ from a script</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Subsystems</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="caen-settings.html">CAEN digitizers: settings, filters and synchronisation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sis3316.html">Struck SIS3316 digitizers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="histograms-and-rois.html">Spectra, ROIs and the histogram dashboard</a></li>
+<li class="toctree-l1"><a class="reference internal" href="coincidences.html">Online coincidences</a></li>
+<li class="toctree-l1"><a class="reference internal" href="current-and-charge.html">Beam current and accumulated charge</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Rates and trends without a Graphite server</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#the-built-in-store">1. The built-in store</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#what-is-kept-and-for-how-long">What is kept, and for how long</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#speed">Speed</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#what-can-go-wrong-and-what-happens-then">What can go wrong, and what happens then</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#how-values-get-in">2. How values get in</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#the-acquisition-and-the-current-module">The acquisition and the current module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#the-port-for-graphite-lines">The port for Graphite lines</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#sending-your-own-values-from-any-computer-with-an-api-token">Sending your own values (from any computer, with an API token)</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#reading">3. Reading</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#the-same-answers-from-both">The same answers from both</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#routes-that-name-one-laboratory-s-metrics">Routes that name one laboratory’s metrics</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#backups">4. Backups</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#using-a-graphite-server">5. Using a Graphite server</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="monitoring-and-alerts.html">Monitoring: Graphite, Grafana, alerts and notifications</a></li>
+<li class="toctree-l1"><a class="reference internal" href="run-data.html">Run data and conversion</a></li>
+<li class="toctree-l1"><a class="reference internal" href="export-and-deposit.html">Exporting data and depositing it in a repository</a></li>
+<li class="toctree-l1"><a class="reference internal" href="analysis.html">Offline Analysis</a></li>
+<li class="toctree-l1"><a class="reference internal" href="elog.html">The ELOG logbook</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">How it works</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="details.html">How WebDAQ works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="directory-structure.html">Directory structure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="server-architecture.html">Server architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="hardware-plugins.html">Adding your own hardware</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="index.html">WebDAQ</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">Rates and trends without a Graphite server</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="_sources/metrics.md.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="rates-and-trends-without-a-graphite-server">
+<h1>Rates and trends without a Graphite server<a class="headerlink" href="#rates-and-trends-without-a-graphite-server" title="Link to this heading"></a></h1>
+<p>Everything in WebDAQ that is a number over time — the counting rates of the
+boards, the beam current, a pressure or a voltage your own scripts read — is a
+<em>metric</em>: a dotted name, a value and a time.</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">daq</span><span class="o">.</span><span class="n">rates</span><span class="o">.</span><span class="n">bo_0</span><span class="o">.</span><span class="n">ch_3</span><span class="o">.</span><span class="n">totalRate</span>   <span class="mi">12874</span>    <span class="mi">1785191160</span>
+<span class="n">tetram</span><span class="o">.</span><span class="n">ch0</span>                            <span class="mf">1.42e-6</span>  <span class="mi">1785191160</span>
+<span class="n">lab</span><span class="o">.</span><span class="n">vacuum</span><span class="o">.</span><span class="n">target_chamber</span>             <span class="mf">2.5e-6</span>   <span class="mi">1785191160</span>
+</pre></div>
+</div>
+<p>The Stats page shows them, alert rules watch them, and every run copies the
+ones you selected into its <code class="docutils literal notranslate"><span class="pre">stats.csv</span></code>.</p>
+<p>They have to be kept somewhere. WebDAQ can keep them itself, or use a
+<a class="reference external" href="https://graphiteapp.org">Graphite</a> server if the laboratory has one. This is
+chosen in <strong>Settings → Monitoring</strong>, per experiment:</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p></p></th>
+<th class="head"><p>Built-in</p></th>
+<th class="head"><p>Graphite server</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>What it is</p></td>
+<td><p>A file, <code class="docutils literal notranslate"><span class="pre">metrics.db</span></code>, in the experiment’s directory</p></td>
+<td><p>A server the laboratory runs</p></td>
+</tr>
+<tr class="row-odd"><td><p>To install</p></td>
+<td><p>Nothing</p></td>
+<td><p>Graphite (and usually Grafana)</p></td>
+</tr>
+<tr class="row-even"><td><p>A new experiment</p></td>
+<td><p>uses this</p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-odd"><td><p>An experiment set up before the choice existed</p></td>
+<td><p></p></td>
+<td><p>keeps using the server it names: nothing changes on upgrade</p></td>
+</tr>
+<tr class="row-even"><td><p>Grafana dashboards and Grafana alert rules</p></td>
+<td><p>not available (Grafana reads from Graphite)</p></td>
+<td><p>available</p></td>
+</tr>
+<tr class="row-odd"><td><p>WebDAQ’s own pages, alerts and run records</p></td>
+<td><p>the same</p></td>
+<td><p>the same</p></td>
+</tr>
+</tbody>
+</table>
+<p>Switching does not move or delete anything: what was kept in one place stays
+there and is shown again if you switch back.</p>
+<hr class="docutils" />
+<section id="the-built-in-store">
+<span id="1-the-built-in-store"></span><h2>1. The built-in store<a class="headerlink" href="#the-built-in-store" title="Link to this heading"></a></h2>
+<section id="what-is-kept-and-for-how-long">
+<h3>What is kept, and for how long<a class="headerlink" href="#what-is-kept-and-for-how-long" title="Link to this heading"></a></h3>
+<p>Three levels of detail, each kept for its own time (the defaults can be changed
+in Settings → Monitoring):</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Level</p></th>
+<th class="head"><p>Kept for</p></th>
+<th class="head"><p>Used for</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>every value, at most one per second</p></td>
+<td><p>3 days</p></td>
+<td><p>looking at the last shifts</p></td>
+</tr>
+<tr class="row-odd"><td><p>one-minute averages</p></td>
+<td><p>90 days</p></td>
+<td><p>looking at a campaign</p></td>
+</tr>
+<tr class="row-even"><td><p>ten-minute averages</p></td>
+<td><p>5 years</p></td>
+<td><p>long-term trends</p></td>
+</tr>
+</tbody>
+</table>
+<p>A plot is drawn from the finest level that reaches back to where the plot
+starts: the last hour shows every value, the last week shows minutes. Values
+older than the last level are removed.</p>
+<p>How large the file gets depends on how many metrics are written and how often.
+Measured (<code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">server/scripts/metric_store_benchmark.py</span></code>), one value stored
+costs 27 bytes on disk when it has decimals and 19 when it is a whole number
+(a day of 100 metrics: about 220 MB and 160 MB). For <strong>100 metrics written every
+second</strong>, with the default periods and values with decimals:</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Level</p></th>
+<th class="head"><p>Values kept</p></th>
+<th class="head"><p>Size</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>every value, 3 days</p></td>
+<td><p>26 million</p></td>
+<td><p>about 0.7 GB, reached after 3 days</p></td>
+</tr>
+<tr class="row-odd"><td><p>one-minute averages, 90 days</p></td>
+<td><p>13 million</p></td>
+<td><p>about 0.35 GB, reached after 3 months</p></td>
+</tr>
+<tr class="row-even"><td><p>ten-minute averages, 5 years</p></td>
+<td><p>26 million</p></td>
+<td><p>about 0.7 GB, reached after 5 years</p></td>
+</tr>
+</tbody>
+</table>
+<p>So about 1 GB after three months and 1.75 GB at most, for 100 metrics: 18 MB
+for each metric written every second, and it stops growing once each level is
+full. One 16-channel board publishes 65 metrics (four rates per channel and
+its write rate). A value written every 10 seconds costs a tenth. Settings →
+Monitoring shows the estimate for the number of metrics the experiment
+actually has, and the size now. If the disk is small, keep every value for
+one day instead of three.</p>
+<p>The store writes to the disk every five seconds, and about 16 GB a day pass
+through the disk for 100 metrics (each write renews one 4 kB page per metric).
+That is little next to the data files of a run, and it is why it is not done
+every second. Pages do not wait for it: a value can be read the moment it has
+arrived.</p>
+</section>
+<section id="speed">
+<h3>Speed<a class="headerlink" href="#speed" title="Link to this heading"></a></h3>
+<p>Measured on the development computer (Intel Xeon w5-3423, an SSD), with a day
+of values, one a second, for 100 metrics (8.64 million values):</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p></p></th>
+<th class="head"><p></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Writing</p></td>
+<td><p>400 000 values per second (a run with 100 metrics sends 100 per second)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Through the Graphite port</p></td>
+<td><p>340 000 lines per second received, checked and stored</p></td>
+</tr>
+<tr class="row-even"><td><p>The latest value of one metric (a card)</p></td>
+<td><p>0.1 ms</p></td>
+</tr>
+<tr class="row-odd"><td><p>The latest value of all 100</p></td>
+<td><p>9 ms</p></td>
+</tr>
+<tr class="row-even"><td><p>The last 30 minutes of one metric (a card’s trend line)</p></td>
+<td><p>1 ms</p></td>
+</tr>
+<tr class="row-odd"><td><p>One metric over the whole day, thinned to 1000 points for a plot</p></td>
+<td><p>40 ms</p></td>
+</tr>
+<tr class="row-even"><td><p>One metric over the whole day, every value (86 400 points)</p></td>
+<td><p>85 ms</p></td>
+</tr>
+<tr class="row-odd"><td><p>All 100 metrics over the whole day, thinned to 1000 points each</p></td>
+<td><p>4.5 s</p></td>
+</tr>
+</tbody>
+</table>
+<p>Run the script on the DAQ computer to have the figures for its disk.</p>
+</section>
+<section id="what-can-go-wrong-and-what-happens-then">
+<h3>What can go wrong, and what happens then<a class="headerlink" href="#what-can-go-wrong-and-what-happens-then" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p><strong>The server is killed or the computer loses power.</strong> The file stays a valid
+database; at most the last five seconds of values are lost (a run’s own
+<code class="docutils literal notranslate"><span class="pre">stats.csv</span></code> and <code class="docutils literal notranslate"><span class="pre">current.txt</span></code> are written separately and lose nothing). On
+the next start it is used as it is.</p></li>
+<li><p><strong>The file is damaged</strong> (a disk fault). The server starts all the same: the
+file is set aside as <code class="docutils literal notranslate"><span class="pre">metrics.db.damaged-&lt;time&gt;</span></code> and a new one is started.
+The runs’ own records (<code class="docutils literal notranslate"><span class="pre">stats.csv</span></code>, <code class="docutils literal notranslate"><span class="pre">current.txt</span></code>) are not affected.</p></li>
+<li><p><strong>The disk is full, or another program holds the file.</strong> Values wait in
+memory (up to half a million) and are written when it works again; beyond
+that the newest are dropped and counted. The acquisition is never held up.</p></li>
+<li><p><strong>Something sends far too much</strong> (a script in a tight loop). The same: what
+does not fit is dropped and counted, and at most 20 000 different names are
+accepted. Settings → Monitoring shows what was received and what was not.</p></li>
+</ul>
+<p>Keep <code class="docutils literal notranslate"><span class="pre">metrics.db</span></code> on a local disk. On a network share SQLite’s write-ahead log
+may not be available; the store then still works, more slowly.</p>
+</section>
+</section>
+<hr class="docutils" />
+<section id="how-values-get-in">
+<span id="2-how-values-get-in"></span><h2>2. How values get in<a class="headerlink" href="#how-values-get-in" title="Link to this heading"></a></h2>
+<section id="the-acquisition-and-the-current-module">
+<h3>The acquisition and the current module<a class="headerlink" href="#the-acquisition-and-the-current-module" title="Link to this heading"></a></h3>
+<p>Nothing to set up. The acquisition sends the counting rates of each board on
+the sampling cadence of the run, under the prefix set in Settings → Monitoring:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="o">&lt;</span><span class="n">prefix</span><span class="o">&gt;.</span><span class="n">bo_</span><span class="o">&lt;</span><span class="n">board</span> <span class="nb">id</span><span class="o">&gt;.</span><span class="n">writeRate</span>
+<span class="o">&lt;</span><span class="n">prefix</span><span class="o">&gt;.</span><span class="n">bo_</span><span class="o">&lt;</span><span class="n">board</span> <span class="nb">id</span><span class="o">&gt;.</span><span class="n">ch_</span><span class="o">&lt;</span><span class="n">channel</span><span class="o">&gt;.</span><span class="n">totalRate</span> <span class="o">|</span> <span class="n">pileRate</span> <span class="o">|</span> <span class="n">lostRate</span> <span class="o">|</span> <span class="n">satuRate</span>
+</pre></div>
+</div>
+<p>The current module writes every sample (<code class="docutils literal notranslate"><span class="pre">tetram.ch0</span></code> … <code class="docutils literal notranslate"><span class="pre">tetram.ch3</span></code>,
+<code class="docutils literal notranslate"><span class="pre">rbd9103.current</span></code>, or the name a plug-in gives).</p>
+</section>
+<section id="the-port-for-graphite-lines">
+<h3>The port for Graphite lines<a class="headerlink" href="#the-port-for-graphite-lines" title="Link to this heading"></a></h3>
+<p>The built-in store listens for Graphite’s own line protocol (“Carbon
+plaintext”), by default on port 2003 of the DAQ computer:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="o">&lt;</span><span class="n">name</span><span class="o">&gt;</span> <span class="o">&lt;</span><span class="n">value</span><span class="o">&gt;</span> <span class="o">&lt;</span><span class="n">time</span> <span class="ow">in</span> <span class="n">seconds</span> <span class="n">since</span> <span class="mi">1970</span><span class="p">,</span> <span class="ow">or</span> <span class="o">-</span><span class="mi">1</span> <span class="k">for</span> <span class="s2">"now"</span><span class="o">&gt;</span>
+</pre></div>
+</div>
+<p>This is how the acquisition sends its rates, and it means <strong>anything that can
+send to Graphite can send to WebDAQ unchanged</strong>: point it at the DAQ computer
+and this port.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">echo</span><span class="w"> </span><span class="s2">"lab.vacuum.target_chamber 2.5e-6 -1"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>nc<span class="w"> </span><span class="m">127</span>.0.0.1<span class="w"> </span><span class="m">2003</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p>The port accepts connections <strong>from the DAQ computer only</strong>. Tick <em>Also from
+other computers</em> in Settings → Monitoring to open it to the network. The
+protocol has no password, so do that only on a network you trust.</p></li>
+<li><p><strong>If the port is taken</strong> — a real Graphite server on the same computer uses
+2003 — the server starts normally, Settings → Monitoring says so, and the
+counting rates of the acquisition are not kept until you choose another port
+there (2103, say) or use that Graphite server instead. The port is tried
+again every 20 seconds, so stopping the other program is enough.</p></li>
+<li><p>Lines that are not a name, a number and a time are counted and skipped.</p></li>
+</ul>
+</section>
+<section id="sending-your-own-values-from-any-computer-with-an-api-token">
+<h3>Sending your own values (from any computer, with an API token)<a class="headerlink" href="#sending-your-own-values-from-any-computer-with-an-api-token" title="Link to this heading"></a></h3>
+<p>A script on another computer posts its values to the server and says who it
+is with an <strong>API token</strong> of the operator role — not with a person’s password.
+Make one under Settings → My account → API tokens, or with
+<code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">server/scripts/users.py</span> <span class="pre">token</span> <span class="pre">create</span> <span class="pre">&lt;account&gt;</span> <span class="pre">&quot;slow</span> <span class="pre">control&quot;</span> <span class="pre">--role</span> <span class="pre">operator</span></code>
+(<a class="reference internal" href="api.html"><span class="std std-doc">the API</span></a> has the details). The token is shown once; the script reads
+it from the <code class="docutils literal notranslate"><span class="pre">WEBDAQ_TOKEN</span></code> variable.</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>POST /metrics/push
+Authorization: Bearer wdq_…
+
+{"metrics": [{"name": "lab.vacuum.target_chamber", "value": 2.5e-6},
+             {"name": "lab.cooling.water_flow", "value": 3.4, "timestamp": 1785191160}]}
+</pre></div>
+</div>
+<p>A value without a timestamp is stamped on arrival. The answer says how many
+were taken and why any was not. <code class="docutils literal notranslate"><span class="pre">doc/examples/send_values.py</span></code> is a complete
+script: it sends every five seconds and stops with a clear message when its
+token is no longer accepted. Plain Graphite lines are accepted too
+(<code class="docutils literal notranslate"><span class="pre">Content-Type:</span> <span class="pre">text/plain</span></code>).</p>
+<p>A token that only reads, or one of the viewer role, is refused here (<code class="docutils literal notranslate"><span class="pre">403</span></code>):
+sending values changes something. Revoking the token stops the script without
+changing anybody’s password. (A session from <code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/login</span></code> is accepted as
+well, as for every address; it ends after a limited time and needs a password
+in the script, which is why a token is the way to do this.)</p>
+<p>The values go where the experiment keeps its metrics: the built-in store, or
+the Graphite server if that is what is chosen. The script is the same either
+way.</p>
+<p>A name is dotted words of letters, digits, <code class="docutils literal notranslate"><span class="pre">_</span></code> and <code class="docutils literal notranslate"><span class="pre">-</span></code>. Start it with a word
+of your own (<code class="docutils literal notranslate"><span class="pre">lab.</span></code>, the name of the set-up): <strong>Add metric</strong> on the Stats page
+lists what has arrived in the last hour and shows the rest as a tree.</p>
+</section>
+</section>
+<hr class="docutils" />
+<section id="reading">
+<span id="3-reading"></span><h2>3. Reading<a class="headerlink" href="#reading" title="Link to this heading"></a></h2>
+<p>The pages read through one interface, whichever place is chosen
+(<code class="docutils literal notranslate"><span class="pre">server/app/services/metrics.py</span></code>):</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Route</p></th>
+<th class="head"><p>What it answers</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/stats/metric/&lt;name&gt;?from=-30min&amp;until=now</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">[[time,</span> <span class="pre">value</span> <span class="pre">or</span> <span class="pre">null],</span> <span class="pre">…]</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/stats/metric/&lt;name&gt;/last</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;value&quot;,</span> <span class="pre">&quot;timestamp&quot;}</span></code>, both null when there is none</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/stats/browse?prefix=lab</span></code></p></td>
+<td><p>one level of the tree of names</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/stats/recent</span></code></p></td>
+<td><p>the metrics with a value in the last hour</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/stats/connection</span></code></p></td>
+<td><p>whether the place they are kept answers, and which it is</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/metrics/status</span></code></p></td>
+<td><p>the store’s size, its port, what was received and dropped</p></td>
+</tr>
+</tbody>
+</table>
+<p>Times are written as Graphite writes them: <code class="docutils literal notranslate"><span class="pre">now</span></code>, <code class="docutils literal notranslate"><span class="pre">-10s</span></code>, <code class="docutils literal notranslate"><span class="pre">-30min</span></code>, <code class="docutils literal notranslate"><span class="pre">-1h</span></code>,
+<code class="docutils literal notranslate"><span class="pre">-2d</span></code>, or seconds since 1970. (Minutes are <code class="docutils literal notranslate"><span class="pre">min</span></code>; <code class="docutils literal notranslate"><span class="pre">-30m</span></code> is refused.)</p>
+<p>What a route answers when there is nothing to answer:</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Situation</p></th>
+<th class="head"><p>Answer</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>The metric does not exist, or has no values in the window</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">200</span></code> with an empty list</p></td>
+</tr>
+<tr class="row-odd"><td><p>The time window cannot be read</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">400</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;reason&quot;:</span> <span class="pre">&quot;bad_request&quot;</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>The Graphite server is down, or the store’s file cannot be read</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">503</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;reason&quot;:</span> <span class="pre">&quot;unreachable&quot;</span></code>, and a sentence to show</p></td>
+</tr>
+<tr class="row-odd"><td><p>Something that is not Graphite answers at the Graphite address</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">502</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;reason&quot;:</span> <span class="pre">&quot;bad_answer&quot;</span></code></p></td>
+</tr>
+</tbody>
+</table>
+<p>Never a server error (500): a metric server that is down is not a fault of
+WebDAQ, and the pages show it as “not answering”.</p>
+<section id="the-same-answers-from-both">
+<h3>The same answers from both<a class="headerlink" href="#the-same-answers-from-both" title="Link to this heading"></a></h3>
+<p>The built-in store is laid out like a Graphite (whisper) database with</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">retentions</span> <span class="o">=</span> <span class="mi">1</span><span class="n">s</span><span class="p">:</span><span class="mi">3</span><span class="n">d</span><span class="p">,</span><span class="mi">1</span><span class="n">m</span><span class="p">:</span><span class="mi">90</span><span class="n">d</span><span class="p">,</span><span class="mi">10</span><span class="n">m</span><span class="p">:</span><span class="mi">5</span><span class="n">y</span>     <span class="n">aggregationMethod</span> <span class="o">=</span> <span class="n">average</span>     <span class="n">xFilesFactor</span> <span class="o">=</span> <span class="mi">0</span>
+</pre></div>
+</div>
+<p>and answers a query by Graphite’s rules: one level per query, a regular grid
+with gaps where nothing was written, and the same thinning to <code class="docutils literal notranslate"><span class="pre">maxDataPoints</span></code>.
+The tests check this against answers recorded from Graphite’s own code
+(whisper 1.1.10 and the JSON renderer of graphite-web 1.1.10;
+<code class="docutils literal notranslate"><span class="pre">server/tests/data/graphite_render/</span></code>).</p>
+<p>Two differences to know about:</p>
+<ul class="simple">
+<li><p>Graphite functions in a metric name (<code class="docutils literal notranslate"><span class="pre">scale(…)</span></code>, <code class="docutils literal notranslate"><span class="pre">movingAverage(…)</span></code>) are
+Graphite’s. With the built-in store a metric is a name or a pattern
+(<code class="docutils literal notranslate"><span class="pre">lab.*.pressure</span></code>), and a name with a function has no data.</p></li>
+<li><p>A Graphite server whose <code class="docutils literal notranslate"><span class="pre">storage-schemas.conf</span></code> keeps a value every 10
+seconds answers on a 10-second grid; the built-in store always on a
+1-second one.</p></li>
+</ul>
+</section>
+<section id="routes-that-name-one-laboratory-s-metrics">
+<span id="routes-that-name-one-laboratorys-metrics"></span><h3>Routes that name one laboratory’s metrics<a class="headerlink" href="#routes-that-name-one-laboratory-s-metrics" title="Link to this heading"></a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">/stats/terminal_voltage</span></code>, <code class="docutils literal notranslate"><span class="pre">/stats/extraction_voltage</span></code>, <code class="docutils literal notranslate"><span class="pre">/stats/column_current</span></code>
+and <code class="docutils literal notranslate"><span class="pre">/stats/board_rates*</span></code> read fixed names (<code class="docutils literal notranslate"><span class="pre">accelerator.terminal_voltage</span></code>, …;
+<code class="docutils literal notranslate"><span class="pre">ancillary.rates.&lt;board</span> <span class="pre">name&gt;.ch_&lt;n&gt;.totalRate</span></code>, the prefix of one laboratory’s Graphite). They are kept for what was
+set up against them and answer like every other route. Nothing new should use
+them: <code class="docutils literal notranslate"><span class="pre">/stats/metric/&lt;name&gt;</span></code> reads any metric, and the metrics an experiment
+wants on its pages are chosen on the Stats page (and pinned to its top).</p>
+</section>
+</section>
+<hr class="docutils" />
+<section id="backups">
+<span id="4-backups"></span><h2>4. Backups<a class="headerlink" href="#backups" title="Link to this heading"></a></h2>
+<p>A backup of the experiment (Settings → Backups, or <code class="docutils literal notranslate"><span class="pre">lunadaq</span> <span class="pre">backup</span> <span class="pre">create</span></code>)
+does <strong>not</strong> include the trends unless you ask:</p>
+<ul class="simple">
+<li><p>tick <strong>Include trends</strong> when making one by hand, or
+<code class="docutils literal notranslate"><span class="pre">lunadaq</span> <span class="pre">backup</span> <span class="pre">create</span> <span class="pre">--with-trends</span></code>.</p></li>
+</ul>
+<p>The reasons: <code class="docutils literal notranslate"><span class="pre">metrics.db</span></code> is the one part of an experiment that is large
+(hundreds of megabytes) and changes every second, so a daily archive seven
+deep would cost gigabytes, and “nothing changed since yesterday” would never
+be true. And it is a convenience, not the record: what a run’s analysis needs
+— the monitored values and the beam current during that run — is in the run’s
+own <code class="docutils literal notranslate"><span class="pre">stats.csv</span></code> and <code class="docutils literal notranslate"><span class="pre">current.txt</span></code>, which every backup holds.</p>
+<p>When they are included, the archive holds a consistent snapshot of the whole
+store, taken while the server keeps writing, and <code class="docutils literal notranslate"><span class="pre">backup</span> <span class="pre">restore</span></code> puts it back
+as <code class="docutils literal notranslate"><span class="pre">metrics.db</span></code>. An archive with trends needs this version of WebDAQ or a
+later one to restore; one without is unchanged.</p>
+</section>
+<hr class="docutils" />
+<section id="using-a-graphite-server">
+<span id="5-using-a-graphite-server"></span><h2>5. Using a Graphite server<a class="headerlink" href="#using-a-graphite-server" title="Link to this heading"></a></h2>
+<p>Choose <strong>Graphite server</strong> in Settings → Monitoring and give its host, web
+port (where it is read) and Carbon port (where it is written). <strong>Detect</strong> looks
+for one on the computers WebDAQ knows of. Everything then works as it always
+did: the acquisition and the current module send to its Carbon port, the pages
+read from its web API, and Grafana can draw and alert on the same data. See
+<a class="reference internal" href="monitoring-and-alerts.html"><span class="std std-doc">Monitoring</span></a>.</p>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="current-and-charge.html" class="btn btn-neutral float-left" title="Beam current and accumulated charge" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="monitoring-and-alerts.html" class="btn btn-neutral float-right" title="Monitoring: Graphite, Grafana, alerts and notifications" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2024-2026, Jakub Skowronski and Alessandro Compagnucci.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>
