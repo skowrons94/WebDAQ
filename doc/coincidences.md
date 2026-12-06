@@ -188,7 +188,10 @@ for event in np.split(hits, starts):
 ```
 
 `coincidences_summary.json`, written at the stop, gives the number of events
-and hits and the hits that could not reach the gates.
+and hits and the hits that could not reach the gates. A file without it was
+not closed (the server stopped): its last event may miss hits. When
+coincidences chain without end (a window too wide for the rate), an event is
+written once it holds a million hits, and counted as `events_cut`.
 
 ## 7. What a saved run keeps
 
@@ -214,7 +217,8 @@ needs CaenDAQ 1.4 and the matching SisDAQ; with older drivers the raw data are
 written as usual and the server log says why.
 
 Convert (Logbook) turns the coincidence file of such a run into `run<N>.root`
-for the Analysis page, without RUReader ([Run data](run-data.md), section 3).
+for the Analysis page, with RUReader as any run ([Run data](run-data.md),
+section 3).
 
 The choice is made between runs; **Write to file** of each gate can be changed
 during one.

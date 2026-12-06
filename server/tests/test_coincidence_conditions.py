@@ -54,7 +54,7 @@ class Board:
         return np.concatenate(out) if out else np.zeros(0, HIT)
 
 
-def stream(seed, seconds=6.0):
+def stream(seed, seconds=6.0, scale=1.0):
     """Channels 0, 1 (fronts) and 2, 3 (backs): real front/back pairs with the
     same energy in keV, front pairs sharing a back, noise on every channel,
     and channel 4 now and then within a pair (a third detector)."""
@@ -67,7 +67,7 @@ def stream(seed, seconds=6.0):
         for ti, ai in zip(np.atleast_1d(t), np.atleast_1d(adc)):
             rows.append((int(ti), int(ai), ch, int(rng.integers(0, 4)), int(ai // 3)))
 
-    n = int(800 * seconds)
+    n = int(800 * seconds * scale)
     t0 = np.sort(rng.uniform(0, seconds, n)) * 1e12
     kev = rng.choice([500.0, 1000.0, 1500.0], n) + rng.normal(0, 3, n)
     front = rng.integers(0, 2, n)
@@ -80,7 +80,7 @@ def stream(seed, seconds=6.0):
         if rng.random() < 0.2:
             add(t0[i] + rng.normal(-40e3, 5e3), 4, rng.uniform(50, 2000))
     for ch in range(5):                   # noise
-        m = int(300 * seconds)
+        m = int(300 * seconds * scale)
         add(np.sort(rng.uniform(0, seconds, m)) * 1e12, ch, rng.uniform(5, 400, m))
     a = np.array(rows, dtype=np.int64)
     a = a[np.argsort(a[:, 0], kind="stable")]
@@ -450,6 +450,135 @@ class MidRunChangeTests(unittest.TestCase):
             # Event numbers keep counting across the parts.
             ev = recs["event"].astype(np.int64)
             self.assertTrue(np.all(np.diff(ev) >= 0) and np.all(np.diff(ev) <= 1))
+
+
+
+def drive(tmp, hits, cfg, changes=None, raw=False, calib=None):
+    """The builder over one board through a whole saved run; changes maps a
+    tick number to a function called with the builder before that tick.
+    Returns (builder, [(header, records) per part])."""
+    run_dir = os.path.join(tmp, "run7")
+    os.makedirs(run_dir, exist_ok=True)
+    b = C.CoincidenceBuilder(os.path.join(tmp, "c.json"))
+    board = Board(hits)
+    src = C.HitSource("0", "board-0", take=board.take, dropped=lambda: 0, enable=lambda on: None,
+                      energy_bins=32768)
+    acq = mock.Mock()
+    acq.get_boards.return_value = [{"id": "0", "name": "V1730", "dpp": "DPP-PSD"}]
+    acq.run_files = {"run": 7, "out_dir": run_dir, "save": True, "raw": raw, "max_file_bytes": 0}
+    table = calib if calib is not None else {f"0:{c}": v for c, v in CAL.items()}
+    with mock.patch.object(C, "sources_for_run", return_value={"0": src}), \
+         mock.patch.object(C, "clock_domains", return_value={"0": "board-0"}), \
+         mock.patch.object(C, "read_calibrations",
+                           side_effect=lambda boards, keys: {k: table.get(k, (0.0, 1.0)) for k in keys}), \
+         mock.patch.object(C.CoincidenceBuilder, "_log_change"):
+        b.set_config(cfg)
+        b.start(acq)
+        b._stop.set()
+        b._thread.join(timeout=5)
+        board.step = 0
+        for i in range(len(board.queue) + 20):
+            if changes and i in changes:
+                changes[i](b, table)
+            with b._lock:
+                b._tick(final=False)
+        src.take = board.drain
+        b.finish()
+    return b, [CF.read_coincidence_file(p) for p in CF.run_parts(run_dir, 7)]
+
+
+class ReviewRegressionTests(unittest.TestCase):
+    """Changes during a run, as an independent review found them to fail."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_changes_write_no_hit_twice(self):
+        # A wide window and many changes: each flush writes events still open,
+        # whose hits later hits may take as partners again.
+        # 50 kHz on four channels, at random: with a 20 µs window most hits
+        # have partners, and many coincidences are open at each change.
+        rng = np.random.default_rng(21)
+        t = np.unique((rng.uniform(0, 4.0, 200_000) * 1e12).astype(np.int64))
+        hits = np.zeros(t.size, HIT)
+        hits["time_ps"], hits["channel"] = t, rng.integers(0, 4, t.size)
+        hits["energy"] = rng.integers(100, 3000, t.size)
+        g = gate("fb", [0, 1], [2, 3], write=True, window_ns=20_000, dt_range_ns=20_000)
+        flip = {i: (lambda b, t: b.set_config(dict(b.get_config(), latency_ms=b.get_config()["latency_ms"] + 1)))
+                for i in range(5, 60)}
+        b, parts = drive(self.tmp.name, hits, {"gates": [g], "raw_data": False}, flip)
+        recs = np.concatenate([r for _, r in parts])
+        self.assertEqual(np.unique(recs["time_ps"]).size, recs.size)
+        want = {h for ev in reference_events(hits, [(0, reference(hits, g))]) for h in ev}
+        got = {(int(r["time_ps"]), int(r["channel"]), int(r["gates"])) for r in recs}
+        self.assertEqual(got, want)
+
+    def test_an_offset_change_loses_no_hit(self):
+        hits = stream(22)
+        # Channel 3 alone: a hit of it not evaluated reaches the file no other way.
+        g = gate("ch3", [3], [], min_partners=0, write=True)
+        for shift in (-100e6, 100e6, -2000.0):
+            with self.subTest(shift=shift), tempfile.TemporaryDirectory() as d:
+                # After the first evaluation (tick ~12), as Align would.
+                move = {18: lambda b, t, s=shift: b.set_config(dict(b.get_config(), offsets_ns={"0:3": s}))}
+                b, parts = drive(d, hits, {"gates": [g], "raw_data": False}, move)
+                recs = np.concatenate([r for _, r in parts])
+                mine = hits["time_ps"][hits["channel"] == 3]
+                self.assertEqual(sorted(recs["time_ps"].tolist()), sorted(mine.tolist()))
+
+    def test_a_calibration_change_keeps_each_part_true_to_its_header(self):
+        hits = stream(23)
+        g = gate("fb", [0, 1], [2, 3], write=True, window_ns=1_000_000)
+
+        def recalibrate(b, table):
+            table["0:2"] = (100.0, 2.0)
+            b._calib_checked = 0
+        b, parts = drive(self.tmp.name, hits, {"gates": [g], "raw_data": False}, {12: recalibrate})
+        self.assertEqual(len(parts), 2)
+        for header, recs in parts:
+            off, slope = header["calibrations"]["0:2"]
+            mine = recs[recs["channel"] == 2]
+            self.assertGreater(mine.size, 0)
+            np.testing.assert_allclose(mine["energy_kev"], off + slope * mine["energy"].astype(np.float64), rtol=1e-6)
+
+    def test_raw_data_kept_when_no_written_gate_can_run(self):
+        b = C.CoincidenceBuilder(os.path.join(self.tmp.name, "c.json"))
+        boards = [{"id": "0", "name": "V1730", "dpp": "DPP-PSD"}]
+        # Partners needed, none given: the gate cannot run.
+        b.set_config({"gates": [gate("g", [0, 1], [], write=True)], "raw_data": False})
+        self.assertIn("no gate", b.cannot_replace_raw(boards))
+        # keV conditions without calibrations would let nothing through.
+        b.set_config({"gates": [gate("g", [0], [1], write=True, match_kev=10)], "raw_data": False})
+        with mock.patch.object(C, "read_calibrations", side_effect=lambda bs, keys: {k: (0.0, 1.0) for k in keys}):
+            self.assertIn("calibration", b.cannot_replace_raw(boards))
+        with mock.patch.object(C, "read_calibrations", side_effect=lambda bs, keys: {k: (1.0, 0.5) for k in keys}):
+            self.assertIsNone(b.cannot_replace_raw(boards))
+
+    def test_a_run_that_fell_back_to_raw_data_takes_gate_changes(self):
+        # Coincidences only asked for, but the run writes raw data (an old
+        # driver): changing a gate during it must work.
+        hits = stream(24)
+        g = gate("fb", [0, 1], [2, 3], write=True)
+        change = {8: lambda b, t: b.set_config(dict(b.get_config(), latency_ms=2500))}
+        b, parts = drive(self.tmp.name, hits, {"gates": [g], "raw_data": False}, change, raw=True)
+        self.assertEqual(b.get_config()["latency_ms"], 2500)
+
+    def test_a_coincidences_only_run_keeps_a_working_writer(self):
+        hits = stream(25)
+        g = gate("fb", [0, 1], [2, 3], write=True)
+        errors = []
+
+        def drop_it(b, t):
+            try:
+                b.set_config(dict(b.get_config(), gates=[dict(g, write=False)], raw_data=True))
+            except ValueError as e:
+                errors.append(str(e))
+        drive(self.tmp.name, hits, {"gates": [g], "raw_data": False}, {8: drop_it})
+        self.assertEqual(len(errors), 1)
+        self.assertIn("only the coincidence file", errors[0])
 
 
 class CalibrationTests(unittest.TestCase):

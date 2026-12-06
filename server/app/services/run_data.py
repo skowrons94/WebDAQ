@@ -543,7 +543,7 @@ class ConversionManager:
         caps = {"ts_unit": False, "compression": False, "ignore_fail": False,
                 "header_boards": False, "algo": False, "buffer": False,
                 "wave": False, "force_dual_trace": False,
-                "ignore_psd_boards": False, "verbose": False}
+                "ignore_psd_boards": False, "verbose": False, "wdqc": False}
         binary = self.available()
         if binary:
             help_text = ""
@@ -565,6 +565,9 @@ class ConversionManager:
             caps["force_dual_trace"] = "--force-dual-trace" in help_text
             caps["ignore_psd_boards"] = "--ignore-psd-boards" in help_text
             caps["verbose"] = "--verbose" in help_text
+            # Converts WebDAQ coincidence files: a coincidence-only run gets
+            # the same tree and run record as any other.
+            caps["wdqc"] = ".wdqc" in help_text
             # Newer builds read the board list from the .caendat header and only
             # accept -d as an override; older ones REQUIRE it and abort with
             # "No digitizer specified" without it.
@@ -600,13 +603,16 @@ class ConversionManager:
         if not run_exists(run_number):
             return False, f"Run {run_number} has no data directory."
         names = [f["name"] for f in list_files(run_number)["data"]]
-        # A run saved as coincidences only: its coincidence file is converted
-        # with uproot, no RUReader needed. With a .caendat next to it, the
-        # .caendat is what is converted (it holds every hit).
+        # A run saved as coincidences only: RUReader converts its coincidence
+        # file when it can (same tree and run record as any run); otherwise
+        # uproot does, with the same branches but no run record. With a
+        # .caendat next to it, the .caendat is what is converted (every hit).
         coincidences_only = not any(n.endswith(".caendat") for n in names) \
             and any(n.endswith(".wdqc") for n in names)
         binary = None
-        if not coincidences_only:
+        if coincidences_only and self.available() and self.capabilities().get("wdqc"):
+            coincidences_only, binary = False, self.available()
+        elif not coincidences_only:
             binary = self.available()
             if not binary:
                 return False, platform_hints.rureader_missing_hint(RUREADER_BIN)

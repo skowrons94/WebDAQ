@@ -2293,7 +2293,7 @@ export type CoincFileStatus = {
     losses?: CoincLosses;
 };
 export type CoincLosses = {
-    late: number; evaluated_early: number; dropped: number; skipped_blocks: number;
+    late: number; dropped: number; skipped_blocks: number;
     stalled: number; untimed: number;
 };
 export type CoincGateStatus = {

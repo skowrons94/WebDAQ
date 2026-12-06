@@ -264,6 +264,14 @@ def raw_data_off(cfg: Dict[str, Any]) -> bool:
     return not cfg.get("raw_data", True) and writes_file(cfg)
 
 
+def usable_writers(cfg: Dict[str, Any], boards: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The gates that would actually write to the file with these boards:
+    on, set to write, and without a problem that keeps them from running."""
+    problems = check_gates(cfg, boards)
+    return [g for g in cfg["gates"]
+            if g["enabled"] and g["write"] and g["channels"] and not problems.get(g["id"])]
+
+
 def check_raw_setting(cfg: Dict[str, Any]) -> None:
     if not cfg.get("raw_data", True) and not writes_file(cfg):
         raise ValueError("With the raw data off, at least one gate that is on must write to the file; "
@@ -608,7 +616,7 @@ class GateState:
         return ok
 
     def evaluate(self, t: np.ndarray, det: np.ndarray, e: np.ndarray,
-                 keys: Dict[str, int], lo: int, hi: int):
+                 keys: Dict[str, int], lo: int, hi: int, seen: Optional[np.ndarray] = None):
         """Evaluate this gate's channel hits with lo <= t < hi against the
         sorted context (t, det, e).
 
@@ -631,6 +639,7 @@ class GateState:
         s0 = int(np.searchsorted(t, lo - R, "left"))
         s1 = int(np.searchsorted(t, hi + R, "right"))
         t, det, e = t[s0:s1], det[s0:s1], e[s0:s1]
+        seen = seen[s0:s1] if seen is not None else None
         coincidence = g["mode"] == "coincidence"
         partner_codes = [keys[k] for k in self.partners if k in keys]
         both = sorted(set(codes) & set(partner_codes))
@@ -642,6 +651,10 @@ class GateState:
         c0 = int(np.searchsorted(t, lo - W, "left")) if anchor_rule else a0
         cand = c0 + np.flatnonzero(np.isin(det[c0:a1], codes))
         main = cand >= a0
+        if seen is not None:
+            # A hit already evaluated (a time offset changed during the run
+            # moved it forward) is not counted twice.
+            main &= ~seen[cand]
         if not main.any():
             return None
         n = cand.size
@@ -865,7 +878,7 @@ class GateState:
         }
 
 
-HIT_COLUMNS = ("t", "det", "e", "q", "flags", "sid")
+HIT_COLUMNS = ("t", "det", "e", "q", "flags", "sid", "seen", "written")
 
 
 class Domain:
@@ -880,6 +893,10 @@ class Domain:
         self.q = np.zeros(0, np.uint16)          # PSD short charge, for the file
         self.flags = np.zeros(0, np.uint8)
         self.sid = np.zeros(0, np.int64)         # serial number: which hit is which
+        self.seen = np.zeros(0, bool)            # evaluated as a gated hit already
+        # Written by a flush at a change of settings while it could still be
+        # the partner of a hit evaluated later: not written a second time.
+        self.written = np.zeros(0, bool)
         self.next_sid = 0
         self.done = None                 # every hit before this has been evaluated
         self.promised = None             # the cutoff: no hit before it should still come
@@ -928,6 +945,8 @@ class Domain:
         self.q = np.insert(self.q, at, q)
         self.flags = np.insert(self.flags, at, flags)
         self.sid = np.insert(self.sid, at, sid)
+        self.seen = np.insert(self.seen, at, np.zeros(t.size, bool))
+        self.written = np.insert(self.written, at, np.zeros(t.size, bool))
 
     def drop_before(self, index: int) -> None:
         if index:
@@ -950,7 +969,7 @@ class Domain:
 
 
 EVENT_HIT = np.dtype([("sid", "<i8"), ("t", "<i8"), ("det", "<i4"), ("e", "<u2"),
-                      ("q", "<u2"), ("flags", "u1"), ("mask", "<u2")])
+                      ("q", "<u2"), ("flags", "u1"), ("mask", "<u2"), ("written", "?")])
 
 
 class EventAssembler:
@@ -991,8 +1010,10 @@ class EventAssembler:
         first[1:] = h["sid"][1:] != h["sid"][:-1]
         starts = np.flatnonzero(first)
         masks = np.bitwise_or.reduceat(h["mask"], starts)
+        written = np.logical_or.reduceat(h["written"], starts)
         h = h[starts]
         h["mask"] = masks
+        h["written"] = written
         # Merge overlapping spans into events.
         o = np.argsort(self.span_lo, kind="stable")
         lo, hi = self.span_lo[o], self.span_hi[o]
@@ -1044,6 +1065,9 @@ class CoincidenceBuilder:
         self._lossless = False
         self._next_event = 0
         self._file_error = ""
+        self._stalled_base: Dict[str, int] = {}
+        self._untimed_base: Dict[str, int] = {}
+        self._events_cut = 0
 
     # ── configuration ──────────────────────────────────────────────────────
     def get_config(self) -> Dict[str, Any]:
@@ -1055,11 +1079,12 @@ class CoincidenceBuilder:
         check_raw_setting(clean)
         with self._lock:
             run = self._file_run or {}
-            if self._acq is not None and run.get("save") \
-                    and raw_data_off(clean) != (not run.get("raw", True)):
-                # The run's files were chosen at its start.
-                raise ValueError("The raw data setting applies from the next run; it cannot change "
-                                 "during this one")
+            if self._acq is not None and run.get("save") and not run.get("raw", True) \
+                    and not usable_writers(clean, self._acq.get_boards()):
+                # This run's only record is the coincidence file. (The raw
+                # data setting itself applies from the next run.)
+                raise ValueError("This run keeps only the coincidence file: at least one gate that "
+                                 "works must keep writing to it")
             save_config(clean, self.config_path)
             self._config = clean
             if self._acq is not None:
@@ -1098,6 +1123,27 @@ class CoincidenceBuilder:
         """Whether the next saved run leaves out the raw data files."""
         with self._lock:
             return raw_data_off(self._config)
+
+    def cannot_replace_raw(self, boards: List[Dict[str, Any]]) -> Optional[str]:
+        """Why the coincidence file could not be the run's only record with
+        these boards (None when it can): no gate that writes would run, or
+        its energy conditions in keV lack a calibration and would let
+        nothing through."""
+        with self._lock:
+            gates = usable_writers(self._config, boards)
+        if not gates:
+            return "no gate that writes to the file can run with these boards"
+        keys = sorted({k for g in gates for k in needs_calibration(g)[0]})
+        if keys:
+            table = read_calibrations(boards, keys)
+            missing = [k for k in keys if tuple(table.get(k, (0.0, 1.0))) == (0.0, 1.0)]
+            if missing:
+                return "energy conditions in keV need a calibration of " + ", ".join(missing)
+        return None
+
+    def writing(self) -> bool:
+        with self._lock:
+            return self._writer is not None
 
     # ── run lifecycle ──────────────────────────────────────────────────────
     def start(self, acq) -> None:
@@ -1174,7 +1220,7 @@ class CoincidenceBuilder:
         if keep_unchanged:
             # Events not yet complete are written under the settings they
             # were found with, before the new ones take over.
-            self._write_events(final=True)
+            self._write_events(final=True, remember=True)
         else:
             self._sources = sources_for_run(acq) if acq is not None else {}
         problems = check_gates(cfg, acq.get_boards()) if acq is not None else {}
@@ -1195,9 +1241,12 @@ class CoincidenceBuilder:
         self._lossless = bool(self._file_run and self._file_run.get("save") and not self._file_run.get("raw", True))
         for bid, src in self._sources.items():
             try:
-                src.enable(bid in used)
                 if bid in used and self._lossless and src.lossless is not None:
+                    # One call: enabling first would turn the lossless mode
+                    # off for a moment, and a decoder waiting for room drop.
                     src.lossless(True)
+                else:
+                    src.enable(bid in used)
                 if bid in used and not keep_unchanged:
                     src.take()                       # start from now
             except Exception as e:
@@ -1205,6 +1254,9 @@ class CoincidenceBuilder:
         if not keep_unchanged:
             self._dropped_base = {bid: self._safe(src.dropped) for bid, src in self._sources.items()}
             self._skipped_base = {bid: self._safe(src.skipped) for bid, src in self._sources.items()}
+            self._stalled_base = {bid: self._safe(src.stalled) for bid, src in self._sources.items()}
+            self._untimed_base = {bid: self._safe(src.untimed) for bid, src in self._sources.items()}
+            self._events_cut = 0
         # A gate on a board that exports no hits would just stay at zero.
         self._source_problems = {}
         for g in gates:
@@ -1262,10 +1314,15 @@ class CoincidenceBuilder:
             order = np.argsort(t, kind="stable")
             new.t = t[order]
             new.det = remap[old.det[keep]][order].astype(np.int32)
-            for c in ("e", "q", "flags", "sid"):
+            for c in ("e", "q", "flags", "sid", "seen", "written"):
                 setattr(new, c, getattr(old, c)[keep][order])
         new.next_sid = old.next_sid
         new.done, new.promised = old.done, old.promised
+        # A new offset can move a hit not yet evaluated below `done`: start
+        # the next evaluation from it (the hits evaluated already are marked).
+        waiting = new.t[~new.seen]
+        if new.done is not None and waiting.size:
+            new.done = min(new.done, int(waiting.min()))
         new.max_t, new.last_seen = dict(old.max_t), dict(old.last_seen)
         new.late, new.overflow = old.late, old.overflow
 
@@ -1286,6 +1343,10 @@ class CoincidenceBuilder:
             logger.warning(f"Coincidences: could not read the calibrations: {e}")
             return
         changed = table != self._calib
+        if changed and self._calib and self._writer is not None:
+            # What is pending was found with the old calibrations: written
+            # with them, into the part whose header has them.
+            self._write_events(final=True, remember=True)
         for g in users:
             if g.set_calibration(table):
                 logger.info(f"Coincidences: gate '{g.gate['name']}': a calibration changed, "
@@ -1294,7 +1355,6 @@ class CoincidenceBuilder:
             had = bool(self._calib)
             self._calib = table
             if had and self._writer is not None:
-                self._write_events(final=True)
                 self._writer.new_settings(self._file_header())
 
     @staticmethod
@@ -1360,14 +1420,17 @@ class CoincidenceBuilder:
                 continue
             gates = [g for g in self._gates.values() if self._in_domain(g, dom)]
             for g in gates:
-                found = g.evaluate(dom.t, dom.det, dom.e, self._keys, lo, hi)
+                found = g.evaluate(dom.t, dom.det, dom.e, self._keys, lo, hi, dom.seen)
                 if found is not None and self._writer is not None:
                     rows, span_lo, span_hi = found
                     h = np.zeros(rows.size, EVENT_HIT)
                     h["sid"], h["t"], h["det"] = dom.sid[rows], dom.t[rows], dom.det[rows]
                     h["e"], h["q"], h["flags"] = dom.e[rows], dom.q[rows], dom.flags[rows]
                     h["mask"] = 1 << g.bit
+                    h["written"] = dom.written[rows]
                     dom.events.add(h, span_lo, span_hi)
+            a0, a1 = np.searchsorted(dom.t, [lo, hi], "left")
+            dom.seen[a0:a1] = True
             dom.done = hi
             dom.promised = cut
             dom.drop_before(int(np.searchsorted(dom.t, hi - reach, "left")))
@@ -1412,7 +1475,15 @@ class CoincidenceBuilder:
             self._file_error = str(e)
             logger.error(f"Coincidences: the coincidence file could not be opened: {e}")
 
-    def _write_events(self, final: bool) -> None:
+    # An event still open with this many hits is written as it is: coincidences
+    # chaining without end (a window too wide for the rate) must not grow
+    # memory without bound. Counted as events_cut.
+    MAX_OPEN_EVENT_HITS = 1_000_000
+
+    def _write_events(self, final: bool, remember: bool = False) -> None:
+        """Write the complete events; all of them with final. remember: a
+        flush at a change of settings, whose hits may still be partners of
+        hits evaluated after it and must then not be written again."""
         if self._writer is None:
             return
         from . import coincidence_file as cf
@@ -1433,9 +1504,18 @@ class CoincidenceBuilder:
         widest = max(written, default=0)
         for dom in self._domains.values():
             before = np.iinfo(np.int64).max if final or dom.done is None else dom.done - widest
+            if dom.events.hits.size > self.MAX_OPEN_EVENT_HITS:
+                before = np.iinfo(np.int64).max
+                self._events_cut += 1
             hits, ev = dom.events.take(before)
+            again = hits["written"]
+            if again.any():
+                hits, ev = hits[~again], ev[~again]
             if hits.size == 0:
                 continue
+            ev = np.unique(ev, return_inverse=True)[1]
+            if remember:
+                dom.written[np.isin(dom.sid, hits["sid"])] = True
             rec = np.zeros(hits.size, cf.RECORD_DTYPE)
             rec["event"] = self._next_event + ev
             rec["time_ps"] = hits["t"] - code_off[hits["det"]]
@@ -1465,11 +1545,10 @@ class CoincidenceBuilder:
         srcs = self._sources.items()
         return {
             "late": sum(d.late for d in self._domains.values()),
-            "evaluated_early": sum(d.overflow for d in self._domains.values()),
             "dropped": sum(max(0, self._safe(s.dropped) - self._dropped_base.get(b, 0)) for b, s in srcs),
             "skipped_blocks": sum(max(0, self._safe(s.skipped) - self._skipped_base.get(b, 0)) for b, s in srcs),
-            "stalled": sum(self._safe(s.stalled) for _, s in srcs),
-            "untimed": sum(self._safe(s.untimed) for _, s in srcs),
+            "stalled": sum(max(0, self._safe(s.stalled) - self._stalled_base.get(b, 0)) for b, s in srcs),
+            "untimed": sum(max(0, self._safe(s.untimed) - self._untimed_base.get(b, 0)) for b, s in srcs),
         }
 
     def _close_file(self) -> None:
@@ -1490,6 +1569,8 @@ class CoincidenceBuilder:
             "raw_data": bool(run.get("raw", True)),
             "held_readout": self._lossless,
             "losses": self._losses(),
+            # Events written while still open: coincidences chained without end.
+            "events_cut": self._events_cut,
             "error": self._file_error or None,
         }
         try:

@@ -452,7 +452,7 @@ class CaenAcquisition:
         # A saved run whose coincidence settings say "coincidences only"
         # writes no raw files for the CAEN and SIS3316 boards: the
         # coincidence file is then its record (services/coincidences.py).
-        raw = bool(write) and not (decode and self._coincidences_only(caen_boards, sis_boards))
+        raw = bool(write) and not (decode and self._coincidences_only(boards, caen_boards, sis_boards))
         self.run_files = {"run": int(run), "out_dir": out_dir, "save": bool(write), "raw": raw,
                           "max_file_bytes": int(max_file_bytes or 0), "software": _webdaq_version(),
                           "simulated": bool(self.test_flag or demo.run_is_simulated(boards))}
@@ -534,17 +534,23 @@ class CaenAcquisition:
             self.daq = None
             return False
 
-    def _coincidences_only(self, caen_boards, sis_boards) -> bool:
+    def _coincidences_only(self, boards, caen_boards, sis_boards) -> bool:
         """Whether this run leaves out the raw files: the coincidence settings
         ask for it, and every board's driver can hold its readout rather than
         lose a hit (CaenDAQ 1.4, SisDAQ with hits_stalled). Otherwise the raw
         files are written as always, and the log says why."""
         try:
             from .coincidences import get_coincidence_builder
-            if not get_coincidence_builder().raw_data_off():
+            builder = get_coincidence_builder()
+            if not builder.raw_data_off():
                 return False
+            why = builder.cannot_replace_raw(boards)
         except Exception as e:
             self.logger.error(f"Coincidence settings unreadable, raw data kept: {e}")
+            return False
+        if why:
+            self.logger.warning(f"Coincidences only was asked for, but {why}: the raw data files "
+                                f"are written as usual")
             return False
         missing = []
         if caen_boards and not (self._caendaq is not None and hasattr(self._caendaq.DAQ, "hits_stalled")):
@@ -576,6 +582,13 @@ class CaenAcquisition:
             # The hit export is switched on before any board starts: a
             # coincidence file must begin with the run's first hit.
             self._start_coincidences()
+            files = self.run_files or {}
+            if files.get("save") and not files.get("raw", True) and not self._coincidence_file_open():
+                # The file is this run's only record: no run without it.
+                self.logger.error("This run keeps only the coincidence file, and it could not be "
+                                  "opened: the run is not started")
+                self._finish_coincidences()
+                return False
             if self._driver_boards and not self._drv().start():
                 self.logger.error("A driver's boards failed to start")
                 self._finish_coincidences()
@@ -641,6 +654,13 @@ class CaenAcquisition:
             get_coincidence_builder().start(self)
         except Exception as e:
             self.logger.error(f"Online coincidences could not start: {e}")
+
+    def _coincidence_file_open(self) -> bool:
+        try:
+            from .coincidences import get_coincidence_builder
+            return get_coincidence_builder().writing()
+        except Exception:
+            return False
 
     def _finish_coincidences(self) -> None:
         try:

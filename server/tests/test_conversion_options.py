@@ -167,3 +167,42 @@ class CommandLineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CoincidenceRunConversionTests(unittest.TestCase):
+    """A run saved as coincidences only (a .wdqc, no .caendat): RUReader
+    converts it when it says it can, uproot otherwise."""
+
+    def start(self, names, rureader, wdqc):
+        mgr = ConversionManager()
+        files = {"data": [{"name": n} for n in names], "root": []}
+        threads = []
+
+        class Thread:
+            def __init__(self, target, args, **kw):
+                threads.append(target.__name__)
+
+            def start(self):
+                pass
+
+        with mock.patch.object(run_data, "run_exists", return_value=True), \
+             mock.patch.object(run_data, "list_files", return_value=files), \
+             mock.patch.object(run_data.threading, "Thread", Thread), \
+             mock.patch.object(ConversionManager, "available", return_value=rureader), \
+             mock.patch.object(ConversionManager, "capabilities", return_value={"wdqc": wdqc}):
+            started, _ = mgr.start(5)
+        return started, threads
+
+    def test_rureader_that_reads_wdqc_converts_it(self):
+        self.assertEqual(self.start(["run_5_coinc.wdqc"], "/bin/RUReader", True), (True, ["_convert"]))
+
+    def test_an_older_rureader_leaves_it_to_uproot(self):
+        self.assertEqual(self.start(["run_5_coinc.wdqc"], "/bin/RUReader", False),
+                         (True, ["_convert_coincidences"]))
+
+    def test_no_rureader_at_all(self):
+        self.assertEqual(self.start(["run_5_coinc.wdqc"], None, False), (True, ["_convert_coincidences"]))
+
+    def test_a_caendat_next_to_it_is_what_is_converted(self):
+        self.assertEqual(self.start(["run_5_0000.caendat", "run_5_coinc.wdqc"], "/bin/RUReader", True),
+                         (True, ["_convert"]))

@@ -273,10 +273,13 @@ the usual cause, and `--ignore-fail` (passed automatically when the installed
 converter supports it) is what gets the rest of the data out.
 
 A run saved with **the coincidence file only** has no `.caendat`: Convert then
-turns its coincidence file into `run<N>.root` without RUReader. The tree `Data`
-has the branches the Analysis page reads (`Board`, `Channel`, `Timestamp` in ps,
-`Energy`) and those only this file has (`Event`, `EnergyShort`, `EnergyKeV`,
-`Gates`, `Flags`).
+gives its coincidence file to RUReader, which recognises it (by its first line,
+`WDQC1`) and writes the same tree as for a `.caendat` with the same boards, with
+the same run record, current and charge, plus three branches: `Event`,
+`EnergyKeV` and `Gates`. The header of each part is kept as
+`CoincidenceHeader`. RUReader converts such a file from the command line too:
+`RUReader -i data/run42 -o run42.root`. With an older RUReader, WebDAQ converts
+the file itself (with uproot): the same branches, without the run record.
 
 ---
 
