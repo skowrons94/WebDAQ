@@ -87,6 +87,12 @@ export interface RuleOptions {
   run_types: { value: string; label: string }[]
 }
 
+/** What a person hides when they hide an alarm for a while: its rule (and board). */
+export function alarmHideKey(alarm: Pick<Alarm, 'rule_id' | 'subject'>): string {
+  const part = (v: string) => v.replace(/[^A-Za-z0-9_.\-]/g, '_')
+  return `alarm:${part(alarm.rule_id)}${alarm.subject ? `:${part(String(alarm.subject))}` : ''}`
+}
+
 export interface Alarm {
   id: string
   rule_id: string

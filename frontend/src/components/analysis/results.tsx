@@ -19,7 +19,15 @@ function csv(plot: AnalysisPlot) {
   return 'run,bin_low_keV,bin_high_keV,counts,error\n' + plot.series.flatMap(s => s.counts.map((n, i) => [s.run, plot.edges[i], plot.edges[i + 1], n, Math.sqrt(s.variance?.[i] ?? Math.max(0,n))].join(','))).join('\n')
 }
 
-const Plot = memo(function Plot({ plot, roiNodes, onROI }: { plot: AnalysisPlot } & ROIProps) {
+const ONE_COLOUR_KEY = 'analysis-one-colour'
+/** "One colour": every run drawn alike (the legend then has nothing to tell). */
+function useOneColour(): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(false)
+  useEffect(() => { try { setOn(localStorage.getItem(ONE_COLOUR_KEY) === '1') } catch { /* not kept */ } }, [])
+  return [on, (v: boolean) => { setOn(v); try { localStorage.setItem(ONE_COLOUR_KEY, v ? '1' : '0') } catch { /* not kept */ } }]
+}
+
+const Plot = memo(function Plot({ plot, roiNodes, onROI, oneColour }: { plot: AnalysisPlot; oneColour: boolean } & ROIProps) {
   const element = useRef<HTMLElement>(null)
   const [visible, setVisible] = useState(false)
   useEffect(() => {
@@ -55,11 +63,11 @@ const Plot = memo(function Plot({ plot, roiNodes, onROI }: { plot: AnalysisPlot 
         {plot.kind === 'histogram' ? <LineChart data={data} margin={{ top: 8, right: 16, bottom: 20, left: 0 }} onMouseDown={e => updateDrag(e,true)} onMouseMove={e => updateDrag(e)} onMouseUp={finish} onMouseLeave={() => {setDragging(false);setSelection(null)}}>
           <CartesianGrid strokeDasharray="3 3" stroke={grid} />
           <XAxis {...axis} dataKey="energy" type="number" domain={['dataMin', 'dataMax']} label={{ value: 'Energy (keV)', position: 'bottom', offset: 0 }} tickFormatter={n => Number(n).toPrecision(3)} />
-          <YAxis {...axis} width={42} /><Tooltip {...tooltip} /><Legend verticalAlign="top" />
-          {plot.series.map((s, i) => <Line key={s.run} dataKey={`Run ${s.run}`} type="step" stroke={colors[i % colors.length]} dot={false} isAnimationActive={false} />)}
+          <YAxis {...axis} width={42} /><Tooltip {...tooltip} />{!oneColour && <Legend verticalAlign="top" />}
+          {plot.series.map((s, i) => <Line key={s.run} dataKey={`Run ${s.run}`} type="step" stroke={colors[oneColour ? 0 : i % colors.length]} dot={false} isAnimationActive={false} />)}
           {plot.fit && <Line dataKey="fit" name="Fit" stroke="hsl(var(--foreground))" strokeDasharray="4 2" dot={false} isAnimationActive={false} />}
           {roi && <ReferenceArea x1={selection ? Math.min(...selection) : roi.min} x2={selection ? Math.max(...selection) : roi.max} fill="hsl(var(--primary))" fillOpacity={0.16} />}
-        </LineChart> : plot.kind === 'time' ? <TimeChart plot={plot} /> : <ScatterChart margin={{ top: 8, right: 16, bottom: 20, left: 0 }}>
+        </LineChart> : plot.kind === 'time' ? <TimeChart plot={plot} oneColour={oneColour} /> : <ScatterChart margin={{ top: 8, right: 16, bottom: 20, left: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={grid} />
           <XAxis {...axis} dataKey="x" type="number" name={plot.x_label} domain={['auto', 'auto']} label={{ value: plot.x_label, position: 'bottom', offset: 0 }} tickFormatter={n => Number(n).toPrecision(3)} />
           <YAxis {...axis} dataKey="y" type="number" name={plot.y_label} width={48} tickFormatter={n => Number(n).toPrecision(2)} />
@@ -69,18 +77,21 @@ const Plot = memo(function Plot({ plot, roiNodes, onROI }: { plot: AnalysisPlot 
       </ResponsiveContainer>}
     </div>
   </article>
-}, (a,b) => a.plot === b.plot && a.onROI === b.onROI && JSON.stringify(a.roiNodes) === JSON.stringify(b.roiNodes))
+}, (a,b) => a.plot === b.plot && a.onROI === b.onROI && a.oneColour === b.oneColour && JSON.stringify(a.roiNodes) === JSON.stringify(b.roiNodes))
 
 export const Results = memo(function Results({ result, stale, ...roiProps }: { result: AnalysisResult | null; stale: boolean } & ROIProps) {
   const [tab, setTab] = useState('charts')
+  const [oneColour, setOneColour] = useOneColour()
+  const manyRuns = !!result?.plots.some(p => p.kind === 'histogram' ? p.series.length > 1 : p.kind === 'time' && new Set(p.points.map(q => q.run)).size > 1)
   return <div className="space-y-4">
     <div className="flex items-center justify-between"><h2 className="font-semibold">Results</h2>
       {result && <Button variant="outline" size="sm" onClick={() => download('analysis-results.json', JSON.stringify(result, null, 2))}>Export</Button>}</div>
     {stale && result && <p className="text-xs text-warning">Changed — run again.</p>}
     {!!result?.warnings?.length && <div role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-warning"><p className="font-medium">Check before using these results</p><ul className="mt-1 list-disc space-y-1 pl-4">{result.warnings.map(w => <li key={w} className="break-words">{w}</li>)}</ul></div>}
-    <div className="flex gap-1">{['charts', 'summary', 'raw'].map(t => <Button key={t} size="sm" variant={tab === t ? 'secondary' : 'ghost'} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</Button>)}</div>
+    <div className="flex flex-wrap items-center gap-1">{['charts', 'summary', 'raw'].map(t => <Button key={t} size="sm" variant={tab === t ? 'secondary' : 'ghost'} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</Button>)}
+      {tab === 'charts' && manyRuns && <label className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground"><input type="checkbox" className="h-3.5 w-3.5 accent-primary" checked={oneColour} onChange={e => setOneColour(e.target.checked)} />One colour</label>}</div>
     {!result ? <p className="text-sm text-muted-foreground py-4">No results yet.</p> : <>
-      {tab === 'charts' && (result.plots.length ? result.plots.slice().reverse().map(p => <Plot key={p.node} plot={p} {...roiProps} />) : <p className="text-sm text-muted-foreground">Add a plot node.</p>)}
+      {tab === 'charts' && (result.plots.length ? result.plots.slice().reverse().map(p => <Plot key={p.node} plot={p} oneColour={oneColour} {...roiProps} />) : <p className="text-sm text-muted-foreground">Add a plot node.</p>)}
       {tab === 'summary' && <>{Object.entries(result.nodes).map(([id, values]) => <NodeSummary key={id} id={id} values={values} />)}<ul className="text-xs text-muted-foreground space-y-2">{result.notes.map(note => <li key={note}>{note}</li>)}</ul></>}
       {tab === 'raw' && <JsonPreview value={result} />}
     </>}
@@ -89,7 +100,7 @@ export const Results = memo(function Results({ result, stale, ...roiProps }: { r
 
 // Dense current traces use paths, avoiding one SVG marker and error bar per sample.
 // Nonzero uncertainties are still drawn for binned rate/yield data.
-const TimeChart = memo(function TimeChart({ plot, ...size }: { plot: Exclude<AnalysisPlot, {kind: 'histogram'}>; width?: number; height?: number }) {
+const TimeChart = memo(function TimeChart({ plot, oneColour = false, ...size }: { plot: Exclude<AnalysisPlot, {kind: 'histogram'}>; oneColour?: boolean; width?: number; height?: number }) {
   const { data, runs, errors } = useMemo(() => {
     const rows = new Map<number, Record<string, number>>()
     const runs = Array.from(new Set(plot.points.map(p => p.run)))
@@ -107,8 +118,8 @@ const TimeChart = memo(function TimeChart({ plot, ...size }: { plot: Exclude<Ana
     <XAxis {...axis} dataKey="x" type="number" domain={['dataMin','dataMax']} label={{value:plot.x_label,position:'bottom',offset:0}} tickFormatter={n => Number(n).toPrecision(3)} />
     <YAxis {...axis} width={48} tickFormatter={n => Number(n).toPrecision(2)} />
     <Tooltip content={({active,payload,label}) => active && payload?.length ? <div className="rounded-lg border bg-popover p-2 text-popover-foreground shadow-md"><p>{plot.x_label}: {Number(label).toPrecision(6)}</p>{payload.map(p => <p key={String(p.dataKey)} style={{color:p.color}}>{p.name}: {Number(p.value).toPrecision(6)} ± {Number(p.payload[String(p.dataKey).replace('run','error')]).toPrecision(3)}</p>)}</div> : null} />
-    <Legend verticalAlign="top" />
-    {runs.map((run,i) => <Line key={run} dataKey={`run${run}`} name={`Run ${run}`} stroke={colors[i%colors.length]} dot={false} connectNulls isAnimationActive={false}>{errors.has(run) && <ErrorBar dataKey={`error${run}`} direction="y" width={2} />}</Line>)}
+    {!oneColour && <Legend verticalAlign="top" />}
+    {runs.map((run,i) => <Line key={run} dataKey={`run${run}`} name={`Run ${run}`} stroke={colors[oneColour ? 0 : i%colors.length]} dot={false} connectNulls isAnimationActive={false}>{errors.has(run) && <ErrorBar dataKey={`error${run}`} direction="y" width={2} />}</Line>)}
   </LineChart>
 })
 
@@ -126,4 +137,29 @@ const JsonPreview = memo(function JsonPreview({value}: {value: unknown}) {
 function NodeSummary({id,values}: {id: string; values: unknown}) {
   const [open,setOpen] = useState(false)
   return <details className="rounded border p-3" onToggle={e => setOpen(e.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium">{id}</summary>{open && <div className="mt-2"><JsonPreview value={values} /></div>}</details>
+}
+
+/** Scans of several saved reports on one chart: each report's x–y plots
+ *  (a yield against beam energy, a target scan) in a colour of its own. */
+export function CompareChart({ sets }: { sets: { name: string; plot: Exclude<AnalysisPlot, {kind: 'histogram'}> }[] }) {
+  const xLabels = Array.from(new Set(sets.map(s => s.plot.x_label)))
+  const yLabels = Array.from(new Set(sets.map(s => s.plot.y_label)))
+  const csvText = 'series,run,x,y,error\n' + sets.flatMap(s => s.plot.points.map(p => [JSON.stringify(s.name), p.run, p.x, p.y, p.error].join(','))).join('\n')
+  return <article className="space-y-2 rounded-lg border bg-background p-3">
+    <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-medium">{yLabels.join(' / ')} against {xLabels.join(' / ')}</h3>
+      <Button size="sm" variant="ghost" onClick={() => download('comparison.csv', csvText, 'text/csv')}>CSV</Button></div>
+    {(xLabels.length > 1 || yLabels.length > 1) && <p className="text-xs text-warning">Not the same quantities: check the axes before comparing.</p>}
+    <div className="h-72 w-full text-xs"><ResponsiveContainer width="100%" height="100%">
+      <ScatterChart margin={{ top: 8, right: 16, bottom: 20, left: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke={grid} />
+        <XAxis {...axis} dataKey="x" type="number" domain={['auto', 'auto']} label={{ value: xLabels[0], position: 'bottom', offset: 0 }} tickFormatter={n => Number(n).toPrecision(3)} />
+        <YAxis {...axis} dataKey="y" type="number" width={48} tickFormatter={n => Number(n).toPrecision(2)} />
+        <Tooltip content={({ active, payload }) => { const p = payload?.[0]?.payload; return active && p ? <div className="rounded border bg-popover p-2 text-popover-foreground">{p.series}<br />Run {p.run}<br />x: {Number(p.x).toPrecision(6)}<br />y: {Number(p.y).toPrecision(6)} ± {Number(p.error).toPrecision(3)}</div> : null }} />
+        <Legend verticalAlign="top" />
+        {sets.map((s, i) => <Scatter key={s.name} name={s.name} data={s.plot.points.map(p => ({ ...p, series: s.name }))} fill={colors[i % colors.length]} line={{ stroke: colors[i % colors.length], strokeOpacity: 0.4 }} isAnimationActive={false}>
+          <ErrorBar dataKey="error" direction="y" width={4} stroke={colors[i % colors.length]} />
+        </Scatter>)}
+      </ScatterChart>
+    </ResponsiveContainer></div>
+  </article>
 }

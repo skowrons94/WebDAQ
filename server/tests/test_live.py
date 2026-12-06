@@ -80,7 +80,7 @@ class Paths(unittest.TestCase):
                      '/coincidences/status', '/current/history', '/experiment/get_run_status',
                      '/histograms/config', '/digitizer/connectivity'):
             self.assertTrue(ALLOWED.match(path), path)
-        for path in ('/current/connect', '/current/start/12', '/current/set/RNG/AUTO',
+        for path in ('/current/connect', '/current/start/12', '/current/set/RNG', '/current/reset',
                      '/experiment/start_run', '/histograms/config/order', '/users', '/live',
                      '/histograms/0/3/../../users', 'histograms/0/3'):
             self.assertFalse(ALLOWED.match(path), path)
@@ -94,7 +94,7 @@ class LiveRoute(WithTokens):
 
     def test_answers_each_as_its_get_and_then_only_what_changed(self):
         alone = self.client.get('/experiment/stats', headers=self.olga)
-        first = self.live(self.olga, [{'path': '/experiment/stats'}, {'path': '/current/connect'}])['items']
+        first = self.live(self.olga, [{'path': '/experiment/stats'}, {'path': '/current/reset'}])['items']
         self.assertEqual(first[0]['status'], alone.status_code)
         self.assertEqual(first[0]['data'], alone.get_json())
         self.assertEqual(first[0]['v'], fingerprint(alone.status_code, alone.get_data()))

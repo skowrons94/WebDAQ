@@ -235,8 +235,8 @@ class UsingTokens(WithTokens):
                       self.token(self.olga, name='reader', role='operator', read_only=True),
                       self.token(self.ana, name='reader', role='operator', read_only=True)):
             for method, url in (('POST', '/experiment/start_run'), ('POST', '/experiment/append_run_note'),
-                                ('PUT', '/experiment/info'), ('GET', '/current/connect'),
-                                ('GET', '/digitizer/update')):
+                                ('PUT', '/experiment/info'), ('POST', '/current/connect'),
+                                ('POST', '/digitizer/channel/0/1')):
                 self.refused(self.client.open(url, method=method, headers=token, json={}), 403, 'read_only')
             self.assertEqual(self.client.get('/data/runs', headers=token).status_code, 200)
 
@@ -245,7 +245,7 @@ class UsingTokens(WithTokens):
         checked = 0
         for rule in self.app.url_map.iter_rules():
             # /live only reads: each of its items is checked as the GET it is.
-            if rule.endpoint in PUBLIC_ENDPOINTS or rule.endpoint == 'live.live':
+            if rule.endpoint in PUBLIC_ENDPOINTS or rule.endpoint in ('live.live', 'calib.fit', 'snoozes.set_snooze', 'snoozes.clear_snooze'):
                 continue
             for method in sorted(rule.methods - {'HEAD', 'OPTIONS'}):
                 if method == 'GET' and rule.endpoint not in ACTING_GETS:

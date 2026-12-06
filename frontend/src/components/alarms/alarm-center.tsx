@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 
 import { SeverityBadge } from '@/components/alarms/severity-badge'
+import { HideMenu } from '@/components/hide-menu'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -17,7 +18,7 @@ import { useAccount } from '@/hooks/use-account'
 import { refreshAlarms } from '@/hooks/use-alarms'
 import {
   alarmDuration, alarmStory, muteWords, transportState, transportWords,
-  type Alarm,
+  type Alarm, alarmHideKey,
 } from '@/lib/alarm-rules'
 import {
   acknowledgeAlarm, getAlarms, muteAlarms, serverMessage, unmuteAlarms, type AlarmList,
@@ -231,6 +232,7 @@ function ActiveAlarm({ alarm, now, canOperate, busy, onAcknowledge }: {
           {alarm.comment && <p className="text-xs text-muted-foreground">Comment: {alarm.comment}</p>}
           {alarm.action && <p className="text-xs font-medium">{alarm.action}</p>}
         </div>
+        <HideMenu keys={[alarmHideKey(alarm)]} what="this alarm" />
         {canOperate && !taken && !asking && (
           <div className="flex flex-col items-start gap-1 sm:items-end">
             <Button size="sm" disabled={busy} onClick={() => setAsking(true)} aria-describedby={`ack-note-${alarm.id}`}>

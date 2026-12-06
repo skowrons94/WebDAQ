@@ -131,14 +131,12 @@ class WhatIsRecordedTests(AuditedInstallation):
         self.assertNotIn('412', entry['summary'])
 
     def test_a_register_write_says_which_register_of_which_board_and_the_value(self):
-        self.assertIn('digitizer.set_setting', ACTING_GETS)
-        self.client.get('/digitizer/0/reg_1080/42', headers=self.oleg)
+        self.client.post('/digitizer/0/setting/reg_1080', headers=self.oleg, json={'value': 42})
         (entry,) = self.experiment()
         self.assertEqual((entry['user'], entry['action'], entry['method'], entry['kind']),
-                         ('oleg', 'digitizer.set_setting', 'GET', 'boards'))
+                         ('oleg', 'digitizer.set_setting_online', 'POST', 'boards'))
         self.assertEqual(entry['summary'], 'Set register reg_1080 of board 0 to 42')
-        self.assertEqual(entry['details']['args'], {'id': '0', 'setting': 'reg_1080', 'value': '42'})
-        self.assertEqual(entry['path'], '/digitizer/0/reg_1080/42')
+        self.assertEqual(entry['path'], '/digitizer/0/setting/reg_1080')
 
     def test_a_note_edit_is_recorded_against_its_run(self):
         self.add_run(412)
@@ -418,7 +416,7 @@ class SecretsTests(AuditedInstallation):
         self.assertEqual(query['path'], '/experiment/set_run_number')
 
     def test_a_setting_called_like_a_secret_keeps_its_value_out_of_the_address_too(self):
-        self.client.get('/current/set/password/query-secret-3', headers=self.oleg)
+        self.client.post('/current/set/password', headers=self.oleg, json={'value': 'query-secret-3'})
         self.client.post('/digitizer/0/setting/api_key', headers=self.oleg,
                          json={'value': 'hunter2-secret'})
         self.assertEqual(len(self.experiment()), 2)
@@ -776,10 +774,11 @@ class ReviewFindings(unittest.TestCase):
     """What an independent review found in the trail itself."""
 
     def test_head_on_a_get_that_acts_is_recorded_like_the_get(self):
-        from app.utils.jwt_utils import ACTING_GETS
-        endpoint = sorted(ACTING_GETS)[0]
-        self.assertTrue(audit.should_record(endpoint, 'HEAD'))
-        self.assertTrue(audit.should_record(endpoint, 'GET'))
+        from app.utils import jwt_utils
+        # No GET acts any more; were one listed, its HEAD would be recorded too.
+        with unittest.mock.patch.object(jwt_utils, 'ACTING_GETS', frozenset({'digitizer.set_polarity'})):
+            self.assertTrue(audit.should_record('digitizer.set_polarity', 'HEAD'))
+            self.assertTrue(audit.should_record('digitizer.set_polarity', 'GET'))
         self.assertFalse(audit.should_record('experiment.get_all_run_metadata', 'HEAD'))
 
     def test_an_account_refused_over_and_over_cannot_push_the_history_out(self):

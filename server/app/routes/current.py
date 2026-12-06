@@ -346,10 +346,13 @@ if controller is not None and daq_mgr.is_running():
 
 
 # Set ip and port
-@bp.route('/current/set_ip_port/<ip>/<port>', methods=['GET'])
+@bp.route('/current/set_ip_port', methods=['POST'])
 @jwt_required_custom
-def set_ip_port(ip, port):
+def set_ip_port():
+    """The TetrAMM's address: {"ip": "192.168.0.10", "port": 10001}."""
     global settings
+    body = request.get_json(silent=True) or {}
+    ip, port = str(body.get('ip') or ''), str(body.get('port') or '')
     # An old route of the TetrAMM's. A plug-in has no such thing to set (its
     # address, if it has one, is one of its own settings), and a port that is
     # not a number is a typing mistake, not a server error.
@@ -378,7 +381,7 @@ def get_port():
     return jsonify(settings.get("tetramm_port", 10001))
 
 # Connect to TetrAMM
-@bp.route('/current/connect', methods=['GET'])
+@bp.route('/current/connect', methods=['POST'])
 @jwt_required_custom
 def connect():
     controller.initialize()
@@ -475,7 +478,7 @@ def is_recording_run() -> bool:
     return running
 
 
-@bp.route('/current/start/<int:run_number>', methods=['GET'])
+@bp.route('/current/start/<int:run_number>', methods=['POST'])
 @jwt_required_custom
 def start_acquisition(run_number):
     message, status = start_run_recording(run_number)
@@ -487,9 +490,14 @@ def stop_acquisition():
     message, status = stop_run_recording()
     return jsonify({"message": message}), status
 
-@bp.route('/current/set/<settings>/<value>', methods=['GET'])
+@bp.route('/current/set/<settings>', methods=['POST'])
 @jwt_required_custom
-def set_setting(settings, value):
+def set_setting(settings):
+    """One setting of the current module: {"value": …}."""
+    value = (request.get_json(silent=True) or {}).get('value')
+    if value is None:
+        return jsonify({"message": "A value is required."}), 400
+    value = str(value)
     if( not controller.is_connected() ):
         return jsonify({"message": "TetrAMM not connected"}), 200
     if( not controller.is_acquiring):

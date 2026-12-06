@@ -37,12 +37,10 @@ class BoardFileLockTests(unittest.TestCase):
 
         def write(k, v, online):
             c = self.app.test_client()
-            if online:
-                r = c.post(f'/digitizer/0/setting/{k}', headers=self.auth, json={'value': v, 'online': False})
-                ok = r.status_code == 200 and r.get_json().get('saved')
-            else:
-                r = c.get(f'/digitizer/0/{k}/{v}', headers=self.auth)
-                ok = r.status_code == 200 and r.get_json() == 0
+            # Half asking for a write to the board too: with no board running,
+            # the configuration is what both change.
+            r = c.post(f'/digitizer/0/setting/{k}', headers=self.auth, json={'value': v, 'online': online})
+            ok = r.status_code == 200 and r.get_json().get('saved')
             if not ok:
                 errors.append((k, r.status_code, r.get_data(as_text=True)[:80]))
 
@@ -74,7 +72,7 @@ class BoardFileLockTests(unittest.TestCase):
         want = {k: 2000 + i for i, k in enumerate(keys)}
 
         def write(k, v):
-            self.app.test_client().get(f'/digitizer/0/{k}/{v}', headers=self.auth)
+            self.app.test_client().post(f'/digitizer/0/setting/{k}', headers=self.auth, json={'value': v})
 
         def toggle(on):
             path = '/waveforms/activate/0' if on else '/waveforms/deactivate/0'
@@ -98,7 +96,7 @@ class BoardFileLockTests(unittest.TestCase):
             client = self.app.test_client()
             regs = client.get('/digitizer/0/registers', headers=self.auth).get_json()
             key = sorted(regs)[0]
-            self.assertEqual(client.get(f'/digitizer/0/{key}/7', headers=self.auth).get_json(), 0)
+            self.assertTrue(client.post(f'/digitizer/0/setting/{key}', headers=self.auth, json={'value': 7}).get_json()['saved'])
             if os.name == 'posix':     # Windows has no such permission bits to keep
                 self.assertEqual(os.stat(path).st_mode & 0o777, 0o640)
             client.post('/waveforms/activate/0', headers=self.auth)

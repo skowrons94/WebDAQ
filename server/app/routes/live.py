@@ -30,7 +30,7 @@ bp = Blueprint('live', __name__)
 MAX_ITEMS = 256
 
 # Read-only paths whose answers change while a run goes on. Not every GET:
-# a few old ones act (/current/connect, /current/start/<run>).
+# the beam-current module's own reads ask the device (/current/get/...).
 ALLOWED = re.compile(
     r'^/(?:'
     r'histograms/[^/]+/\d+(?:/(?:energy|qlong|qshort|interval))?'

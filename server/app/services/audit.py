@@ -92,6 +92,9 @@ NOT_RECORDED = {
                     'measurements, not actions (they are kept in the metric store itself)',
     'exports.estimate': 'works out how large an export would be, as the dialog is filled in; '
                         'writes nothing (the export itself is exports.create_export, which is recorded)',
+    'snoozes.set_snooze': "a person hiding a warning from their own pages for a while; changes "
+                           'nothing for anyone else and stops no alert',
+    'snoozes.clear_snooze': 'a person showing a warning they had hidden again',
     'live.live': 'several live-data reads (spectra, rates) in one request, sent as a POST; '
                  'each is a GET from a fixed list of read-only paths',
     'deposits.prefill_deposit': 'fills in the form of a deposit from the experiment description; '
@@ -624,12 +627,10 @@ SENTENCES: Dict[str, Any] = {
     'experiment.add_caen': 'Added board {id} ({name})',
     'experiment.remove_caen': 'Removed board {id}',
     'experiment.refresh_board_connections': 'Reopened the connections to the boards',
-    'digitizer.set_setting': 'Set register {setting} of board {id} to {value}',
     'digitizer.set_setting_online': 'Set register {setting} of board {id} to {value}',
     'digitizer.set_full_config': 'Replaced the configuration of board {id}',
     'digitizer.set_polarity': 'Set the polarity of board {id} channel {channel} to {value}',
     'digitizer.set_channel_enable': 'Set channel {channel} of board {id} enabled to {value}',
-    'digitizer.update': 'Asked for the board configurations to be refreshed',
     'digitizer.start_board_scan': 'Started a scan for boards',
     'digitizer.cancel_board_scan': 'Cancelled the scan for boards',
     'sis3316.set_settings': 'Changed the settings of SIS3316 board {board_id}',
@@ -718,6 +719,10 @@ SENTENCES: Dict[str, Any] = {
     'analysis.load_workflow': 'Opened the analysis workflow {ident}',
     'analysis.execute': 'Ran an analysis',
     'analysis.convert_batch': 'Started a batch conversion of runs',
+    'analysis.create_report': 'Saved the analysis report "{name}"',
+    'analysis.add_report_version': 'Saved a new version of the analysis report {ident}',
+    'analysis.update_report': 'Changed the analysis report {ident}',
+    'analysis.delete_report': 'Deleted the analysis report {ident}',
     # Getting data out
     'exports.create_export': _export('Started'),
     'exports.cancel_export': _export('Stopped'),

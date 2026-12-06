@@ -156,6 +156,7 @@ something: they need an operator token that is not limited to reading.
 | `GET /current/data` | viewer | The beam current now. |
 | `GET /current/accumulated` | viewer | The charge accumulated in the running run. |
 | `GET /experiment/info` | viewer | The experiment's description: title, people, identifier. |
+| `GET /logbook/run_summary` | viewer | A Markdown table of runs for an entry: `?runs=12,15-18`, the latest run without. `{"markdown", "runs", "missing"}`. Post it as the `text` of `POST /logbook/entries`. |
 | `POST /live` | viewer | Several live reads in one request: `{"items": [{"path": "/experiment/stats"}, {"path": "/current/data"}]}`, answered in order as `{"v", "status", "data"}`. Send an answer's `v` back as `have` and, unchanged, it comes back as `{"v", "same": true}`. Only live-data paths (spectra, rates, run state, beam current). |
 | `POST /experiment/append_run_note` | operator | Add one line to a run's notes: `{"run_number", "text", "author"}`. |
 | `POST /experiment/update_run_flag` | operator | Flag a run: `{"run_number", "flag"}`. |
@@ -166,3 +167,29 @@ something: they need an operator token that is not limited to reading.
 calibrations, alerts); they work with a token in the same way, within the
 token's role. They are not listed here because they follow the pages and may
 change between versions; the ones above are kept stable.
+
+**No GET changes anything.** Reading is GET; every address that changes
+something takes POST, PUT or DELETE. A script that only reads, a link followed or
+a page prefetched cannot set a register or start a measurement by mistake.
+
+## 4. Tuning a board
+
+The set a tuning script needs, kept stable like the table above. `<id>` is the
+board's WebDAQ id, `<ch>` a channel number, `<register>` a register's name as
+`/digitizer/<id>/registers` lists it (`reg_1080`).
+
+| Method | Address | Token | What it does |
+|--------|---------|-------|--------------|
+| GET | `/digitizer/boards` | viewer | The boards: id, model, firmware, channels. |
+| GET | `/digitizer/<id>/registers` | viewer | Every register of the board's configuration: name, address, value. |
+| GET | `/digitizer/<id>/online_registers` | viewer | The registers that may be written while the board acquires. |
+| POST | `/digitizer/<id>/setting/<register>` | operator | Set a register: `{"value": 120, "online": true}`. Saved for the next run; with `online`, also written to the board at once, if it may be. The answer says `saved`, `written` and, if not written, `reason`. |
+| POST | `/digitizer/channel/<id>/<ch>` | operator | Switch a channel on or off: `{"value": 1}`. Applies at the next run. |
+| POST | `/digitizer/polarity/<id>/<ch>` | operator | Input polarity: `{"value": 0}` positive, `1` negative. Applies at the next run. |
+| GET | `/histograms/<id>/<ch>` | viewer | The live spectrum (ROOT JSON). |
+| POST | `/calib/<id>/<ch>/fit` | viewer | Fit the peak between `{"xmin", "xmax"}` (raw channels) of the live spectrum: `centroid`, `fwhm`, `area`, `chi2_ndf`. The figure of merit of a tuning step. |
+| GET | `/experiment/stats` | viewer | Rates, pile-up, lost and saturated per channel. |
+
+Every write is in the audit trail with the token's name. Write online only what
+`online_registers` lists; anything else is saved and waits for the next run.
+

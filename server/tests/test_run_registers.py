@@ -38,11 +38,11 @@ class RunRegistersTests(unittest.TestCase):
         r = client.get('/digitizer/0/run_registers', headers=self.auth).get_json()
         self.assertEqual(r['source'], 'saved')
 
-        self.assertEqual(client.get(f'/digitizer/0/{key}/11', headers=self.auth).get_json(), 0)
+        self.assertTrue(client.post(f'/digitizer/0/setting/{key}', headers=self.auth, json={'value': 11}).get_json()['saved'])
         with mock.patch.object(daq, 'is_running', return_value=True):
             daq._snapshot_run_registers()
             # Edited during the run: the run keeps the value it started with.
-            self.assertEqual(client.get(f'/digitizer/0/{key}/22', headers=self.auth).get_json(), 0)
+            self.assertTrue(client.post(f'/digitizer/0/setting/{key}', headers=self.auth, json={'value': 22}).get_json()['saved'])
             r = client.get('/digitizer/0/run_registers', headers=self.auth).get_json()
             self.assertEqual(r['source'], 'run')
             self.assertEqual(r['registers'][key]['value_dec'], 11)

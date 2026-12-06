@@ -242,13 +242,17 @@ class MalformedRequestTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 400, (url, number))
 
     def test_a_path_piece_that_is_not_a_number_is_not_found(self):
-        for url in ('/calib/get/x/x/x', '/current/start/x'):
-            self.assertEqual(self.client.get(url, headers=self.auth).status_code, 404, url)
+        self.assertEqual(self.client.get('/calib/get/x/x/x', headers=self.auth).status_code, 404)
+        # A run number that is not one matches no address: 404, or 405 where the
+        # same address exists for a GET (the generic register reader).
+        self.assertIn(self.client.post('/current/start/x', headers=self.auth).status_code, (404, 405))
         # The digitizer's routes answer -1 to what they cannot use.
-        for url in ('/digitizer/polarity/0/x', '/digitizer/polarity/0/x/1', '/digitizer/polarity/0/0/x',
-                    '/digitizer/channel/0/x/1', '/digitizer/channel/0/0/7'):
-            response = self.client.get(url, headers=self.auth)
-            self.assertEqual((response.status_code, response.get_json()), (200, -1), url)
+        response = self.client.get('/digitizer/polarity/0/x', headers=self.auth)
+        self.assertEqual((response.status_code, response.get_json()), (200, -1))
+        for url, value in (('/digitizer/polarity/0/x', 1), ('/digitizer/polarity/0/0', 'x'),
+                           ('/digitizer/channel/0/x', 1), ('/digitizer/channel/0/0', 7)):
+            response = self.client.post(url, headers=self.auth, json={'value': value})
+            self.assertEqual((response.status_code, response.get_json()), (400, -1), url)
 
     def test_a_board_configuration_must_be_one(self):
         self.assertEqual(self.post('/digitizer/0/config', {'run_number': 'x'}).status_code, 400)

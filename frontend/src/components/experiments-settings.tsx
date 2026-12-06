@@ -13,7 +13,7 @@ import { ConfirmAction } from '@/components/ui/confirm-action'
 import { ExperimentOpeningStatus, useExperimentOpening } from '@/components/experiment-opening'
 import { useToast } from '@/components/ui/use-toast'
 import {
-  addExistingExperiment, createExperiment, getRunStatus, listExperiments,
+  addExistingExperiment, createExperiment, discoverExperiments, getRunStatus, listExperiments, type FoundExperiment,
   setExperimentArchived, setExperimentsBase,
 } from '@/lib/api'
 import {
@@ -41,6 +41,8 @@ export function ExperimentsSettings() {
   const [name, setName] = useState('')
   const [creating, setCreating] = useState(false)
   const [existing, setExisting] = useState('')
+  // Experiments found in the base folder that are not on the list yet.
+  const [found, setFound] = useState<FoundExperiment[]>([])
   const [base, setBase] = useState('')
 
   const experimentOpening = useExperimentOpening()
@@ -58,6 +60,11 @@ export function ExperimentsSettings() {
       setRunGoing(Boolean(await getRunStatus()))
     } catch {
       /* the buttons then rely on the server's own refusal */
+    }
+    try {
+      setFound((await discoverExperiments()).found)
+    } catch {
+      setFound([])
     }
   }, [])
 
@@ -270,6 +277,28 @@ export function ExperimentsSettings() {
               e.preventDefault()
               if (await change('existing', () => addExistingExperiment(existing.trim()), 'Folder added', 'Not added')) setExisting('')
             }}>
+            {found.length > 0 && (
+              <div className="mb-3 space-y-1.5">
+                <p className="text-sm font-medium">Found in {list.base}</p>
+                <ul className="divide-y rounded-md border">
+                  {found.map((f) => (
+                    <li key={f.directory} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm">{f.title || f.name}</p>
+                        <p className="truncate text-xs text-muted-foreground" title={f.directory}>
+                          {f.runs ? `${f.runs} run${f.runs === 1 ? '' : 's'}${f.last_run ? `, last ${formatDate(f.last_run)}` : ''}` : 'No runs'}
+                          {' · '}<span className="font-mono">{f.directory}</span>
+                        </p>
+                      </div>
+                      <Button type="button" size="sm" variant="outline" disabled={busy !== null}
+                        onClick={() => change(`found-${f.directory}`, () => addExistingExperiment(f.directory), 'Experiment added', 'Not added')}>
+                        <FolderPlus className="mr-1.5 h-4 w-4" />Add
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <Label htmlFor="experiments-existing">Add an existing folder</Label>
             <div className="flex flex-wrap gap-3">
               <Input id="experiments-existing" className="min-w-0 flex-1 basis-60 font-mono text-xs" value={existing}

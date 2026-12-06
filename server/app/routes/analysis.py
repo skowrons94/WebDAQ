@@ -322,3 +322,82 @@ def convert_batch():
                 _batch['state'] = 'failed'
     threading.Thread(target=worker, name='batch-root-conversion', daemon=True).start()
     return jsonify({'state': 'running'}), 202
+
+
+# ── Saved analyses (services/analysis_reports.py) ───────────────────────────
+
+def _author():
+    from ..utils.jwt_utils import current_account
+    user = current_account()
+    return user.username if user is not None else ''
+
+
+def _finished_result(body):
+    """The result of a finished job of this server, by its id."""
+    ident = body.get('job_id')
+    with _lock:
+        job = copy.deepcopy(_jobs.get(ident)) if isinstance(ident, str) else None
+    if job is None or job.get('state') != 'done' or 'result' not in job:
+        raise analysis.AnalysisError('That analysis is not finished, or has expired. Run the workflow again.')
+    return job['result']
+
+
+@bp.get('/analysis/reports')
+@jwt_required_custom
+def list_reports():
+    from ..services import analysis_reports
+    return jsonify({'reports': analysis_reports.listing(), 'kinds': list(analysis_reports.KINDS)})
+
+
+@bp.get('/analysis/reports/<ident>')
+@jwt_required_custom
+def get_report(ident):
+    from ..services import analysis_reports
+    version = request.args.get('version')
+    try:
+        number = int(version) if version else None
+    except ValueError:
+        raise analysis.AnalysisError('The version is a number.') from None
+    return jsonify(analysis_reports.get(ident, number))
+
+
+@bp.post('/analysis/reports')
+@jwt_required_custom
+def create_report():
+    """{"name", "kind", "note", "job_id"}: a new report from a finished analysis."""
+    from ..services import analysis_reports
+    body = payload()
+    report = analysis_reports.create(body, _finished_result(body), _author())
+    return jsonify(analysis_reports.get(report['id'])), 201
+
+
+@bp.post('/analysis/reports/<ident>/versions')
+@jwt_required_custom
+def add_report_version(ident):
+    """{"job_id", "note"}: the next version of a report, from a finished analysis."""
+    from ..services import analysis_reports
+    body = payload()
+    analysis_reports.add_version(ident, _finished_result(body), _author(), body.get('note') or '')
+    return jsonify(analysis_reports.get(ident)), 201
+
+
+@bp.put('/analysis/reports/<ident>')
+@jwt_required_custom
+def update_report(ident):
+    """{"name", "kind", "note"}: any of them."""
+    from ..services import analysis_reports
+    analysis_reports.update(ident, payload())
+    return jsonify(analysis_reports.get(ident))
+
+
+@bp.delete('/analysis/reports/<ident>')
+@jwt_required_custom
+def delete_report(ident):
+    """Its author or an administrator of the experiment."""
+    from ..services import analysis_reports
+    from ..utils.jwt_utils import experiment_role
+    report = analysis_reports.get(ident)
+    if experiment_role() != 'admin' and report['author'] != _author():
+        return jsonify({'message': 'Only its author or an administrator can delete a report.'}), 403
+    analysis_reports.delete(ident)
+    return jsonify({'deleted': ident})

@@ -362,6 +362,15 @@ On the Alerts page an operator can **mute the messages** for an hour or until th
 is shown; alarms are still raised and listed), and switch on a browser notification and a sound for
 critical alarms in that browser.
 
+**Hide for me.** A warning someone does not want to see (the Overview's "no
+stats.csv is being written", an alarm, a pile-up or lost-events warning on
+Channel rates) can be hidden by that person, from the eye button next to it,
+for 1 hour, 8 hours, a day or a week. It is hidden only from their own pages, on
+any computer they log in from, and comes back when the time is up. Nothing
+changes for anyone else, and the alarm is still recorded and sent: muting the
+messages for everyone is the button above. Channel rates says how many of its
+warnings are hidden; a click shows them again.
+
 Viewers see all of this; operators acknowledge and mute; administrators of the experiment edit the
 rules, the destinations and the routing.
 

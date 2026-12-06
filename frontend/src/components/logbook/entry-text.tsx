@@ -51,8 +51,9 @@ export function EntryText({ value, className }: { value: string; className?: str
               <table className="w-full text-sm">{children}</table>
             </div>
           ),
-          th: ({ children }) => <th className="border-b bg-muted/50 px-2 py-1 text-left font-semibold">{children}</th>,
-          td: ({ children }) => <td className="border-b px-2 py-1 align-top">{children}</td>,
+          // The column's alignment from the table's |---:| line (numbers to the right).
+          th: ({ children, style }) => <th style={style} className="border-b bg-muted/50 px-2 py-1 text-left font-semibold">{children}</th>,
+          td: ({ children, style }) => <td style={style} className="border-b px-2 py-1 align-top tabular-nums">{children}</td>,
         }}
       >
         {value}

@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { BellOff, ChevronRight, MailWarning, Wrench, X } from 'lucide-react'
+import { BellOff, ChevronRight, MailWarning, Wrench } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { useAlertingHealth } from '@/hooks/use-alerting-health'
 import { useNotificationReminderDismissal } from '@/hooks/use-notification-reminder-dismissal'
 import { getAlertEventSummary } from '@/lib/api'
-import { useServerLink } from '@/store/server-link-store'
+import { HideMenu } from '@/components/hide-menu'
+import { useHidden } from '@/store/snooze-store'
 
 const SUMMARY_POLL_MS = 30_000
 
@@ -19,31 +20,9 @@ const SUMMARY_POLL_MS = 30_000
  *    that stays until fixed, and says where to act;
  *  - optional setup (no alert destination) is one quiet line that can be
  *    dismissed, and stays dismissed in this browser for this experiment.
- * A fault line can be put away too: it stays away in this browser until the
- * fault it said changes (another problem, or the same one coming back after
- * it was fixed).
+ * A fault line can be hidden by a person for a while (1 hour to a week): for
+ * them only, and it comes back when the time is up (store/snooze-store.ts).
  */
-function useDismissedFault(signature: string) {
-  const directory = useServerLink((state) => state.directory)
-  const key = directory ? `overview-fault-dismissed:${directory}` : null
-  const [stored, setStored] = useState<string | null>(null)
-  useEffect(() => {
-    if (!key) return
-    try { setStored(window.localStorage.getItem(key)) } catch { /* storage is optional */ }
-  }, [key])
-  // Fixed: forget it, so the same fault returning is shown again.
-  useEffect(() => {
-    if (!key || signature || !stored) return
-    setStored(null)
-    try { window.localStorage.removeItem(key) } catch { /* ignore */ }
-  }, [key, signature, stored])
-  const dismiss = () => {
-    setStored(signature)
-    if (key) try { window.localStorage.setItem(key, signature) } catch { /* while mounted */ }
-  }
-  return { dismissed: signature !== '' && stored === signature, dismiss }
-}
-
 export function AlertingStatusStrip() {
   const { problems, attention, destinations } = useAlertingHealth()
   const { canDismiss, dismissed, dismiss } = useNotificationReminderDismissal('overview')
@@ -61,19 +40,13 @@ export function AlertingStatusStrip() {
     return () => { alive = false; clearInterval(id) }
   }, [])
   const deliveryFault = destinations.length > 0 && undelivered > 0
-  const faults = useDismissedFault(attention.map((a) => a.detail).join('|'))
-  const delivery = useDismissedFault(deliveryFault ? String(undelivered) : '')
-  const showFault = attention.length > 0 && !faults.dismissed
-  const showDelivery = deliveryFault && !delivery.dismissed
+  const isHidden = useHidden()
+  const shownFaults = attention.filter((a) => !isHidden(`fault:${a.name}`))
+  const showFault = shownFaults.length > 0
+  const showDelivery = deliveryFault && !isHidden('fault:delivery')
 
   if (!showProblem && !showFault && !showDelivery) return null
 
-  const hide = (onClick: () => void) => (
-    <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label="Hide"
-            onClick={(e) => { e.preventDefault(); onClick() }}>
-      <X className="h-4 w-4" aria-hidden="true" />
-    </Button>
-  )
 
   const fault = 'flex min-h-11 items-center gap-2 rounded-md border border-warning/60 bg-warning/10 px-3 py-2 text-sm hover:bg-warning/15'
   return (
@@ -82,12 +55,12 @@ export function AlertingStatusStrip() {
         <Link href="/troubleshoot" className={fault}>
           <Wrench className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
           <span className="min-w-0 flex-1">
-            <span className="font-medium">{attention[0].detail}</span>
-            {attention.length > 1 && <span className="text-muted-foreground"> (and {attention.length - 1} more)</span>}
+            <span className="font-medium">{shownFaults[0].detail}</span>
+            {shownFaults.length > 1 && <span className="text-muted-foreground"> (and {shownFaults.length - 1} more)</span>}
           </span>
           <span className="hidden shrink-0 text-xs font-medium sm:inline">Troubleshoot</span>
           <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          {hide(faults.dismiss)}
+          <HideMenu compact keys={shownFaults.map((a) => `fault:${a.name}`)} what="this warning" />
         </Link>
       )}
       {showDelivery && (
@@ -98,7 +71,7 @@ export function AlertingStatusStrip() {
           </span>
           <span className="hidden shrink-0 text-xs font-medium sm:inline">Delivery health</span>
           <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          {hide(delivery.dismiss)}
+          <HideMenu compact keys={['fault:delivery']} what="this warning" />
         </Link>
       )}
       {showProblem && (

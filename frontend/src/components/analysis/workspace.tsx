@@ -3,13 +3,15 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ReactFlow, Background, Controls, MiniMap, Handle, Position, addEdge, useNodesState, useEdgesState, type Node, type NodeProps, type Edge, type Connection, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { AlertTriangle, Play, Plus, Save, Upload, Download, RefreshCw, Trash2, Loader2, X, GripVertical, GripHorizontal, Info } from 'lucide-react'
+import { AlertTriangle, Play, Plus, Save, Upload, Download, RefreshCw, Trash2, Loader2, X, GripVertical, GripHorizontal, Info, FilePlus2 } from 'lucide-react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
-import { AnalysisContext, AnalysisNodeSpec, AnalysisGraph, AnalysisResult, AnalysisBatch, AnalysisSchema, RunSummary, getAnalysisContext, getRuns, getAnalysisBatch, startAnalysisBatch, getAnalysisSchema, executeAnalysis, getAnalysisJob, SavedAnalysisWorkflow, getAnalysisWorkflows, storeAnalysisWorkflow, loadAnalysisWorkflow, queryAnalysisRuns, getAnalysisRunFormats, type AnalysisRunFormat } from '@/lib/api'
+import { AnalysisContext, AnalysisNodeSpec, AnalysisGraph, AnalysisResult, AnalysisBatch, AnalysisSchema, RunSummary, getAnalysisContext, getRuns, getAnalysisBatch, startAnalysisBatch, getAnalysisSchema, executeAnalysis, getAnalysisJob, SavedAnalysisWorkflow, getAnalysisWorkflows, storeAnalysisWorkflow, loadAnalysisWorkflow, queryAnalysisRuns, getAnalysisRunFormats, type AnalysisRunFormat, getAnalysisReports, getAnalysisReport, deleteAnalysisReport, type AnalysisReport, type AnalysisReportSummary } from '@/lib/api'
+import { CompareView, ReportHead, ReportList, SaveReportDialog } from './reports'
+import { useAccount } from '@/hooks/use-account'
 import { PageHeader } from '@/components/page-header'
 import { useRunStatus } from '@/hooks/use-run-status'
 import { useIsPhone } from '@/hooks/use-is-phone'
@@ -82,6 +84,18 @@ export default function AnalysisWorkspace() {
   const [workflows, setWorkflows] = useState<SavedAnalysisWorkflow[]>([])
   const [activeWorkflow, setActiveWorkflow] = useState<SavedAnalysisWorkflow | null>(null)
   const [workflowFilter, setWorkflowFilter] = useState('')
+  // Saved analyses: the list, the one open in the results panel, the report
+  // whose workflow is in the editor (a run of it can be its next version),
+  // and the finished job a report would be made from.
+  const [reports, setReports] = useState<AnalysisReportSummary[]>([])
+  const [reportFilter, setReportFilter] = useState('')
+  const [openReport, setOpenReport] = useState<AnalysisReport | null>(null)
+  const [reportBase, setReportBase] = useState<{ id: string; name: string; next: number } | null>(null)
+  const [doneJob, setDoneJob] = useState<string | null>(null)
+  const [saveReportOpen, setSaveReportOpen] = useState(false)
+  const [compareIds, setCompareIds] = useState<string[]>([])
+  const [comparing, setComparing] = useState<AnalysisReport[] | null>(null)
+  const { username, role } = useAccount()
   const [saveOpen, setSaveOpen] = useState(false)
   const [workflowName, setWorkflowName] = useState('')
   const [workflowDescription, setWorkflowDescription] = useState('')
@@ -194,7 +208,7 @@ export default function AnalysisWorkspace() {
         if (!active) return
         setProgress(job.node ? `Processing ${job.node}…` : 'Starting analysis…')
         if (job.state === 'running') { timer = setTimeout(poll, 1000); return }
-        if (job.result) { setResult(job.result); setResultGraph(calculationKey(job.result.workflow)); setNotice('Analysis completed.'); setSelected(null) }
+        if (job.result) { setResult(job.result); setResultGraph(calculationKey(job.result.workflow)); setNotice('Analysis completed.'); setSelected(null); setOpenReport(null); setDoneJob(jobId) }
         if (job.state === 'failed') setError(job.message || 'Analysis failed.')
         if (job.state === 'stopped') setStopped(job.message || 'Stopped: a run started.')
         store('session', `analysis-job-${context.project_id}`, null)
@@ -223,6 +237,27 @@ export default function AnalysisWorkspace() {
     timer = setTimeout(poll, 1000)
     return () => { active = false; clearTimeout(timer) }
   }, [batch.state, refreshRuns])
+  const refreshReports = useCallback(async () => setReports((await getAnalysisReports()).reports), [])
+  useEffect(() => { refreshReports().catch(() => {}) }, [refreshReports])
+  const openSaved = (r: { id: string }, version?: number) => action(async () => {
+    setOpenReport(await getAnalysisReport(r.id, version)); setSelected(null); setSchemaRun(null)
+  })
+  const openReportWorkflow = () => {
+    if (!openReport || !context) return
+    if (dirty && !window.confirm('Replace unsaved changes with the workflow of this report?')) return
+    const next = readGraph(openReport.version.result.workflow, context.catalog)
+    applyGraph(next, context.catalog); setActiveWorkflow(null)
+    setReportBase({ id: openReport.id, name: openReport.name, next: openReport.latest + 1 })
+    setNotice(`Workflow of “${openReport.name}” v${openReport.version.version} in the editor. Run it, then save it as version ${openReport.latest + 1}.`)
+  }
+  const removeReport = () => {
+    if (!openReport || !window.confirm(`Delete the report “${openReport.name}” and all its versions?`)) return
+    action(async () => {
+      await deleteAnalysisReport(openReport.id)
+      if (reportBase?.id === openReport.id) setReportBase(null)
+      setOpenReport(null); await refreshReports(); setNotice('Report deleted.')
+    })
+  }
   const onNodeClick = useCallback((_: React.MouseEvent, node: FlowNode) => setSelected(node.id), [])
   const onPaneClick = useCallback(() => setSelected(null), [])
   const onFlowInit = useCallback((instance: ReactFlowInstance<FlowNode>) => { flow.current = instance }, [])
@@ -302,7 +337,7 @@ export default function AnalysisWorkspace() {
   }, [setNodes])
   // The right-hand panel holds the inspector, a ROOT schema or the results:
   // with none of them yet, the canvas takes its width.
-  const resultsShown = !!result || !!current || schemaRun !== null
+  const resultsShown = !!result || !!current || schemaRun !== null || !!openReport || !!comparing
   if (!context) return <div className="p-8">{error ? <p role="alert" className="text-destructive">{error}</p> : 'Connecting to the experiment…'}</div>
   return <TooltipProvider delayDuration={150} skipDelayDuration={300}><div className="analysis-workspace">
     <PageHeader className="mb-0" title="Analysis"
@@ -327,10 +362,10 @@ export default function AnalysisWorkspace() {
     </DialogContent></Dialog>
     <div className={`analysis-grid${resultsShown ? '' : ' results-collapsed'}`} ref={gridElement} style={{ '--analysis-panel-width': `${panelWidth}px`, '--analysis-results-width': `${resultsWidth}px`, '--analysis-results-height': `${resultsHeight}px` } as CSSProperties}>
       <aside className="rounded-xl border bg-card overflow-hidden flex flex-col min-h-0">
-        <div className="flex border-b p-2 gap-1 flex-wrap" role="tablist" aria-label="Analysis library">{[['nodes', 'Node library'], ['runs', `Runs (${runs.length})`], ['workflows', 'Workflows']].map(([tab, label]) => <Button key={tab} size="sm" className="px-2 text-xs" role="tab" aria-selected={leftTab === tab} tabIndex={leftTab === tab ? 0 : -1} onKeyDown={e => {
-          const tabs = ['nodes', 'runs', 'workflows']; const index = tabs.indexOf(tab)
+        <div className="flex border-b p-2 gap-0.5 overflow-x-auto" role="tablist" aria-label="Analysis library">{[['nodes', 'Nodes'], ['runs', `Runs (${runs.length})`], ['workflows', 'Workflows'], ['reports', `Reports (${reports.length})`]].map(([tab, label]) => <Button key={tab} size="sm" className="shrink-0 px-1.5 text-xs" role="tab" aria-selected={leftTab === tab} tabIndex={leftTab === tab ? 0 : -1} onKeyDown={e => {
+          const tabs = ['nodes', 'runs', 'workflows', 'reports']; const index = tabs.indexOf(tab), n = tabs.length
           if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
-            e.preventDefault(); const next = e.key === 'Home' ? 0 : e.key === 'End' ? 2 : (index + (e.key === 'ArrowRight' ? 1 : 2)) % 3
+            e.preventDefault(); const next = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (index + (e.key === 'ArrowRight' ? 1 : n - 1)) % n
             setLeftTab(tabs[next]); (e.currentTarget.parentElement?.children[next] as HTMLElement)?.focus()
           }
         }} variant={leftTab === tab ? 'secondary' : 'ghost'} onClick={() => setLeftTab(tab)}>{label}</Button>)}</div>
@@ -339,6 +374,11 @@ export default function AnalysisWorkspace() {
             <Input placeholder="Search nodes…" aria-label="Search nodes" value={libraryFilter} onChange={e => setLibraryFilter(e.target.value)} />
             {Object.entries(context.catalog).filter(([, spec]) => `${spec.label} ${spec.group}`.toLowerCase().includes(libraryFilter.toLowerCase())).map(([kind, spec]) => <button key={kind} draggable aria-label={`Add ${spec.label}`} onDragStart={e => { e.dataTransfer.setData('application/lunadaq-node', kind); e.dataTransfer.effectAllowed = 'copy' }} onClick={() => addNode(kind)} className="w-full rounded-lg border px-3 py-2 text-left hover:border-primary hover:bg-primary/5 transition-colors"><div className="flex items-center justify-between"><span className="font-medium text-sm">{spec.label}</span><Plus size={14} className="text-primary shrink-0" aria-hidden="true" /></div><p className="mt-0.5 text-xs text-muted-foreground truncate" aria-hidden="true">{nodeSummary(spec.description)}</p></button>)}
             <p className="text-xs text-muted-foreground">Drag a node onto the canvas</p>
+          </> : leftTab === 'reports' ? <>
+            <ReportList reports={reports} openId={openReport?.id ?? null} filter={reportFilter} onFilter={setReportFilter} onOpen={r => { setComparing(null); openSaved(r) }}
+              checked={compareIds} onCheck={(id, on) => setCompareIds(all => on ? [...all, id] : all.filter(x => x !== id))}
+              onCompare={() => action(async () => { setComparing(await Promise.all(compareIds.map(id => getAnalysisReport(id)))); setOpenReport(null); setSelected(null) })} />
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => action(refreshReports)}><RefreshCw size={14} className="mr-2" />Refresh reports</Button>
           </> : leftTab === 'workflows' ? <>
             <Input aria-label="Search workflows" placeholder="Search workflows…" value={workflowFilter} onChange={e => setWorkflowFilter(e.target.value)} />
 
@@ -389,7 +429,18 @@ export default function AnalysisWorkspace() {
           <p className="text-[10px] text-muted-foreground">Node: {current.id}</p>
         </section>}
         {schemaRun !== null && <section className="border-b pb-4 text-xs space-y-2"><div className="flex justify-between"><h2 className="font-semibold">Run {schemaRun} · ROOT schema</h2><button aria-label="Close ROOT schema" onClick={() => { schemaRequest.current++; setSchemaRun(null) }}>×</button></div>{schema ? schema.files.map(file => <div key={file.name} className="space-y-2"><strong className="break-all">{file.name}</strong>{file.trees.map(tree => <div key={tree.name}><p>{tree.name} · {tree.entries.toLocaleString()} events</p><Button size="sm" variant="outline" onClick={() => { const source = current?.data.kind === 'load_runs' ? current : nodes.find(n => n.data.kind === 'load_runs'); if (!source) {setError('Add a Load Run(s) node first.'); return} setNodes(all => all.map(n => n.id === source.id ? {...n,data:{...n.data,params:{...n.data.params,tree:tree.name,file:file.name,energy:tree.branches.includes(String(source.data.params.energy || 'Energy')) ? String(source.data.params.energy || 'Energy') : tree.branches.includes('EnergyLong') ? 'EnergyLong' : 'Energy',...emptyQuery,target:'',run_type:'',runs:String(schemaRun)}}} : n)); setSelected(source.id); setNotice(`Loaded ${tree.name} from run ${schemaRun}.`); }}>Use tree</Button><p className="text-muted-foreground break-words">{tree.branches.join(', ')}</p></div>)}</div>) : <p>Reading schema…</p>}</section>}
-        <Results result={result} stale={!!result && calculationString !== resultGraph} roiNodes={nodes.filter(n => ['roi','spectrum_roi','sideband','peak_fit','rate_time'].includes(n.data.kind)).map(n => ({id:n.id,label:n.data.spec.label,min:Number(n.data.params.min ?? n.data.spec.params.min.default),max:Number(n.data.params.max ?? n.data.spec.params.max.default)}))} onROI={onROI} />
+        {comparing && <CompareView reports={comparing} onClose={() => setComparing(null)} />}
+        {!comparing && openReport && <ReportHead report={openReport} busy={busy} canDelete={role === 'admin' || openReport.author === username}
+          onVersion={v => openSaved(openReport, v)} onOpenWorkflow={openReportWorkflow} onDelete={removeReport}
+          onChanged={r => { setOpenReport(r); refreshReports().catch(() => {}) }} onClose={() => setOpenReport(null)} />}
+        {!comparing && !openReport && result && doneJob && <div className="flex items-center justify-between gap-2 border-b pb-3">
+          <span className="text-xs text-muted-foreground">{reportBase ? `From the workflow of “${reportBase.name}”` : 'Not saved'}</span>
+          <Button size="sm" onClick={() => setSaveReportOpen(true)}><FilePlus2 size={14} className="mr-2" />Save as report</Button>
+        </div>}
+        <SaveReportDialog open={saveReportOpen} onOpenChange={setSaveReportOpen} jobId={doneJob} base={reportBase}
+          defaultName={activeWorkflow?.name || workflowName || ''}
+          onSaved={r => { setOpenReport(r); setReportBase({ id: r.id, name: r.name, next: r.latest + 1 }); setLeftTab('reports'); refreshReports().catch(() => {}); setNotice(`Saved “${r.name}” v${r.version.version}.`) }} />
+        {!comparing && <Results result={openReport ? openReport.version.result : result} stale={!openReport && !!result && calculationString !== resultGraph} roiNodes={openReport ? [] : nodes.filter(n => ['roi','spectrum_roi','sideband','peak_fit','rate_time'].includes(n.data.kind)).map(n => ({id:n.id,label:n.data.spec.label,min:Number(n.data.params.min ?? n.data.spec.params.min.default),max:Number(n.data.params.max ?? n.data.spec.params.max.default)}))} onROI={onROI} />}
       </aside>
     </div>
   </div></TooltipProvider>

@@ -120,6 +120,25 @@ def get_open():
     return jsonify({'entries': logbook.open_entries(_username(), experiment_role())}), 200
 
 
+@bp.route('/logbook/run_summary', methods=['GET'])
+@jwt_required_custom
+def get_run_summary():
+    """
+    A Markdown table of runs for an entry: ?runs=12,15-18 (the latest run
+    without). {"markdown", "runs" (those found), "missing"}.
+    """
+    from ..services import run_summary
+    text = request.args.get('runs', '').strip()
+    try:
+        numbers = run_summary.parse_runs(text) if text else []
+    except run_summary.RunSummaryError as e:
+        return jsonify({'error': str(e), 'message': str(e)}), 400
+    if not text:
+        latest = run_summary.latest_run()
+        numbers = [latest] if latest is not None else []
+    return jsonify(run_summary.summary(numbers)), 200
+
+
 @bp.route('/logbook/facets', methods=['GET'])
 @jwt_required_custom
 def get_facets():

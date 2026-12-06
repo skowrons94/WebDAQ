@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { Loader2, Paperclip, Save, X } from "lucide-react"
+import { Loader2, Paperclip, Save, Table2, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/components/ui/use-toast"
 import {
-  addLogAttachments, createLogEntry, deleteLogAttachment, getElogSettings, postLogEntryToElog,
+  addLogAttachments, createLogEntry, deleteLogAttachment, getElogSettings, getRunSummary, postLogEntryToElog,
   updateLogEntry,
 } from "@/lib/api"
 import {
@@ -68,6 +68,35 @@ export function EntryComposer({
   const [toElog, setToElog] = useState(false)
   const [elogOn, setElogOn] = useState(false)
   const [saving, setSaving] = useState(false)
+  // Run table: which runs (the entry's run, or the latest, when left empty).
+  const [tableRuns, setTableRuns] = useState<string | null>(null)
+  const [tableBusy, setTableBusy] = useState(false)
+  const textArea = useRef<HTMLTextAreaElement>(null)
+
+  // The table goes where the cursor is, on lines of its own.
+  const insertRunTable = async () => {
+    if (tableRuns === null) return
+    setTableBusy(true)
+    try {
+      const out = await getRunSummary(tableRuns.trim() || undefined)
+      if (!out.markdown) {
+        toast({ title: out.missing.length ? `No run ${out.missing.join(", ")}` : "No run yet", variant: "destructive" })
+        return
+      }
+      const el = textArea.current
+      const at = el ? el.selectionStart : text.length
+      const before = text.slice(0, at), after = text.slice(at)
+      const block = (before && !before.endsWith("\n\n") ? (before.endsWith("\n") ? "\n" : "\n\n") : "")
+        + out.markdown + (after.startsWith("\n") ? "\n" : "\n\n")
+      setText(before + block + after)
+      setTableRuns(null)
+      if (out.missing.length) toast({ title: `Not found: run ${out.missing.join(", ")}` })
+    } catch (e) {
+      toast({ title: "No run table", description: serverMessage(e, "The server did not answer."), variant: "destructive" })
+    } finally {
+      setTableBusy(false)
+    }
+  }
   const [dragging, setDragging] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -209,12 +238,12 @@ export function EntryComposer({
 
       <div className="grid gap-1">
         <Label htmlFor={`${idPrefix}-text`} className="text-xs">Text</Label>
-        <Textarea id={`${idPrefix}-text`} value={text} rows={replyTo ? 3 : 5} onChange={(e) => setText(e.target.value)}
+        <Textarea id={`${idPrefix}-text`} ref={textArea} value={text} rows={replyTo ? 3 : 5} onChange={(e) => setText(e.target.value)}
                   onPaste={onPaste} className="min-h-24 text-sm"
                   placeholder="Paste a screenshot here if needed"
                   onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void submit() } }} />
         <p className="text-xs text-muted-foreground">
-          - item, **bold**, `code` and links are formatted.
+          - item, **bold**, `code`, links and tables are formatted.
         </p>
       </div>
 
@@ -267,6 +296,28 @@ export function EntryComposer({
                 onClick={() => fileInput.current?.click()} title={`Up to ${maxAttachmentMb} MB each`}>
           <Paperclip className="mr-1.5 h-3.5 w-3.5" />Attach files
         </Button>
+        {tableRuns === null ? (
+          <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11"
+                  onClick={() => setTableRuns(run.trim())}>
+            <Table2 className="mr-1.5 h-3.5 w-3.5" />Run table
+          </Button>
+        ) : (
+          <span className="flex items-center gap-1.5">
+            <Input aria-label="Runs for the table" value={tableRuns} autoFocus autoComplete="off"
+                   placeholder="latest, or 12, 15-18" className="h-8 w-44 pointer-coarse:min-h-11"
+                   onChange={(e) => setTableRuns(e.target.value)}
+                   onKeyDown={(e) => {
+                     if (e.key === "Enter") { e.preventDefault(); void insertRunTable() }
+                     if (e.key === "Escape") { e.preventDefault(); setTableRuns(null) }
+                   }} />
+            <Button type="button" size="sm" className="pointer-coarse:min-h-11" disabled={tableBusy}
+                    onClick={() => void insertRunTable()}>
+              {tableBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Insert"}
+            </Button>
+            <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Close"
+                    onClick={() => setTableRuns(null)}><X className="h-4 w-4" /></Button>
+          </span>
+        )}
         {elogOn && !editing && (
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
             <input type="checkbox" className="h-4 w-4" checked={toElog} onChange={(e) => setToElog(e.target.checked)} />

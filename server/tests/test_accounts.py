@@ -312,7 +312,7 @@ class RoleTests(FreshInstallation):
     def test_a_viewer_changes_nothing(self):
         for method, url in (('POST', '/experiment/start_run'), ('POST', '/experiment/stop_run'),
                             ('POST', '/experiment/add_note'), ('POST', '/users'),
-                            ('GET', '/current/connect'), ('GET', '/digitizer/update')):
+                            ('POST', '/current/connect'), ('POST', '/digitizer/polarity/0/1')):
             response = self.client.open(url, method=method, headers=self.viewer, json={})
             self.assertEqual(response.status_code, 403, f'{method} {url}')
             self.assertEqual(response.get_json()['code'], 'read_only')

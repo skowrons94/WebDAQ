@@ -655,3 +655,40 @@ class RouteTests(access_base.InItsOwnExperiment):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class DiscoveringTests(InAnExperiment):
+    """Settings → Experiments offers the experiments in the base folder that
+    are not on the list; it adds none of them by itself."""
+
+    runs = DescribingTests.runs
+
+    def test_offers_the_ones_not_on_the_list_newest_first(self):
+        self.runs(self.b, '2026-01-02 10:00:00', '2026-03-04 10:00:00')
+        c = self.directory('c')
+        self.runs(c, '2025-05-05 10:00:00')
+        os.makedirs(os.path.join(self.tmp.name, 'photos'))           # not an experiment
+        os.makedirs(os.path.join(self.tmp.name, '.hidden', 'data'))  # hidden: skipped
+        with open(os.path.join(self.tmp.name, 'notes.txt'), 'w') as f:
+            f.write('x')
+        out = experiments.discover()
+        self.assertTrue(out['readable'])
+        self.assertFalse(out['partial'])
+        # 'a' is the open one (and 'home' holds the installation, not an experiment).
+        self.assertEqual([f['name'] for f in out['found']], ['b', 'c'])
+        self.assertEqual(out['found'][0]['runs'], 2)
+        self.assertEqual(experiments.listing()['experiments'][0]['name'], 'a')
+        self.assertEqual(len(experiments.listing()['experiments']), 1, 'nothing was added')
+
+    def test_one_on_the_list_is_not_offered_again(self):
+        experiments.add_existing(self.b)
+        self.assertEqual([f['name'] for f in experiments.discover()['found']], [])
+
+    def test_a_slow_disk_gives_a_partial_answer(self):
+        ticks = iter(range(0, 100, 3))
+        out = experiments.discover(clock=lambda: next(ticks))
+        self.assertTrue(out['partial'])
+
+    def test_an_unreadable_base_is_said(self):
+        choice.change(lambda state: state.update(base=os.path.join(self.tmp.name, 'nope')))
+        self.assertEqual(experiments.discover()['readable'], False)

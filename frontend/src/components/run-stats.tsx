@@ -4,6 +4,8 @@ import Link from "next/link"
 import { StatusBadge } from '@/components/ui/status-badge'
 import { useRunStatus } from '@/hooks/use-run-status'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { HideMenu } from "@/components/hide-menu"
+import { useHidden, useSnoozeStore } from "@/store/snooze-store"
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts"
@@ -27,7 +29,7 @@ import { boardLabel } from "@/lib/board-label"
 import { useDashboardTabStore } from "@/store/dashboard-tab-store"
 import {
   bytesWritten, channelProblems, formatBytes, formatPercent, fraction, mean, recentMean, silentSeconds,
-  statusLine, toneOf, PROBLEM_WORD, RECENT_S, type ChannelInput, type Problem, type Rates, type Sample, type Tone,
+  statusLine, toneOf, channelHideKey, PROBLEM_WORD, RECENT_S, type ChannelInput, type Problem, type Rates, type Sample, type Tone,
 } from "@/lib/channel-health"
 import { cn } from "@/lib/utils"
 
@@ -512,6 +514,10 @@ export default function RunStats() {
 
   // Every channel of every board, judged by the rules of lib/channel-health:
   // live rates while running, the run's averages between runs.
+  const hidden = useSnoozeStore((st) => st.hidden)
+  const hideNow = useSnoozeStore((st) => st.now)
+  const showSnoozed = useSnoozeStore((st) => st.show)
+  useHidden()   // loads what this person hid, once
   const health = useMemo(() => {
     const live = isRunning
     const series = (key: string | undefined, pick: (b: RatePoint["b"][string]) => number | undefined): Sample[] => {
@@ -555,14 +561,23 @@ export default function RunStats() {
     })
     const all = boards.flatMap((b) => b.channels.map((c) => ({ ...c, board: b.board })))
     const counting = all.filter((c) => (c.input.rates?.events ?? 0) > 0).length
+    // A warning this person hid for a while ("Hide for 8 hours") is left out
+    // of the line and the table until the time is up; the count says so.
+    const hiddenKeys: string[] = []
     const verdicts = all.map((c) => {
       const othersCount = counting - ((c.input.rates?.events ?? 0) > 0 ? 1 : 0) > 0
+      const problems = channelProblems(c.input, { running: live, othersCount }).filter((p) => {
+        const key = channelHideKey(c.board.id, c.channel, p)
+        if ((hidden[key] ?? 0) > hideNow) { hiddenKeys.push(key); return false }
+        return true
+      })
       return {
         ...c,
-        problems: channelProblems(c.input, { running: live, othersCount }),
+        problems,
         label: boards.length > 1 ? `${boardLabel(c.board)} ch ${c.channel}` : `ch ${c.channel}`,
       }
     })
+    const shownKeys = verdicts.flatMap((v) => v.problems.map((p) => channelHideKey(v.board.id, v.channel, p)))
     const byKey = new Map(verdicts.map((v) => [`${v.board.id}:${v.channel}`, v.problems]))
     const anyRates = all.some((c) => c.input.rates !== null)
     const line = statusLine({
@@ -573,8 +588,8 @@ export default function RunStats() {
       running: live,
       lastRun: points.length ? lastRun : undefined,
     })
-    return { boards, line, problemsOf: (id: string, ch: number) => byKey.get(`${id}:${ch}`) ?? [] }
-  }, [boardRows, points, keyOf, isRunning, rates, lastRun])
+    return { boards, line, problemsOf: (id: string, ch: number) => byKey.get(`${id}:${ch}`) ?? [], hiddenKeys, shownKeys }
+  }, [boardRows, points, keyOf, isRunning, rates, lastRun, hidden, hideNow])
 
   // A row picks its channel for the plot: on the plotted board it is added or
   // taken away like a channel button; on another board it starts a new plot.
@@ -623,12 +638,22 @@ export default function RunStats() {
                 <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 {/* Each part whole: a line break falls between parts, not
                     inside "25.5 kB/s". */}
-                <span className="tabular-nums">
+                <span className="flex-1 tabular-nums">
                   {(unreachable ? "No answer from the server · last known numbers" : health.line.text)
                     .split(" · ").map((part, i) => (
                       <Fragment key={i}>{i > 0 && " · "}<span className="whitespace-nowrap">{part}</span></Fragment>
                     ))}
+                  {health.hiddenKeys.length > 0 && (
+                    <button type="button" className="ml-2 whitespace-nowrap text-xs font-normal text-muted-foreground underline underline-offset-2"
+                            title="Hidden by you for a while. Click to show them again."
+                            onClick={() => { for (const k of health.hiddenKeys) void showSnoozed(k) }}>
+                      {health.hiddenKeys.length} hidden
+                    </button>
+                  )}
                 </span>
+                {!unreachable && health.shownKeys.length > 0 && (
+                  <span className="-my-1.5 text-foreground"><HideMenu compact keys={health.shownKeys} what="these warnings" /></span>
+                )}
               </p>
             )
           })()}

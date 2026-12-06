@@ -47,6 +47,14 @@ def create_experiment():
     return jsonify({'experiment': experiments.create(_body().get('name'))}), 201
 
 
+@bp.route('/experiments/discover', methods=['GET'])
+@jwt_required_custom
+@installation_admin_required
+def discover_experiments():
+    """The experiments in the base folder that are not on the list yet."""
+    return jsonify(experiments.discover()), 200
+
+
 @bp.route('/experiments/existing', methods=['POST'])
 @jwt_required_custom
 @installation_admin_required

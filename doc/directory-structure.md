@@ -40,7 +40,7 @@ Two more things may be present without being tracked: `manuals/`, which holds th
 | `tests/` | The server test suite — plain `unittest`, no hardware, driven by `tests/run_tests.sh`. |
 | `scripts/` | `check_db.sh` (backup, upgrade or stamp `app.db`), `kill-server.sh [port]` (end a backend that no longer answers), `convert.sh`, `sync.sh <working directory> <user@host:path>` (an example of copying an experiment to another computer with rsync; nothing calls it). |
 | `jupyter/` | Offline analysis notebooks. Not part of the running DAQ. |
-| `conf/`, `calib/`, `data/`, `cache/`, `app.db` | Runtime state of whichever working directory the server was started in — see [The working directory](installation.md#the-working-directory). |
+| `conf/`, `calib/`, `data/`, `analysis/`, `cache/`, `app.db` | Runtime state of whichever working directory the server was started in — see [The working directory](installation.md#the-working-directory). |
 
 ### `server/app/routes/` — the HTTP surface
 

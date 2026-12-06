@@ -666,7 +666,7 @@ class ThroughTheRoutes(InAScratchInstallation):
         from app.services.alerting import _live_beam_current
         self.assertAlmostEqual(_live_beam_current(), 10.0)
         # The old TetrAMM route does not fall over on a module without an address.
-        self.assertEqual(self.get('/current/set_ip_port/10.0.0.1/10001').status_code, 400)
+        self.assertEqual(self.post('/current/set_ip_port', {'ip': '10.0.0.1', 'port': 10001}).status_code, 400)
 
     def test_the_charge_is_accumulated_while_a_run_is_going_and_not_after(self):
         self.use_example(ripple='none', beam_current=100)
@@ -692,7 +692,7 @@ class ThroughTheRoutes(InAScratchInstallation):
         try:
             with mock.patch.object(self.current.daq_mgr, 'get_save_data', return_value=True), \
                     mock.patch.object(self.current.daq_mgr, 'claim_run_directory'):
-                response = self.get(f'/current/start/{run}')
+                response = self.post(f'/current/start/{run}')
                 self.assertEqual(response.get_json(), {'message': 'Acquisition started'})
                 path = os.path.join(folder, 'current.txt')
 
@@ -780,7 +780,7 @@ class ThroughTheRoutes(InAScratchInstallation):
                      what='the reason')
             self.assertFalse(self.get('/current/is_connected').get_json())
             # A run is still started: it records no current, and says so.
-            message = self.get('/current/start/4712').get_json()['message']
+            message = self.post('/current/start/4712').get_json()['message']
             self.assertEqual(message, 'TetrAMM not connected')
             # Switched on again, it comes back by itself.
             self.post('/current/modules/example/settings', {'fail': False})

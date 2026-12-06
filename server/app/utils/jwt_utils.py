@@ -72,6 +72,11 @@ VIEWER_MAY_POST = frozenset({
     'auth.revoke_token',
     # Many reads in one request (routes/live.py); each is checked as a GET.
     'live.live',
+    # Fits a peak of the live spectrum and returns it; stores nothing.
+    'calib.fit',
+    # A person hiding a warning from themself for a while.
+    'snoozes.set_snooze',
+    'snoozes.clear_snooze',
 })
 
 # What an account that is not a member of a restricted experiment may still do:
@@ -84,16 +89,10 @@ NOT_MEMBER_MAY = frozenset({
 
 # GETs that change something, for historical reasons. A new route that acts
 # should be a POST; these are refused to viewers by name.
-ACTING_GETS = frozenset({
-    'current.set_ip_port',
-    'current.connect',
-    'current.start_acquisition',
-    'current.set_setting',
-    'digitizer.update',
-    'digitizer.set_polarity',
-    'digitizer.set_channel_enable',
-    'digitizer.set_setting',
-})
+# GETs that change something. None any more: every address that acts takes
+# POST, PUT or DELETE, so a link followed, a page prefetched or a script that
+# only reads cannot act by mistake. Kept, empty, for the checks that use it.
+ACTING_GETS: frozenset = frozenset()
 
 _READ_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 

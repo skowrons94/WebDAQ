@@ -126,6 +126,13 @@ class WhatIsInAnArchive(InItsOwnExperiment):
             'data/run11/metadata.json', 'data/run11/roi.json', 'data/run11/current.txt',
             'data/run11/stats.csv', 'data/run12/metadata.json'})
 
+    def test_the_saved_analyses_are_in_it_and_come_back(self):
+        name = 'analysis/reports/' + 'a' * 32 + '.json'
+        self.put(name, '{"id": "x"}')
+        made = backup.create(self.work)
+        self.assertIn(name, self.members(made))
+        backup._checked_member(name)          # restorable: inside the experiment
+
     def test_raw_data_are_never_in_it(self):
         self.put('data/run12/sub/run12_0.caendat', b'\x00' * 10)
         names = self.members(backup.create(self.work))

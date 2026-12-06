@@ -15,7 +15,7 @@ import { Separator } from "@/components/ui/separator"
 import { ReloadIcon } from "@radix-ui/react-icons"
 import { useToast } from "@/components/ui/use-toast"
 import {
-  getBoardsWithDrivers, getBoardSettings, getRunRegisters, setSetting, updateJSON,
+  getBoardsWithDrivers, getBoardSettings, getRunRegisters, setSetting,
   getChannelEnabled, setChannelEnabled, getSyncSettings,
   START_MODE_SW, START_MODE_FIRST_TRIGGER,
   type SyncSettings,
@@ -398,7 +398,6 @@ export default function Dashboard() {
   const { toast } = useToast()
 
   const fetchBoardConfiguration = async () => {
-    updateJSON()
     setLoading(true)
     setError(null)
     try {

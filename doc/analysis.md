@@ -226,13 +226,40 @@ experiment (last save wins). Export workflow JSON for portable backups. **Import
 WebDAQ analysis workflow JSON, version 1; prototype NucleoFlow JSON is not directly compatible.
 The source reference application is unchanged.
 
+## Saved analyses (reports)
+
+A result can be kept, for anyone in the experiment to open later. After a run,
+**Save as report** in the results asks for a name, a kind (**Yield**, **Target
+scan**, **Efficiency**, **Calibration**, **Other**) and a note. **Reports**,
+beside Workflows, lists them; one opens in the results panel with its charts,
+summary and raw numbers, who saved it and which runs it used.
+
+**Compare**: tick two or more reports in the list and their scans (the plots of
+a Plot Series node: a yield against beam energy, a target scan) are drawn on one
+chart, one colour per report, with a CSV of all points. The latest version of
+each is used.
+
+A report keeps versions. **Open its workflow** puts the workflow of the version
+shown in the editor; change the runs or the settings, run it, and **Save as
+report** offers *Version N of* that report (or a new report). Every version
+stays, with what changed, and **Version** shows any of them. A version says
+**Out of date** when a ROOT file it read has been converted again or removed, or
+the charge or run parameters of one of its runs changed since: run it again for
+a new version.
+
+Each report is one file, `analysis/reports/<id>.json` in the experiment
+directory: the workflow, the runs and files it read (sizes and times), the run
+records it used and all it computed, for each version. Saving is for operators;
+deleting is for its author or an administrator. A version holds at most 8 MB of
+results.
+
 **Run pipeline** validates ports, required inputs, graph cycles, ranges and
 parameters before starting a background job. The page remains responsive. It
 resumes polling an active job after a reload in the same browser tab. Completed
-results are held in memory (latest ten jobs), so export them before restarting
-the server. Draft/result changes are indicated separately.
+results are held in memory (latest ten jobs): save the ones to keep as reports
+(above), or export them. Draft/result changes are indicated separately.
 
-Charts have CSV export; **Export results** includes numeric results, workflow,
+**One colour** (above the charts, with more than one run) draws every run alike instead of a colour each; this browser remembers it. Charts have CSV export; **Export results** includes numeric results, workflow,
 source filenames/sizes/modification times, and the run metadata snapshot used.
 No raw event arrays are sent to the browser. If a source file changes during
 analysis, the result is rejected. The metadata database is never modified.

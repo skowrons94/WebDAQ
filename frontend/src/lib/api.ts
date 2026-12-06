@@ -537,6 +537,20 @@ export const createExperiment = (name: string) =>
 export const addExistingExperiment = (directory: string) =>
     api.post('/experiments/existing', { directory }).then(res => res.data.experiment as Experiment);
 
+/** Folders in the base folder that hold an experiment and are not on the list. */
+export type FoundExperiment = { directory: string; name: string; title: string; runs: number; first_run: string | null; last_run: string | null }
+// Warnings each person has hidden for a while (server/app/services/snoozes.py):
+// key → until (Unix seconds).
+export const getSnoozes = () =>
+    api.get('/me/snoozes').then(res => res.data as { hidden: Record<string, number>; choices_min: number[] });
+export const setSnooze = (key: string, minutes: number) =>
+    api.put(`/me/snoozes/${encodeURIComponent(key)}`, { minutes }).then(res => res.data.hidden as Record<string, number>);
+export const clearSnooze = (key: string) =>
+    api.delete(`/me/snoozes/${encodeURIComponent(key)}`).then(res => res.data.hidden as Record<string, number>);
+
+export const discoverExperiments = () =>
+    api.get('/experiments/discover').then(res => res.data as { base: string; found: FoundExperiment[]; partial: boolean; readable: boolean });
+
 export const setExperimentsBase = (directory: string) =>
     api.put('/experiments/base', { directory }).then(res => res.data.base as string);
 
@@ -1424,11 +1438,11 @@ export const getCalib = (boardName: string, boardId: string, channel: string) =>
 
 // Current reading APIs
 export const startAcquisitionCurrent = (runNumber: string) =>
-    api.get(`/current/start/${runNumber}`);
+    api.post(`/current/start/${runNumber}`);
 export const stopAcquisitionCurrent = () =>
     api.post('/current/stop');
 export const setSettingCurrent = (setting: string, value: string) =>
-    api.get(`/current/set/${setting}/${value}`);
+    api.post(`/current/set/${encodeURIComponent(setting)}`, { value });
 export const getSettingCurrent = (setting: string) =>
     api.get(`/current/get/${setting}`);
 export const resetDeviceCurrent = () =>
@@ -1475,13 +1489,13 @@ export const getTotalAccumulatedCharge = () =>
 export const resetTotalAccumulatedCharge = () =>
     api.post('/current/reset_total_accumulated');
 export const setIpPortCurrent = (ip: string, port: string) =>
-    api.get(`/current/set_ip_port/${ip}/${port}`);
+    api.post('/current/set_ip_port', { ip, port });
 export const getIpCurrent = () =>
     api.get('/current/get_ip').then(res => res.data);
 export const getPortCurrent = () =>
     api.get('/current/get_port').then(res => res.data);
 export const connectCurrent = () =>
-    api.get('/current/connect');
+    api.post('/current/connect');
 export const getConnectedCurrent = () =>
     live.get('/current/is_connected').then(r => r.data as any);
 
@@ -1557,8 +1571,9 @@ export const getSerialPorts = () =>
 export const getSetting = (id: string, setting: string) =>
     api.get(`/digitizer/${id}/${setting}`).then(res => res.data);
 
+// Saves a register in the board's configuration (applied at the next run).
 export const setSetting = (id: string, setting: string, value: string) =>
-    api.get(`/digitizer/${id}/${setting}/${value}`);
+    api.post(`/digitizer/${id}/setting/${encodeURIComponent(setting)}`, { value: Number(value), online: false });
 
 // ── Online tuning ───────────────────────────────────────────────────────────
 // Saves the register to the board's configuration and, with `online`, writes it
@@ -1585,20 +1600,17 @@ export const getOnlineRegisters = (id: string) =>
     api.get(`/digitizer/${id}/online_registers`)
         .then(res => res.data as { dpp: string; registers: Record<string, string> });
 
-export const updateJSON = () =>
-    api.get(`/digitizer/update`);
-
 export const getPolarity = (id: string, channel: string) =>
     api.get(`/digitizer/polarity/${id}/${channel}`).then(res => res.data);
 
 export const setPolarity = (id: string, channel: string, value: string) =>
-    api.get(`/digitizer/polarity/${id}/${channel}/${value}`);
+    api.post(`/digitizer/polarity/${id}/${channel}`, { value: Number(value) });
 
 export const getChannelEnabled = (id: string, channel: string) =>
     api.get(`/digitizer/channel/${id}/${channel}`).then(res => res.data);
 
 export const setChannelEnabled = (id: string, channel: string, value: string) =>
-    api.get(`/digitizer/channel/${id}/${channel}/${value}`);
+    api.post(`/digitizer/channel/${id}/${channel}`, { value: Number(value) });
 
 export const getBoardSettings = (id: string) =>
     api.get(`/digitizer/${id}/registers`).then(res => res.data);
@@ -2516,6 +2528,30 @@ export const storeAnalysisWorkflow = (value: { name: string; description: string
     (id ? api.put(`/analysis/workflows/${id}`, value) : api.post('/analysis/workflows', value)).then(r => r.data)
 export const loadAnalysisWorkflow = (id: string): Promise<SavedAnalysisWorkflow & { graph: AnalysisGraph }> => api.post(`/analysis/workflows/${id}/load`).then(r => r.data)
 
+// Saved analyses (reports): a finished result kept in the experiment, with versions.
+export type AnalysisReportKind = 'yield' | 'target_scan' | 'efficiency' | 'calibration' | 'other'
+export interface AnalysisReportSummary {
+    id: string; name: string; kind: AnalysisReportKind; note: string; author: string
+    created_at: string; updated_at: string
+    versions: number; latest: number; runs: number[]; latest_author: string; latest_at: string
+}
+export interface AnalysisReport extends AnalysisReportSummary {
+    history: { version: number; created_at: string; author: string; note: string; runs: number[] }[]
+    version: { version: number; created_at: string; author: string; note: string; runs: number[]
+               result: AnalysisResult; out_of_date: string[] }
+}
+export const getAnalysisReports = (): Promise<{ reports: AnalysisReportSummary[]; kinds: AnalysisReportKind[] }> =>
+    api.get('/analysis/reports').then(r => r.data)
+export const getAnalysisReport = (id: string, version?: number): Promise<AnalysisReport> =>
+    api.get(`/analysis/reports/${id}`, { params: version ? { version } : {} }).then(r => r.data)
+export const createAnalysisReport = (value: { name: string; kind: AnalysisReportKind; note: string; job_id: string }): Promise<AnalysisReport> =>
+    api.post('/analysis/reports', value).then(r => r.data)
+export const addAnalysisReportVersion = (id: string, value: { job_id: string; note: string }): Promise<AnalysisReport> =>
+    api.post(`/analysis/reports/${id}/versions`, value).then(r => r.data)
+export const updateAnalysisReport = (id: string, value: Partial<{ name: string; kind: AnalysisReportKind; note: string }>): Promise<AnalysisReport> =>
+    api.put(`/analysis/reports/${id}`, value).then(r => r.data)
+export const deleteAnalysisReport = (id: string) => api.delete(`/analysis/reports/${id}`)
+
 /** Per run: can this page analyse it (SIS3316 runs are HDF5, which RUReader does not convert). */
 export interface AnalysisRunFormat { format: 'caendat' | 'hdf5' | 'mixed' | 'listmode' | 'coincidences' | null; converted: boolean; analysable: boolean; reason: string | null }
 export const getAnalysisRunFormats = (): Promise<{ runs: Record<string, AnalysisRunFormat> }> => api.get('/analysis/runs').then(r => r.data)
@@ -2558,6 +2594,10 @@ export interface LogEntryDraft {
     signed?: string;
 }
 
+// A Markdown table of runs for an entry: runs "12, 15-18", or the latest run.
+export type RunTable = { markdown: string; runs: number[]; missing: number[] }
+export const getRunSummary = (runs?: string) =>
+    api.get('/logbook/run_summary', { params: runs ? { runs } : {} }).then(res => res.data as RunTable);
 export const createLogEntry = (entry: LogEntryDraft) =>
     api.post('/logbook/entries', entry).then(res => res.data as LogEntry);
 

@@ -9,6 +9,7 @@ days to set up again, and is small:
     calib/            the calibrations
     logbook/          what is attached to the logbook's entries (the entries
                       themselves are in app.db)
+    analysis/         the saved analyses (reports) of the Analysis page
     data/run<N>/      the small record files of each run: metadata.json,
                       roi.json, current.txt, stats.csv ... (RECORD_SUFFIXES,
                       up to RECORD_MAX_BYTES each)
@@ -469,7 +470,7 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
                 if has_trends:
                     files[METRICS_MEMBER] = _add(archive, metrics_copy, METRICS_MEMBER)
 
-                for part in ('conf', 'calib', 'logbook'):
+                for part in ('conf', 'calib', 'logbook', 'analysis'):
                     root = os.path.join(directory, part)
                     for relative in _files_under(root):
                         if part == 'conf' and not with_credentials and relative in CREDENTIAL_FILES:
@@ -703,7 +704,7 @@ def _checked_member(name: Any) -> List[str]:
             or any(':' in part for part in parts)):
         raise BackupError(f'The archive names a file outside the experiment: {name!r}.')
     inside = (name in (DATABASE_MEMBER, METRICS_MEMBER)
-              or (parts[0] in ('conf', 'calib', 'logbook') and len(parts) >= 2)
+              or (parts[0] in ('conf', 'calib', 'logbook', 'analysis') and len(parts) >= 2)
               or (parts[0] == 'data' and len(parts) >= 3))
     if not inside:
         raise BackupError(f'The archive holds something that is not part of an experiment: {name!r}.')

@@ -881,7 +881,9 @@ installation keeps a list of the experiments it knows (`experiments.json` in
 the installation directory), and an administrator manages it under
 *Settings → Experiments*: make a new one from the laboratory's template, put an
 existing folder on the list, archive one (nothing is ever deleted from there),
-and **open** another. The name of the open experiment is shown in the header.
+and **open** another. The experiments found in the folder for new experiments
+that are not on the list yet are offered there with their runs and dates, each
+with **Add**; none is added by itself. The name of the open experiment is shown in the header.
 
 Opening another experiment restarts the DAQ server in it: the server stops
 cleanly and is started again in the other directory, which takes some seconds.

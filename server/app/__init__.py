@@ -176,6 +176,9 @@ def create_app(config_class=Config):
     # Many live-data GETs in one request (the browser's live cache, lib/live.ts).
     from app.routes import live as live_routes
     app.register_blueprint(live_routes.bp)
+    # The warnings each person has hidden for a while.
+    from app.routes import snoozes as snoozes_routes
+    app.register_blueprint(snoozes_routes.bp)
 
     # Who may open this experiment, and as what (Settings → Access).
     from app.routes import access as access_routes

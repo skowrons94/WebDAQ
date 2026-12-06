@@ -201,7 +201,7 @@ class MemberRoleTests(ThePeople):
     def test_an_operator_of_the_installation_who_is_a_viewer_here_cannot_start_a_run(self):
         self.assertEqual(self.me(self.olga)['role'], 'viewer')
         for method, url in (('POST', '/experiment/start_run'), ('POST', '/experiment/add_note'),
-                            ('GET', '/current/connect'), ('PUT', '/experiment/info')):
+                            ('POST', '/current/connect'), ('PUT', '/experiment/info')):
             response = self.client.open(url, method=method, headers=self.olga, json={})
             self.assertEqual(response.status_code, 403, f'{method} {url}')
             self.assertEqual(response.get_json()['code'], 'read_only')

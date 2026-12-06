@@ -83,7 +83,11 @@ To write an entry:
    **Hardware change**, **Calibration**, **Beam tuning** or **To do**. Your
    laboratory may have changed this list.
 3. Type a **Subject** in a few words, and the **Text**. A screenshot can be
-   pasted into the text; **Attach files** adds pictures or files.
+   pasted into the text; **Attach files** adds pictures or files. **Run table**
+   puts a table of runs where the cursor is: type the runs (`12, 15-18`), or
+   leave it empty for the entry's run, or the latest one. One row per run: start,
+   duration, type, target, your experiment's run parameters, charge, and the
+   counts of each ROI at the end of the run.
 4. **About run** ties the entry to a run. It is filled in with the current run.
 5. Press **Add to logbook**.
 

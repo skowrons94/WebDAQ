@@ -214,6 +214,7 @@ EXPERIMENT_FILES: Dict[str, Any] = {
     'export.json': KEYS,                  # how long exported datasets are kept
     'deposits.json': KEYS,                # what was deposited in a repository, and its DOI
     'alert_delivery.json': KEYS,          # which severity goes where, quiet hours, mute
+    'snoozes.json': KEYS,                 # the warnings each person hid for a while, until when
     # The files that exist to hold a credential: only what is named is kept.
     'telegram_settings.json': frozenset({'enabled'}),
     'zulip_settings.json': frozenset({'enabled', 'site', 'stream', 'topic'}),

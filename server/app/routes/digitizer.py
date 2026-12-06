@@ -95,13 +95,6 @@ def get_boards():
         return jsonify(-1)
     return jsonify(boards)
 
-@bp.route('/digitizer/update', methods=['GET'])
-@jwt_required_custom
-def update():
-    """Force update of board configurations."""
-    # DAQ manager automatically keeps configurations up to date
-    return jsonify(0)
-
 @bp.route('/digitizer/connectivity', methods=['GET'])
 @jwt_required_custom
 def get_board_connectivity():
@@ -186,14 +179,22 @@ def get_polarity(id, channel):
     except Exception:
         return jsonify(-1)
 
-@bp.route('/digitizer/polarity/<id>/<channel>/<value>', methods=['GET'])
+def _bit_value():
+    """The 0 or 1 of a POST body {"value": …} (also true/false), or None."""
+    value = (request.get_json(silent=True) or {}).get('value')
+    if isinstance(value, bool):
+        return int(value)
+    return int(value) if str(value) in ('0', '1') else None
+
+
+@bp.route('/digitizer/polarity/<id>/<channel>', methods=['POST'])
 @jwt_required_custom
 @board_file_locked
-def set_polarity(id, channel, value):
-    """Set input polarity for a specific channel."""
-    # Validate input
-    if not str(channel).isdigit() or str(value) not in ('0', '1'):
-        return jsonify(-1)
+def set_polarity(id, channel):
+    """Set input polarity for a specific channel: {"value": 0 or 1}."""
+    value = _bit_value()
+    if not str(channel).isdigit() or value is None:
+        return jsonify(-1), 400
 
     key = register_map["Invert Input"]
     key += int(channel) * 100
@@ -235,14 +236,14 @@ def get_channel_enable(id, channel):
     except Exception:
         return jsonify(-1)
 
-@bp.route('/digitizer/channel/<id>/<channel>/<value>', methods=['GET'])
+@bp.route('/digitizer/channel/<id>/<channel>', methods=['POST'])
 @jwt_required_custom
 @board_file_locked
-def set_channel_enable(id, channel, value):
-    """Set channel enable status."""
-    # Validate input
-    if not str(channel).isdigit() or str(value) not in ('0', '1'):
-        return jsonify(-1)
+def set_channel_enable(id, channel):
+    """Switch a channel on or off: {"value": 0 or 1}."""
+    value = _bit_value()
+    if not str(channel).isdigit() or value is None:
+        return jsonify(-1), 400
 
     key = register_map["Channel Enable Mask"]
     key = f"reg_{key}"
@@ -278,35 +279,6 @@ def get_setting(id, setting):
         value = config['registers'][key]['value']
         value = int(value, 16)
         return jsonify(value)
-    except Exception:
-        return jsonify(-1)
-
-@bp.route('/digitizer/<id>/<setting>/<value>', methods=['GET'])
-@jwt_required_custom
-@board_file_locked
-def set_setting(id, setting, value):
-    """Set a generic register setting."""
-    key = f"{setting}"
-
-    config = load_board_config(id)
-    if not config:
-        return jsonify(-1)
-    
-    print(f"Setting {key} to {value} for board {id}")
-
-    try:
-        # Validate that the register exists
-        if key not in config['registers']:
-            return jsonify(-1)
-        
-        # Convert value to hex string
-        value_string = hex(int(value))
-        config['registers'][key]['value'] = value_string
-        
-        if save_board_config(id, config):
-            return jsonify(0)
-        else:
-            return jsonify(-1)
     except Exception:
         return jsonify(-1)
 

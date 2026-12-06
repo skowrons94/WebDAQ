@@ -97,6 +97,11 @@ export function channelProblems(c: ChannelInput, ctx: { running: boolean; others
   return ORDER.filter((p) => found.has(p))
 }
 
+/** What a person hides when they hide a channel's warning for a while. */
+export function channelHideKey(board: string | number, channel: number, problem: Problem): string {
+  return `channel:${String(board).replace(/[^A-Za-z0-9_.\-]/g, '_')}:${channel}:${problem}`
+}
+
 export function toneOf(problems: Problem[]): Tone {
   if (problems.includes('dead')) return 'error'
   return problems.length ? 'warning' : 'ok'

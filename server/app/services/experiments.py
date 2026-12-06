@@ -335,6 +335,48 @@ def looks_like_an_experiment(directory: str) -> bool:
             or os.path.isdir(os.path.join(directory, 'data')))
 
 
+MAX_SCANNED = 500
+SCAN_BUDGET_S = 2.0
+
+
+def discover(clock=time.monotonic) -> Dict[str, Any]:
+    """
+    The experiments in the base folder that are not on the list: each folder
+    directly in it that looks like one (looks_like_an_experiment), with its
+    title, runs and dates. Nothing is added: the list is offered, and a person
+    adds what is theirs (a folder copied from elsewhere, or an old backup, is
+    not an experiment of this installation until someone says so). Hidden
+    folders are skipped; a slow disk stops the scan at SCAN_BUDGET_S and the
+    answer says it is partial.
+    """
+    state = choice.read()
+    base = base_folder(state)
+    found: List[Dict[str, Any]] = []
+    partial = False
+    start = clock()
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return {'base': base, 'found': [], 'partial': False, 'readable': False}
+    for i, name in enumerate(names):
+        if i >= MAX_SCANNED or clock() - start > SCAN_BUDGET_S:
+            partial = True
+            break
+        if name.startswith('.'):
+            continue
+        directory = os.path.join(base, name)
+        try:
+            if not os.path.isdir(directory) or not looks_like_an_experiment(directory):
+                continue
+        except OSError:
+            continue
+        if choice.find(state, directory) is not None or choice.same(directory, current_directory()):
+            continue
+        found.append({'directory': directory, 'name': name, 'title': _title(directory), **_runs(directory)})
+    found.sort(key=lambda e: e.get('last_run') or '', reverse=True)
+    return {'base': base, 'found': found, 'partial': partial, 'readable': True}
+
+
 def add_existing(directory, name=None) -> Dict[str, Any]:
     """Put a directory that already holds an experiment on the list."""
     if not isinstance(directory, str) or not directory.strip():

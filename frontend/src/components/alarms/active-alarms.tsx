@@ -5,7 +5,8 @@ import Link from 'next/link'
 import { AlertOctagon, AlertTriangle, BellOff, Info } from 'lucide-react'
 
 import { useAlarms } from '@/hooks/use-alarms'
-import { alarmsToAnnounce, headerSummary, muteWords, worstSeverity } from '@/lib/alarm-rules'
+import { alarmHideKey, alarmsToAnnounce, headerSummary, muteWords, worstSeverity } from '@/lib/alarm-rules'
+import { useHidden } from '@/store/snooze-store'
 import {
   announcedIds, notifyWanted, playAlarmSound, rememberAnnounced, showNotification, soundWanted,
 } from '@/lib/alarm-notify'
@@ -26,13 +27,15 @@ import { cn } from '@/lib/utils'
  */
 export function ActiveAlarms() {
   const { summary } = useAlarms()
-  const alarms = summary?.active ?? []
+  // An alarm this person hid for a while neither counts here nor rings.
+  const isHidden = useHidden()
+  const alarms = (summary?.active ?? []).filter((a) => !isHidden(alarmHideKey(a)))
   const mute = summary?.mute ?? null
 
   useEffect(() => {
     if (!summary) return
     const known = announcedIds()
-    const fresh = alarmsToAnnounce(summary.active, known)
+    const fresh = alarmsToAnnounce(summary.active.filter((a) => !isHidden(alarmHideKey(a))), known)
     if (fresh.length === 0) return
     fresh.forEach((alarm) => known.add(alarm.id))
     rememberAnnounced(known)
