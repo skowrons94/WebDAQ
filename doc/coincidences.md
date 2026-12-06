@@ -285,6 +285,13 @@ skip because it was behind are shown as **not seen**: the coincidence rates miss
 them, the raw data do not. With the coincidence file only, the decoder is never
 allowed to skip (section 7).
 
+**Rates.** The gates run on one processor core. Measured with 32 Si strips
+(16 front, 16 back), one front/back gate with an energy match writing the file:
+1 MHz of hits uses 60 % of a core and about 300 MB, and the limit is near
+1.6 MHz. Above it, with the coincidence file only, the boards' readout waits
+(dead time, no hit lost); with the raw data, the gates count late hits. More
+gates, and wide windows, cost more.
+
 The configuration is stored in `conf/coincidences.json` in the working
 directory, like the other dashboards, so it is the same for everyone and
 survives a restart.

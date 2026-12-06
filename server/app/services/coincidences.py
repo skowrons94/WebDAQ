@@ -671,40 +671,35 @@ class GateState:
         kA = kev[cand] if kev is not None else None
         a_ok = self._in_window(g.get("channel_energy"), eA, kA)
 
-        # Pairs (hit, partner) within the window that count.
-        PA: List[np.ndarray] = []      # index into cand
-        PJ: List[np.ndarray] = []      # row in the context
+        # Pairs (hit, partner) within the window that count. All partner
+        # channels are searched at once: one sorted list of their hits.
         fold = np.zeros(n, np.int64)
         match = g.get("match_kev")
-        dt_parts: Dict[str, np.ndarray] = {}
-        for pkey in self.partners:
-            pcode = keys.get(pkey)
-            if pcode is None:
-                continue
-            pidx = np.flatnonzero(det == pcode)
-            p_ok = self._in_window(g.get("partner_energy"), e[pidx], kev[pidx] if kev is not None else None)
-            dt_parts[pkey] = pidx[p_ok]
-            tp = t[pidx]
+        partner_codes_all = [keys[k] for k in self.partners if k in keys]
+        P = np.flatnonzero(np.isin(det, partner_codes_all)) if partner_codes_all else np.zeros(0, np.int64)
+        p_ok = self._in_window(g.get("partner_energy"), e[P], kev[P] if kev is not None else None)
+        dt_rows = P[p_ok]                       # the partners the Δt spectra see
+        pa = np.zeros(0, np.int64)
+        pj = np.zeros(0, np.int64)
+        if P.size:
+            tp = t[P]
             left = np.searchsorted(tp, tA - W, "left")
             right = np.searchsorted(tp, tA + W, "right")
             cnt = right - left
             total = int(cnt.sum())
-            if total == 0:
-                continue
-            ai = np.repeat(np.arange(n), cnt)
-            pos = np.repeat(left, cnt) + (np.arange(total) - np.repeat(np.cumsum(cnt) - cnt, cnt))
-            pj = pidx[pos]
-            ok = (pj != cand[ai]) & p_ok[pos]               # a hit is not its own partner
-            if match is not None and coincidence:
-                ok &= np.abs(kev[pj] - kA[ai]) <= match
-            ai, pj = ai[ok], pj[ok]
-            if ai.size == 0:
-                continue
-            fold += np.bincount(ai, minlength=n) > 0
-            PA.append(ai)
-            PJ.append(pj)
-        pa = np.concatenate(PA) if PA else np.zeros(0, np.int64)
-        pj = np.concatenate(PJ) if PJ else np.zeros(0, np.int64)
+            if total:
+                ai = np.repeat(np.arange(n), cnt)
+                pos = np.repeat(left, cnt) + (np.arange(total) - np.repeat(np.cumsum(cnt) - cnt, cnt))
+                pj = P[pos]
+                ok = (pj != cand[ai]) & p_ok[pos]               # a hit is not its own partner
+                if match is not None and coincidence:
+                    ok &= np.abs(kev[pj] - kA[ai]) <= match
+                pa, pj = ai[ok], pj[ok]
+                if pa.size:
+                    # The fold: how many different partner channels count.
+                    span = int(det.max()) + 1
+                    distinct = np.unique(pa * span + det[pj])
+                    fold = np.bincount(distinct // span, minlength=n)
 
         if coincidence:
             passed = a_ok & (fold >= g["min_partners"])
@@ -754,9 +749,7 @@ class GateState:
         # the plot range (the match and the sum do not apply: Δt is for
         # choosing the window).
         dsel = main & a_ok
-        for pkey, rows in dt_parts.items():
-            pcode = keys[pkey]
-            self._fill_dt(tA[dsel], dA[dsel], t[rows], pkey, dA[dsel] == pcode, keys)
+        self._fill_dt(tA[dsel], dA[dsel], t[dt_rows], det[dt_rows], keys)
 
         if self.matrix is not None and coincidence and pa.size:
             gap = np.abs(t[pj] - tA[pa])
@@ -812,7 +805,12 @@ class GateState:
     # so a burst never allocates more than a few tens of MB.
     _PAIR_CHUNK = 1_000_000
 
-    def _fill_dt(self, tA, dA, tp, pkey, selfrow, keys) -> None:
+    def _fill_dt(self, tA, dA, tp, dp, keys) -> None:
+        """Δt of every (hit, partner) pair in the plot range, all partner
+        channels at once (tp, dp: the partners' times and codes, sorted),
+        into the spectrum of each (channel, partner) pair of the gate."""
+        if not self.dt or tA.size == 0 or tp.size == 0:
+            return
         left = np.searchsorted(tp, tA - self.range_ps, "left")
         right = np.searchsorted(tp, tA + self.range_ps, "right")
         count = right - left
@@ -822,26 +820,38 @@ class GateState:
         if total > MAX_PAIRS_PER_TICK:
             self.pairs_skipped += total
             return
+        span = max(keys.values()) + 1
+        a_index = np.full(span, -1, np.int64)
+        p_index = np.full(span, -1, np.int64)
+        chans = [k for k in self.channels if k in keys]
+        parts = [k for k in self.partners if k in keys]
+        for i, k in enumerate(chans):
+            a_index[keys[k]] = i
+        for i, k in enumerate(parts):
+            p_index[keys[k]] = i
+        cells = len(chans) * len(parts) * DT_BINS
+        filled = np.zeros(cells, np.int64)
         bin_ps = (2 * self.range_ps) / DT_BINS
-        targets = [(akey, keys[akey]) for akey in self.channels
-                   if akey in keys and (akey, pkey) in self.dt]
         bounds = np.searchsorted(np.cumsum(count), np.arange(self._PAIR_CHUNK, total, self._PAIR_CHUNK))
         for r0, r1 in zip(np.concatenate(([0], bounds + 1)), np.concatenate((bounds + 1, [count.size]))):
             c = count[r0:r1]
             n = int(c.sum())
             if n == 0:
                 continue
-            starts = np.repeat(left[r0:r1], c)
-            offsets = np.arange(n) - np.repeat(np.cumsum(c) - c, c)
-            dts = tp[starts + offsets] - np.repeat(tA[r0:r1], c)
+            at = np.repeat(left[r0:r1], c) + (np.arange(n) - np.repeat(np.cumsum(c) - c, c))
+            dts = tp[at] - np.repeat(tA[r0:r1], c)
             owner = np.repeat(dA[r0:r1], c)
-            drop_self = np.repeat(selfrow[r0:r1], c) & (dts == 0)
+            partner = dp[at]
             bins = np.floor((dts + self.range_ps) / bin_ps).astype(np.int64)
-            good = ~drop_self & (bins >= 0) & (bins < DT_BINS)
-            for akey, acode in targets:
-                sel = good & (owner == acode)
-                if sel.any():
-                    self.dt[(akey, pkey)] += np.bincount(bins[sel], minlength=DT_BINS).astype(np.uint32)
+            good = ~((owner == partner) & (dts == 0)) & (bins >= 0) & (bins < DT_BINS) \
+                & (owner != partner)
+            ai, pi = a_index[owner[good]], p_index[partner[good]]
+            filled += np.bincount((ai * len(parts) + pi) * DT_BINS + bins[good], minlength=cells)
+        filled = filled.reshape(len(chans), len(parts), DT_BINS)
+        for i, a in enumerate(chans):
+            for j, p in enumerate(parts):
+                if (a, p) in self.dt and filled[i, j].any():
+                    self.dt[(a, p)] += filled[i, j].astype(np.uint32)
 
     def status(self, now: float) -> Dict[str, Any]:
         singles = sum(self.singles.values())
@@ -1504,10 +1514,15 @@ class CoincidenceBuilder:
         widest = max(written, default=0)
         for dom in self._domains.values():
             before = np.iinfo(np.int64).max if final or dom.done is None else dom.done - widest
-            if dom.events.hits.size > self.MAX_OPEN_EVENT_HITS:
-                before = np.iinfo(np.int64).max
-                self._events_cut += 1
             hits, ev = dom.events.take(before)
+            if dom.events.hits.size > self.MAX_OPEN_EVENT_HITS:
+                # What is still open after the complete events: too much.
+                more, ev2 = dom.events.take(np.iinfo(np.int64).max)
+                self._events_cut += 1
+                # Still partners of hits to come: marked, not written again.
+                dom.written[np.isin(dom.sid, more["sid"])] = True
+                hits = np.concatenate((hits, more))
+                ev = np.concatenate((ev, ev2 + (int(ev.max()) + 1 if ev.size else 0)))
             again = hits["written"]
             if again.any():
                 hits, ev = hits[~again], ev[~again]

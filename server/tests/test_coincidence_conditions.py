@@ -544,6 +544,18 @@ class ReviewRegressionTests(unittest.TestCase):
             self.assertGreater(mine.size, 0)
             np.testing.assert_allclose(mine["energy_kev"], off + slope * mine["energy"].astype(np.float64), rtol=1e-6)
 
+    def test_an_endless_chain_is_cut_not_held(self):
+        # A window much wider than the time between hits: every hit chains to
+        # the next, and the run would be one event held in memory to the end.
+        hits = stream(26, scale=4.0)
+        g = gate("all", [0, 1, 2, 3, 4], [0, 1, 2, 3, 4], min_partners=0, write=True, window_ns=1e6, dt_range_ns=1e6)
+        with mock.patch.object(C.CoincidenceBuilder, "MAX_OPEN_EVENT_HITS", 2000):
+            b, parts = drive(self.tmp.name, hits, {"gates": [g], "raw_data": False})
+        recs = np.concatenate([r for _, r in parts])
+        self.assertGreater(b._events_cut, 0)
+        self.assertEqual(sorted(recs["time_ps"].tolist()), sorted(hits["time_ps"].tolist()))
+        self.assertGreater(len(set(recs["event"].tolist())), 1)
+
     def test_raw_data_kept_when_no_written_gate_can_run(self):
         b = C.CoincidenceBuilder(os.path.join(self.tmp.name, "c.json"))
         boards = [{"id": "0", "name": "V1730", "dpp": "DPP-PSD"}]
