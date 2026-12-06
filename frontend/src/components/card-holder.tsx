@@ -634,10 +634,9 @@ export function CardHolder({
             <dl className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs">
               {([
                 ['Counting', `${summary.counting} of ${board.chan}`, false],
-                ['Busiest', summary.busiest ? `ch ${summary.busiest.channel}` : '—', false],
+                ['Saturated', formatPercent(summary.saturated), (summary.saturated ?? 0) > 0.01],
                 ['Pile-up', formatPercent(summary.pileup), false],
                 ['Lost', formatPercent(summary.lost), (summary.lost ?? 0) > 0.01],
-                ['Saturated', formatPercent(summary.saturated), (summary.saturated ?? 0) > 0.01],
                 ['To disk', formatWriteRate(summary.writeBps), false],
               ] as [string, string, boolean][]).map(([label, value, warn]) => (
                 <div key={label} className="flex justify-between gap-2">

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { boardKey, formatPercent, formatWriteRate, summarizeBoard } from '../../src/lib/board-summary'
 
 describe('a board card\'s numbers', () => {
-  it('adds the channels and finds the busiest', () => {
+  it('adds the channels', () => {
     const s = summarizeBoard({
       webdaq_id: '0', write_rate: 2 * 1024 ** 2,
       channels: [
@@ -13,7 +13,6 @@ describe('a board card\'s numbers', () => {
     })
     expect(s.rate).toBe(5000)
     expect(s.counting).toBe(2)
-    expect(s.busiest).toEqual({ channel: 3, rate: 3000 })
     expect(s.pileup).toBeCloseTo(0.05)
     expect(s.lost).toBeCloseTo(50 / 5050)
     expect(s.saturated).toBeCloseTo(0.001)
@@ -21,7 +20,6 @@ describe('a board card\'s numbers', () => {
   })
   it('has no fractions without events', () => {
     const s = summarizeBoard({ board_id: 2, channels: [{ channel: 0, event_rate: 0 }] })
-    expect(s.busiest).toBeNull()
     expect(s.pileup).toBeNull()
     expect(formatPercent(s.pileup)).toBe('—')
     expect(boardKey({ board_id: 2 })).toBe('2')
