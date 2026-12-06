@@ -68,6 +68,7 @@ import {
   getWaveformStatusPerBoard,
   getCurrentStatus,
   getStatsRunStatus,
+  getCoincConfig,
 } from '@/lib/api'
 import useRunControlStore from '@/store/run-control-store'
 import { useVisualizationStore } from '@/store/visualization-settings-store'
@@ -225,6 +226,19 @@ export function RunControlButtons({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Saved runs keep the coincidence file only: read at each start and stop,
+  // and when the window comes back (the setting is on the Coincidences page).
+  const [coincidencesOnly, setCoincidencesOnly] = useState(false)
+  useEffect(() => {
+    let alive = true
+    const load = () => getCoincConfig().then((cfg) => {
+      if (alive) setCoincidencesOnly(!cfg.raw_data && cfg.gates.some((g) => g.enabled && g.write && g.channels.length > 0))
+    }).catch(() => {})
+    load()
+    window.addEventListener('focus', load)
+    return () => { alive = false; window.removeEventListener('focus', load) }
+  }, [isRunning])
+
   const recording = recordingState({
     known: !checking,
     running: isRunning,
@@ -232,6 +246,7 @@ export function RunControlButtons({
     saveRequested: checking ? null : saveData,
     writeRate: details.writeMBs === null ? null : details.writeMBs * 1024 * 1024,
     elapsedS: elapsed,
+    coincidencesOnly,
   })
 
   // The last finished run, for the line under "Next: run N".

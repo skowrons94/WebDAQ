@@ -264,7 +264,9 @@ export default function AnalysisWorkspace() {
   const running = !!jobId || batch.state === 'running'
   // Why "Convert selected runs" cannot be pressed, when it is something the
   // reader can change (or must know); null when it can.
-  const convertBlocker = !converter ? 'RUReader is not installed.'
+  // Coincidence files are converted without RUReader.
+  const needsReader = selectedRuns.some(n => formats[String(n)]?.format !== 'coincidences')
+  const convertBlocker = !converter && needsReader ? 'RUReader is not installed.'
     : runActive ? 'Waits for the run to end.'
     : !selectedRuns.length ? 'Select runs to convert.' : null
   const useRuns = (query = false) => {

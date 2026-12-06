@@ -2264,12 +2264,37 @@ export type CoincGate = {
     sum_partners: 'all' | 'nearest';
     sum_max_kev: number;
     sum_bin_kev: number;
+    // Energy conditions, null when off.
+    channel_energy: CoincEnergyWindow | null;   // the gated hit
+    partner_energy: CoincEnergyWindow | null;   // a partner, for it to count
+    sum_energy: CoincEnergyWindow | null;       // hit + counted partners, keV
+    match_kev: number | null;                   // a partner counts within ± this of the hit
+    write: boolean;                             // accepted coincidences go to the coincidence file
 };
+export type CoincEnergyWindow = { low: number | null; high: number | null; unit: 'keV' | 'ADC' };
 export type CoincConfig = {
     version: number;
     latency_ms: number;
     offsets_ns: Record<string, number>;   // 'board:channel' -> ns
+    raw_data: boolean;                    // false: saved runs keep the coincidence file only
     gates: CoincGate[];
+};
+export type CoincFileStatus = {
+    writing: boolean;
+    file?: string;
+    files?: string[];
+    parts?: number;
+    events: number;
+    hits: number;
+    bytes: number;
+    raw_data: boolean;
+    held_readout: boolean;
+    error: string | null;
+    losses?: CoincLosses;
+};
+export type CoincLosses = {
+    late: number; evaluated_early: number; dropped: number; skipped_blocks: number;
+    stalled: number; untimed: number;
 };
 export type CoincGateStatus = {
     id: string;
@@ -2280,6 +2305,7 @@ export type CoincGateStatus = {
     singles_rate: number;
     per_channel: Record<string, { singles: number; passed: number }>;
     pairs_skipped: number;
+    restarted: number | null;       // a calibration under an energy condition changed
     sum: null | {
         filling: boolean;
         entries: number;
@@ -2301,6 +2327,9 @@ export type CoincStatus = {
     domains: { name: string; boards: string[]; pending: number; late: number; overflow: number; memory_mb: number }[];
     dropped: number;
     skipped_blocks: number;
+    losses?: CoincLosses;
+    file?: CoincFileStatus | null;
+    raw_data_off?: boolean;
     clock_domains: Record<string, string>;
     since: number | null;
 };
@@ -2468,7 +2497,7 @@ export const storeAnalysisWorkflow = (value: { name: string; description: string
 export const loadAnalysisWorkflow = (id: string): Promise<SavedAnalysisWorkflow & { graph: AnalysisGraph }> => api.post(`/analysis/workflows/${id}/load`).then(r => r.data)
 
 /** Per run: can this page analyse it (SIS3316 runs are HDF5, which RUReader does not convert). */
-export interface AnalysisRunFormat { format: 'caendat' | 'hdf5' | 'mixed' | null; converted: boolean; analysable: boolean; reason: string | null }
+export interface AnalysisRunFormat { format: 'caendat' | 'hdf5' | 'mixed' | 'listmode' | 'coincidences' | null; converted: boolean; analysable: boolean; reason: string | null }
 export const getAnalysisRunFormats = (): Promise<{ runs: Record<string, AnalysisRunFormat> }> => api.get('/analysis/runs').then(r => r.data)
 export const queryAnalysisRuns = (params: Record<string, string>): Promise<{runs: number[]}> => api.post('/analysis/query', params).then(r => r.data)
 

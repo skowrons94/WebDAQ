@@ -43,6 +43,17 @@ once from each of its hits; it is summed only from its earliest hit (the
 summed it. The calibrations are read when the gate is set up and checked
 again every second; a change starts the sum spectrum over, since its bins
 would no longer mean the same energies.
+
+Energy conditions and the coincidence file
+------------------------------------------
+Every pair of a hit and a partner within the window is listed, so a condition
+applies to exactly the hits it names (GateState.evaluate): an energy window on
+the gated hit, one on each partner, a match of a partner's energy to the hit's,
+a window on the sum. A gate with "write" on hands its accepted coincidences to
+the domain's EventAssembler, which merges those overlapping in time into
+events and writes them to the coincidence file (services/coincidence_file.py)
+once nothing still to be evaluated can join them. With the raw data off, the
+boards hold their readout rather than drop a hit (HitSource.lossless).
 """
 
 import json
@@ -66,7 +77,7 @@ SCHEMA_VERSION = 1
 TICK_S = 0.25                 # how often hits are collected and evaluated
 DT_BINS = 1000                # Δt spectrum bins over [-dt_range, +dt_range]
 MATRIX_BINS = 512             # energy-energy matrix, per axis
-MAX_PENDING_HITS = 4_000_000  # ~64 MB per domain at most
+MAX_PENDING_HITS = 4_000_000  # ~100 MB per domain at most (25 bytes a hit)
 MAX_PAIRS_PER_TICK = 5_000_000  # Δt pairs filled per gate and tick (bounds a burst)
 IDLE_BOARD_S = 10.0           # a board silent this long no longer holds the domain back
 RATE_WINDOW_S = 5.0
@@ -80,6 +91,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "version": SCHEMA_VERSION,
     "latency_ms": 2000,
     "offsets_ns": {},
+    # False: a saved run writes no raw data files (.caendat, SIS3316 .h5),
+    # only the coincidence file of the gates with "write" on.
+    "raw_data": True,
     "gates": [],
 }
 
@@ -90,6 +104,8 @@ DEFAULT_GATE: Dict[str, Any] = {
     "partners": [],
     "mode": "coincidence",        # or "anticoincidence" (veto)
     "window_ns": 100.0,
+    # Coincidence: partner channels that must fire. 0 keeps every hit of the
+    # channels, with whatever partners it has (a sum of detectors).
     "min_partners": 1,
     "dt_range_ns": 1000.0,
     "matrix": False,
@@ -97,7 +113,15 @@ DEFAULT_GATE: Dict[str, Any] = {
     "sum_partners": "all",        # or "nearest": the nearest hit of each partner channel
     "sum_max_kev": 16384.0,
     "sum_bin_kev": 1.0,
+    # Energy conditions, each None (off) or as below.
+    "channel_energy": None,       # {"low", "high", "unit": "keV" | "ADC"}: the gated hit
+    "partner_energy": None,       # the same, for a partner hit to count
+    "sum_energy": None,           # {"low", "high"} keV: hit + partners (as for the sum spectrum)
+    "match_kev": None,            # a partner counts only within ± this many keV of the hit
+    "write": False,               # the accepted coincidences go to the coincidence file
 }
+
+ENERGY_UNITS = ("keV", "ADC")
 
 
 def channel_key(board: Any, channel: Any) -> str:
@@ -108,6 +132,33 @@ def _ref(item: Any) -> Tuple[str, int]:
     return str(item["board"]), int(item["channel"])
 
 
+def _bound(v: Any, what: str) -> Optional[float]:
+    if v is None or v == "":
+        return None
+    x = float(v)
+    if not np.isfinite(x):
+        raise ValueError(f"{what} must be a number")
+    return x
+
+
+def _energy_window(v: Any, label: str, what: str, units=ENERGY_UNITS) -> Optional[Dict[str, Any]]:
+    """None, or {"low", "high", "unit"} with at least one bound."""
+    if not v:
+        return None
+    if not isinstance(v, dict):
+        raise ValueError(f"{label}: {what} must be an object with low, high and unit")
+    low = _bound(v.get("low"), f"{label}: the lower {what}")
+    high = _bound(v.get("high"), f"{label}: the upper {what}")
+    unit = str(v.get("unit") or "keV")
+    if unit not in units:
+        raise ValueError(f"{label}: the unit of the {what} must be " + " or ".join(units))
+    if low is None and high is None:
+        return None
+    if low is not None and high is not None and low > high:
+        raise ValueError(f"{label}: the {what} goes from {low:g} to {high:g}, lower above upper")
+    return {"low": low, "high": high, "unit": unit}
+
+
 # ───────────────────────────────────────────────────────────── configuration
 
 def normalise_config(cfg: Any) -> Dict[str, Any]:
@@ -116,6 +167,7 @@ def normalise_config(cfg: Any) -> Dict[str, Any]:
         raise ValueError("Expected a configuration object")
     out = dict(DEFAULT_CONFIG)
     out["latency_ms"] = int(min(60000, max(100, float(cfg.get("latency_ms", out["latency_ms"])))))
+    out["raw_data"] = bool(cfg.get("raw_data", True))
     offsets = cfg.get("offsets_ns") or {}
     if not isinstance(offsets, dict):
         raise ValueError("offsets_ns must map 'board:channel' to nanoseconds")
@@ -168,9 +220,21 @@ def normalise_config(cfg: Any) -> Dict[str, Any]:
         gate["dt_range_ns"] = float(gate["dt_range_ns"])
         if not 0 < gate["dt_range_ns"] <= 1e7:
             raise ValueError(f"{label}: the Δt range must be between 0 and 10 ms")
-        gate["min_partners"] = max(1, int(gate["min_partners"]))
+        gate["min_partners"] = max(0, int(gate["min_partners"]))
+        if gate["mode"] == "anticoincidence":
+            gate["min_partners"] = max(1, gate["min_partners"])
         gate["matrix"] = bool(gate["matrix"])
         gate["sum"] = bool(gate["sum"])
+        gate["write"] = bool(gate["write"])
+        gate["channel_energy"] = _energy_window(gate["channel_energy"], label, "energy of the channels")
+        gate["partner_energy"] = _energy_window(gate["partner_energy"], label, "energy of the partners")
+        gate["sum_energy"] = _energy_window(gate["sum_energy"], label, "energy sum", units=("keV",))
+        match = _bound(gate["match_kev"], f"{label}: the energy match")
+        if match is not None and match <= 0:
+            raise ValueError(f"{label}: the energy match must be more than 0 keV")
+        gate["match_kev"] = match
+        if gate["mode"] == "anticoincidence" and (gate["sum_energy"] or gate["match_kev"]):
+            raise ValueError(f"{label}: a veto has no energy sum or match; use the partners' energy window")
         if gate["sum_partners"] not in ("all", "nearest"):
             raise ValueError(f"{label}: the sum's partners must be 'all' or 'nearest'")
         gate["sum_max_kev"] = float(gate["sum_max_kev"])
@@ -187,6 +251,41 @@ def normalise_config(cfg: Any) -> Dict[str, Any]:
             raise ValueError(f"{label}: the sum spectrum's bin is wider than its range")
         out["gates"].append(gate)
     return out
+
+
+def writes_file(cfg: Dict[str, Any]) -> bool:
+    """Whether a saved run writes a coincidence file at all."""
+    return any(g["enabled"] and g["write"] and g["channels"] for g in cfg["gates"])
+
+
+def raw_data_off(cfg: Dict[str, Any]) -> bool:
+    """Whether a saved run leaves out the raw data. Never without a gate
+    that writes: a run would then keep no events at all."""
+    return not cfg.get("raw_data", True) and writes_file(cfg)
+
+
+def check_raw_setting(cfg: Dict[str, Any]) -> None:
+    if not cfg.get("raw_data", True) and not writes_file(cfg):
+        raise ValueError("With the raw data off, at least one gate that is on must write to the file; "
+                         "otherwise a saved run would keep no events")
+
+
+def needs_calibration(gate: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+    """The channels whose keV the gate's conditions need (the gate waits for
+    them) and those only its sum spectrum needs (the rest of the gate works)."""
+    chans = [channel_key(*_ref(c)) for c in gate["channels"]]
+    parts = [channel_key(*_ref(c)) for c in gate["partners"]]
+    cond: List[str] = []
+    if gate.get("match_kev") or gate.get("sum_energy"):
+        cond += chans + parts
+    if (gate.get("channel_energy") or {}).get("unit") == "keV":
+        cond += chans
+    if (gate.get("partner_energy") or {}).get("unit") == "keV":
+        cond += parts
+    cond = list(dict.fromkeys(cond))
+    spectrum = [k for k in dict.fromkeys(chans + parts) if k not in cond] \
+        if gate.get("sum") and gate["mode"] == "coincidence" else []
+    return cond, spectrum
 
 
 def load_config(path: str = CONFIG_FILE) -> Dict[str, Any]:
@@ -211,17 +310,33 @@ def save_config(cfg: Dict[str, Any], path: str = CONFIG_FILE) -> None:
 # ──────────────────────────────────────────────────────────── hit sources
 
 class HitSource:
-    """One board's hits: how to take them, and which clock they are on."""
+    """One board's hits: how to take them, and which clock they are on.
+
+    `enable(on)` switches the export; `lossless(on)` (None when the installed
+    driver cannot) makes it hold the readout back instead of dropping hits
+    when they are not taken fast enough, for runs whose only record is the
+    coincidence file. `stalled` counts hits given up after that hold lasted
+    too long, `untimed` hits without a time stamp (neither can be in a gate)."""
 
     def __init__(self, board_id: str, domain: str, take, dropped, enable, energy_bins: int,
-                 skipped=None):
+                 skipped=None, lossless=None, stalled=None, untimed=None):
         self.board_id = board_id
         self.domain = domain
         self.take = take
         self.dropped = dropped            # hits not kept between two takes
         self.skipped = skipped or (lambda: 0)   # raw blocks the decoder skipped
         self.enable = enable
+        self.lossless = lossless
+        self.stalled = stalled or (lambda: 0)
+        self.untimed = untimed or (lambda: 0)
         self.energy_bins = int(energy_bins)
+
+
+def _caen_lossless(daq):
+    """enable_hits(..., lossless=True) where the installed caendaq has it."""
+    if not hasattr(daq, "hits_stalled"):
+        return None
+    return lambda on, i: daq.enable_hits(i, True, 0, bool(on))
 
 
 def sources_for_run(acq) -> Dict[str, HitSource]:
@@ -244,7 +359,10 @@ def sources_for_run(acq) -> Dict[str, HitSource]:
                 take=lambda d=daq, i=idx: d.take_hits(i),
                 dropped=lambda d=daq, i=idx: d.hits_dropped(i),
                 enable=lambda on, d=daq, i=idx: d.enable_hits(i, on),
-                energy_bins=bins)
+                energy_bins=bins,
+                lossless=(lambda on, d=daq, i=idx: d.enable_hits(i, True, lossless=bool(on)))
+                if hasattr(daq, "hits_stalled") else None,
+                stalled=(lambda d=daq, i=idx: d.hits_stalled(i)) if hasattr(daq, "hits_stalled") else None)
         else:
             daq = acq.daq
             idx = acq.caen_index(bid)
@@ -252,13 +370,17 @@ def sources_for_run(acq) -> Dict[str, HitSource]:
                 continue
             domain = domains.get(bid, f"board-{bid}")
             bins = 65536 if str(board.get("dpp", "")).upper().endswith("PSD") else 32768
+            lossless = _caen_lossless(daq)
             out[bid] = HitSource(
                 bid, domain,
                 take=lambda d=daq, i=idx: d.take_hits(i),
                 dropped=lambda d=daq, i=idx: d.hits_dropped(i),
                 enable=lambda on, d=daq, i=idx: d.enable_hits(i, on),
                 energy_bins=bins,
-                skipped=lambda d=daq, i=idx: d.decode_dropped(i))
+                skipped=lambda d=daq, i=idx: d.decode_dropped(i),
+                lossless=(lambda on, f=lossless, i=idx: f(on, i)) if lossless else None,
+                stalled=(lambda d=daq, i=idx: d.hits_stalled(i)) if hasattr(daq, "hits_stalled") else None,
+                untimed=(lambda d=daq, i=idx: d.hits_untimed(i)) if hasattr(daq, "hits_untimed") else None)
     return out
 
 
@@ -298,7 +420,7 @@ def check_gates(cfg: Dict[str, Any], boards: List[Dict[str, Any]]) -> Dict[str, 
         problems = []
         if not g["channels"]:
             problems.append("Pick at least one channel whose spectrum is gated.")
-        if not g["partners"]:
+        if not g["partners"] and not (g["mode"] == "coincidence" and g["min_partners"] == 0):
             problems.append("Pick at least one partner channel.")
         refs = g["channels"] + g["partners"]
         missing = sorted({r["board"] for r in refs if r["board"] not in domains})
@@ -358,8 +480,9 @@ class GateState:
     """What one gate has accumulated since the run (or its last reset) started."""
 
     def __init__(self, gate: Dict[str, Any], energy_bins: Dict[str, int],
-                 offsets_ns: Optional[Dict[str, float]] = None):
+                 offsets_ns: Optional[Dict[str, float]] = None, bit: int = 0):
         self.gate = gate
+        self.bit = int(bit)                # its bit in the coincidence file
         self.channels = [channel_key(*_ref(c)) for c in gate["channels"]]
         self.partners = [channel_key(*_ref(c)) for c in gate["partners"]]
         self.window_ps = int(round(gate["window_ns"] * 1000))
@@ -378,13 +501,16 @@ class GateState:
         self.singles = {k: 0 for k in self.channels}
         self.passed = {k: 0 for k in self.channels}
         self.pairs_skipped = 0
-        # Sum spectrum: one fixed array, filled once the calibrations of every
-        # summed channel are known (set_sum_calibration).
+        # Calibrations: the conditions in keV wait for theirs (cond_missing);
+        # the sum spectrum is filled once every summed channel has one.
+        self.cond_keys, _ = needs_calibration(gate)
+        self.cal: Optional[Dict[str, Tuple[float, float]]] = None
+        self.cond_missing: List[str] = []
+        self.restarted_at: Optional[float] = None   # a calibration under a condition changed
         self.sum_on = bool(gate.get("sum")) and gate["mode"] == "coincidence"
         self.sum_bin_kev = float(gate.get("sum_bin_kev", 1.0))
         n_sum = int(round(float(gate.get("sum_max_kev", 16384.0)) / self.sum_bin_kev))
         self.sum = np.zeros(n_sum, np.uint32) if self.sum_on else None
-        self.sum_cal: Optional[Dict[str, Tuple[float, float]]] = None
         self.sum_missing: List[str] = []
         self.sum_overflow = 0             # sums above the range
         self.sum_underflow = 0            # sums below 0 keV (a negative calibration offset)
@@ -393,111 +519,215 @@ class GateState:
         self.history: List[Tuple[float, int, int]] = []   # (wall time, singles, passed)
         self.since = time.time()                            # collecting since
 
+    # ── calibrations ───────────────────────────────────────────────────────
     @property
     def sum_keys(self) -> List[str]:
         """Every channel whose energy can go into the sum."""
         return list(dict.fromkeys(self.channels + self.partners))
 
     @property
-    def sum_filling(self) -> bool:
-        return self.sum is not None and self.sum_cal is not None and not self.sum_missing
+    def calib_keys(self) -> List[str]:
+        """The channels whose calibration this gate reads: all of them when it
+        uses keV anywhere, or writes to the file (which records keV)."""
+        g = self.gate
+        if self.sum_on or self.cond_keys or g.get("write"):
+            return self.sum_keys
+        return []
 
-    def set_sum_calibration(self, table: Dict[str, Tuple[float, float]]) -> bool:
-        """Take the current calibrations of the summed channels. A change
-        empties the sum spectrum: what it holds was binned with the old ones.
-        Returns True when the spectrum started over."""
-        if self.sum is None:
+    @property
+    def sum_filling(self) -> bool:
+        return self.sum is not None and self.cal is not None and not self.sum_missing and not self.cond_missing
+
+    @property
+    def needs_sum(self) -> bool:
+        """The hit-plus-partners energy is needed: a sum spectrum or a sum condition."""
+        return self.gate["mode"] == "coincidence" and (self.sum_on or bool(self.gate.get("sum_energy")))
+
+    def set_calibration(self, table: Dict[str, Tuple[float, float]]) -> bool:
+        """Take the current calibrations of the gate's channels. A change of
+        one that a condition uses starts the whole gate over (what it holds
+        was selected with the old one); a change under the sum spectrum only
+        starts the sum over. Returns True when something started over."""
+        keys = self.calib_keys
+        mine = {k: tuple(map(float, table.get(k, (0.0, 1.0)))) for k in keys}
+        if mine == self.cal:
             return False
-        mine = {k: tuple(map(float, table.get(k, (0.0, 1.0)))) for k in self.sum_keys}
-        if mine == self.sum_cal:
-            return False
-        was_filling = self.sum_filling and (self.sum.any() or self.sum_overflow or self.sum_underflow)
-        self.sum_cal = mine
-        self.sum_missing = [k for k, v in mine.items() if v == (0.0, 1.0)]
-        self.sum[:] = 0
-        self.sum_overflow = self.sum_underflow = 0
-        self.sum_since = time.time()
-        self.sum_restarted = bool(was_filling)
-        return bool(was_filling)
+        old = self.cal
+        self.cal = mine
+        uncal = {k for k, v in mine.items() if v == (0.0, 1.0)}
+        self.cond_missing = [k for k in self.cond_keys if k in uncal]
+        self.sum_missing = [k for k in self.sum_keys if k in uncal] if self.sum is not None else []
+        restarted = False
+        if old is not None and any(old.get(k) != mine.get(k) for k in self.cond_keys):
+            had = any(self.passed.values()) or any(self.singles.values())
+            self._clear_counts()
+            self.restarted_at = time.time()
+            restarted = had
+        if self.sum is not None:
+            was_filling = (old is not None and (self.sum.any() or self.sum_overflow or self.sum_underflow))
+            if old is None or any(old.get(k) != mine.get(k) for k in self.sum_keys) or restarted:
+                self.sum[:] = 0
+                self.sum_overflow = self.sum_underflow = 0
+                self.sum_since = time.time()
+                self.sum_restarted = bool(was_filling)
+                restarted = restarted or bool(was_filling)
+        return restarted
+
+    # Kept for the callers of the first version.
+    set_sum_calibration = set_calibration
+
+    def _clear_counts(self) -> None:
+        for a in self.spectra.values():
+            a[:] = 0
+        for a in self.dt.values():
+            a[:] = 0
+        if self.matrix is not None:
+            self.matrix[:] = 0
+        self.singles = {k: 0 for k in self.channels}
+        self.passed = {k: 0 for k in self.channels}
+        self.history = []
+        self.since = time.time()
 
     @property
     def reach_ps(self) -> int:
-        """How far either side of a hit this gate looks."""
-        return max(self.window_ps, self.range_ps)
+        """How far either side of a hit this gate looks: the Δt range, and two
+        windows (a hit's partner, and the partner's own earlier anchor)."""
+        return max(2 * self.window_ps, self.range_ps)
+
+    # ── evaluation ─────────────────────────────────────────────────────────
+    @staticmethod
+    def _in_window(win: Optional[Dict[str, Any]], raw: np.ndarray, kev: Optional[np.ndarray]) -> np.ndarray:
+        if not win:
+            return np.ones(raw.size, bool)
+        v = kev if win["unit"] == "keV" else raw
+        ok = np.ones(raw.size, bool)
+        if win["low"] is not None:
+            ok &= v >= win["low"]
+        if win["high"] is not None:
+            ok &= v <= win["high"]
+        return ok
 
     def evaluate(self, t: np.ndarray, det: np.ndarray, e: np.ndarray,
-                 keys: Dict[str, int], lo: int, hi: int) -> None:
+                 keys: Dict[str, int], lo: int, hi: int):
         """Evaluate this gate's channel hits with lo <= t < hi against the
-        sorted context (t, det, e)."""
+        sorted context (t, det, e).
+
+        Returns, for a gate that writes to the file, the rows of the context
+        that took part in an accepted coincidence (the hit and its counted
+        partners) and, per accepted hit, the time span of its coincidence:
+        (rows, span_low, span_high). None otherwise.
+
+        Every pair of a hit and a partner within the window is listed, so each
+        condition is applied to exactly the hits it names: the channel's
+        energy window to the hit, the partners' window and the energy match
+        to each partner, the sum condition to the hit plus the partners that
+        count."""
+        g = self.gate
         codes = [keys[k] for k in self.channels if k in keys]
-        if not codes:
-            return
-        # Everything this evaluation can touch lies within reach of [lo, hi):
-        # work on that slice, not on the whole buffer.
-        s0 = int(np.searchsorted(t, lo - self.reach_ps, "left"))
-        s1 = int(np.searchsorted(t, hi + self.reach_ps, "right"))
+        if not codes or self.cond_missing or (self.cond_keys and self.cal is None):
+            return None
+        W = self.window_ps
+        R = self.reach_ps
+        s0 = int(np.searchsorted(t, lo - R, "left"))
+        s1 = int(np.searchsorted(t, hi + R, "right"))
         t, det, e = t[s0:s1], det[s0:s1], e[s0:s1]
-        a0, a1 = np.searchsorted(t, [lo, hi], "left")
-        rows = a0 + np.flatnonzero(np.isin(det[a0:a1], codes))
-        if rows.size == 0:
-            return
-        tA, dA, eA = t[rows], det[rows], e[rows]
-        n_found = np.zeros(rows.size, np.int32)
-        mode = self.gate["mode"]
-        do_sum = self.sum_filling and mode == "coincidence"
-        if do_sum:
-            # E = offset + slope × energy, per channel. Summed per partner
-            # channel from integer prefix sums of the raw energies, so the
-            # "all" sum costs no pair expansion and loses no precision.
-            cal = self.sum_cal or {}
+        coincidence = g["mode"] == "coincidence"
+        partner_codes = [keys[k] for k in self.partners if k in keys]
+        both = sorted(set(codes) & set(partner_codes))
+        # The sum's anchor rule looks one window back for an earlier hit that
+        # would have summed this one: those earlier hits are evaluated too,
+        # but only for that.
+        anchor_rule = coincidence and self.sum_filling and bool(both)
+        a0, a1 = (int(x) for x in np.searchsorted(t, [lo, hi], "left"))
+        c0 = int(np.searchsorted(t, lo - W, "left")) if anchor_rule else a0
+        cand = c0 + np.flatnonzero(np.isin(det[c0:a1], codes))
+        main = cand >= a0
+        if not main.any():
+            return None
+        n = cand.size
+        tA, dA, eA = t[cand], det[cand], e[cand]
+
+        kev = None
+        if self.cal is not None and (self.cond_keys or self.needs_sum or g.get("write")):
             off = np.zeros(max(keys.values()) + 1)
-            slope = np.zeros_like(off)
-            for k, (o, s) in cal.items():
+            slope = np.ones_like(off)
+            for k, (o, s) in self.cal.items():
                 if k in keys:
                     off[keys[k]], slope[keys[k]] = o, s
-            total = off[dA] + slope[dA] * eA
-            nearest = self.gate.get("sum_partners") == "nearest"
-            partner_codes = [keys[k] for k in self.partners if k in keys]
-            both = {keys[k] for k in self.channels if k in keys} & set(partner_codes)
-            a_is_partner = np.isin(dA, partner_codes)
-            anchor = np.ones(rows.size, bool)
-        # Matrix: the partner hit nearest in time, already in matrix bins.
-        partner_y = np.full(rows.size, -1, np.int64)
-        partner_gap = np.full(rows.size, np.iinfo(np.int64).max, np.int64)
+            kev = off[det] + slope[det] * e
+        kA = kev[cand] if kev is not None else None
+        a_ok = self._in_window(g.get("channel_energy"), eA, kA)
 
+        # Pairs (hit, partner) within the window that count.
+        PA: List[np.ndarray] = []      # index into cand
+        PJ: List[np.ndarray] = []      # row in the context
+        fold = np.zeros(n, np.int64)
+        match = g.get("match_kev")
+        dt_parts: Dict[str, np.ndarray] = {}
         for pkey in self.partners:
             pcode = keys.get(pkey)
             if pcode is None:
                 continue
             pidx = np.flatnonzero(det == pcode)
+            p_ok = self._in_window(g.get("partner_energy"), e[pidx], kev[pidx] if kev is not None else None)
+            dt_parts[pkey] = pidx[p_ok]
             tp = t[pidx]
-            left = np.searchsorted(tp, tA - self.window_ps, "left")
-            right = np.searchsorted(tp, tA + self.window_ps, "right")
-            selfrow = dA == pcode
-            count = (right - left) - selfrow.astype(np.int64)    # a hit is not its own partner
-            found = count > 0
-            n_found += found
-            if self.matrix is not None and tp.size:
-                near = np.clip(np.searchsorted(tp, tA), 0, tp.size - 1)
-                prev = np.clip(near - 1, 0, tp.size - 1)
-                gap_n, gap_p = np.abs(tp[near] - tA), np.abs(tp[prev] - tA)
-                pick = np.where(gap_p < gap_n, prev, near)
-                gap = np.minimum(gap_n, gap_p)
-                better = found & ~selfrow & (gap < partner_gap)
-                partner_gap[better] = gap[better]
-                partner_y[better] = (e[pidx[pick[better]]].astype(np.int64) * MATRIX_BINS) // self.matrix_bins[1]
-            if do_sum:
-                self._add_to_sum(total, anchor, a_is_partner, pcode in both, nearest, rows, tA, selfrow,
-                                 pidx, tp, e[pidx], left, right, off[pcode], slope[pcode])
-            self._fill_dt(tA, dA, tp, pkey, selfrow, keys)
+            left = np.searchsorted(tp, tA - W, "left")
+            right = np.searchsorted(tp, tA + W, "right")
+            cnt = right - left
+            total = int(cnt.sum())
+            if total == 0:
+                continue
+            ai = np.repeat(np.arange(n), cnt)
+            pos = np.repeat(left, cnt) + (np.arange(total) - np.repeat(np.cumsum(cnt) - cnt, cnt))
+            pj = pidx[pos]
+            ok = (pj != cand[ai]) & p_ok[pos]               # a hit is not its own partner
+            if match is not None and coincidence:
+                ok &= np.abs(kev[pj] - kA[ai]) <= match
+            ai, pj = ai[ok], pj[ok]
+            if ai.size == 0:
+                continue
+            fold += np.bincount(ai, minlength=n) > 0
+            PA.append(ai)
+            PJ.append(pj)
+        pa = np.concatenate(PA) if PA else np.zeros(0, np.int64)
+        pj = np.concatenate(PJ) if PJ else np.zeros(0, np.int64)
 
-        passed = n_found == 0 if mode == "anticoincidence" else n_found >= self.gate["min_partners"]
+        if coincidence:
+            passed = a_ok & (fold >= g["min_partners"])
+        else:
+            passed = a_ok & (fold == 0)
 
+        total_kev = None
+        if self.needs_sum and kev is not None and not self.cond_missing:
+            total_kev = kA.astype(np.float64).copy()
+            if pa.size:
+                if g.get("sum_partners") == "nearest":
+                    # The nearest counted hit of each partner channel.
+                    gap = np.abs(t[pj] - tA[pa])
+                    order = np.lexsort((pj, gap, det[pj], pa))
+                    first = np.ones(order.size, bool)
+                    key2 = pa[order] * (int(det.max()) + 1) + det[pj[order]]
+                    first[1:] = key2[1:] != key2[:-1]
+                    sel = order[first]
+                    total_kev += np.bincount(pa[sel], weights=kev[pj[sel]], minlength=n)
+                else:
+                    total_kev += np.bincount(pa, weights=kev[pj], minlength=n)
+            se = g.get("sum_energy")
+            if se:
+                if se["low"] is not None:
+                    passed &= total_kev >= se["low"]
+                if se["high"] is not None:
+                    passed &= total_kev <= se["high"]
+
+        # Only the hits of [lo, hi) are counted; the ones before were for the
+        # anchor rule.
+        m_passed = passed & main
         for key in self.channels:
             code = keys.get(key)
             if code is None:
                 continue
-            mine = dA == code
+            mine = (dA == code) & main
             self.singles[key] += int(mine.sum())
             sel = mine & passed
             self.passed[key] += int(sel.sum())
@@ -507,16 +737,41 @@ class GateState:
             if energies.size:
                 spec += np.bincount(energies, minlength=spec.size).astype(np.uint32)
 
-        if self.matrix is not None and mode == "coincidence":
-            ok = passed & (partner_y >= 0)
+        # Δt: the hits and partners inside their energy windows, every pair in
+        # the plot range (the match and the sum do not apply: Δt is for
+        # choosing the window).
+        dsel = main & a_ok
+        for pkey, rows in dt_parts.items():
+            pcode = keys[pkey]
+            self._fill_dt(tA[dsel], dA[dsel], t[rows], pkey, dA[dsel] == pcode, keys)
+
+        if self.matrix is not None and coincidence and pa.size:
+            gap = np.abs(t[pj] - tA[pa])
+            order = np.lexsort((gap, pa))
+            first = np.ones(order.size, bool)
+            first[1:] = pa[order][1:] != pa[order][:-1]
+            near = order[first]                          # nearest counted partner per hit
+            ok = m_passed[pa[near]]
             if ok.any():
-                x = (eA[ok].astype(np.int64) * MATRIX_BINS) // self.matrix_bins[0]
-                y = partner_y[ok]
+                x = (eA[pa[near][ok]].astype(np.int64) * MATRIX_BINS) // self.matrix_bins[0]
+                y = (e[pj[near][ok]].astype(np.int64) * MATRIX_BINS) // self.matrix_bins[1]
                 keep = (x < MATRIX_BINS) & (y < MATRIX_BINS)
                 np.add.at(self.matrix, (x[keep], y[keep]), 1)
 
-        if do_sum:
-            sums = total[passed & anchor]
+        if total_kev is not None and self.sum_filling:
+            anchor = np.ones(n, bool)
+            if anchor_rule and pa.size:
+                # An earlier hit that passed, on a channel that is both gated
+                # and a partner, has already summed this one: the event is
+                # summed from its earliest passing hit only.
+                x_row = cand[pa]
+                y_cand = np.isin(det[pj], codes)
+                sel = passed[pa] & np.isin(det[x_row], both) & y_cand & (x_row < pj)
+                if sel.any():
+                    y = pj[sel]
+                    at = np.minimum(np.searchsorted(cand, y), n - 1)
+                    anchor[at[cand[at] == y]] = False
+            sums = total_kev[m_passed & anchor]
             idx = np.floor(sums / self.sum_bin_kev)
             low, high = idx < 0, idx >= self.sum.size
             self.sum_underflow += int(low.sum())
@@ -525,42 +780,20 @@ class GateState:
             if idx.size:
                 self.sum += np.bincount(idx, minlength=self.sum.size).astype(np.uint32)
 
-    def _add_to_sum(self, total, anchor, a_is_partner, overlapping, nearest, rows, tA, selfrow,
-                    pidx, tp, ep, left, right, off_p, slope_p) -> None:
-        """Add one partner channel's calibrated energies to each hit's sum,
-        and drop the hits that are not their event's anchor."""
-        # Hits of this channel before the hit itself in the time-sorted buffer
-        # (the hit itself excluded when it is on this channel): ties in time
-        # are broken by buffer order, the same in every tick.
-        pos = np.searchsorted(pidx, rows, "left")
-        if overlapping:
-            # An earlier hit within the window on a channel that is both a
-            # gate channel and a partner sums this hit itself: this one is
-            # not the anchor, or the event would be counted twice.
-            anchor &= ~(a_is_partner & (pos > left))
-        if tp.size == 0:
-            return
-        if nearest:
-            before = pos - 1
-            after = pos + selfrow.astype(np.int64)        # step over the hit itself
-            okb = before >= 0
-            oka = after < tp.size
-            gap_b = np.where(okb, tA - tp[np.clip(before, 0, tp.size - 1)], np.iinfo(np.int64).max)
-            gap_a = np.where(oka, tp[np.clip(after, 0, tp.size - 1)] - tA, np.iinfo(np.int64).max)
-            pick = np.where(gap_b <= gap_a, before, after)
-            found = np.minimum(gap_b, gap_a) <= self.window_ps
-            if found.any():
-                total[found] += off_p + slope_p * ep[pick[found]]
-        else:
-            csum = np.concatenate(([0], np.cumsum(ep, dtype=np.int64)))
-            raw = csum[right] - csum[left]
-            n = right - left
-            # A hit is not its own partner.
-            own = selfrow
-            if own.any():
-                raw = raw - np.where(own, ep[np.clip(pos, 0, tp.size - 1)], 0)
-                n = n - own.astype(np.int64)
-            total += n * off_p + slope_p * raw
+        if not g.get("write") or not m_passed.any():
+            return None
+        acc = np.flatnonzero(m_passed)
+        span_lo = tA[acc].copy()
+        span_hi = tA[acc].copy()
+        rows = [cand[acc]]
+        if pa.size:
+            take = m_passed[pa]
+            pa2, pj2 = pa[take], pj[take]
+            rank = np.searchsorted(acc, pa2)
+            np.minimum.at(span_lo, rank, t[pj2])
+            np.maximum.at(span_hi, rank, t[pj2])
+            rows.append(pj2)
+        return np.concatenate(rows) + s0, span_lo, span_hi
 
     # Δt pairs are expanded in chunks of A rows, each at most this many pairs,
     # so a burst never allocates more than a few tens of MB.
@@ -616,6 +849,7 @@ class GateState:
             "per_channel": {k: {"singles": self.singles[k], "passed": self.passed[k]}
                             for k in self.channels},
             "pairs_skipped": self.pairs_skipped,
+            "restarted": self.restarted_at,
             "sum": None if self.sum is None else {
                 "filling": self.sum_filling,
                 "entries": int(self.sum.sum()),
@@ -631,6 +865,9 @@ class GateState:
         }
 
 
+HIT_COLUMNS = ("t", "det", "e", "q", "flags", "sid")
+
+
 class Domain:
     """The time-sorted hits of the boards sharing one clock."""
 
@@ -640,12 +877,17 @@ class Domain:
         self.t = np.zeros(0, np.int64)
         self.det = np.zeros(0, np.int32)
         self.e = np.zeros(0, np.uint16)
+        self.q = np.zeros(0, np.uint16)          # PSD short charge, for the file
+        self.flags = np.zeros(0, np.uint8)
+        self.sid = np.zeros(0, np.int64)         # serial number: which hit is which
+        self.next_sid = 0
         self.done = None                 # every hit before this has been evaluated
         self.promised = None             # the cutoff: no hit before it should still come
         self.max_t: Dict[str, int] = {}
         self.last_seen: Dict[str, float] = {}
         self.late = 0
         self.overflow = 0
+        self.events = EventAssembler()
 
     @property
     def pending(self) -> int:
@@ -656,9 +898,12 @@ class Domain:
         self.max_t[board] = max(self.max_t.get(board, latest), latest)
         self.last_seen[board] = now
 
-    def add(self, t: np.ndarray, det: np.ndarray, e: np.ndarray, reach: int) -> None:
+    def add(self, t: np.ndarray, det: np.ndarray, e: np.ndarray, reach: int,
+            q: Optional[np.ndarray] = None, flags: Optional[np.ndarray] = None) -> None:
         if t.size == 0:
             return
+        q = np.zeros(t.size, np.uint16) if q is None else q
+        flags = np.zeros(t.size, np.uint8) if flags is None else flags
         if self.promised is not None:
             # Later than the cutoff said: before `done` these hits were not
             # evaluated themselves; up to the cutoff they came too late to be
@@ -669,15 +914,25 @@ class Domain:
             if late.any():
                 self.late += int(late.sum())
             if self.done is not None:
-                old = t < self.done - reach
-                t, det, e = t[~old], det[~old], e[~old]
+                keep = ~(t < self.done - reach)
+                t, det, e, q, flags = t[keep], det[keep], e[keep], q[keep], flags[keep]
+        sid = self.next_sid + np.arange(t.size, dtype=np.int64)
+        self.next_sid += int(t.size)
         # The buffer is sorted: sort only the new hits and merge them in.
         order = np.argsort(t, kind="stable")
-        t, det, e = t[order], det[order], e[order]
+        t, det, e, q, flags, sid = t[order], det[order], e[order], q[order], flags[order], sid[order]
         at = np.searchsorted(self.t, t, "right")
         self.t = np.insert(self.t, at, t)
         self.det = np.insert(self.det, at, det)
         self.e = np.insert(self.e, at, e)
+        self.q = np.insert(self.q, at, q)
+        self.flags = np.insert(self.flags, at, flags)
+        self.sid = np.insert(self.sid, at, sid)
+
+    def drop_before(self, index: int) -> None:
+        if index:
+            for c in HIT_COLUMNS:
+                setattr(self, c, getattr(self, c)[index:])
 
     def cutoff(self, latency_ps: int, now: float, final: bool) -> Optional[int]:
         if self.t.size == 0:
@@ -692,6 +947,73 @@ class Domain:
             self.overflow += 1
             cut = max(cut, int(self.t[self.t.size - MAX_PENDING_HITS // 2]))
         return cut
+
+
+EVENT_HIT = np.dtype([("sid", "<i8"), ("t", "<i8"), ("det", "<i4"), ("e", "<u2"),
+                      ("q", "<u2"), ("flags", "u1"), ("mask", "<u2")])
+
+
+class EventAssembler:
+    """Turns the accepted coincidences of one clock domain into file events.
+
+    Each accepted hit brings its coincidence: the hit, its counted partners,
+    and the time span they cover. Coincidences whose spans overlap are one
+    event, and a hit that took part in several is written once, with the bits
+    of every gate it passed. An event is held back until nothing still to be
+    evaluated can overlap it: a coincidence of a later hit reaches back at
+    most one window, so an event ending before (evaluated up to) − (the widest
+    written window) is complete."""
+
+    def __init__(self):
+        self.hits = np.zeros(0, EVENT_HIT)
+        self.span_lo = np.zeros(0, np.int64)
+        self.span_hi = np.zeros(0, np.int64)
+
+    @property
+    def pending(self) -> int:
+        return int(self.span_lo.size)
+
+    def add(self, hits: np.ndarray, span_lo: np.ndarray, span_hi: np.ndarray) -> None:
+        if span_lo.size == 0:
+            return
+        self.hits = np.concatenate((self.hits, hits))
+        self.span_lo = np.concatenate((self.span_lo, span_lo))
+        self.span_hi = np.concatenate((self.span_hi, span_hi))
+
+    def take(self, before: int) -> Tuple[np.ndarray, np.ndarray]:
+        """The complete events, as (hits in event and time order, event index
+        of each hit counted from 0); the rest stays."""
+        if self.span_lo.size == 0:
+            return np.zeros(0, EVENT_HIT), np.zeros(0, np.int64)
+        # One record per hit, the gate bits of all its records together.
+        h = self.hits[np.argsort(self.hits["sid"], kind="stable")]
+        first = np.ones(h.size, bool)
+        first[1:] = h["sid"][1:] != h["sid"][:-1]
+        starts = np.flatnonzero(first)
+        masks = np.bitwise_or.reduceat(h["mask"], starts)
+        h = h[starts]
+        h["mask"] = masks
+        # Merge overlapping spans into events.
+        o = np.argsort(self.span_lo, kind="stable")
+        lo, hi = self.span_lo[o], self.span_hi[o]
+        reach = np.maximum.accumulate(hi)
+        new = np.ones(lo.size, bool)
+        new[1:] = lo[1:] > reach[:-1]
+        ev_lo = lo[new]
+        last = np.r_[np.flatnonzero(new)[1:] - 1, lo.size - 1]
+        ev_hi = reach[last]
+        # Events are disjoint and in order, so their ends rise: the complete
+        # ones are the first k.
+        k = int(np.searchsorted(ev_hi, before, "left"))
+        ev_of_hit = np.searchsorted(ev_lo, h["t"], "right") - 1
+        done = ev_of_hit < k
+        out, ev = h[done], ev_of_hit[done]
+        order = np.lexsort((out["sid"], out["t"], ev))
+        self.hits = h[~done]
+        group_ev = np.searchsorted(ev_lo, lo, "right") - 1
+        keep = group_ev >= k
+        self.span_lo, self.span_hi = lo[keep], hi[keep]
+        return out[order], ev[order]
 
 
 class CoincidenceBuilder:
@@ -715,6 +1037,13 @@ class CoincidenceBuilder:
         self._started_at = 0.0
         self._last_error = ""
         self._calib_checked = 0.0
+        self._calib: Dict[str, Tuple[float, float]] = {}
+        # The coincidence file of the run, when one is written.
+        self._writer = None
+        self._file_run: Optional[Dict[str, Any]] = None
+        self._lossless = False
+        self._next_event = 0
+        self._file_error = ""
 
     # ── configuration ──────────────────────────────────────────────────────
     def get_config(self) -> Dict[str, Any]:
@@ -723,17 +1052,27 @@ class CoincidenceBuilder:
 
     def set_config(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
         clean = normalise_config(cfg)
+        check_raw_setting(clean)
         with self._lock:
+            run = self._file_run or {}
+            if self._acq is not None and run.get("save") \
+                    and raw_data_off(clean) != (not run.get("raw", True)):
+                # The run's files were chosen at its start.
+                raise ValueError("The raw data setting applies from the next run; it cannot change "
+                                 "during this one")
             save_config(clean, self.config_path)
             self._config = clean
             if self._acq is not None:
                 # A running build restarts with the new gates; the ones not
                 # changed (gate and time offsets alike) keep what they collected.
                 self._setup(keep_unchanged=True)
+                if self._writer is None:
+                    self._open_file()            # a gate set to write during the run
                 self._log_change(clean)
         return self.get_config()
 
     HISTORY_FILE = "coincidences_history.jsonl"
+    SUMMARY_FILE = "coincidences_summary.json"
 
     def _log_change(self, cfg: Dict[str, Any]) -> None:
         """Gates and time offsets changed during a saved run go into its
@@ -752,7 +1091,13 @@ class CoincidenceBuilder:
             logger.warning(f"Coincidences: the change was not logged in the run directory: {e}")
 
     def needed(self) -> bool:
-        return any(g["enabled"] and g["channels"] and g["partners"] for g in self._config["gates"])
+        return any(g["enabled"] and g["channels"] and (g["partners"] or g["min_partners"] == 0)
+                   for g in self._config["gates"])
+
+    def raw_data_off(self) -> bool:
+        """Whether the next saved run leaves out the raw data files."""
+        with self._lock:
+            return raw_data_off(self._config)
 
     # ── run lifecycle ──────────────────────────────────────────────────────
     def start(self, acq) -> None:
@@ -764,7 +1109,12 @@ class CoincidenceBuilder:
             old.join(timeout=5)
         with self._lock:
             self._acq = acq
+            self._file_run = getattr(acq, "run_files", None)
+            self._calib = {}
+            self._next_event = 0
+            self._file_error = ""
             self._setup()
+            self._open_file()
             self._stop.clear()
             if self._thread is None or not self._thread.is_alive():
                 self._thread = threading.Thread(target=self._loop, name="coincidences", daemon=True)
@@ -784,8 +1134,11 @@ class CoincidenceBuilder:
                 self._tick(final=True)
             except Exception as e:
                 logger.error(f"Coincidences: final evaluation failed: {e}")
+            self._close_file()
             for src in self._sources.values():
                 try:
+                    if src.lossless is not None and self._lossless:
+                        src.lossless(False)
                     src.enable(False)
                 except Exception:
                     pass
@@ -794,28 +1147,39 @@ class CoincidenceBuilder:
                 self._thread = None
 
     def reset(self) -> None:
+        """Empty the spectra; the hits waiting and the file are not touched."""
         with self._lock:
-            if self._acq is not None:
-                self._setup()
-            else:
-                bins = self._energy_bins()
-                fresh = {}
-                for gid, g in self._gates.items():
-                    fresh[gid] = GateState(g.gate, bins, g.offsets_ns)
-                    if g.sum_cal is not None:
-                        fresh[gid].set_sum_calibration(g.sum_cal)
-                self._gates = fresh
+            bins = self._energy_bins()
+            fresh = {}
+            for gid, g in self._gates.items():
+                fresh[gid] = GateState(g.gate, bins, g.offsets_ns, g.bit)
+                if g.cal is not None:
+                    fresh[gid].set_calibration(dict(g.cal))
+            self._gates = fresh
 
     def _energy_bins(self) -> Dict[str, int]:
         return {bid: s.energy_bins for bid, s in self._sources.items()}
 
     def _setup(self, keep_unchanged: bool = False) -> None:
-        """(Re)build the evaluation state from the configuration (lock held)."""
+        """(Re)build the evaluation state from the configuration (lock held).
+
+        At the start of a run everything starts empty. A change during the run
+        (keep_unchanged) keeps the hits still waiting to be evaluated, mapped
+        to the new channel codes and time offsets, so that a saved run whose
+        only record is the coincidence file loses nothing to the change."""
         cfg = self._config
         acq = self._acq
-        self._sources = sources_for_run(acq) if acq is not None else {}
+        old_keys, old_offsets = dict(self._keys), dict(self._offsets)
+        old_domains = self._domains if keep_unchanged else {}
+        if keep_unchanged:
+            # Events not yet complete are written under the settings they
+            # were found with, before the new ones take over.
+            self._write_events(final=True)
+        else:
+            self._sources = sources_for_run(acq) if acq is not None else {}
         problems = check_gates(cfg, acq.get_boards()) if acq is not None else {}
         gates = [g for g in cfg["gates"] if g["enabled"] and not problems.get(g["id"])]
+        bit_of = {g["id"]: i for i, g in enumerate(cfg["gates"])}
 
         used = {}
         for g in gates:
@@ -828,15 +1192,19 @@ class CoincidenceBuilder:
         self._offsets = {code: int(round(float(cfg["offsets_ns"].get(k, 0.0)) * 1000))
                          for k, code in self._keys.items()}
 
+        self._lossless = bool(self._file_run and self._file_run.get("save") and not self._file_run.get("raw", True))
         for bid, src in self._sources.items():
             try:
                 src.enable(bid in used)
-                if bid in used:
+                if bid in used and self._lossless and src.lossless is not None:
+                    src.lossless(True)
+                if bid in used and not keep_unchanged:
                     src.take()                       # start from now
             except Exception as e:
                 logger.warning(f"Coincidences: could not switch hits on board {bid}: {e}")
-        self._dropped_base = {bid: self._safe(src.dropped) for bid, src in self._sources.items()}
-        self._skipped_base = {bid: self._safe(src.skipped) for bid, src in self._sources.items()}
+        if not keep_unchanged:
+            self._dropped_base = {bid: self._safe(src.dropped) for bid, src in self._sources.items()}
+            self._skipped_base = {bid: self._safe(src.skipped) for bid, src in self._sources.items()}
         # A gate on a board that exports no hits would just stay at zero.
         self._source_problems = {}
         for g in gates:
@@ -852,43 +1220,82 @@ class CoincidenceBuilder:
             if src is None:
                 continue
             self._domains.setdefault(src.domain, Domain(src.domain, [])).boards.append(bid)
+        for name, dom in self._domains.items():
+            old = old_domains.get(name)
+            if old is not None:
+                self._carry(old, dom, old_keys, old_offsets)
         bins = self._energy_bins()
         previous = self._gates if keep_unchanged else {}
         self._gates = {}
         for g in gates:
-            fresh = GateState(g, bins, cfg["offsets_ns"])
+            fresh = GateState(g, bins, cfg["offsets_ns"], bit_of[g["id"]])
             old = previous.get(g["id"])
             if old is not None and old.gate == g and old.bins == fresh.bins and all(
                     old.offsets_ns.get(k, 0.0) == fresh.offsets_ns.get(k, 0.0)
                     for k in fresh.channels + fresh.partners):
                 old.offsets_ns = fresh.offsets_ns
+                old.bit = fresh.bit
                 fresh = old
             self._gates[g["id"]] = fresh
         self._check_calibrations(time.time())
         if not keep_unchanged:
             self._started_at = time.time()
+        elif self._writer is not None:
+            self._writer.new_settings(self._file_header())
         if gates:
             logger.info(f"Coincidences: {len(gates)} gate(s) over {len(self._keys)} channel(s)")
 
+    def _carry(self, old: "Domain", new: "Domain", old_keys: Dict[str, int],
+               old_offsets: Dict[int, int]) -> None:
+        """Move the waiting hits of a domain over to the new settings: new
+        channel codes (hits of channels no gate uses any more go), new time
+        offsets, sorted again."""
+        if old.t.size:
+            remap = np.full(max(old_keys.values(), default=-1) + 2, -1, np.int64)
+            shift = np.zeros_like(remap)
+            for k, code in old_keys.items():
+                if k in self._keys:
+                    remap[code] = self._keys[k]
+                    shift[code] = self._offsets.get(self._keys[k], 0) - old_offsets.get(code, 0)
+            keep = remap[old.det] >= 0
+            t = old.t[keep] + shift[old.det[keep]]
+            order = np.argsort(t, kind="stable")
+            new.t = t[order]
+            new.det = remap[old.det[keep]][order].astype(np.int32)
+            for c in ("e", "q", "flags", "sid"):
+                setattr(new, c, getattr(old, c)[keep][order])
+        new.next_sid = old.next_sid
+        new.done, new.promised = old.done, old.promised
+        new.max_t, new.last_seen = dict(old.max_t), dict(old.last_seen)
+        new.late, new.overflow = old.late, old.overflow
+
     def _check_calibrations(self, now: float) -> None:
-        """Give the sum spectra the current calibrations. Called at setup and
-        then every CALIB_CHECK_S from the tick, so a calibration saved during
-        the run (from the Histograms page or any other way the file changes)
-        starts the affected sum spectra over instead of mixing two scales."""
+        """Give the gates the current calibrations. Called at setup and then
+        every CALIB_CHECK_S from the tick, so a calibration saved during the
+        run (from the Histograms page or any other way the file changes)
+        starts the affected spectra over instead of mixing two scales, and
+        starts a new part of the coincidence file, whose header carries it."""
         self._calib_checked = now
-        sums = [g for g in self._gates.values() if g.sum is not None]
-        if not sums or self._acq is None:
+        users = [g for g in self._gates.values() if g.calib_keys]
+        if not users or self._acq is None:
             return
         try:
             boards = self._acq.get_boards()
-            table = read_calibrations(boards, sorted({k for g in sums for k in g.sum_keys}))
+            table = read_calibrations(boards, sorted({k for g in users for k in g.calib_keys}))
         except Exception as e:
-            logger.warning(f"Coincidences: could not read the calibrations for the sum spectra: {e}")
+            logger.warning(f"Coincidences: could not read the calibrations: {e}")
             return
-        for g in sums:
-            if g.set_sum_calibration(table):
+        changed = table != self._calib
+        for g in users:
+            if g.set_calibration(table):
                 logger.info(f"Coincidences: gate '{g.gate['name']}': a calibration changed, "
-                            f"its sum spectrum starts over")
+                            f"what it depends on starts over")
+        if changed:
+            had = bool(self._calib)
+            self._calib = table
+            if had and self._writer is not None:
+                self._write_events(final=True)
+                self._writer.new_settings(self._file_header())
 
     @staticmethod
     def _safe(counter) -> int:
@@ -938,7 +1345,10 @@ class CoincidenceBuilder:
                 continue
             t = hits["time_ps"][keep] + shift[ch[keep]]
             det = det.astype(np.int32)
-            dom.add(t, det[keep], hits["energy"][keep], reach)
+            names = hits.dtype.names or ()
+            q = hits["qshort"][keep] if "qshort" in names else None
+            flags = hits["flags"][keep] if "flags" in names else None
+            dom.add(t, det[keep], hits["energy"][keep], reach, q=q, flags=flags)
 
         for dom in self._domains.values():
             cut = dom.cutoff(latency_ps, now, final)
@@ -950,15 +1360,154 @@ class CoincidenceBuilder:
                 continue
             gates = [g for g in self._gates.values() if self._in_domain(g, dom)]
             for g in gates:
-                g.evaluate(dom.t, dom.det, dom.e, self._keys, lo, hi)
+                found = g.evaluate(dom.t, dom.det, dom.e, self._keys, lo, hi)
+                if found is not None and self._writer is not None:
+                    rows, span_lo, span_hi = found
+                    h = np.zeros(rows.size, EVENT_HIT)
+                    h["sid"], h["t"], h["det"] = dom.sid[rows], dom.t[rows], dom.det[rows]
+                    h["e"], h["q"], h["flags"] = dom.e[rows], dom.q[rows], dom.flags[rows]
+                    h["mask"] = 1 << g.bit
+                    dom.events.add(h, span_lo, span_hi)
             dom.done = hi
             dom.promised = cut
-            keep_from = np.searchsorted(dom.t, hi - reach, "left")
-            if keep_from:
-                dom.t, dom.det, dom.e = dom.t[keep_from:], dom.det[keep_from:], dom.e[keep_from:]
+            dom.drop_before(int(np.searchsorted(dom.t, hi - reach, "left")))
+        self._write_events(final=final)
 
     def _in_domain(self, g: GateState, dom: Domain) -> bool:
         return all(k.split(":")[0] in dom.boards for k in g.channels + g.partners)
+
+    # ── the coincidence file ───────────────────────────────────────────────
+    def _file_header(self) -> Dict[str, Any]:
+        boards = self._acq.get_boards() if self._acq is not None else []
+        cfg = self._config
+        keys = sorted({k for g in self._gates.values() if g.gate.get("write") for k in g.sum_keys})
+        run = self._file_run or {}
+        return {
+            "software": run.get("software", "unknown"),
+            "simulated": bool(run.get("simulated", False)),
+            "raw_data": bool(run.get("raw", True)),
+            "boards": [{"index": i, "id": str(b["id"]), "name": str(b.get("name", "")),
+                        "dpp": str(b.get("dpp", "")), "vendor": str(b.get("vendor", ""))}
+                       for i, b in enumerate(boards)],
+            "gates": [dict(g, bit=i) for i, g in enumerate(cfg["gates"]) if g["enabled"] and g["write"]],
+            "offsets_ns": {k: v for k, v in cfg["offsets_ns"].items() if k in keys},
+            "calibrations": {k: list(self._calib.get(k, (0.0, 1.0))) for k in keys
+                             if self._calib.get(k, (0.0, 1.0)) != (0.0, 1.0)},
+            "event": ("The hits of every accepted coincidence of the gates listed; coincidences "
+                      "overlapping in time are one event, each hit written once."),
+        }
+
+    def _open_file(self) -> None:
+        run = self._file_run
+        if not run or not run.get("save") or not writes_file(self._config):
+            return
+        from . import coincidence_file as cf
+        try:
+            self._writer = cf.CoincidenceFileWriter(run["out_dir"], int(run["run"]), self._file_header(),
+                                                    int(run.get("max_file_bytes") or 0))
+            logger.info(f"Coincidences: writing {self._writer.paths[-1]}"
+                        + ("" if run.get("raw", True) else " (no raw data files this run)"))
+        except Exception as e:
+            self._writer = None
+            self._file_error = str(e)
+            logger.error(f"Coincidences: the coincidence file could not be opened: {e}")
+
+    def _write_events(self, final: bool) -> None:
+        if self._writer is None:
+            return
+        from . import coincidence_file as cf
+        code_board = np.zeros(len(self._keys) + 1, np.uint8)
+        code_channel = np.zeros_like(code_board)
+        code_off = np.zeros(len(self._keys) + 1, np.int64)
+        code_kev = np.full((len(self._keys) + 1, 2), np.nan)
+        index = {str(b["id"]): i for i, b in enumerate(self._acq.get_boards())} if self._acq is not None else {}
+        for k, code in self._keys.items():
+            bid, _, ch = k.rpartition(":")
+            code_board[code] = index.get(bid, 255)
+            code_channel[code] = int(ch)
+            code_off[code] = self._offsets.get(code, 0)
+            cal = self._calib.get(k)
+            if cal is not None and tuple(cal) != (0.0, 1.0):
+                code_kev[code] = cal
+        written = [g.window_ps for g in self._gates.values() if g.gate.get("write")]
+        widest = max(written, default=0)
+        for dom in self._domains.values():
+            before = np.iinfo(np.int64).max if final or dom.done is None else dom.done - widest
+            hits, ev = dom.events.take(before)
+            if hits.size == 0:
+                continue
+            rec = np.zeros(hits.size, cf.RECORD_DTYPE)
+            rec["event"] = self._next_event + ev
+            rec["time_ps"] = hits["t"] - code_off[hits["det"]]
+            off, slope = code_kev[hits["det"], 0], code_kev[hits["det"], 1]
+            rec["energy_kev"] = (off + slope * hits["e"]).astype(np.float32)
+            rec["energy"] = hits["e"]
+            rec["energy_short"] = hits["q"]
+            rec["gates"] = hits["mask"]
+            rec["board"] = code_board[hits["det"]]
+            rec["channel"] = code_channel[hits["det"]]
+            rec["flags"] = hits["flags"]
+            self._next_event += int(ev.max()) + 1
+            try:
+                self._writer.write(rec)
+            except Exception as e:
+                if str(e) != self._file_error:
+                    logger.error(f"Coincidences: writing the coincidence file failed: {e}")
+                self._file_error = str(e)
+        try:
+            self._writer.flush()
+        except Exception:
+            pass
+
+    def _losses(self) -> Dict[str, int]:
+        """What did not reach the gates, by cause (counts of hits, or of raw
+        blocks for skipped_blocks)."""
+        srcs = self._sources.items()
+        return {
+            "late": sum(d.late for d in self._domains.values()),
+            "evaluated_early": sum(d.overflow for d in self._domains.values()),
+            "dropped": sum(max(0, self._safe(s.dropped) - self._dropped_base.get(b, 0)) for b, s in srcs),
+            "skipped_blocks": sum(max(0, self._safe(s.skipped) - self._skipped_base.get(b, 0)) for b, s in srcs),
+            "stalled": sum(self._safe(s.stalled) for _, s in srcs),
+            "untimed": sum(self._safe(s.untimed) for _, s in srcs),
+        }
+
+    def _close_file(self) -> None:
+        w = self._writer
+        if w is None:
+            return
+        self._writer = None
+        try:
+            w.close()
+        except Exception as e:
+            logger.error(f"Coincidences: closing the coincidence file failed: {e}")
+        run = self._file_run or {}
+        summary = {
+            "files": [os.path.basename(p) for p in w.paths],
+            "events": w.events_written,
+            "hits": w.hits_written,
+            "bytes": w.bytes_written,
+            "raw_data": bool(run.get("raw", True)),
+            "held_readout": self._lossless,
+            "losses": self._losses(),
+            "error": self._file_error or None,
+        }
+        try:
+            with open(os.path.join(run["out_dir"], self.SUMMARY_FILE), "w") as f:
+                json.dump(summary, f, indent=2)
+        except Exception as e:
+            logger.warning(f"Coincidences: the file summary was not written: {e}")
+        self._last_file = summary
+
+    def file_status(self) -> Optional[Dict[str, Any]]:
+        w = self._writer
+        if w is not None:
+            return {"writing": True, "file": os.path.basename(w.paths[-1]), "parts": len(w.paths),
+                    "events": w.events_written, "hits": w.hits_written, "bytes": w.bytes_written,
+                    "raw_data": bool((self._file_run or {}).get("raw", True)),
+                    "held_readout": self._lossless, "error": self._file_error or None}
+        last = getattr(self, "_last_file", None)
+        return dict(last, writing=False) if last else None
 
     # ── results ────────────────────────────────────────────────────────────
     def status(self) -> Dict[str, Any]:
@@ -971,23 +1520,26 @@ class CoincidenceBuilder:
                     boards = get_daq_manager().get_boards()
                 except Exception:
                     boards = []
-            dropped = sum(max(0, self._safe(s.dropped) - self._dropped_base.get(b, 0))
-                          for b, s in self._sources.items())
-            skipped = sum(max(0, self._safe(s.skipped) - self._skipped_base.get(b, 0))
-                          for b, s in self._sources.items())
+            losses = self._losses()
             problems = check_gates(self._config, boards)
             if self._acq is not None:
                 for gid, extra in self._source_problems.items():
                     problems.setdefault(gid, []).extend(extra)
+            names = {str(b["id"]): f"{b.get('name', 'board')} {b['id']}" for b in boards}
+
+            def where(keys: List[str]) -> str:
+                return ", ".join(f"{names.get(k.split(':')[0], 'board ' + k.split(':')[0])} · ch {k.split(':')[1]}"
+                                 for k in keys)
             # Problems of one output only: the rest of the gate works, so they
             # are kept apart from the problems that stop the gate.
-            names = {str(b["id"]): f"{b.get('name', 'board')} {b['id']}" for b in boards}
             warnings: Dict[str, List[str]] = {}
             for gid, g in self._gates.items():
-                if g.sum is not None and g.sum_missing:
-                    where = ", ".join(f"{names.get(k.split(':')[0], 'board ' + k.split(':')[0])} · ch {k.split(':')[1]}"
-                                      for k in g.sum_missing)
-                    warnings[gid] = [f"Sum spectrum needs an energy calibration on: {where}. "
+                if g.cond_missing:
+                    problems.setdefault(gid, []).append(
+                        f"The energy conditions are in keV: calibrate {where(g.cond_missing)} on the "
+                        f"Histograms page. Until then this gate lets nothing through.")
+                elif g.sum is not None and g.sum_missing:
+                    warnings[gid] = [f"Sum spectrum needs an energy calibration on: {where(g.sum_missing)}. "
                                      f"Calibrate {'it' if len(g.sum_missing) == 1 else 'them'} on the Histograms "
                                      f"page; the other outputs of this gate work."]
             return {
@@ -997,10 +1549,13 @@ class CoincidenceBuilder:
                 "warnings": warnings,
                 "domains": [{"name": d.name, "boards": d.boards, "pending": d.pending,
                              "late": d.late, "overflow": d.overflow,
-                             "memory_mb": round(d.pending * 14 / 1e6, 1)}
+                             "memory_mb": round(d.pending * 25 / 1e6, 1)}
                             for d in self._domains.values()],
-                "dropped": dropped,
-                "skipped_blocks": skipped,
+                "dropped": losses["dropped"],
+                "skipped_blocks": losses["skipped_blocks"],
+                "losses": losses,
+                "file": self.file_status(),
+                "raw_data_off": raw_data_off(self._config),
                 "clock_domains": clock_domains(boards),
                 "since": self._started_at or None,
             }

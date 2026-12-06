@@ -156,15 +156,19 @@ export function recordingState(s: {
   /** Bytes per second being written, if known. */
   writeRate: number | null
   elapsedS: number
+  /** Saved runs keep the coincidence file only (Coincidences page): no raw data is written. */
+  coincidencesOnly?: boolean
 }): Recording {
   if (!s.known || s.saveRequested === null) return { kind: 'checking', text: 'Checking', tone: 'muted' }
   if (s.running && s.tuning) return { kind: 'tuning', text: 'Tuner session, not saved', tone: 'warning' }
   if (!s.running) {
     return s.saveRequested
-      ? { kind: 'will-save', text: 'On', tone: 'ok' }
+      ? { kind: 'will-save', text: s.coincidencesOnly ? 'Coincidences only' : 'On', tone: 'ok' }
       : { kind: 'will-not-save', text: 'Off. The next run is not saved.', tone: 'danger' }
   }
   if (!s.saveRequested) return { kind: 'not-saving', text: 'Off. This run is not saved.', tone: 'danger' }
+  // The raw write rate stays at 0: the coincidence file is written instead.
+  if (s.coincidencesOnly) return { kind: 'writing', text: 'Coincidences only', tone: 'ok' }
   if (s.writeRate !== null && s.writeRate > 0) {
     return { kind: 'writing', text: `Writing ${formatBytesPerSecond(s.writeRate)}`, tone: 'ok' }
   }

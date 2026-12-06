@@ -360,6 +360,8 @@ class CaenAcquisition:
         self.daq = None                       # caendaq.DAQ instance while a run is active
         self._boards: List[Dict[str, Any]] = []  # board dicts, in add order (== board index)
         self._running = False
+        # Where the configured run's files go, and which (see configure()).
+        self.run_files: Optional[Dict[str, Any]] = None
 
         self._import_error = ""
         try:
@@ -447,6 +449,13 @@ class CaenAcquisition:
         driver_boards = [b for b in boards if _is_plugin_board(b)]
         self.daq = None
         self._boards = []
+        # A saved run whose coincidence settings say "coincidences only"
+        # writes no raw files for the CAEN and SIS3316 boards: the
+        # coincidence file is then its record (services/coincidences.py).
+        raw = bool(write) and not (decode and self._coincidences_only(caen_boards, sis_boards))
+        self.run_files = {"run": int(run), "out_dir": out_dir, "save": bool(write), "raw": raw,
+                          "max_file_bytes": int(max_file_bytes or 0), "software": _webdaq_version(),
+                          "simulated": bool(self.test_flag or demo.run_is_simulated(boards))}
         if driver_boards:
             from ..hardware.daq.base import RunContext
             interval_ms, first_ms = _sampling_from_stats()
@@ -466,7 +475,7 @@ class CaenAcquisition:
             graphite = _graphite_from_stats()
             interval_ms, _ = _sampling_from_stats()
             if not self._sis().configure(sis_boards, run=int(run), out_dir=out_dir,
-                                         max_file_bytes=int(max_file_bytes), write=bool(write),
+                                         max_file_bytes=int(max_file_bytes), write=raw,
                                          graphite=graphite, stats_interval_ms=interval_ms,
                                          software=_webdaq_version()):
                 return False
@@ -509,7 +518,7 @@ class CaenAcquisition:
                     # hardware-free source: test mode, or a board of demo mode
                     mock=self.test_flag,
                     decode=decode,
-                    write=bool(write),
+                    write=raw,
                     mock_waveforms=_waveforms_enabled(board),  # mock mirrors the real board
                     mock_dpp=str(board.get("dpp", "DPP-PSD")),  # mock emulates the board's firmware
                     mock_start_mode=start_mode_of(board),  # mock reproduces the configured chain
@@ -525,6 +534,35 @@ class CaenAcquisition:
             self.daq = None
             return False
 
+    def _coincidences_only(self, caen_boards, sis_boards) -> bool:
+        """Whether this run leaves out the raw files: the coincidence settings
+        ask for it, and every board's driver can hold its readout rather than
+        lose a hit (CaenDAQ 1.4, SisDAQ with hits_stalled). Otherwise the raw
+        files are written as always, and the log says why."""
+        try:
+            from .coincidences import get_coincidence_builder
+            if not get_coincidence_builder().raw_data_off():
+                return False
+        except Exception as e:
+            self.logger.error(f"Coincidence settings unreadable, raw data kept: {e}")
+            return False
+        missing = []
+        if caen_boards and not (self._caendaq is not None and hasattr(self._caendaq.DAQ, "hits_stalled")):
+            missing.append("CaenDAQ 1.4")
+        if sis_boards:
+            try:
+                from sis3316daq import DAQ as SisDAQ
+                if not hasattr(SisDAQ, "hits_stalled"):
+                    missing.append("a newer SisDAQ")
+            except Exception:
+                missing.append("SisDAQ")
+        if missing:
+            self.logger.warning("Coincidences only was asked for, but it needs " + " and ".join(missing)
+                                + ": the raw data files are written as usual")
+            return False
+        self.logger.info("Coincidences only: this run writes no raw data files")
+        return True
+
     def simulated(self) -> bool:
         """Whether the configured run is simulated data (test mode, or the
         boards of demo mode)."""
@@ -535,8 +573,12 @@ class CaenAcquisition:
             self.logger.error("start() called before configure()")
             return False
         try:
+            # The hit export is switched on before any board starts: a
+            # coincidence file must begin with the run's first hit.
+            self._start_coincidences()
             if self._driver_boards and not self._drv().start():
                 self.logger.error("A driver's boards failed to start")
+                self._finish_coincidences()
                 return False
             # SIS3316 boards first: they start sampling at once, while caendaq
             # may still wait for a synchronised CAEN chain's start signal.
@@ -544,6 +586,7 @@ class CaenAcquisition:
                 self.logger.error("SIS3316 acquisition failed to start")
                 if self._driver_boards:
                     self._drv().stop()
+                self._finish_coincidences()
                 return False
             if self.daq is not None and not self.daq.start():
                 self.logger.error("caendaq DAQ failed to start")
@@ -551,14 +594,15 @@ class CaenAcquisition:
                     self._sis().stop()
                 if self._driver_boards:
                     self._drv().stop()
+                self._finish_coincidences()
                 return False
             self._running = True
             self.logger.info("Acquisition started")
-            self._start_coincidences()
             self._start_rate_history()
             return True
         except Exception as e:
             self.logger.error(f"Error starting acquisition: {e}")
+            self._finish_coincidences()
             return False
 
     def stop(self) -> bool:

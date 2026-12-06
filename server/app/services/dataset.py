@@ -76,7 +76,7 @@ CHUNK = 1024 * 1024
 # What can be chosen, in the order the dialog shows it.
 CONTENTS: List[Dict[str, Any]] = [
     {'key': 'raw', 'label': 'Raw data files', 'default': True,
-     'description': 'The data as the acquisition wrote them (.caendat, .h5, .wdlm). Most of the size.'},
+     'description': 'The data as the acquisition wrote them (.caendat, .h5, .wdlm, .wdqc). Most of the size.'},
     {'key': 'converted', 'label': 'Converted files', 'default': False,
      'description': 'The ROOT file of each run that has been converted.'},
     {'key': 'metadata', 'label': 'Run records', 'default': True,
@@ -100,7 +100,7 @@ DEFAULT_CONTENTS = tuple(item['key'] for item in CONTENTS if item['default'])
 
 # Already dense, and the bulk of the bytes: stored as they are unless asked
 # otherwise, so that an export does not take the processor from a run.
-_STORED_SUFFIXES = ('.caendat', '.h5', '.wdlm', '.root', '.zip', '.gz', '.png', '.jpg', '.jpeg', '.pdf')
+_STORED_SUFFIXES = ('.caendat', '.h5', '.wdlm', '.wdqc', '.root', '.zip', '.gz', '.png', '.jpg', '.jpeg', '.pdf')
 
 MAX_RUNS = 100000
 
@@ -857,6 +857,15 @@ _HOW_TO_READ = (
      'stamp in ns, uint16 channel, uint16 flags (bit 0 pile-up, bit 1 saturated), uint32 energy '
      'in ADC channels. With numpy: skip the two lines, then `numpy.fromfile(f, dtype=[("timestamp", '
      '"<u8"), ("channel", "<u2"), ("flags", "<u2"), ("energy", "<u4")])`.'),
+    ('raw', '.wdqc',
+     '`run_<N>_coinc.wdqc` — the hits that made the run\'s coincidences, grouped into events (the '
+     'Coincidences page, gates with "Write to file"): the text line `WDQC1`, one line of JSON naming '
+     'the boards, the gates, the time offsets and the calibrations, then 32-byte little-endian '
+     'records, one per hit — uint64 event, int64 time stamp in ps, float32 energy in keV (NaN '
+     'without a calibration), uint16 energy in ADC channels, uint16 PSD short charge, uint16 gate '
+     'bits, uint8 board index, uint8 channel, uint8 flags, 3 bytes of zero. The hits of one event '
+     'are consecutive and share its number. A run saved with "coincidences only" has no other '
+     'event file.'),
     ('converted', '.root',
      '`run<N>.root` — the run converted to ROOT (open with ROOT or uproot). Besides the events it '
      'holds the run record, the configuration files, the beam current and the monitored quantities.'),

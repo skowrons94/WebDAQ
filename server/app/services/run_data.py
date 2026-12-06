@@ -67,8 +67,9 @@ def _size(path: str) -> int:
 
 
 # The event files the built-in acquisition writes: CAEN aggregates, the
-# SIS3316's HDF5, and the list-mode file of a driver board (hardware/daq).
-RAW_DATA_SUFFIXES = (".caendat", ".h5", ".wdlm")
+# SIS3316's HDF5, the list-mode file of a driver board (hardware/daq), and the
+# coincidence file (services/coincidence_file.py).
+RAW_DATA_SUFFIXES = (".caendat", ".h5", ".wdlm", ".wdqc")
 
 
 def is_raw_data(name: str) -> bool:
@@ -596,13 +597,21 @@ class ConversionManager:
         run_number = int(run_number)
         options = options or {}
 
-        binary = self.available()
-        if not binary:
-            return False, platform_hints.rureader_missing_hint(RUREADER_BIN)
         if not run_exists(run_number):
             return False, f"Run {run_number} has no data directory."
-        if not any(f["name"].endswith(".caendat") for f in list_files(run_number)["data"]):
-            return False, f"Run {run_number} contains no .caendat files to convert."
+        names = [f["name"] for f in list_files(run_number)["data"]]
+        # A run saved as coincidences only: its coincidence file is converted
+        # with uproot, no RUReader needed. With a .caendat next to it, the
+        # .caendat is what is converted (it holds every hit).
+        coincidences_only = not any(n.endswith(".caendat") for n in names) \
+            and any(n.endswith(".wdqc") for n in names)
+        binary = None
+        if not coincidences_only:
+            binary = self.available()
+            if not binary:
+                return False, platform_hints.rureader_missing_hint(RUREADER_BIN)
+            if not any(n.endswith(".caendat") for n in names):
+                return False, f"Run {run_number} contains no .caendat files to convert."
 
         with self._lock:
             job = self._jobs.get(run_number)
@@ -614,7 +623,8 @@ class ConversionManager:
             }
 
         thread = threading.Thread(
-            target=self._convert, args=(run_number, binary, options),
+            target=self._convert_coincidences if coincidences_only else self._convert,
+            args=(run_number,) if coincidences_only else (run_number, binary, options),
             name=f"rureader-run{run_number}", daemon=True)
         thread.start()
         return True, f"Converting run {run_number}…"
@@ -735,6 +745,29 @@ class ConversionManager:
             self._fail(run_number, ["Conversion timed out after 3 hours."])
         except Exception as e:
             self._fail(run_number, [f"Conversion failed: {e}"])
+
+    def _convert_coincidences(self, run_number: int) -> None:
+        """A run whose events are in its coincidence file only: the file to
+        ROOT, in the tree layout the Analysis page reads."""
+        from . import coincidence_file
+        directory = run_dir(run_number)
+        output = os.path.join(directory, f"run{run_number}.root")
+        try:
+            parts = coincidence_file.run_parts(directory, run_number)
+            done = coincidence_file.to_root(parts, output)
+            with self._lock:
+                self._jobs[run_number] = {
+                    "state": "done",
+                    "started_at": self._jobs[run_number].get("started_at"),
+                    "finished_at": time.time(),
+                    "output": os.path.basename(output),
+                    "returncode": 0,
+                    "log": [f"Converted the coincidence file ({len(parts)} part(s)): "
+                            f"{done['events']} events, {done['hits']} hits, tree Data."],
+                }
+            logger.info(f"Run {run_number}: coincidence file converted")
+        except Exception as e:
+            self._fail(run_number, [f"Conversion of the coincidence file failed: {e}"])
 
     def _fail(self, run_number: int, log: List[str]) -> None:
         logger.error(f"Run {run_number}: {log[0] if log else 'conversion failed'}")

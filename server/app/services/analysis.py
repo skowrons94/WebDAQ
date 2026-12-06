@@ -502,10 +502,12 @@ def chunks(events, job, with_time=False):
 
 
 def run_format(run):
-    """'caendat', 'hdf5' (a SIS3316 run), 'mixed' or None: what raw data the
-    run directory holds."""
+    """'caendat', 'hdf5' (a SIS3316 run), 'mixed', 'coincidences' (only a
+    coincidence file), 'listmode' or None: what raw data the run directory holds."""
     names = [f['name'] for f in run_data.list_files(run)['data']]
     caen = any(n.endswith('.caendat') for n in names); h5 = any(n.endswith('.h5') for n in names)
+    if not caen and not h5 and any(n.endswith('.wdqc') for n in names):
+        return 'coincidences'        # saved as coincidences only: converted with uproot
     if not caen and not h5 and names:
         return 'listmode'            # a driver board's files (hardware/daq)
     return 'mixed' if caen and h5 else 'caendat' if caen else 'hdf5' if h5 else None

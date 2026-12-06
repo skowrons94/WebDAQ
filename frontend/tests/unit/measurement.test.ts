@@ -87,6 +87,17 @@ describe('freshness', () => {
 describe('recording: requested against observed', () => {
   const base = { known: true, running: false, saveRequested: true, writeRate: 0, elapsedS: 0 }
 
+  it('a coincidences-only run writes no raw data, and that is not a fault', () => {
+    const c = { ...base, coincidencesOnly: true }
+    expect(recordingState(c).text).toBe('Coincidences only')
+    const live = recordingState({ ...c, running: true, elapsedS: 600, writeRate: 0 })
+    expect(live.kind).toBe('writing')
+    expect(live.tone).toBe('ok')
+    // Without it the same zero rate is the warning it always was.
+    expect(recordingState({ ...base, running: true, elapsedS: 600 }).kind).toBe('not-writing')
+    expect(recordingState({ ...c, running: true, saveRequested: false }).kind).toBe('not-saving')
+  })
+
   it('says "Checking run state" until the server has answered', () => {
     expect(recordingState({ ...base, known: false }).kind).toBe('checking')
     expect(recordingState({ ...base, saveRequested: null }).text).toBe('Checking')

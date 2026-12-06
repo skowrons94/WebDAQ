@@ -260,7 +260,8 @@ def convert_batch():
     runs = analysis.parse_runs(body.get('runs', []))
     metadata = metadata_snapshot()
     manager = run_data.get_conversion_manager()
-    if not manager.available():
+    # Coincidence files are converted without RUReader.
+    if not manager.available() and any(analysis.run_format(r) != 'coincidences' for r in runs):
         return jsonify({'message': 'RUReader is unavailable. Install it or set RUREADER_BIN.'}), 409
     rows, options = [], {}
     for run in runs:

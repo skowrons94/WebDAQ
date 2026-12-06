@@ -80,6 +80,11 @@ def _file_description(name: str, role: Optional[str]) -> str:
         return _NAMED[name]
     if name.endswith('.cal'):
         return 'Energy calibration of a board: offset and slope per channel'
+    if name.endswith('.wdqc'):
+        from . import coincidence_file
+        return coincidence_file.DESCRIPTION
+    if name == 'coincidences_summary.json':
+        return 'What the coincidence file holds: events, hits, and the hits that could not reach the gates'
     if name.endswith('.wdlm'):
         # Said in full: with this sentence the file can be read without WebDAQ.
         from ..hardware.daq import listmode
@@ -97,6 +102,7 @@ _FORMATS = {
     '.pdf': 'application/pdf', '.caendat': 'application/octet-stream',
     '.jsonl': 'application/jsonl', '.cal': 'text/plain',
     '.wdlm': 'application/x-webdaq-listmode',
+    '.wdqc': 'application/x-webdaq-coincidences',
 }
 
 # What a board's snapshot calls its firmware and the like, and how it is said.
