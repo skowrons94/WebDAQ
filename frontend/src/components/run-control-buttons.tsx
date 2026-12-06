@@ -69,12 +69,14 @@ import {
   getCurrentStatus,
   getStatsRunStatus,
   getCoincConfig,
+  putCoincConfig,
 } from '@/lib/api'
 import useRunControlStore from '@/store/run-control-store'
 import { useVisualizationStore } from '@/store/visualization-settings-store'
 import { useGrafanaAlertsStore } from '@/store/grafana-alerts-store'
 import { unpauseAlertNonBlocking } from '@/lib/grafana-api'
-import type { RunParameters } from '@/lib/api'
+import type { CoincConfig, RunParameters } from '@/lib/api'
+import { hasWritingGate, saveMode, type SaveMode } from '@/lib/save-mode'
 import {
   RunParameterInputs, parameterPayload, parameterProblem, runTypeLabel, useRunFields, useRunTypes,
 } from '@/components/run-parameters'
@@ -226,18 +228,36 @@ export function RunControlButtons({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Saved runs keep the coincidence file only: read at each start and stop,
-  // and when the window comes back (the setting is on the Coincidences page).
-  const [coincidencesOnly, setCoincidencesOnly] = useState(false)
+  // What a saved run keeps: the raw data, the coincidence file, or both
+  // (services/coincidences.py). Read at each start and stop, and when the
+  // window comes back (gates are set to write on the Coincidences page).
+  const [coinc, setCoinc] = useState<CoincConfig | null>(null)
   useEffect(() => {
     let alive = true
-    const load = () => getCoincConfig().then((cfg) => {
-      if (alive) setCoincidencesOnly(!cfg.raw_data && cfg.gates.some((g) => g.enabled && g.write && g.channels.length > 0))
-    }).catch(() => {})
+    const load = () => getCoincConfig().then((cfg) => { if (alive) setCoinc(cfg) }).catch(() => {})
     load()
     window.addEventListener('focus', load)
     return () => { alive = false; window.removeEventListener('focus', load) }
   }, [isRunning])
+  const mode = saveMode(saveData, coinc)
+  const coincidencesOnly = mode === 'coinc'
+  const offerCoincidences = hasWritingGate(coinc)
+  const changeSave = async (next: SaveMode) => {
+    if (next === 'none') return toggleSaving(false)
+    if (coinc) {
+      const raw = next !== 'coinc'
+      const file = next !== 'raw'
+      if (coinc.raw_data !== raw || coinc.coincidence_file !== file) {
+        try {
+          setCoinc(await putCoincConfig({ ...coinc, raw_data: raw, coincidence_file: file }))
+        } catch (error: any) {
+          toast({ title: 'Not changed', description: error?.response?.data?.error ?? String(error), variant: 'destructive' })
+          return
+        }
+      }
+    }
+    if (!saveData) await toggleSaving(true)
+  }
 
   const recording = recordingState({
     known: !checking,
@@ -899,15 +919,22 @@ export function RunControlButtons({
         {/* Whether raw data is written, and the one action, together. */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-3">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-            <Switch
-              id="save-data-switch"
-              checked={saveData}
-              onCheckedChange={toggleSaving}
-              disabled={isRunning || checking}
-              aria-describedby="save-data-state"
-            />
-            <Label htmlFor="save-data-switch" className="shrink-0">Save raw data</Label>
-            {recording.kind !== 'checking' && (
+            {/* What the run keeps, in one place: nothing, the raw data, the
+                coincidence file, or both. The coincidence choices appear once
+                a gate writes to the file (Coincidences page). */}
+            <Label htmlFor="save-data-select" className="shrink-0">Save</Label>
+            <Select value={checking ? undefined : mode} onValueChange={(v) => changeSave(v as SaveMode)}
+                    disabled={isRunning || checking}>
+              <SelectTrigger id="save-data-select" className="h-8 w-auto gap-1 pointer-coarse:h-10"
+                             aria-describedby="save-data-state"><SelectValue placeholder="…" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">nothing</SelectItem>
+                <SelectItem value="raw">every hit</SelectItem>
+                {(offerCoincidences || mode === 'both') && <SelectItem value="both">every hit and coincidences</SelectItem>}
+                {(offerCoincidences || mode === 'coinc') && <SelectItem value="coinc">coincidences only</SelectItem>}
+              </SelectContent>
+            </Select>
+            {recording.kind !== 'checking' && recording.kind !== 'will-save' && !(coincidencesOnly && recording.kind === 'writing') && (
               <span id="save-data-state" className={cn('text-sm', recordingTone)}>
                 {recording.text}
               </span>

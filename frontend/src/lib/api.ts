@@ -2277,6 +2277,7 @@ export type CoincConfig = {
     latency_ms: number;
     offsets_ns: Record<string, number>;   // 'board:channel' -> ns
     raw_data: boolean;                    // false: saved runs keep the coincidence file only
+    coincidence_file: boolean;            // saved runs write the coincidence file (gates with write)
     gates: CoincGate[];
 };
 export type CoincFileStatus = {

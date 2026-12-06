@@ -19,7 +19,7 @@ import { hasHitStream } from '@/lib/daq-drivers'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   alignCoincGate, getBoardsWithDrivers, getCoincConfig, getCoincDt, getCoincMatrix,
-  getCoincSpectrum, getCoincStatus, getCoincSum, getIntervalHistogram, putCoincConfig, resetCoincidences,
+  getCoincSpectrum, getCoincStatus, getCoincSum, getIntervalHistogram, getSaveData, putCoincConfig, resetCoincidences,
   type CoincChannel, type CoincConfig, type CoincEnergyWindow, type CoincGate, type CoincStatus,
 } from '@/lib/api'
 import { RootPlot } from '@/components/root-plot'
@@ -43,6 +43,8 @@ import { useToast } from '@/components/ui/use-toast'
 import { useDashboardTabStore } from '@/store/dashboard-tab-store'
 import { AlertTriangle, ChevronDown, Crosshair, FileOutput, GitMerge, Plus, RotateCcw, Save, Trash2, Undo2, X } from 'lucide-react'
 import { formatTime } from '@/lib/datetime'
+import Link from 'next/link'
+import { SAVE_MODE_WORDS, saveMode } from '@/lib/save-mode'
 
 type Board = { id: string; name: string; chan: number; dpp?: string; vendor?: string }
 
@@ -51,7 +53,6 @@ const REFRESH_MS = 2500
 const key = (c: CoincChannel) => `${c.board}:${c.channel}`
 
 type Start = 'gated' | 'veto' | 'sum' | 'pairs'
-type Keep = 'raw' | 'both' | 'coinc'
 
 // The four ways to start a gate, each a filled-in gate the operator then
 // completes by picking channels.
@@ -707,10 +708,12 @@ export default function CoincidencesDashboard() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [intervalChannel, setIntervalChannel] = useState<string>('')
   const [generation, setGeneration] = useState(0)    // bumps when gates start over
+  const [savingOn, setSavingOn] = useState<boolean | null>(null)
 
   const load = useCallback(async () => {
     try {
-      const [b, cfg] = await Promise.all([getBoardsWithDrivers(), getCoincConfig()])
+      const [b, cfg, save] = await Promise.all([getBoardsWithDrivers(), getCoincConfig(), getSaveData()])
+      setSavingOn(Boolean(save))
       // Coincidences are built from the hit stream of CAEN and SIS3316 boards:
       // a board of an added driver has none, so it is not offered.
       setBoards((b.data ?? []).filter((x) => hasHitStream(x)).map((x: any) => ({ ...x, id: String(x.id) })))
@@ -744,7 +747,9 @@ export default function CoincidencesDashboard() {
     if (!draft) return
     setSaving(true)
     try {
-      const cfg = await putCoincConfig(draft)
+      // What runs save is the run panel's: keep its latest choice.
+      const latest = await getCoincConfig()
+      const cfg = await putCoincConfig({ ...draft, raw_data: latest.raw_data, coincidence_file: latest.coincidence_file })
       setSaved(cfg)
       setDraft(cfg)
       setGeneration((g) => g + 1)
@@ -774,19 +779,9 @@ export default function CoincidencesDashboard() {
   const offsets = Object.entries(draft.offsets_ns)
   const addGate = (kind: Start) =>
     setDraft({ ...draft, gates: [...draft.gates, newGate(draft.gates.length + 1, kind)] })
-  // Which files a saved run keeps: the raw data setting and the gates' "Write to file".
-  const anyGateOn = draft.gates.some((g) => g.enabled)
-  const writing = draft.gates.some((g) => g.enabled && g.write)
-  const keep: Keep = !draft.raw_data ? 'coinc' : writing ? 'both' : 'raw'
-  const setKeep = (k: Keep) => {
-    if (k === 'raw') {
-      setDraft({ ...draft, raw_data: true, gates: draft.gates.map((g) => ({ ...g, write: false })) })
-      return
-    }
-    // Asked for a coincidence file with no gate writing to it: every gate that is on does.
-    const gates = writing ? draft.gates : draft.gates.map((g) => (g.enabled ? { ...g, write: true } : g))
-    setDraft({ ...draft, raw_data: k === 'both', gates })
-  }
+  // What saved runs keep is chosen next to Start run (lib/save-mode.ts);
+  // here it is said, from the settings as saved.
+  const mode = saveMode(Boolean(savingOn), saved)
   const losses = status?.losses
   const lost = status?.file?.writing && !status.file.raw_data && losses
     ? losses.late + losses.dropped + losses.stalled + losses.untimed : 0
@@ -852,17 +847,12 @@ export default function CoincidencesDashboard() {
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-3 text-sm">
             <FileOutput className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-            <Label htmlFor="run-files">Saved runs keep</Label>
-            <Select value={keep} onValueChange={(v) => setKeep(v as Keep)} disabled={live}>
-              <SelectTrigger id="run-files" className="h-8 w-auto gap-1 pointer-coarse:h-10"
-                             title={live ? 'Change it between runs' : undefined}><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="raw">every hit</SelectItem>
-                <SelectItem value="both" disabled={!anyGateOn}>every hit and the coincidence file</SelectItem>
-                <SelectItem value="coinc" disabled={!anyGateOn}>the coincidence file only</SelectItem>
-              </SelectContent>
-            </Select>
-            {keep !== 'raw' && !writing && <span className="text-warning">No gate writes to the file.</span>}
+            <span>
+              Saved runs keep {SAVE_MODE_WORDS[mode]}.{' '}
+              <Link href="/dashboard" className="text-muted-foreground underline underline-offset-2 hover:text-foreground">
+                Change next to Start run
+              </Link>
+            </span>
             {status?.file && (
               <span className="text-muted-foreground" data-reading>
                 {status.file.writing ? 'Writing' : 'Last run:'} {status.file.file ?? status.file.files?.[0]},{' '}
@@ -896,7 +886,13 @@ export default function CoincidencesDashboard() {
                           warnings={unchanged ? status?.warnings?.[gate.id] ?? [] : []}
                           onChange={(g) => setGate(i, g)}
                           onDelete={() => setDraft({ ...draft, gates: draft.gates.filter((_, j) => j !== i) })} />
-              {unchanged && gate.enabled && gate.channels.length > 0 && gate.partners.length > 0 && problems.length === 0 && (
+              {unchanged && gate.enabled && gate.channels.length > 0 && (gate.partners.length > 0 || gate.min_partners === 0)
+                && problems.length === 0 && !gateStatus(gate.id) && (
+                // Nothing collected yet: one line, not a row of empty plots.
+                <p className="border-t pt-3 text-sm text-muted-foreground">Fills during a run.</p>
+              )}
+              {unchanged && gate.enabled && gate.channels.length > 0 && (gate.partners.length > 0 || gate.min_partners === 0)
+                && problems.length === 0 && gateStatus(gate.id) && (
                 <GateResults key={`${gate.id}-${generation}`} gate={gate} status={gateStatus(gate.id)} boards={boards}
                              onAligned={(offsets) => {
                                // Only the offsets changed on the server: keep any unsaved edits.

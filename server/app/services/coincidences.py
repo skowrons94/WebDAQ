@@ -94,6 +94,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # False: a saved run writes no raw data files (.caendat, SIS3316 .h5),
     # only the coincidence file of the gates with "write" on.
     "raw_data": True,
+    # Whether a saved run writes the coincidence file (of the gates with
+    # "write" on). Chosen with raw_data in the run panel: "Save".
+    "coincidence_file": False,
     "gates": [],
 }
 
@@ -168,6 +171,9 @@ def normalise_config(cfg: Any) -> Dict[str, Any]:
     out = dict(DEFAULT_CONFIG)
     out["latency_ms"] = int(min(60000, max(100, float(cfg.get("latency_ms", out["latency_ms"])))))
     out["raw_data"] = bool(cfg.get("raw_data", True))
+    # Settings from before this key: a gate set to write meant the file was on.
+    out["coincidence_file"] = bool(cfg["coincidence_file"]) if "coincidence_file" in cfg else any(
+        isinstance(g, dict) and g.get("write") and g.get("enabled", True) for g in (cfg.get("gates") or []))
     offsets = cfg.get("offsets_ns") or {}
     if not isinstance(offsets, dict):
         raise ValueError("offsets_ns must map 'board:channel' to nanoseconds")
@@ -254,7 +260,12 @@ def normalise_config(cfg: Any) -> Dict[str, Any]:
 
 
 def writes_file(cfg: Dict[str, Any]) -> bool:
-    """Whether a saved run writes a coincidence file at all."""
+    """Whether a saved run writes a coincidence file at all: it is chosen,
+    and a gate that is on writes to it."""
+    return bool(cfg.get("coincidence_file", True)) and has_writing_gate(cfg)
+
+
+def has_writing_gate(cfg: Dict[str, Any]) -> bool:
     return any(g["enabled"] and g["write"] and g["channels"] for g in cfg["gates"])
 
 
@@ -268,14 +279,16 @@ def usable_writers(cfg: Dict[str, Any], boards: List[Dict[str, Any]]) -> List[Di
     """The gates that would actually write to the file with these boards:
     on, set to write, and without a problem that keeps them from running."""
     problems = check_gates(cfg, boards)
+    if not cfg.get("coincidence_file", True):
+        return []
     return [g for g in cfg["gates"]
             if g["enabled"] and g["write"] and g["channels"] and not problems.get(g["id"])]
 
 
 def check_raw_setting(cfg: Dict[str, Any]) -> None:
     if not cfg.get("raw_data", True) and not writes_file(cfg):
-        raise ValueError("With the raw data off, at least one gate that is on must write to the file; "
-                         "otherwise a saved run would keep no events")
+        raise ValueError("Coincidences only needs the coincidence file, and a gate that is on with "
+                         "\"Write to file\"; otherwise a saved run would keep no events")
 
 
 def needs_calibration(gate: Dict[str, Any]) -> Tuple[List[str], List[str]]:

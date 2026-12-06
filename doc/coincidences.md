@@ -5,6 +5,22 @@ channels gated by other channels, live, while the run is going, and can write
 the coincidences to a file of their own. A gate set up wrong costs nothing as
 long as the raw data are saved: fix it and the gate starts over.
 
+**Keeping only the front/back pairs of a Si detector, step by step:**
+
+1. Calibrate the strips (Histograms page) if the match is to be in keV.
+2. Coincidences → **New gate** → **Front/back pairs**. Pick the front strips
+   with **Channels** and the back strips with **Partners**; set the window and
+   the energy match (± keV).
+3. Switch **Write to file** on and **Save gate settings**.
+4. On the Overview, set **Save** (beside **Start run**) to *coincidences only*
+   and start the run. The Coincidences page shows the gate filling and the
+   file growing.
+5. After the stop: Logbook → the run → **Convert** gives `run<N>.root`, which
+   the Analysis page reads like any run.
+
+To try the gate first, save *every hit and coincidences* for a run and
+compare.
+
 ---
 
 ## 1. Four kinds of gate
@@ -195,16 +211,20 @@ written once it holds a million hits, and counted as `events_cut`.
 
 ## 7. What a saved run keeps
 
-**Saved runs keep** at the top of the page:
+**Save**, beside **Start run** on the Overview, decides what a run keeps:
 
+- **nothing**: the run is not saved (to look at spectra, or tune).
 - **every hit**: the raw data files (`.caendat`, SIS3316 `.h5`), as always.
-- **every hit and the coincidence file**: both. The coincidence file is a
-  filtered copy; anything it misses is still in the raw data.
-- **the coincidence file only**: no raw data files for the CAEN and SIS3316
-  boards. Choose this when the raw data are mostly noise, such as Si strips
-  where only front/back pairs matter. Boards in no written gate then keep only
-  their spectra. The run panel says *Coincidences only* next to **Save raw
-  data**.
+- **every hit and coincidences**: both. The coincidence file is a filtered
+  copy; anything it misses is still in the raw data.
+- **coincidences only**: no raw data files for the CAEN and SIS3316 boards.
+  Choose this when the raw data are mostly noise, such as Si strips where only
+  front/back pairs matter. Boards in no written gate then keep only their
+  spectra.
+
+The last two appear once a gate that is on has **Write to file**; the gates
+with it on are the ones in the file. The top of the Coincidences page says
+what is set, with a link to change it.
 
 With the coincidence file only, the file is the run's record, so no hit may be
 lost on the way to it: when the computer falls behind, the readout of the
@@ -220,7 +240,7 @@ Convert (Logbook) turns the coincidence file of such a run into `run<N>.root`
 for the Analysis page, with RUReader as any run ([Run data](run-data.md),
 section 3).
 
-The choice is made between runs; **Write to file** of each gate can be changed
+**Save** is chosen between runs; **Write to file** of each gate can be changed
 during one.
 
 ## 8. Aligning channels in time

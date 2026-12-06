@@ -14,8 +14,10 @@ Runs are started on **Overview**, in the run panel at the top.
 1. Check the first line: **Next: run N** is the number the run will get.
    Click it to change it. While the page is still asking the server, it says
    **Checking run state** and **Start run** waits.
-2. Check **Save raw data** beside **Start run**: it must be on for the data to
-   be kept. When it is off, it says **Off: the next run is not recorded** in red.
+2. Check **Save** beside **Start run**: *every hit* keeps the raw data;
+   *nothing* keeps nothing, and says so in red. Once a coincidence gate writes
+   to a file, it also offers *every hit and coincidences* and *coincidences
+   only* ([Online coincidences](coincidences.md), section 7).
 3. Fill in **Run name** and **Run type** (both optional: an empty name is
    recorded as *Untitled run*). If your experiment records more with each run
    (a voltage, a target), those fields are below them. The name and type of
@@ -33,7 +35,7 @@ On a phone, a bar at the bottom of every page shows the run. Its **Start…**
 button takes you to the same card.
 
 ```{note}
-A run with **Save raw data** off leaves nothing on disk, and its number is used
+A run with **Save** set to *nothing* leaves nothing on disk, and its number is used
 again by the next run. Use it to look at spectra, not to measure.
 ```
 
@@ -57,7 +59,7 @@ box, then start a new run.
 - **Board health**: what each board has read, written and lost during this run.
 - **Add note** in the run panel: one line into the notes of this run,
   without leaving the page.
-- Beside **Save raw data** the panel shows what is actually written
+- Beside **Save** the panel shows what is actually written
   (**Writing 23 kB/s**). **On, but nothing is being written** means the run is
   saving but no data reaches the disk: look at the boards.
 - **ROI integrals** lists every region of interest under the run its counts

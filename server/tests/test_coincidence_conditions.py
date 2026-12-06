@@ -650,6 +650,28 @@ class ConfigTests(unittest.TestCase):
         cfg["gates"][0]["enabled"] = False
         self.assertFalse(C.raw_data_off(cfg))
 
+    def test_the_coincidence_file_is_its_own_choice(self):
+        w = gate("g", [0], [1], write=True)
+        # Settings from before the choice: a gate that writes meant the file was on.
+        self.assertTrue(C.normalise_config({"gates": [w]})["coincidence_file"])
+        self.assertFalse(C.normalise_config({"gates": [gate("g", [0], [1])]})["coincidence_file"])
+        # Off: the gates keep "Write to file", no file is written.
+        off = C.normalise_config({"gates": [w], "coincidence_file": False})
+        self.assertTrue(off["gates"][0]["write"])
+        self.assertFalse(C.writes_file(off))
+        self.assertEqual(C.usable_writers(off, [{"id": "0", "name": "b"}]), [])
+        # Coincidences only needs it.
+        with self.assertRaises(ValueError):
+            C.check_raw_setting(C.normalise_config({"gates": [w], "coincidence_file": False, "raw_data": False}))
+        self.assertTrue(C.raw_data_off(C.normalise_config({"gates": [w], "coincidence_file": True, "raw_data": False})))
+
+    def test_no_file_when_it_is_off(self):
+        with tempfile.TemporaryDirectory() as d:
+            b, parts = drive(d, stream(31), {"gates": [gate("g", [0, 1], [2, 3], write=True)],
+                                             "coincidence_file": False}, raw=True)
+            self.assertEqual(parts, [])
+            self.assertGreater(sum(b.gate("g").passed.values()), 0)
+
     def test_calibrations_needed(self):
         cond, spec = C.needs_calibration(gate("g", [0], [1], match_kev=5, sum=True))
         self.assertEqual((cond, spec), (["0:0", "0:1"], []))

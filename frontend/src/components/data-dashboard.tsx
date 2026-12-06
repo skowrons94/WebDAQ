@@ -680,7 +680,8 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
   }
 
   const running = status?.state === "running"
-  const noConverter = status && !status.binary
+  // A coincidence file is converted without RUReader when it is missing.
+  const noConverter = status && !status.binary && format?.format !== 'coincidences'
   const support = formatSupport(format)
 
   return (

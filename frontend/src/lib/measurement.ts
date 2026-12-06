@@ -132,7 +132,7 @@ export type RecordingKind =
 
 export interface Recording {
   kind: RecordingKind
-  /** Short, after the words "Save raw data": what happens to raw data. */
+  /** Short, after the Save choice: what is happening to the data. */
   text: string
   /** A fault or a consequence to say in colour. */
   tone: 'ok' | 'muted' | 'warning' | 'danger'

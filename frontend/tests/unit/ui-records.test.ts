@@ -51,6 +51,9 @@ describe('completed run', () => {
       .toEqual({ supported: false, text: 'SIS3316 runs are HDF5 files.' })
     expect(formatSupport({ format: 'hdf5', analysable: false, reason: null }).text).toBe('SIS3316 HDF5 cannot be converted. RUReader reads .caendat only.')
     expect(formatSupport(undefined).supported).toBeNull()
+    // A run saved as coincidences only converts like any run.
+    expect(formatSupport({ format: 'coincidences', analysable: true, reason: null }))
+      .toEqual({ supported: true, text: 'Coincidence file (.wdqc).' })
   })
   it('keeps the recorded start time to the second', () => {
     expect(toSeconds('2026-12-01 20:10:05.123456')).toBe('2026-12-01 20:10:05')

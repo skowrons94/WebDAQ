@@ -116,6 +116,24 @@ class CoincidenceRunTests(unittest.TestCase):
         self.assertEqual(sum(summary["losses"].values()), 0, summary)
         self.assertEqual(summary["hits"], recs.size)
 
+    def test_an_overloaded_builder_holds_the_readout_and_loses_nothing(self):
+        # A hit buffer of 100 and a builder taking only twice a second: the
+        # decoder must wait for every take, and the reader for the decoder.
+        small = lambda daq: (lambda on, i: daq.enable_hits(i, True, 100, bool(on)))
+        gates = [self.gate("all", [0, 1], [0, 1], min_partners=0)]
+        with mock.patch.object(C, "_caen_lossless", side_effect=small), \
+             mock.patch.object(C, "TICK_S", 0.5):
+            acq, builder = self.run_with(gates, raw=False, seconds=3.0)
+        header, recs = self.coincidence_file()
+        for ch in (0, 1):
+            self.assertEqual(int((recs["channel"] == ch).sum()), int(acq.daq.channel_events(0, ch)))
+        self.assertEqual(int(acq.daq.hits_dropped(0)), 0)
+        self.assertEqual(int(acq.daq.hits_stalled(0)), 0)
+        # The hold did happen: the decoder waited for room.
+        self.assertGreater(int(acq.daq.hits_waits(0)), 0)
+        with open(os.path.join("data/run1", C.CoincidenceBuilder.SUMMARY_FILE)) as f:
+            self.assertEqual(sum(json.load(f)["losses"].values()), 0)
+
     def test_raw_data_kept_when_no_gate_can_take_its_place(self):
         # Coincidences only asked for, but the run is not saved: nothing at all.
         builder = C.CoincidenceBuilder(os.path.join(self.tmp.name, "c.json"))
@@ -126,6 +144,96 @@ class CoincidenceRunTests(unittest.TestCase):
             self.assertTrue(acq.configure([dict(self.BOARD)], 1, "data/run1", write=False))
         self.assertEqual(acq.run_files["raw"], False)
         self.assertFalse(acq.run_files["save"])
+
+
+    def test_rureader_converts_a_coincidences_only_run(self):
+        import shutil
+        binary = os.environ.get("RUREADER_BIN") or shutil.which("RUReader")
+        try:
+            import uproot
+        except ImportError:
+            uproot = None
+        if not binary or uproot is None:
+            self.skipTest("needs RUReader (built from the wdqc branch) and uproot")
+        import subprocess
+        proc = subprocess.run([binary, "--help"], capture_output=True, text=True)
+        help_text = proc.stdout + proc.stderr
+        if ".wdqc" not in help_text:
+            self.skipTest("this RUReader does not read coincidence files")
+        gates = [self.gate("all", [0, 1], [0, 1], min_partners=0),
+                 self.gate("pairs", [0], [1], channel_energy={"low": 100, "high": None, "unit": "ADC"})]
+        self.run_with(gates, raw=False)
+        header, recs = self.coincidence_file()
+        out = os.path.join(self.tmp.name, "run1.root")
+        proc = subprocess.run([binary, "-i", "data/run1", "-o", out], capture_output=True, text=True, timeout=300)
+        self.assertEqual(proc.returncode, 0, proc.stdout[-2000:] + proc.stderr[-2000:])
+        with uproot.open(out) as f:
+            from app.services.analysis import _title
+            self.assertEqual(_title(f["TimestampUnit"]), "ps")
+            a = f["Data"].arrays(["Board", "Channel", "Timestamp", "Event", "Gates", "EnergyShort", "EnergyLong"],
+                                 library="np")
+        self.assertEqual(a["Timestamp"].size, recs.size)
+        np.testing.assert_array_equal(a["Timestamp"], recs["time_ps"])
+        np.testing.assert_array_equal(a["Channel"], recs["channel"])
+        np.testing.assert_array_equal(a["Event"], recs["event"])
+        np.testing.assert_array_equal(a["Gates"], recs["gates"])
+        np.testing.assert_array_equal(a["EnergyLong"], recs["energy"])      # a PSD board
+        np.testing.assert_array_equal(a["EnergyShort"], recs["energy_short"])
+        self.assertTrue(np.all(a["Board"] == 0))
+
+
+SIS = None
+try:
+    import sis3316daq as SIS
+except ImportError:
+    pass
+
+
+@unittest.skipUnless(SIS is not None and hasattr(getattr(SIS, "DAQ", None), "hits_stalled"),
+                     "needs SisDAQ with the lossless hit export")
+class SisCoincidenceRunTests(unittest.TestCase):
+    """A simulated SIS3316, coincidences only: no .h5, and a gate keeping
+    every hit writes every event the board read, once."""
+
+    def test_coincidences_only(self):
+        from app.services.caen_acquisition import CaenAcquisition
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                os.makedirs("data/run1")
+                os.makedirs("conf")
+                s = SIS.default_settings()
+                s["board"]["readout_interval_ms"] = 50
+                for c in (0, 1):
+                    s["channels"][str(c)] = {"enabled": True}
+                with open("conf/SIS3316_5.json", "w") as f:
+                    json.dump(s, f)
+                builder = C.CoincidenceBuilder(os.path.join(tmp, "c.json"))
+                every = {"id": "all", "name": "all", "write": True, "min_partners": 0,
+                         "channels": [{"board": "5", "channel": c} for c in (0, 1)],
+                         "partners": [{"board": "5", "channel": c} for c in (0, 1)]}
+                builder.set_config({"gates": [every], "raw_data": False})
+                board = {"id": "5", "name": "SIS3316", "vendor": "sis3316", "dpp": "SIS3316", "host": "mock"}
+                with mock.patch.object(C, "get_coincidence_builder", return_value=builder):
+                    acq = CaenAcquisition(test_flag=True)
+                    self.assertTrue(acq.configure([board], 1, "data/run1", write=True))
+                    self.assertFalse(acq.run_files["raw"])
+                    self.assertTrue(acq.start())
+                    time.sleep(2.0)
+                    acq.stop()
+                self.assertEqual([f for f in os.listdir("data/run1") if f.endswith(".h5")], [])
+                header, recs = CF.read_coincidence_file(CF.run_parts("data/run1", 1)[0])
+                daq = acq._sis()._daq
+                self.assertGreater(recs.size, 50)
+                self.assertEqual(recs.size + daq.hits_untimed(0), int(daq.boards[0].events.sum()))
+                self.assertEqual(np.unique(recs["time_ps"] * 64 + recs["channel"]).size, recs.size)
+                with open(os.path.join("data/run1", C.CoincidenceBuilder.SUMMARY_FILE)) as f:
+                    summary = json.load(f)
+                self.assertTrue(summary["held_readout"])
+                self.assertEqual(sum(summary["losses"].values()), 0)
+            finally:
+                os.chdir(cwd)
 
 
 if __name__ == "__main__":

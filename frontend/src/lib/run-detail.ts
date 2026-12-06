@@ -58,6 +58,8 @@ export function formatSupport(format: { format: string | null; analysable: boole
     : format.format === 'listmode' ? 'Driver list-mode (.wdlm)'
     : format.format === 'mixed' ? '.caendat and HDF5' : format.format
   if (format.format === 'caendat') return { supported: true, text: `${name}.` }
+  // Saved as coincidences only: RUReader (or WebDAQ itself) converts the coincidence file.
+  if (format.format === 'coincidences') return { supported: true, text: 'Coincidence file (.wdqc).' }
   if (format.format === 'mixed') return { supported: true, text: `${name}. Only the .caendat files are converted.` }
   // The server's reason already names the format.
   return { supported: false, text: format.reason || `${name} cannot be converted. RUReader reads .caendat only.` }
