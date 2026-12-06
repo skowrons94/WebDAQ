@@ -92,6 +92,8 @@ NOT_RECORDED = {
                     'measurements, not actions (they are kept in the metric store itself)',
     'exports.estimate': 'works out how large an export would be, as the dialog is filled in; '
                         'writes nothing (the export itself is exports.create_export, which is recorded)',
+    'live.live': 'several live-data reads (spectra, rates) in one request, sent as a POST; '
+                 'each is a GET from a fixed list of read-only paths',
     'deposits.prefill_deposit': 'fills in the form of a deposit from the experiment description; '
                                 'sends nothing to the repository and stores nothing',
 }

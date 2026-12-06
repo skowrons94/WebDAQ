@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { LiveCache, type LiveResult } from '@/lib/live';
 import useAuthStore, { currentToken } from '@/store/auth-store';
 import { toast } from '@/components/ui/use-toast';
 import { noteRequestFailed, noteRestartAsked, setProbeAddress } from '@/store/server-link-store';
@@ -46,6 +47,21 @@ const api = axios.create({
 
 /** The full address of something the DAQ server serves by itself (an image). */
 export const serverAddress = (path: string): string => `${apiBase() ?? ''}${path}`;
+
+// Live data (spectra, traces, rates): through one shared cache and one
+// request per moment (lib/live.ts, server/app/routes/live.py).
+export const live = new LiveCache((items) => api.post('/live', { items }).then((res) => res.data.items));
+const spectrum = { pausable: true } as const
+
+// Small view preferences kept by the server for everyone (the waveform and PSD
+// channel selections, the trace chosen per board): GET /api/cache, POST to save.
+// Through the API client, with the login: a bare fetch was refused (401).
+export type ViewCacheType = 'visualization-channels' | 'wave-config'
+export const readViewCache = <T = Record<string, unknown>>(type: ViewCacheType): Promise<T | null> =>
+    api.get('/api/cache', { params: { type } }).then(res => (res.data?.success ? res.data.data as T : null));
+export const writeViewCache = (type: ViewCacheType, data: Record<string, unknown>) =>
+    api.post('/api/cache', { type, data }).then(res => res.data);
+
 
 // Where the pages ask "is the DAQ server there" (store/server-link-store.ts).
 setProbeAddress(serverAddress('/api/server-control'));
@@ -1298,7 +1314,7 @@ export const startConversion = (runNumber: number, options: ConversionOptions = 
 // Acquisition status / control
 
 export const getSaveData = () => 
-    api.get('/experiment/get_save_data').then(res => res.data);
+    live.get('/experiment/get_save_data').then(r => r.data as any);
 export const setSaveData = (value: boolean) => 
     api.post('/experiment/set_save_data', { value: value });
 
@@ -1314,7 +1330,7 @@ export const setDataSizeLimit = (value: number) =>
 
 // DAQ State
 export const getCurrentRunNumber = () => 
-    api.get('/experiment/get_run_number').then(res => res.data);
+    live.get('/experiment/get_run_number').then(r => r.data as any);
 
 /** The server's words when it refused a change because a run is going (409
  *  from set_run_number, set_data_size_limit, set_limit_data_size...), else null. */
@@ -1331,10 +1347,10 @@ export const checkRunDirectoryExists = ( ) =>
     api.get(`/experiment/check_run_directory`).then(res => res.data);
 
 export const getRunStatus = () =>
-    api.get('/experiment/get_run_status').then(res => res.data);
+    live.get('/experiment/get_run_status').then(r => r.data as any);
 
 export const getStartTime = () => 
-    api.get('/experiment/get_start_time').then(res => res.data);
+    live.get('/experiment/get_start_time').then(r => r.data as any);
 
 
 export const getRebinFactor = () =>
@@ -1345,27 +1361,31 @@ export const setRebinFactor = (factor: number) =>
 // Get the histograms for a given board_id and channel
 // params: { pileup: 0 } / { saturated: 0 } leave those events out (src/lib/event-classes.ts).
 export const getHistogram = (boardId: string, channel: string, params: Record<string, number> = {}) =>
-    api.get(`/histograms/${boardId}/${channel}`, { params }).then(res => res.data);
+    live.get(`/histograms/${boardId}/${channel}`, params, spectrum).then(r => r.data as any);
+// The same, saying whether it changed since this browser last had it; params
+// may add width (plot pixels) and lo/hi (the visible range) for a thinned spectrum.
+export const getHistogramLive = (boardId: string, channel: string, params: Record<string, number> = {}): Promise<LiveResult<any>> =>
+    live.get(`/histograms/${boardId}/${channel}`, params, spectrum);
 // kind: the latest trace of 'any' event, or only of a 'good' (no pile-up, not
 // saturated), 'pileup' or 'saturated' one.
 export type WaveformKind = 'any' | 'good' | 'pileup' | 'saturated';
 export const getWaveform1 = (boardId: string, channel: string, kind: WaveformKind = 'any') =>
-    api.get(`/waveforms/1/${boardId}/${channel}`, { params: kind === 'any' ? {} : { kind } }).then(res => res.data);
+    live.get(`/waveforms/1/${boardId}/${channel}`, kind === 'any' ? {} : { kind }, spectrum).then(r => r.data as any);
 export const getWaveform2 = (boardId: string, channel: string) =>
-    api.get(`/waveforms/2/${boardId}/${channel}`).then(res => res.data);
+    live.get(`/waveforms/2/${boardId}/${channel}`, {}, spectrum).then(r => r.data as any);
 export const getProbe1 = (boardId: string, channel: string) =>
-    api.get(`/waveforms/probe1/${boardId}/${channel}`).then(res => res.data);
+    live.get(`/waveforms/probe1/${boardId}/${channel}`, {}, spectrum).then(r => r.data as any);
 export const getProbe2 = (boardId: string, channel: string) =>
-    api.get(`/waveforms/probe2/${boardId}/${channel}`).then(res => res.data);
+    live.get(`/waveforms/probe2/${boardId}/${channel}`, {}, spectrum).then(r => r.data as any);
 // Get the histograms for a given board_id and channel
 export const getQlong = (boardId: string, channel: string) =>
-    api.get(`/qlong/${boardId}/${channel}`).then(res => res.data);
+    live.get(`/qlong/${boardId}/${channel}`, {}, spectrum).then(r => r.data as any);
 // Get the histograms for a given board_id and channel
 export const getQshort = (boardId: string, channel: string) =>
-    api.get(`/qshort/${boardId}/${channel}`).then(res => res.data);
+    live.get(`/qshort/${boardId}/${channel}`, {}, spectrum).then(r => r.data as any);
 // Get the histograms for a given board_id and channel
 export const getPsd = (boardId: string, channel: string) =>
-    api.get(`/psd/${boardId}/${channel}`).then(res => res.data);
+    live.get(`/psd/${boardId}/${channel}`, {}, spectrum).then(r => r.data as any);
 // Waveform control
 export const activateWaveform = () =>
     api.post('/waveforms/activate').then(res => res.data);
@@ -1379,7 +1399,7 @@ export const activateWaveformBoard = (boardId: string) =>
 export const deactivateWaveformBoard = (boardId: string) =>
     api.post(`/waveforms/deactivate/${boardId}`).then(res => res.data);
 export const getWaveformStatusPerBoard = (): Promise<{ [boardId: string]: boolean }> =>
-    api.get('/waveforms/status_per_board').then(res => res.data);
+    live.get('/waveforms/status_per_board').then(r => r.data as any);
 // Get ROI histograms
 export const getRoiHistogram = (boardId: string, channel: string, roiMin: number, roiMax: number) =>
     api.get(`/histograms/${boardId}/${channel}/${roiMin}/${roiMax}`).then(res => res.data);
@@ -1388,11 +1408,12 @@ export const getRoiIntegral = (boardId: string, channel: string, roiMin: number,
     api.get(`/roi/${boardId}/${channel}/${roiMin}/${roiMax}`).then(res => res.data);
 // Acquisition file write bandwidth (MB/s), from caendaq statistics
 export const getFileBandwidth = () =>
-    api.get('/experiment/file_bandwidth').then(res => res.data);
+    live.get('/experiment/file_bandwidth').then(r => r.data as any);
 
 // Live per-board / per-channel run statistics (rates) from caendaq
+// Polled by several parts of a page at once: one answer serves them for a second.
 export const getExperimentStats = () =>
-    api.get('/experiment/stats').then(res => res.data);
+    live.get('/experiment/stats', {}, { maxAgeMs: 1000 }).then(r => r.data as any);
 
 // Reset the acquisition
 export const reset = () =>
@@ -1413,7 +1434,7 @@ export const getSettingCurrent = (setting: string) =>
 export const resetDeviceCurrent = () =>
     api.post('/current/reset');
 export const getDataCurrent = () =>
-    api.get('/current/data').then(res => res.data);
+    live.get('/current/data').then(r => r.data as any);
 export const getArrayDataCurrent = () =>
     api.get('/current/data_array').then(res => res.data);
 export interface LiveCurrentHistory {
@@ -1441,18 +1462,16 @@ export const getCurrentHistory = (params: {
      */
     bins?: number
 }): Promise<LiveCurrentHistory> =>
-    api.get('/current/history', {
-        params: {
-            seconds: params.seconds,
-            since: params.since,
-            max_points: params.maxPoints,
-            bins: params.bins,
-        },
-    }).then(res => res.data);
+    live.get('/current/history', {
+        seconds: params.seconds,
+        since: params.since,
+        max_points: params.maxPoints,
+        bins: params.bins,
+    }).then(r => r.data as LiveCurrentHistory);
 export const getAccumulatedCharge = () =>
-    api.get('/current/accumulated').then(res => res.data);
+    live.get('/current/accumulated').then(r => r.data as any);
 export const getTotalAccumulatedCharge = () =>
-    api.get('/current/total_accumulated').then(res => res.data);
+    live.get('/current/total_accumulated').then(r => r.data as any);
 export const resetTotalAccumulatedCharge = () =>
     api.post('/current/reset_total_accumulated');
 export const setIpPortCurrent = (ip: string, port: string) =>
@@ -1464,7 +1483,7 @@ export const getPortCurrent = () =>
 export const connectCurrent = () =>
     api.get('/current/connect');
 export const getConnectedCurrent = () =>
-    api.get('/current/is_connected').then(res => res.data);
+    live.get('/current/is_connected').then(r => r.data as any);
 
 // Current module management APIs
 export const getCurrentModuleType = () =>
@@ -1476,7 +1495,7 @@ export const getCurrentModuleSettings = () =>
 export const updateCurrentModuleSettings = (settings: any) =>
     api.post('/current/module_settings', settings);
 export const getCurrentStatus = () =>
-    api.get('/current/status').then(res => res.data);
+    live.get('/current/status').then(r => r.data as any);
 
 // The current modules this installation can use: the built-in ones and the
 // laboratory's own plug-ins (server/app/hardware/current/registry.py).
@@ -1585,7 +1604,7 @@ export const getBoardSettings = (id: string) =>
     api.get(`/digitizer/${id}/registers`).then(res => res.data);
 
 export const getBoardConnectivity = () =>
-    api.get('/digitizer/connectivity').then(res => res.data);
+    live.get('/digitizer/connectivity').then(r => r.data as any);
 
 // ── Board discovery ─────────────────────────────────────────────────────────
 // The server probes the links (as CoMPASS does) and reports what is plugged in.
@@ -1643,7 +1662,7 @@ export const getMetricData = (entityName: string, from: string = '-10s', until: 
 
 // Board status monitoring
 export const getBoardStatus = () =>
-    api.get('/experiment/get_board_status').then(res => res.data);
+    live.get('/experiment/get_board_status').then(r => r.data as any);
 
 // Refresh board connections
 export const refreshBoardConnections = () =>
@@ -1723,7 +1742,7 @@ export const stopStatsRun = () =>
     api.post('/stats/run/stop').then(res => res.data);
 
 export const getStatsRunStatus = () =>
-    api.get('/stats/run/status').then(res => res.data);
+    live.get('/stats/run/status').then(r => r.data as any);
 
 // Where the beam current is pushed: the Carbon port of the one Graphite server
 // (Settings → Monitoring). `legacy` is the address conf/current.json used to
@@ -2339,23 +2358,23 @@ export const getCoincConfig = () =>
 export const putCoincConfig = (cfg: CoincConfig) =>
     api.put('/coincidences/config', cfg).then(res => res.data as CoincConfig);
 export const getCoincStatus = () =>
-    api.get('/coincidences/status').then(res => res.data as CoincStatus);
+    live.get('/coincidences/status').then(r => r.data as CoincStatus);
 export const resetCoincidences = () =>
     api.post('/coincidences/reset').then(res => res.data);
 export const alignCoincGate = (gateId: string) =>
     api.post(`/coincidences/${gateId}/align`).then(res => res.data as { offsets_ns: Record<string, number> });
 export const getCoincSpectrum = (gateId: string, boardId: string, channel: number) =>
-    api.get(`/coincidences/${gateId}/spectrum/${boardId}/${channel}`).then(res => res.data);
+    live.get(`/coincidences/${gateId}/spectrum/${boardId}/${channel}`, {}, spectrum).then(r => r.data as any);
 // partner: 'board:channel' or '*' (all partners together)
 export const getCoincDt = (gateId: string, boardId: string, channel: number | '*', partner: string) =>
-    api.get(`/coincidences/${gateId}/dt/${boardId}/${channel}/${encodeURIComponent(partner)}`).then(res => res.data);
+    live.get(`/coincidences/${gateId}/dt/${boardId}/${channel}/${encodeURIComponent(partner)}`, {}, spectrum).then(r => r.data as any);
 export const getCoincSum = (gateId: string) =>
-    api.get(`/coincidences/${gateId}/sum`).then(res => res.data);
+    live.get(`/coincidences/${gateId}/sum`, {}, spectrum).then(r => r.data as any);
 export const getCoincMatrix = (gateId: string) =>
-    api.get(`/coincidences/${gateId}/matrix`).then(res => res.data);
+    live.get(`/coincidences/${gateId}/matrix`, {}, spectrum).then(r => r.data as any);
 // Time between consecutive hits of one channel (log time axis).
 export const getIntervalHistogram = (boardId: string, channel: number) =>
-    api.get(`/histograms/${boardId}/${channel}/interval`).then(res => res.data);
+    live.get(`/histograms/${boardId}/${channel}/interval`, {}, spectrum).then(r => r.data as any);
 
 // ─── Energy calibration (E = offset + slope × channel) ──────────────────────
 export type CalibPoint = { channel: number; channel_error?: number; energy: number; line?: string; fwhm?: number };

@@ -165,10 +165,10 @@ board's spectra, rates and coincidences have nothing to show.
 
 ### Waveforms are empty
 
-Waveforms have to be switched on per board: the switch on the board card on the
-Overview, or in the Waveforms tab. A board acquiring without waveforms shows *No
-waveform — switch waveforms on for this board* in the plot title. Trace 2 needs
-dual trace enabled.
+Waveforms have to be switched on per board, with the switch on its card on the
+Overview, while stopped: they record from the next run. A board acquiring
+without waveforms says so above each of its plots on the Waveforms page. Trace 2
+needs dual trace enabled.
 
 ### The rates are not updating
 

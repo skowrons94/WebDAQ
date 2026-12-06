@@ -173,6 +173,9 @@ def create_app(config_class=Config):
     app.register_blueprint(daq_routes.bp)
     # Online coincidences: the gates and their spectra.
     app.register_blueprint(coincidences.bp)
+    # Many live-data GETs in one request (the browser's live cache, lib/live.ts).
+    from app.routes import live as live_routes
+    app.register_blueprint(live_routes.bp)
 
     # Who may open this experiment, and as what (Settings → Access).
     from app.routes import access as access_routes

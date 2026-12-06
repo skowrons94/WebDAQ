@@ -5,7 +5,7 @@ from app.utils.jwt_utils import jwt_required_custom
 
 from ..services.daq_manager import get_daq_manager
 from ..services.spy_manager import get_spy_manager
-from ..utils.hist import ROOT
+from ..utils.hist import ROOT, thin_json
 from ..services import roi_analysis, roi_history
 from ..services.histogram_config import get_histogram_config
 
@@ -229,6 +229,20 @@ def _event_classes():
     return {'pileup': included('pileup'), 'saturated': included('saturated')}
 
 
+def _thinned(json_data):
+    """?width=<pixels>[&lo=&hi=]: no more bins than the plot can show
+    (utils/hist.thin_json). Without width, every bin."""
+    def number(name):
+        try:
+            return float(request.args[name])
+        except (KeyError, ValueError):
+            return None
+    width = number('width')
+    if not width:
+        return json_data
+    return thin_json(json_data, min(max(width, 64.0), 16384.0), number('lo'), number('hi'))
+
+
 # Histogram Routes
 @bp.route('/histograms/<board_id>/<channel>', methods=['GET'])
 @jwt_required_custom
@@ -246,7 +260,7 @@ def get_histogram(board_id, channel):
     try:
         boards = daq_mgr.get_boards()
         histo = spy_mgr.get_histogram(board_id, channel, boards, **_event_classes())
-        json_data = spy_mgr.convert_histogram_to_json(histo)
+        json_data = _thinned(spy_mgr.convert_histogram_to_json(histo))
         return json_data if json_data else ""
     except Exception as e:
         return jsonify({'error': f'Failed to get histogram: {str(e)}'}), 500
@@ -276,6 +290,8 @@ def get_histogram_by_type(board_id, channel, histogram_type):
                                       calibrate=not raw, display_rebin=not raw,
                                       **_event_classes())
         json_data = spy_mgr.convert_histogram_to_json(histo)
+        if not raw:
+            json_data = _thinned(json_data)
         return json_data if json_data else ""
     except Exception as e:
         return jsonify({'error': f'Failed to get {histogram_type} histogram: {str(e)}'}), 500

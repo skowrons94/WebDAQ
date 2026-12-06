@@ -5,7 +5,7 @@ import { useDashboardTabStore } from '@/store/dashboard-tab-store'
 import Link from "next/link"
 import { useState, useEffect, useMemo, useRef, useCallback } from "react"
 import { isCaen, offersPsd, type DriverBoard } from "@/lib/daq-drivers"
-import { getBoardsWithDrivers, getCalibStatus, getExperimentStats, getHistogram, setRebinFactor, type CalibStatus } from "@/lib/api"
+import { getBoardsWithDrivers, getCalibStatus, getExperimentStats, getHistogramLive, setRebinFactor, type CalibStatus } from "@/lib/api"
 import { CalibrationDialog } from "@/components/calibration-dialog"
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
@@ -302,6 +302,7 @@ const SortableHistogramCard = ({
             ref={(el) => {
               histogramRefs.current[config.id] = el
             }}
+            data-hist-id={config.id}
             className={`w-full ${expanded ? "h-[70vh]" : `${getHistogramSize(config.size)} max-md:h-auto max-md:aspect-[4/3]`} rounded-sm border`}
           />
           {/* One click back from a zoom that went wrong. In the corner under
@@ -839,10 +840,12 @@ function labelHistogramAxes(histogram: any, showTitles: boolean, calibrated: boo
   // Sizes, offsets and margins come from the shared plot style (lib/jsroot-style).
 }
 
-/** Sum of the bins whose centre lies in [low, high], as the ROI overlay shades them. */
+/** Sum of the bins whose centre lies in [low, high], as the ROI overlay shades them.
+ *  None for a spectrum thinned to the plot width (its bins are the highest of
+ *  their group, not sums): the server's integral follows at once. */
 function localIntegral(histogram: any, low: number, high: number): number | null {
   const ax = histogram?.fXaxis
-  if (!ax?.fNbins || !histogram.fArray) return null
+  if (!ax?.fNbins || !histogram.fArray || Number(histogram.fThinned) > 1) return null
   const n: number = ax.fNbins, w = (ax.fXmax - ax.fXmin) / n
   let sum = 0
   for (let i = 1; i <= n; i++) {
@@ -851,6 +854,8 @@ function localIntegral(histogram: any, low: number, high: number): number | null
   }
   return sum
 }
+
+const ZOOM_TOGETHER_KEY = 'webdaq.histograms.zoomTogether'
 
 export default function EnhancedHistogramDashboard() {
   const [boards, setBoards] = useState<BoardData[]>([])
@@ -908,6 +913,28 @@ export default function EnhancedHistogramDashboard() {
 
   // Update interval ref to properly manage the interval
   const updateIntervalRef = useRef<NodeJS.Timeout | null>(null)
+
+  // Zoom together: this browser's choice, off unless switched on here. Not
+  // the experiment's shared settings, where one person's switch moved
+  // everyone's plots.
+  const [zoomTogether, setZoomTogetherState] = useState(false)
+  const zoomTogetherRef = useRef(false)
+  useEffect(() => {
+    try { const on = localStorage.getItem(ZOOM_TOGETHER_KEY) === '1'; zoomTogetherRef.current = on; setZoomTogetherState(on) } catch { /* not kept */ }
+  }, [])
+  const setZoomTogether = (on: boolean) => {
+    zoomTogetherRef.current = on
+    setZoomTogetherState(on)
+    try { localStorage.setItem(ZOOM_TOGETHER_KEY, on ? '1' : '0') } catch { /* not kept */ }
+  }
+
+  // Which plots are on screen (or close to it). The others are not fetched
+  // at each refresh; one scrolled into view is brought up to date at once.
+  // A plot not reported yet counts as on screen.
+  const onScreen = useRef<Set<string>>(new Set())
+  const reported = useRef<Set<string>>(new Set())
+  const plotObserver = useRef<IntersectionObserver | null>(null)
+  const isOnScreen = (id: string) => !reported.current.has(id) || onScreen.current.has(id)
 
   // Live channel rates (one /experiment/stats poll for every card) and each
   // histogram's entry count, refreshed with the spectra.
@@ -1132,12 +1159,35 @@ export default function EnhancedHistogramDashboard() {
     }
   }
 
+  // Watch the plots for coming into and leaving the screen.
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return
+    if (!plotObserver.current) {
+      plotObserver.current = new IntersectionObserver((seen) => {
+        for (const e of seen) {
+          const id = (e.target as HTMLElement).dataset.histId
+          if (!id) continue
+          reported.current.add(id)
+          const was = onScreen.current.has(id)
+          if (e.isIntersecting) onScreen.current.add(id)
+          else onScreen.current.delete(id)
+          if (e.isIntersecting && !was && histogramPainters.current[id]) {
+            const config = histogramsRef.current.find((h) => h.id === id)
+            if (config?.visible) void updateHistogramData(config)
+          }
+        }
+      }, { rootMargin: "300px 0px" })
+    }
+    for (const el of Object.values(histogramRefs.current)) if (el) plotObserver.current.observe(el)
+  }, [histograms, jsrootLoaded])
+  useEffect(() => () => plotObserver.current?.disconnect(), [])
+
   // Update all visible histograms and ROI integrals. Reads from histogramsRef so
   // it always sees the latest state regardless of when the surrounding closure was
   // captured (the auto-update interval is created once and would otherwise hold a
   // stale histograms snapshot).
   const updateAllHistograms = async () => {
-    const visibleConfigs = histogramsRef.current.filter((h) => h.visible)
+    const visibleConfigs = histogramsRef.current.filter((h) => h.visible && isOnScreen(h.id))
 
     const batchSize = 10
     for (let i = 0; i < visibleConfigs.length; i += batchSize) {
@@ -1231,15 +1281,32 @@ export default function EnhancedHistogramDashboard() {
     const isFirstTime = !histogramPainters.current[config.id]
       || painterElements.current[config.id] !== element
 
-    const histogramData = await withTimeout(
-      getHistogram(config.boardId, config.channel.toString(),
-                   spectrumQuery(config, !!useHistogramStore.getState().eventClasses[config.boardId])),
+    // No more bins than the plot has pixels in the range shown: the server
+    // merges the rest (the highest of each group, so the plot looks the same).
+    const frame = histogramPainters.current[config.id]?.getFramePainter?.()
+    const zoomed = !isFirstTime && frame && typeof frame.zoom_xmin === "number"
+      && typeof frame.zoom_xmax === "number" && frame.zoom_xmin < frame.zoom_xmax
+    const query = {
+      ...spectrumQuery(config, !!useHistogramStore.getState().eventClasses[config.boardId]),
+      width: Math.round((element.clientWidth || 600) * (window.devicePixelRatio || 1)),
+      ...(zoomed ? { lo: frame.zoom_xmin, hi: frame.zoom_xmax }
+        : initialZoom && initialZoom.xmin < initialZoom.xmax ? { lo: initialZoom.xmin, hi: initialZoom.xmax } : {}),
+    }
+    const { data: histogramData, changed } = await withTimeout(
+      getHistogramLive(config.boardId, config.channel.toString(), query),
       15000,
       `getHistogram(${config.boardId}/${config.channel})`,
     )
     // The card may have been hidden (or hidden and shown again) meanwhile:
     // never draw into an element that is no longer this card's.
     if (histogramRefs.current[config.id] !== element || !element.isConnected) return
+    // The same spectrum as on screen, and nothing else to change: no redraw.
+    if (!changed && !isFirstTime && !forceRebuild) {
+      const shown = canvasObjects.current[config.id]
+      const roisShown = shown?.fPrimitives?.arr?.filter((p: any) => p?.fName?.startsWith?.("roi_")).length ?? 0
+      const roisWanted = settings.showROIs ? config.rois.filter((r) => r.enabled).length : 0
+      if (shown && shown.fLogy === (settings.isLogScale ? 1 : 0) && roisShown === roisWanted) return
+    }
     const histogram = window.JSROOT.parse(histogramData)
     entriesRef.current[config.id] = Number(histogram.fEntries) || 0
 
@@ -1405,9 +1472,13 @@ export default function EnhancedHistogramDashboard() {
       clearTimeout(fp.saveZoomTimeout)
       fp.saveZoomTimeout = setTimeout(() => {
         saveZoom(config.id, { xmin, xmax })
+        // The bins for the new range: finer when zoomed in.
+        const latest = histogramsRef.current.find((h) => h.id === config.id)
+        if (latest) void updateHistogramData(latest)
 
-        // Sync zoom if enabled
-        if (dashboardSettings.syncZoom) {
+        // Zoom together: the others follow (read now, not from the render
+        // that installed this wrapper).
+        if (zoomTogetherRef.current) {
           syncZoomToOthers(config.id, xmin, xmax)
         }
       }, 200)
@@ -1485,23 +1556,35 @@ export default function EnhancedHistogramDashboard() {
     histogramsRef.current.find((h) => h.id === histogramId)?.zoom ?? null
 
   // Sync zoom to other histograms
-  const syncZoomToOthers = (sourceId: string, xmin: number, xmax: number) => {
-    if (!dashboardSettings.syncZoom) return
-        
-    Object.entries(histogramPainters.current).forEach(([id, painter]) => {
-      if (id !== sourceId && painter && histogramRefs.current[id]) {
-        try {
-          const fp = painter.getFramePainter()
-          if (fp && fp.originalZoom) {
-            fp.originalZoom(xmin, xmax, 0, 0)
-            saveZoom(id, { xmin, xmax })
-          }
-        } catch (error) {
-          console.error(`Failed to sync zoom to histogram ${id}:`, error)
-        }
+  // The unit of a plot's x axis: keV once its channel is calibrated, ADC
+  // channels before. A range is only shared between plots of one unit.
+  const axisUnit = (h: HistogramConfig): "keV" | "ADC" =>
+    calibStatusRef.current?.[h.boardId]?.[h.channel]?.calibrated ? "keV" : "ADC"
+
+  // Put the shown plots of one unit on [xmin, xmax], each
+  // saved and fetched anew with the bins for that range.
+  const applyRange = (xmin: number, xmax: number, unit: "keV" | "ADC", exceptId?: string) => {
+    for (const h of histogramsRef.current) {
+      if (!h.visible || h.id === exceptId || axisUnit(h) !== unit) continue
+      const fp = histogramPainters.current[h.id]?.getFramePainter?.()
+      if (!fp) continue
+      try {
+        clearTimeout(fp.saveZoomTimeout)
+        ;(fp.originalZoom ?? fp.zoom).call(fp, xmin, xmax, 0, 0)
+        saveZoom(h.id, { xmin, xmax })
+        void updateHistogramData(h)
+      } catch (error) {
+        console.error(`Failed to set the range of histogram ${h.id}:`, error)
       }
-    })
+    }
   }
+
+  // Zoom together: one plot zoomed, the others of its unit follow.
+  const syncZoomToOthers = (sourceId: string, xmin: number, xmax: number) => {
+    const source = histogramsRef.current.find((h) => h.id === sourceId)
+    if (source) applyRange(xmin, xmax, axisUnit(source), sourceId)
+  }
+
 
   // Settings changes go to the store, which applies them locally at once and
   // debounces the write. Call sites pass a whole settings object; the store
@@ -1900,14 +1983,23 @@ export default function EnhancedHistogramDashboard() {
     </>
   )
 
-  const toggleSyncZoom = () => {
-    const newSyncState = !dashboardSettings.syncZoom
-    saveDashboardSettings({ ...dashboardSettings, syncZoom: newSyncState })
-
-    toast({
-      title: `Synchronized Zooming ${newSyncState ? "Enabled" : "Disabled"}`,
-      description: `Histograms will ${newSyncState ? "now" : "no longer"} zoom together.`,
-    })
+  // "Same range for all": the units among the shown plots, and the range to
+  // start from (the first shown plot of that unit: its zoom, or its axis).
+  const [rangeDialog, setRangeDialog] = useState<{ unit: "keV" | "ADC"; lo: string; hi: string } | null>(null)
+  const shownUnits = () => Array.from(new Set(histogramsRef.current.filter((h) => h.visible).map(axisUnit)))
+  const rangeOf = (unit: "keV" | "ADC") => {
+    const h = histogramsRef.current.find((x) => x.visible && axisUnit(x) === unit)
+    const fp = h && histogramPainters.current[h.id]?.getFramePainter?.()
+    const hist = h && canvasObjects.current[h.id]?.fPrimitives?.arr?.find((p: any) => p._typename?.startsWith?.("TH1"))
+    const zoomed = fp && fp.zoom_xmin < fp.zoom_xmax
+    const lo = zoomed ? fp.zoom_xmin : hist?.fXaxis?.fXmin
+    const hi = zoomed ? fp.zoom_xmax : hist?.fXaxis?.fXmax
+    const fmt = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? String(Number(v.toPrecision(6))) : "")
+    return { lo: fmt(lo), hi: fmt(hi) }
+  }
+  const openRangeDialog = () => {
+    const unit = shownUnits()[0] ?? "keV"
+    setRangeDialog({ unit, ...rangeOf(unit) })
   }
 
   // Layout calculations
@@ -1993,6 +2085,10 @@ export default function EnhancedHistogramDashboard() {
                 <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">All plots</DropdownMenuLabel>
                 <DropdownMenuItem onClick={fitAllToData}><Scan className="mr-2 h-4 w-4" />Fit all to data</DropdownMenuItem>
                 <DropdownMenuItem onClick={resetAllZoom}><RotateCcw className="mr-2 h-4 w-4" />Reset all zooms</DropdownMenuItem>
+                <DropdownMenuItem onClick={openRangeDialog}><ZoomIn className="mr-2 h-4 w-4" />Same range for all…</DropdownMenuItem>
+                <DropdownMenuCheckboxItem checked={zoomTogether} onCheckedChange={(v) => setZoomTogether(v === true)}>
+                  Zoom together
+                </DropdownMenuCheckboxItem>
                 <DropdownMenuCheckboxItem checked={markingROIs} onCheckedChange={(v) => setMarkingROIs(v === true)} className="sm:hidden">
                   Mark ROIs
                 </DropdownMenuCheckboxItem>
@@ -2021,6 +2117,14 @@ export default function EnhancedHistogramDashboard() {
               <Crosshair className="h-4 w-4 mr-2" />
               {markingROIs ? "Marking ROIs" : "Mark ROIs"}
             </Button>
+            {/* While on, in sight: it is why the plots move together. */}
+            {zoomTogether && (
+              <Button onClick={() => setZoomTogether(false)} size="sm" variant="default" aria-pressed
+                      title="Plots of one unit zoom together. Click to stop.">
+                <ZoomIn className="h-4 w-4 mr-2" />
+                Zoom together
+              </Button>
+            )}
             <Button
               onClick={() => saveDashboardSettings({ ...dashboardSettings, isLogScale: !dashboardSettings.isLogScale })}
               size="sm" variant="outline" aria-pressed={dashboardSettings.isLogScale}
@@ -2164,6 +2268,54 @@ export default function EnhancedHistogramDashboard() {
             onSaved={() => void afterCalibration(calibrating.boardId, calibrating.channel)}
           />
         )}
+        <Dialog open={rangeDialog !== null} onOpenChange={(open) => { if (!open) setRangeDialog(null) }}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Same range for all</DialogTitle>
+            </DialogHeader>
+            {rangeDialog && (() => {
+              const units = shownUnits()
+              const lo = Number(rangeDialog.lo), hi = Number(rangeDialog.hi)
+              const valid = rangeDialog.lo !== "" && rangeDialog.hi !== "" && Number.isFinite(lo) && Number.isFinite(hi) && lo < hi
+              const count = histogramsRef.current.filter((h) => h.visible && axisUnit(h) === rangeDialog.unit).length
+              return (
+                <form className="grid gap-3" onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!valid) return
+                  applyRange(lo, hi, rangeDialog.unit)
+                  setRangeDialog(null)
+                }}>
+                  {units.length > 1 && (
+                    <ToggleGroup type="single" value={rangeDialog.unit} className="justify-start"
+                      onValueChange={(u) => { if (u) setRangeDialog({ unit: u as "keV" | "ADC", ...rangeOf(u as "keV" | "ADC") }) }}>
+                      <ToggleGroupItem value="keV" size="sm">Calibrated (keV)</ToggleGroupItem>
+                      <ToggleGroupItem value="ADC" size="sm">Uncalibrated (ADC)</ToggleGroupItem>
+                    </ToggleGroup>
+                  )}
+                  <div className="flex items-end gap-2">
+                    <div className="grid gap-1">
+                      <Label htmlFor="range-lo">From</Label>
+                      <Input id="range-lo" inputMode="decimal" value={rangeDialog.lo} autoFocus
+                        onChange={(e) => setRangeDialog({ ...rangeDialog, lo: e.target.value })} />
+                    </div>
+                    <div className="grid gap-1">
+                      <Label htmlFor="range-hi">To</Label>
+                      <Input id="range-hi" inputMode="decimal" value={rangeDialog.hi}
+                        onChange={(e) => setRangeDialog({ ...rangeDialog, hi: e.target.value })} />
+                    </div>
+                    <span className="pb-2 text-sm text-muted-foreground">{rangeDialog.unit}</span>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    {count} plot{count === 1 ? "" : "s"}{units.length > 1 ? ` in ${rangeDialog.unit}` : ""}.
+                  </p>
+                  <DialogFooter>
+                    <Button type="submit" disabled={!valid}>Apply</Button>
+                  </DialogFooter>
+                </form>
+              )
+            })()}
+          </DialogContent>
+        </Dialog>
         <Dialog open={settingsDialogOpen} onOpenChange={setSettingsDialogOpen}>
           <DialogContent>
             <DialogHeader>

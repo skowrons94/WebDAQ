@@ -133,10 +133,29 @@ will not move your view. **Fit to data** zooms every shown spectrum onto the bin
 that have counts — the first thing to press when a peak is a sliver at the edge
 of a 16K-channel axis. **Reset zoom** clears them all.
 
+**Same range for all** (in **View**) puts every shown plot on the range you type.
+**Zoom together** makes the other plots follow when you zoom one. It is off
+until you switch it on, for your browser only, and shows as a button beside
+**Mark ROIs** while on (click it to stop). Both work in
+the plot's own unit: calibrated plots share a range in keV, uncalibrated ones a
+range in ADC channels, and one never moves the other. With both kinds on the
+page, the dialog asks which.
+
 **Rebinning** applies to every spectrum on the page and is done on the server
 before the spectrum is sent. It affects the ROI integrals too, which is the
 point — what you count is what you see. Raise it when the statistics are thin and
 the spectrum looks like noise.
+
+**What is sent.** A spectrum arrives with no more bins than its plot has pixels
+in the range shown: the server merges neighbouring channels, keeping the highest
+of each group, so the plot looks the same and the y axis stays counts per
+channel. Zoom in and the finer bins follow at once, down to single channels.
+Counts and ROI integrals are always taken from every channel, on the server.
+Only the plots on screen refresh; one scrolled into view is brought up to date
+at once, and nothing refreshes while the browser tab is hidden. All the page's
+requests of a moment go to the server as one, and a spectrum that has not
+changed since the last refresh (a stopped run, a quiet channel) is not sent
+again.
 
 **Log scale**, **labels**, **ROI overlays** and **integrals** are display
 switches. **Update interval** is how often the page refreshes; **Auto-update**

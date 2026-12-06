@@ -34,7 +34,7 @@ from app.models.run_metadata import RunMetadata             # noqa: E402
 from app.models.user import ApiToken                        # noqa: E402
 from app.services import accounts, api_tokens, audit        # noqa: E402
 from app.utils import jwt_utils                             # noqa: E402
-from app.utils.jwt_utils import (ACTING_GETS, PUBLIC_ENDPOINTS, closed_to_tokens)  # noqa: E402
+from app.utils.jwt_utils import (ACTING_GETS, PUBLIC_ENDPOINTS, VIEWER_MAY_POST, closed_to_tokens)  # noqa: E402
 from tests import test_accounts as base                     # noqa: E402
 from tests import test_experiment_access as access_base     # noqa: E402
 
@@ -244,7 +244,8 @@ class UsingTokens(WithTokens):
         token = self.token(self.olga, role='operator', read_only=True)
         checked = 0
         for rule in self.app.url_map.iter_rules():
-            if rule.endpoint in PUBLIC_ENDPOINTS:
+            # /live only reads: each of its items is checked as the GET it is.
+            if rule.endpoint in PUBLIC_ENDPOINTS or rule.endpoint == 'live.live':
                 continue
             for method in sorted(rule.methods - {'HEAD', 'OPTIONS'}):
                 if method == 'GET' and rule.endpoint not in ACTING_GETS:
@@ -746,7 +747,7 @@ class TheDocumentation(WithTokens):
         for method, address, who in self.table():
             endpoint = self.endpoint_of(method, address)        # raises where there is no such route
             self.assertFalse(closed_to_tokens(endpoint), f'{address} is closed to tokens')
-            acts = method != 'GET' or endpoint in ACTING_GETS
+            acts = (method != 'GET' and endpoint not in VIEWER_MAY_POST) or endpoint in ACTING_GETS
             if who == 'none needed':
                 self.assertIn(endpoint, PUBLIC_ENDPOINTS, address)
             else:

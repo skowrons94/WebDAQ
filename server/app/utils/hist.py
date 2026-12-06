@@ -339,3 +339,50 @@ def to_json(histogram) -> Optional[str]:
         return json.dumps(histogram.as_json(), separators=(',', ':'))
     from ROOT import TBufferJSON
     return str(TBufferJSON.ConvertToJSON(histogram).Data())
+
+
+def thin_json(text: Optional[str], width: float, lo: Optional[float] = None,
+              hi: Optional[float] = None) -> Optional[str]:
+    """
+    A 1-D spectrum with no more bins than the plot has pixels in its visible
+    range: neighbouring bins are merged by a power of two that divides the bin
+    count, keeping the highest of each group. The highest, not the sum: the
+    plot looks as the full spectrum does at that width (a pixel shows the top
+    of its bins) and the y axis stays counts per channel, whatever the zoom.
+    Under- and overflow, the entries and the axis limits are unchanged; the
+    bin errors are dropped. Anything else (a TH2, variable bins, a ROOT
+    compressed array) comes back as it was.
+
+    width: plot pixels; lo, hi: the visible x range, in axis units.
+    """
+    if not text or not width or width <= 0:
+        return text
+    try:
+        h = json.loads(text)
+        axis = h.get('fXaxis') or {}
+        arr = h.get('fArray')
+        nb = int(axis.get('fNbins') or 0)
+        if (not str(h.get('_typename', '')).startswith('TH1') or not isinstance(arr, list)
+                or len(arr) != nb + 2 or (axis.get('fXbins') or [])):
+            return text
+        xmin, xmax = float(axis['fXmin']), float(axis['fXmax'])
+        lo = xmin if lo is None else max(xmin, float(lo))
+        hi = xmax if hi is None else min(xmax, float(hi))
+        if not hi > lo or not xmax > xmin:
+            lo, hi = xmin, xmax
+        visible = nb * (hi - lo) / (xmax - xmin)
+        k = 1
+        while k * 2 <= visible / width and nb % (k * 2) == 0:
+            k *= 2
+        if k == 1:
+            return text
+        inner = np.asarray(arr[1:-1], dtype=float).reshape(-1, k).max(axis=1)
+        h['fArray'] = [arr[0], *inner.tolist(), arr[-1]]
+        h['fNcells'] = nb // k + 2
+        axis['fNbins'] = nb // k
+        h['fSumw2'] = []
+        # How many channels each bin now stands for: sums over bins are not counts.
+        h['fThinned'] = k
+        return json.dumps(h, separators=(',', ':'))
+    except (ValueError, TypeError, KeyError):
+        return text

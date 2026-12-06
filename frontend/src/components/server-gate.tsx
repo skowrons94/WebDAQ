@@ -9,7 +9,7 @@ import { awayFor, restartingAsAsked, secondsToRetry } from '@/lib/reconnect'
 import { SERVICE_HELP } from '@/lib/service-commands'
 import { probeNow, useServerLink, useServerLinkProbe } from '@/store/server-link-store'
 // Sets where the probe asks (the server's address): must be loaded with it.
-import '@/lib/api'
+import { live } from '@/lib/api'
 
 /**
  * Shows the page while the DAQ server answers, and one calm full-page state
@@ -41,6 +41,10 @@ export function ServerGate({ children }: { children: React.ReactNode }) {
     if (wasAway.current && !away) dismiss()
     wasAway.current = away
   }, [away, dismiss])
+
+  // A restarted server: what the live cache holds was the old one's.
+  const firstGeneration = useRef(generation)
+  useEffect(() => { if (generation !== firstGeneration.current) live.clear() }, [generation])
 
   // Set on the element itself: React 18 does not pass `inert` through.
   const page = useRef<HTMLDivElement>(null)

@@ -3,7 +3,7 @@
 import { useRunStatus } from '@/hooks/use-run-status'
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { hasPage, isCaen, offersWaveforms } from '@/lib/daq-drivers'
-import { getBoardsWithDrivers, getExperimentStats, getWaveform1, getWaveform2, getProbe1, getProbe2, getBoardSettings, setSetting, type WaveformKind } from '@/lib/api'
+import { getBoardsWithDrivers, getExperimentStats, getWaveform1, getWaveform2, getProbe1, getProbe2, getBoardSettings, setSetting, readViewCache, writeViewCache, type WaveformKind } from '@/lib/api'
 import { pickChannel } from '@/components/tuner/use-channel-rates'
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Pause, Play } from 'lucide-react'
@@ -160,6 +160,8 @@ export default function WaveformDashboard() {
   const frozenLabel = frozen && frozenAt !== null ? `Frozen, ${frozenAge(frozenAt, now)} old` : null
   // Per-plot problems, shown on the plot rather than as a toast per channel per tick.
   const [plotErrors, setPlotErrors] = useState<{ [histoId: string]: string }>({})
+  // Why a plot is empty (the server's reason), per plot.
+  const [plotNotes, setPlotNotes] = useState<{ [histoId: string]: string }>({})
   const [runStats, setRunStats] = useState<unknown>(null)
   useEffect(() => {
     if (!isRunning) { setRunStats(null); return }
@@ -177,12 +179,11 @@ export default function WaveformDashboard() {
   // Load per-board waveform 1/2 selection from server (cross-device sync)
   useEffect(() => {
     let cancelled = false
-    fetch('/api/cache?type=wave-config')
-      .then(r => r.json())
+    readViewCache<{ selectedWaveform?: Record<string, unknown> }>('wave-config')
       .then(data => {
         if (cancelled) return
-        if (data.success && data.data && data.data.selectedWaveform) {
-          setSelectedWaveform(prev => ({ ...prev, ...data.data.selectedWaveform }))
+        if (data?.selectedWaveform) {
+          setSelectedWaveform(prev => ({ ...prev, ...(data.selectedWaveform as typeof prev) }))
         }
         waveConfigLoadedRef.current = true
       })
@@ -198,14 +199,9 @@ export default function WaveformDashboard() {
     if (!waveConfigLoadedRef.current) return
     if (waveConfigSaveTimeoutRef.current) clearTimeout(waveConfigSaveTimeoutRef.current)
     waveConfigSaveTimeoutRef.current = setTimeout(() => {
-      fetch('/api/cache', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'wave-config',
-          data: { selectedWaveform },
-        }),
-      }).catch(err => console.error('Failed to persist wave-config:', err))
+      // A viewer may not save it (403): the choice then stays on this page.
+      writeViewCache('wave-config', { selectedWaveform })
+        .catch(err => { if (err?.response?.status !== 403) console.error('Failed to persist wave-config:', err) })
     }, 400)
     return () => {
       if (waveConfigSaveTimeoutRef.current) clearTimeout(waveConfigSaveTimeoutRef.current)
@@ -526,6 +522,10 @@ export default function WaveformDashboard() {
             lastDrawRef.current = Date.now()
             setHasTrace(true)
           }
+          // Why a plot is empty, said under it: the plot style shows no
+          // canvas title, so the server's reason was never seen.
+          const note = histogram.fName === 'no_data' ? String(histogram.fTitle || '') : ''
+          setPlotNotes((prev) => (prev[histoId] ?? '') === note ? prev : { ...prev, [histoId]: note })
           setPlotErrors((prev) => {
             if (!(histoId in prev)) return prev
             const next = { ...prev }
@@ -993,6 +993,9 @@ export default function WaveformDashboard() {
                             ref={(el: HTMLDivElement | null) => { histogramRefs.current[histoId] = el }}
                             className="w-full h-96 max-md:h-auto max-md:aspect-[4/3] border rounded-sm"
                           ></div>
+                          {plotNotes[histoId] && !plotErrors[histoId] && (
+                            <p className="mt-1 text-sm text-muted-foreground">{plotNotes[histoId]}</p>
+                          )}
                           {plotErrors[histoId] && (
                             <p className="mt-1 text-xs text-destructive">{plotErrors[histoId]}</p>
                           )}

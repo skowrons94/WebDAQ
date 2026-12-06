@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { readViewCache, writeViewCache } from '@/lib/api'
 
 
 export interface BoardChannelSelection {
@@ -60,17 +61,10 @@ const persistChannelsToServer = (settings: VisualizationSettings) => {
     if (typeof window === 'undefined') return
     if (saveTimeout) clearTimeout(saveTimeout)
     saveTimeout = setTimeout(() => {
-        fetch('/api/cache', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                type: 'visualization-channels',
-                data: {
-                    selectedBoardsChannelsPSD: settings.selectedBoardsChannelsPSD,
-                    selectedBoardsChannelsWaveform: settings.selectedBoardsChannelsWaveform,
-                }
-            })
-        }).catch(err => console.error('Failed to persist channel selections:', err))
+        writeViewCache('visualization-channels', {
+            selectedBoardsChannelsPSD: settings.selectedBoardsChannelsPSD,
+            selectedBoardsChannelsWaveform: settings.selectedBoardsChannelsWaveform,
+        }).catch(err => { if (err?.response?.status !== 403) console.error('Failed to persist channel selections:', err) })
     }, 400)
 }
 
@@ -126,17 +120,21 @@ export const useVisualizationStore = create<VisualizationStore>()(
             hydrateFromServer: async () => {
                 if (get().hydrated) return
                 try {
-                    const response = await fetch('/api/cache?type=visualization-channels')
-                    const data = await response.json()
-                    if (data.success && data.data) {
+                    const data = await readViewCache<Record<string, unknown>>('visualization-channels')
+                    if (data) {
+                        const psd = Array.isArray(data.selectedBoardsChannelsPSD) ? data.selectedBoardsChannelsPSD : []
+                        const wave = Array.isArray(data.selectedBoardsChannelsWaveform) ? data.selectedBoardsChannelsWaveform : []
+                        const local = get().settings
+                        // Nothing kept by the server yet (these saves used to be
+                        // refused): this browser's choice stands, and is saved.
+                        if (!psd.length && !wave.length
+                            && (local.selectedBoardsChannelsPSD.length || local.selectedBoardsChannelsWaveform.length)) {
+                            set({ hydrated: true })
+                            persistChannelsToServer(local)
+                            return
+                        }
                         set((state) => ({
-                            settings: {
-                                ...state.settings,
-                                selectedBoardsChannelsPSD: Array.isArray(data.data.selectedBoardsChannelsPSD)
-                                    ? data.data.selectedBoardsChannelsPSD : [],
-                                selectedBoardsChannelsWaveform: Array.isArray(data.data.selectedBoardsChannelsWaveform)
-                                    ? data.data.selectedBoardsChannelsWaveform : [],
-                            },
+                            settings: { ...state.settings, selectedBoardsChannelsPSD: psd, selectedBoardsChannelsWaveform: wave },
                             hydrated: true,
                         }))
                     } else {

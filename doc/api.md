@@ -156,6 +156,7 @@ something: they need an operator token that is not limited to reading.
 | `GET /current/data` | viewer | The beam current now. |
 | `GET /current/accumulated` | viewer | The charge accumulated in the running run. |
 | `GET /experiment/info` | viewer | The experiment's description: title, people, identifier. |
+| `POST /live` | viewer | Several live reads in one request: `{"items": [{"path": "/experiment/stats"}, {"path": "/current/data"}]}`, answered in order as `{"v", "status", "data"}`. Send an answer's `v` back as `have` and, unchanged, it comes back as `{"v", "same": true}`. Only live-data paths (spectra, rates, run state, beam current). |
 | `POST /experiment/append_run_note` | operator | Add one line to a run's notes: `{"run_number", "text", "author"}`. |
 | `POST /experiment/update_run_flag` | operator | Flag a run: `{"run_number", "flag"}`. |
 | `POST /experiment/start_run` | operator | Start a run. |

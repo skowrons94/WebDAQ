@@ -185,7 +185,8 @@ class ReadoutUnitSpy:
                     arr = daq.waveform(board_index, channel)
                     # The usual cause by far: waveform recording is a per-board
                     # switch, and it is off unless somebody turned it on.
-                    reason = "No waveform — switch waveforms on for this board"
+                    reason = ("No waveform. Switch waveforms on for this board on the Overview, "
+                              "while stopped: they record from the next run.")
                 return self._build(
                     name, arr,
                     nbins=(len(arr) if arr is not None and len(arr) else 1),

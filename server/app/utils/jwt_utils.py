@@ -70,6 +70,8 @@ VIEWER_MAY_POST = frozenset({
     'auth.change_password',
     'auth.create_token',
     'auth.revoke_token',
+    # Many reads in one request (routes/live.py); each is checked as a GET.
+    'live.live',
 })
 
 # What an account that is not a member of a restricted experiment may still do:

@@ -17,7 +17,7 @@
  * is why a dashboard tick no longer has to write the config file.
  */
 
-import api from './api'
+import api, { live } from './api'
 
 /** A background model for an ROI. Nothing computes one yet; see roi_analysis.py. */
 export interface ROIBackground {
@@ -111,7 +111,7 @@ export const DEFAULT_DASHBOARD_SETTINGS: DashboardSettings = {
 // ─────────────────────────────────────────────────────────────────── client
 
 export const getHistogramDashboardConfig = () =>
-  api.get('/histograms/config').then(res => res.data as HistogramDashboardConfig)
+  live.get('/histograms/config').then(r => r.data as HistogramDashboardConfig)
 
 export const replaceHistogramDashboardConfig = (config: Partial<HistogramDashboardConfig>) =>
   api.put('/histograms/config', config).then(res => res.data as HistogramDashboardConfig)
@@ -156,8 +156,8 @@ export const deleteROI = (histogramId: string, roiId: string) =>
  * region.
  */
 export const getROIIntegrals = (includeAll = false) =>
-  api.get('/histograms/roi_integrals', { params: includeAll ? { all: 1 } : {} })
-    .then(res => (res.data?.results ?? []) as ROIIntegral[])
+  live.get<{ results?: ROIIntegral[] }>('/histograms/roi_integrals', includeAll ? { all: 1 } : {})
+    .then(r => (r.data?.results ?? []) as ROIIntegral[])
 
 export const writeROISnapshot = (runNumber: number) =>
   api.post(`/histograms/run/${runNumber}/roi_snapshot`).then(res => res.data)
