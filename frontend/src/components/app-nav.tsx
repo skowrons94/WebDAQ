@@ -38,31 +38,26 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       { label: 'Overview', href: '/dashboard?tab=overview', tab: 'overview', icon: LayoutDashboard },
       { label: 'Channel rates', href: '/dashboard?tab=runstats', tab: 'runstats', icon: Activity },
       { label: 'Monitored trends', href: '/stats', icon: LineChart, module: 'monitoring' },
-      { label: 'Board health', href: '/dashboard?tab=health', tab: 'health', icon: HeartPulse },
     ],
   },
   {
-    title: 'Spectra',
+    title: 'Data',
     items: [
       { label: 'Histograms', href: '/dashboard?tab=histograms', tab: 'histograms', icon: BarChart3 },
       { label: 'Waveforms', href: '/dashboard?tab=waveforms', tab: 'waveforms', icon: AudioWaveform },
       { label: 'PSD', href: '/dashboard?tab=psd', tab: 'psd', icon: ScatterChart },
       { label: 'Coincidences', href: '/dashboard?tab=coincidences', tab: 'coincidences', icon: GitMerge, module: 'coincidences' },
-    ],
-  },
-  {
-    title: 'Setup',
-    items: [
-      { label: 'Boards', href: '/board', icon: Cpu },
-      { label: 'DAQ settings', href: '/DAQ', icon: SlidersHorizontal },
-      { label: 'Tuner', href: '/tuner', icon: Wrench, module: 'tuner' },
-    ],
-  },
-  {
-    title: 'Records',
-    items: [
       { label: 'Logbook', href: '/logbook', icon: BookOpen },
       { label: 'Analysis', href: '/analysis', icon: GitBranch, module: 'analysis' },
+    ],
+  },
+  {
+    title: 'DAQ',
+    items: [
+      { label: 'Boards', href: '/board', icon: Cpu },
+      { label: 'Board health', href: '/dashboard?tab=health', tab: 'health', icon: HeartPulse },
+      { label: 'DAQ settings', href: '/DAQ', icon: SlidersHorizontal },
+      { label: 'Tuner', href: '/tuner', icon: Wrench, module: 'tuner' },
     ],
   },
   {

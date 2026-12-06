@@ -44,7 +44,7 @@ import { useDashboardTabStore } from '@/store/dashboard-tab-store'
 import { AlertTriangle, ChevronDown, Crosshair, FileOutput, GitMerge, Plus, RotateCcw, Save, Trash2, Undo2, X } from 'lucide-react'
 import { formatTime } from '@/lib/datetime'
 import Link from 'next/link'
-import { SAVE_MODE_WORDS, saveMode } from '@/lib/save-mode'
+import { SAVE_MODE_LABELS, saveMode } from '@/lib/save-mode'
 
 type Board = { id: string; name: string; chan: number; dpp?: string; vendor?: string }
 
@@ -848,9 +848,9 @@ export default function CoincidencesDashboard() {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-3 text-sm">
             <FileOutput className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
             <span>
-              Saved runs keep {SAVE_MODE_WORDS[mode]}.{' '}
+              Save: {SAVE_MODE_LABELS[mode]}.{' '}
               <Link href="/dashboard" className="text-muted-foreground underline underline-offset-2 hover:text-foreground">
-                Change next to Start run
+                Change beside Start run
               </Link>
             </span>
             {status?.file && (

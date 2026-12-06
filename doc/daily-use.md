@@ -14,10 +14,10 @@ Runs are started on **Overview**, in the run panel at the top.
 1. Check the first line: **Next: run N** is the number the run will get.
    Click it to change it. While the page is still asking the server, it says
    **Checking run state** and **Start run** waits.
-2. Check **Save** beside **Start run**: *every hit* keeps the raw data;
-   *nothing* keeps nothing, and says so in red. Once a coincidence gate writes
-   to a file, it also offers *every hit and coincidences* and *coincidences
-   only* ([Online coincidences](coincidences.md), section 7).
+2. Check **Save** beside **Start run**: *binary* keeps the raw data;
+   *off* keeps nothing, and says so in red. Once a coincidence gate writes
+   to a file, it also offers *binary and coincidences* and *coincidences*
+   ([Online coincidences](coincidences.md), section 7).
 3. Fill in **Run name** and **Run type** (both optional: an empty name is
    recorded as *Untitled run*). If your experiment records more with each run
    (a voltage, a target), those fields are below them. The name and type of
@@ -35,7 +35,7 @@ On a phone, a bar at the bottom of every page shows the run. Its **Start…**
 button takes you to the same card.
 
 ```{note}
-A run with **Save** set to *nothing* leaves nothing on disk, and its number is used
+A run with **Save** set to *off* leaves nothing on disk, and its number is used
 again by the next run. Use it to look at spectra, not to measure.
 ```
 

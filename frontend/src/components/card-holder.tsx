@@ -32,6 +32,8 @@ import { useMetricsStore } from '@/store/metrics-store'
 import { useStatsStore } from '@/store/stats-store'
 import { boardLabel } from '@/lib/board-label'
 import { formatHz } from '@/lib/format-rate'
+import { boardKey, formatPercent, formatWriteRate, summarizeBoard, type BoardSummary, type StatsBoard } from '@/lib/board-summary'
+import { Sparkline } from '@/components/stats/sparkline'
 import { ChannelLink } from '@/components/channel-link'
 import { freshness, freshnessText, latestSample, medianStep, seriesCadence } from '@/lib/measurement'
 import {
@@ -51,6 +53,7 @@ import {
   deactivateWaveformBoard,
   getCurrentStatus,
   getExperimentStats,
+  getCurrentHistory,
 } from '@/lib/api'
 import { Button } from "@/components/ui/button"
 import { formatTime } from '@/lib/datetime'
@@ -124,6 +127,9 @@ type HeldSample = { value: number; at: number; cadenceMs: number | null; receive
 /** Graphite-style metric name → "Terminal Voltage". */
 const metricTitle = (name: string) => name.split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
 
+// Two minutes of the board's total rate at the 2 s poll.
+const RATE_TRAIL_POINTS = 60
+
 const MAX_STATUS_PANEL_ROWS = 3
 const DEFAULT_STATUS_PANEL_ROWS = 2
 const STATUS_PANEL_STORAGE_KEY = 'overview-status-panel-rows'
@@ -167,23 +173,45 @@ export function CardHolder({
   const [boardConnectivity, setBoardConnectivity] = useState<{ [key: string]: BoardConnectivity }>({})
   // Events per second of each board (sum of its channels, the server's last
   // 1 s window), only while a run is going: the server sends none otherwise.
-  const [boardRates, setBoardRates] = useState<{ [id: string]: number }>({})
+  // With it, each board's channels counting, pile-up, lost and disk rate, and
+  // the total rate of the last two minutes for the trend line.
+  const [boardSummaries, setBoardSummaries] = useState<{ [id: string]: BoardSummary }>({})
+  const [boardTrails, setBoardTrails] = useState<{ [id: string]: number[] }>({})
   useEffect(() => {
-    if (!isRunning) { setBoardRates({}); return }
+    if (!isRunning) { setBoardSummaries({}); setBoardTrails({}); return }
     let alive = true
     const poll = () => getExperimentStats().then((stats: any) => {
       if (!alive || !Array.isArray(stats)) return
-      const rates: { [id: string]: number } = {}
-      for (const b of stats) {
-        const id = String(b.webdaq_id ?? b.board_id)
-        rates[id] = (b.channels ?? []).reduce((sum: number, c: any) => sum + (Number(c.event_rate) || 0), 0)
-      }
-      setBoardRates(rates)
+      const sums: { [id: string]: BoardSummary } = {}
+      for (const b of stats as StatsBoard[]) sums[boardKey(b)] = summarizeBoard(b)
+      setBoardSummaries(sums)
+      setBoardTrails((prev) => {
+        const next: { [id: string]: number[] } = {}
+        for (const [id, sum] of Object.entries(sums)) next[id] = [...(prev[id] ?? []), sum.rate].slice(-RATE_TRAIL_POINTS)
+        return next
+      })
     }).catch(() => {})
     poll()
     const id = setInterval(poll, 2000)
     return () => { alive = false; clearInterval(id) }
   }, [isRunning])
+  const boardRates: { [id: string]: number } = Object.fromEntries(
+    Object.entries(boardSummaries).map(([id, sum]) => [id, sum.rate]))
+  // The picoammeter's latest current and how often it samples, for its card.
+  const [picoReading, setPicoReading] = useState<{ value: number; intervalS: number | null } | null>(null)
+  const picoShown = settings.showStatus && currentEnabled && currentModuleType !== null && PICOAMMETER_MODULES.has(currentModuleType)
+  useEffect(() => {
+    if (!picoShown) { setPicoReading(null); return }
+    let alive = true
+    const poll = () => getCurrentHistory({ seconds: 3 }).then((h) => {
+      if (!alive) return
+      const last = h.samples[h.samples.length - 1]
+      setPicoReading(last ? { value: last[1], intervalS: h.sample_interval_s } : null)
+    }).catch(() => { if (alive) setPicoReading(null) })
+    poll()
+    const id = setInterval(poll, 2000)
+    return () => { alive = false; clearInterval(id) }
+  }, [picoShown])
   const [boards, setBoards] = useState<BoardInfo[]>([])
   // Only an answered "no boards" shows the empty state, not the first render.
   const [boardsLoaded, setBoardsLoaded] = useState(false)
@@ -557,6 +585,7 @@ export function CardHolder({
     const isOk = !status || !status.failed;
     const isConnected = connectivity?.connected ?? false;
     const failedNow = isRunning && !isOk
+    const summary = boardSummaries[board.id]
 
     // Running and connected: Running. A FAIL during the run: error.
     // Stopped and connected: Ready. Not connected: error.
@@ -574,7 +603,7 @@ export function CardHolder({
       <Card
         key={`board-status-${board.id}`}
         data-board-fail={failedNow ? 'true' : undefined}
-        className={cn('grid content-start gap-2 p-4', failedNow && 'border-destructive ring-1 ring-destructive')}
+        className={cn('grid content-start gap-1.5 p-4', failedNow && 'border-destructive ring-1 ring-destructive')}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -592,9 +621,37 @@ export function CardHolder({
           </div>
           <StatusBadge state={badge.state} label={badge.label} />
         </div>
-        {isRunning && boardRates[board.id] !== undefined && (
-          <p className="text-lg font-semibold tabular-nums" title="All channels, last second">
-            {formatHz(boardRates[board.id])}
+        {isRunning && summary && (
+          <>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-lg font-semibold tabular-nums" title="All channels, last second">
+                {formatHz(summary.rate)}
+              </p>
+              {(boardTrails[board.id]?.length ?? 0) > 1 && (
+                <Sparkline values={boardTrails[board.id]} fromZero height={24} className="max-w-28 text-primary" />
+              )}
+            </div>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs">
+              {([
+                ['Counting', `${summary.counting} of ${board.chan}`, false],
+                ['Busiest', summary.busiest ? `ch ${summary.busiest.channel}` : '—', false],
+                ['Pile-up', formatPercent(summary.pileup), false],
+                ['Lost', formatPercent(summary.lost), (summary.lost ?? 0) > 0.01],
+                ['Saturated', formatPercent(summary.saturated), (summary.saturated ?? 0) > 0.01],
+                ['To disk', formatWriteRate(summary.writeBps), false],
+              ] as [string, string, boolean][]).map(([label, value, warn]) => (
+                <div key={label} className="flex justify-between gap-2">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className={cn('tabular-nums', warn && 'font-medium text-warning')}>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        )}
+        {!isRunning && isConnected && (
+          <p className="text-xs text-muted-foreground">
+            {[board.link_type && `${board.link_type} link ${board.link_num}`, board.vme && board.vme !== '0' && `VME ${board.vme}`]
+              .filter(Boolean).join(' · ')}
           </p>
         )}
         {/* The next step, from where the failure is seen. */}
@@ -726,7 +783,7 @@ export function CardHolder({
                   viewport fits whole grid rows. */}
               <ScrollArea
                 className={cn(
-                  '[--status-card-row:8.5rem] [--status-card-gap:0.75rem] [--status-card-inset:1rem]',
+                  '[--status-card-row:12rem] [--status-card-gap:0.75rem] [--status-card-inset:1rem]',
                   !phoneCardsOpen && 'max-md:hidden',
                 )}
                 viewportClassName={cn(
@@ -762,16 +819,22 @@ export function CardHolder({
           && PICOAMMETER_MODULES.has(currentModuleType) && (() => {
           const deviceSettings = currentModuleInfo?.settings ?? {}
           const isTetramm = currentModuleType === 'tetramm'
+          const interval = picoReading?.intervalS
+          const sampling: [string, string][] = isConnectedCurrent && interval
+            ? [['Samples', interval >= 1 ? `every ${Number(interval.toPrecision(3))} s` : `${Number((1 / interval).toPrecision(3))} per s`]]
+            : []
           const rows: [string, string][] = isTetramm
             ? [
                 ['Address', `${currentModuleInfo?.ip ?? ipCurrent}:${currentModuleInfo?.port ?? portCurrent}`],
                 ['Range', deviceSettings.RNG || 'AUTO'],
+                ...sampling,
               ]
             : [
                 // The RBD is on a serial port; it has no IP.
                 ['Port', String(currentModuleInfo?.port ?? 'not set')],
                 // R0 is the RBD's autorange code; R1…R7 are fixed ranges.
                 ['Range', deviceSettings.range === 'R0' ? 'AUTO' : (deviceSettings.range || 'AUTO')],
+                ...sampling,
               ]
           return (
             <Card className="grid content-start gap-2 p-4">
@@ -785,6 +848,12 @@ export function CardHolder({
                   label={!isConnectedCurrent ? 'Disconnected' : currentSampling ? 'Reading' : 'Not sampling'}
                 />
               </div>
+              {isConnectedCurrent && picoReading && (
+                <p className="text-lg font-semibold tabular-nums">
+                  {formatReading(picoReading.value)}
+                  <span className="ml-1 text-sm font-medium text-muted-foreground">µA</span>
+                </p>
+              )}
               {/* host:port in full: on a narrow card it wraps rather than
                   losing the port to an ellipsis. */}
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">

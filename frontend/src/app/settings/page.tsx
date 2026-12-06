@@ -82,7 +82,7 @@ function SettingsPageContent() {
     const pushed = useRef(false);
 
     useEffect(() => {
-        // The boards are set up under Setup → Boards; old links still land there.
+        // The boards are set up under DAQ → Boards; old links still land there.
         if (viewParam === 'boards') router.replace('/board');
     }, [router, viewParam]);
 

@@ -52,11 +52,10 @@ button at the top left.
 
 | Group | Pages |
 | --- | --- |
-| **Run** | **Overview** (start and stop runs), **Data rates**, **Stats**, **Board health** |
-| **Spectra** | **Histograms**, **Waveforms**, **PSD**, **Coincidences** |
-| **Setup** | **Boards**, **DAQ settings**, **Tuner** |
-| **Records** | **Logbook**, **Analysis** |
-| **System** | **Alerts**, **Troubleshoot**, **System**, **Settings**, **Help** |
+| **Run** | **Overview** (start and stop runs), **Channel rates**, **Monitored trends** |
+| **Data** | **Histograms**, **Waveforms**, **PSD**, **Coincidences**, **Logbook**, **Analysis** |
+| **DAQ** | **Boards**, **Board health**, **DAQ settings**, **Tuner** |
+| **System** | **Alerts**, **Troubleshoot**, **System status**, **Settings**, **Help** |
 
 Some pages are missing if your laboratory does not use them.
 

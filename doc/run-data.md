@@ -19,7 +19,7 @@ fills spectra and publishes rates, it just writes nothing.
 | `run_<N>_0000.caendat` | during | The data. One unified binary stream for every board, with the same header layout the XDAQ-era files had, so the same converter reads old and new runs. |
 | `run_<N>_0001.caendat`, … | during | The next parts, when a size limit is set. The header is written once, in the first file. |
 | `run_<N>_<board>_<id>.wdlm` | during | The list-mode events of a board read through a driver that is not CAEN or SIS3316 — a laboratory's own digitizer, or the simulated board of demo mode: one file per board, 16-byte records after a one-line JSON header. [Adding your own hardware](hardware-plugins.md) gives the format and a three-line reader. Its settings are `<board>_<id>.json`, as for any board. |
-| `run_<N>_coinc.wdqc` | during | The coincidence file: the hits of the gates set to **Write to file** on the Coincidences page, grouped into events, 32-byte records after a one-line JSON header ([Online coincidences](coincidences.md) gives the format). Written when **Save** (beside **Start run**) is *every hit and coincidences* or *coincidences only*; with *coincidences only* it is the run's only event file and no `.caendat` is written. |
+| `run_<N>_coinc.wdqc` | during | The coincidence file: the hits of the gates set to **Write to file** on the Coincidences page, grouped into events, 32-byte records after a one-line JSON header ([Online coincidences](coincidences.md) gives the format). Written when **Save** (beside **Start run**) is *binary and coincidences* or *coincidences*; with *coincidences* it is the run's only event file and no `.caendat` is written. |
 | `coincidences_summary.json` | at stop | What the coincidence file holds (events, hits, parts) and how many hits could not reach the gates, by cause. |
 | `<model>_<id>.json` | at start | The board's complete register dump, copied out of `conf/` (with time stamp and energy recording switched on if a dump had them off). This is what makes the run reproducible: thresholds, gates, trapezoid parameters, start mode, as they were. |
 | `<model>_<id>.cal` | at start | The board's energy calibration (offset and slope per channel), copied out of `calib/`. |
@@ -272,7 +272,7 @@ the first thing to read; a truncated final aggregate from an interrupted run is
 the usual cause, and `--ignore-fail` (passed automatically when the installed
 converter supports it) is what gets the rest of the data out.
 
-A run saved with *coincidences only* has no `.caendat`: Convert then
+A run saved with *coincidences* has no `.caendat`: Convert then
 gives its coincidence file to RUReader, which recognises it (by its first line,
 `WDQC1`) and writes the same tree as for a `.caendat` with the same boards, with
 the same run record, current and charge, plus three branches: `Event`,

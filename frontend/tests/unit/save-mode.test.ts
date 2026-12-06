@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasWritingGate, saveMode, SAVE_MODE_WORDS } from '../../src/lib/save-mode'
+import { hasWritingGate, saveMode, SAVE_MODE_LABELS } from '../../src/lib/save-mode'
 
 const gate = (over: Record<string, unknown> = {}) => ({
   enabled: true, write: true, channels: [{ board: '0', channel: 0 }], ...over,
@@ -15,7 +15,7 @@ describe('what a saved run keeps', () => {
     expect(saveMode(true, cfg())).toBe('both')
     expect(saveMode(true, cfg({ raw_data: false }))).toBe('coinc')
   })
-  it('says every hit when no gate writes, whatever was chosen (as the server does)', () => {
+  it('says binary when no gate writes, whatever was chosen (as the server does)', () => {
     expect(saveMode(true, cfg({ raw_data: false, gates: [gate({ write: false })] }))).toBe('raw')
     expect(saveMode(true, cfg({ gates: [gate({ enabled: false })] }))).toBe('raw')
     expect(saveMode(true, cfg({ gates: [gate({ channels: [] })] }))).toBe('raw')
@@ -27,6 +27,6 @@ describe('what a saved run keeps', () => {
     expect(hasWritingGate(null)).toBe(false)
   })
   it('has words for each', () => {
-    expect(SAVE_MODE_WORDS.coinc).toBe('the coincidence file only')
+    expect(SAVE_MODE_LABELS).toEqual({ none: 'off', raw: 'binary', both: 'binary and coincidences', coinc: 'coincidences' })
   })
 })

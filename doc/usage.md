@@ -52,10 +52,9 @@ button), grouped by what it is for:
 
 | Group | Pages |
 |---|---|
-| **Run** | Overview, Channel rates, Monitored trends, Board health |
-| **Spectra** | Histograms, Waveforms, PSD, Coincidences |
-| **Setup** | Boards, DAQ settings, Tuner |
-| **Records** | Logbook |
+| **Run** | Overview, Channel rates, Monitored trends |
+| **Data** | Histograms, Waveforms, PSD, Coincidences, Logbook, Analysis |
+| **DAQ** | Boards, Board health, DAQ settings, Tuner |
 | **System** | Alerts, Troubleshoot, System status, Settings, Help |
 
 Each page has its own address (the Dashboard views as `/dashboard?tab=…`), so a
@@ -72,7 +71,7 @@ From the top:
 
 | Block | What it tells you |
 |---|---|
-| **Run panel** | First line: the run (**Run N**, or **Next: run N** while stopped — click it to change the number), the run badge and the time since the start. Second line: **Save** (*nothing*, *every hit*, and with a coincidence gate writing to a file *every hit and coincidences* or *coincidences only*) with what is actually written (*Writing 23 kB/s*, or *On, but nothing is being written*) and the one action, **Start run** or **Stop run**. While stopped, **Run name** and **Run type** (optional) and the experiment's run parameters; while running, the same as one line. At the foot: what else is written (beam current, stats.csv, waveforms), **Acquisition settings** and **Maintenance**. |
+| **Run panel** | First line: the run (**Run N**, or **Next: run N** while stopped — click it to change the number), the run badge and the time since the start. Second line: **Save** (*off*, *binary*, and with a coincidence gate writing to a file *binary and coincidences* or *coincidences*) with what is actually written (*Writing 23 kB/s*, or *On, but nothing is being written*) and the one action, **Start run** or **Stop run**. While stopped, **Run name** and **Run type** (optional) and the experiment's run parameters; while running, the same as one line. At the foot: what else is written (beam current, stats.csv, waveforms), **Acquisition settings** and **Maintenance**. |
 | **Beam control** | The current on target, live, the charge of this run (or of the completed run, named by its number) and the lifetime charge since the last reset. |
 | **Boards and readings** | One card per board (*Ready*, *Running*, *Board failure*, *Disconnected*, its rate, a waveform switch locked during a run), the picoammeter, and the monitored values you chose, each with the time of its sample (*Stale* when the source stopped updating). A board that fails during a run is pinned above the others. Drag the handle beneath it to show one row more or less; the height is remembered per browser. |
 | **ROI integrals** | One table: detector, ROI, window with its unit, counts, and during a run the run average, under the run the counts belong to. A detector name opens its spectrum. |
@@ -454,7 +453,7 @@ Settings → Monitoring.
 
 Grouped by what each section is about. Each section says under its heading
 what a change there reaches: this experiment, the whole installation, your
-account, or (**Appearance**) this browser only. The boards are set up under Setup → **Boards**
+account, or (**Appearance**) this browser only. The boards are set up under DAQ → **Boards**
 (scan, add, live status) and **DAQ settings** (their registers).
 
 | Group | Section | What it holds |

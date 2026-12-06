@@ -76,7 +76,7 @@ import { useVisualizationStore } from '@/store/visualization-settings-store'
 import { useGrafanaAlertsStore } from '@/store/grafana-alerts-store'
 import { unpauseAlertNonBlocking } from '@/lib/grafana-api'
 import type { CoincConfig, RunParameters } from '@/lib/api'
-import { hasWritingGate, saveMode, type SaveMode } from '@/lib/save-mode'
+import { hasWritingGate, saveMode, SAVE_MODE_LABELS, type SaveMode } from '@/lib/save-mode'
 import {
   RunParameterInputs, parameterPayload, parameterProblem, runTypeLabel, useRunFields, useRunTypes,
 } from '@/components/run-parameters'
@@ -928,10 +928,10 @@ export function RunControlButtons({
               <SelectTrigger id="save-data-select" className="h-8 w-auto gap-1 pointer-coarse:h-10"
                              aria-describedby="save-data-state"><SelectValue placeholder="…" /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="none">nothing</SelectItem>
-                <SelectItem value="raw">every hit</SelectItem>
-                {(offerCoincidences || mode === 'both') && <SelectItem value="both">every hit and coincidences</SelectItem>}
-                {(offerCoincidences || mode === 'coinc') && <SelectItem value="coinc">coincidences only</SelectItem>}
+                <SelectItem value="none">{SAVE_MODE_LABELS.none}</SelectItem>
+                <SelectItem value="raw">{SAVE_MODE_LABELS.raw}</SelectItem>
+                {(offerCoincidences || mode === 'both') && <SelectItem value="both">{SAVE_MODE_LABELS.both}</SelectItem>}
+                {(offerCoincidences || mode === 'coinc') && <SelectItem value="coinc">{SAVE_MODE_LABELS.coinc}</SelectItem>}
               </SelectContent>
             </Select>
             {recording.kind !== 'checking' && recording.kind !== 'will-save' && !(coincidencesOnly && recording.kind === 'writing') && (

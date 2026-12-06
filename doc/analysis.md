@@ -1,6 +1,6 @@
 # Offline Analysis
 
-The **Analysis** page (sidebar: Records → Analysis) builds graph workflows
+The **Analysis** page (sidebar: Data → Analysis) builds graph workflows
 against the active experiment's run database and converted ROOT event trees. It
 does not issue acquisition commands, and it never competes with a run: while a
 run is going, **Run pipeline** and **Batch convert** are disabled and the server

@@ -1,6 +1,6 @@
 # Online coincidences
 
-The Coincidences page (sidebar → Spectra → Coincidences) builds spectra of
+The Coincidences page (sidebar → Data → Coincidences) builds spectra of
 channels gated by other channels, live, while the run is going, and can write
 the coincidences to a file of their own. A gate set up wrong costs nothing as
 long as the raw data are saved: fix it and the gate starts over.
@@ -12,13 +12,13 @@ long as the raw data are saved: fix it and the gate starts over.
    with **Channels** and the back strips with **Partners**; set the window and
    the energy match (± keV).
 3. Switch **Write to file** on and **Save gate settings**.
-4. On the Overview, set **Save** (beside **Start run**) to *coincidences only*
+4. On the Overview, set **Save** (beside **Start run**) to *coincidences*
    and start the run. The Coincidences page shows the gate filling and the
    file growing.
 5. After the stop: Logbook → the run → **Convert** gives `run<N>.root`, which
    the Analysis page reads like any run.
 
-To try the gate first, save *every hit and coincidences* for a run and
+To try the gate first, save *binary and coincidences* for a run and
 compare.
 
 ---
@@ -213,11 +213,11 @@ written once it holds a million hits, and counted as `events_cut`.
 
 **Save**, beside **Start run** on the Overview, decides what a run keeps:
 
-- **nothing**: the run is not saved (to look at spectra, or tune).
-- **every hit**: the raw data files (`.caendat`, SIS3316 `.h5`), as always.
-- **every hit and coincidences**: both. The coincidence file is a filtered
+- **off**: the run is not saved (to look at spectra, or tune).
+- **binary**: the raw data files (`.caendat`, SIS3316 `.h5`), as always.
+- **binary and coincidences**: both. The coincidence file is a filtered
   copy; anything it misses is still in the raw data.
-- **coincidences only**: no raw data files for the CAEN and SIS3316 boards.
+- **coincidences**: no raw data files for the CAEN and SIS3316 boards.
   Choose this when the raw data are mostly noise, such as Si strips where only
   front/back pairs matter. Boards in no written gate then keep only their
   spectra.
