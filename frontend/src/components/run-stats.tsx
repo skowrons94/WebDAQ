@@ -115,11 +115,23 @@ function samplingLabel(ms: number): string {
 
 // Categorical series colours, in fixed order, validated for colour-vision
 // deficiency against both surfaces (worst adjacent CVD ΔE 9.1 light / 8.4 dark).
-// Six is the ceiling here: past it hues stop being tellable apart, so the UI
-// caps how many channels can be plotted at once rather than inventing more.
+// Past six, hues stop being tellable apart: the seventh channel takes the
+// first colour again, dashed, the thirteenth dotted, and so on. Any number of
+// channels can be plotted.
 const SERIES_LIGHT = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
 const SERIES_DARK = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300"]
-const MAX_PLOTTED_CHANNELS = SERIES_LIGHT.length
+const SERIES_DASHES: (string | undefined)[] = [undefined, "6 3", "1.5 3", "8 3 1.5 3"]
+
+/** A channel's key: a short line in its colour and dash, as drawn on the plot. */
+function Swatch({ colour, dash }: { colour?: string; dash?: string }) {
+  return (
+    <svg width="14" height="8" aria-hidden="true" className="shrink-0">
+      {colour
+        ? <line x1="0" y1="4" x2="14" y2="4" stroke={colour} strokeWidth="2.5" strokeDasharray={dash} />
+        : <rect x="3.5" y="0.5" width="7" height="7" rx="1" fill="none" stroke="currentColor" />}
+    </svg>
+  )
+}
 
 /**
  * A counting rate in the site's one format ("96 Hz", "1.23 kHz"); what it
@@ -388,13 +400,19 @@ export default function RunStats() {
   }, [activeBoard])
 
   // Start with the first few channels so the plot is never empty by default.
+  // Only when the board's channels change: the list is rebuilt at every poll,
+  // and "None" must stay none.
+  const channelKey = `${activeBoard?.id ?? ''}:${channelNumbers.join(',')}`
+  const shownKey = useRef<string | null>(null)
   useEffect(() => {
+    if (shownKey.current === channelKey) return
+    shownKey.current = channelKey
     setSelected((current) => {
       const stillThere = current.filter((ch) => channelNumbers.includes(ch))
       if (stillThere.length) return stillThere
       return channelNumbers.slice(0, 4)
     })
-  }, [channelNumbers])
+  }, [channelKey])
 
   // A channel keeps its colour for as long as it stays selected: assigning by
   // position would repaint every other line whenever one is toggled.
@@ -402,11 +420,15 @@ export default function RunStats() {
     const slot = selected.indexOf(channel)
     return palette[slot >= 0 ? slot % palette.length : 0]
   }, [selected, palette])
+  const dashOf = useCallback((channel: number) => {
+    const slot = Math.max(0, selected.indexOf(channel))
+    return SERIES_DASHES[Math.floor(slot / palette.length) % SERIES_DASHES.length]
+  }, [selected, palette])
 
   const toggleChannel = (channel: number) => {
     setSelected((current) => current.includes(channel)
       ? current.filter((ch) => ch !== channel)
-      : current.length >= MAX_PLOTTED_CHANNELS ? current : [...current, channel])
+      : [...current, channel])
   }
 
   // Rates span orders of magnitude between a quiet detector and a hot one, so
@@ -774,36 +796,32 @@ export default function RunStats() {
         </CardHeader>
 
         <CardContent className="space-y-3">
-          {/* Channel picker. Capped: past six lines nobody can tell the colours
-              apart, so the cap is enforced instead of adding more hues. */}
+          {/* Channel picker: any number; past six the colours repeat dashed. */}
           {channelNumbers.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
               {channelNumbers.map((channel) => {
                 const on = selected.includes(channel)
-                const full = !on && selected.length >= MAX_PLOTTED_CHANNELS
                 return (
                   <Button
                     key={channel}
                     variant={on ? "secondary" : "ghost"}
                     size="sm"
-                    disabled={full}
                     onClick={() => toggleChannel(channel)}
                     className="h-7 gap-1.5 px-2 text-xs"
-                    title={full ? `At most ${MAX_PLOTTED_CHANNELS} channels at a time` : undefined}
+                    aria-pressed={on}
                   >
-                    <span
-                      className="inline-block h-2 w-2 rounded-sm"
-                      style={{ backgroundColor: on ? colourOf(channel) : "transparent",
-                               border: on ? undefined : "1px solid currentColor" }}
-                    />
+                    <Swatch colour={on ? colourOf(channel) : undefined} dash={on ? dashOf(channel) : undefined} />
                     ch {channel}
                   </Button>
                 )
               })}
-              {selected.length >= MAX_PLOTTED_CHANNELS && (
-                <span className="ml-1 text-xs text-muted-foreground">
-                  {MAX_PLOTTED_CHANNELS} channels max
-                </span>
+              {channelNumbers.length > 1 && (
+                <>
+                  <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground"
+                          onClick={() => setSelected(channelNumbers)}>All</Button>
+                  <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground"
+                          onClick={() => setSelected([])}>None</Button>
+                </>
               )}
             </div>
           )}
@@ -870,6 +888,7 @@ export default function RunStats() {
                     dataKey={`ch${channel}`}
                     name={`ch ${channel}`}
                     stroke={colourOf(channel)}
+                    strokeDasharray={dashOf(channel)}
                     strokeWidth={2}
                     dot={false}
                     isAnimationActive={false}
@@ -887,10 +906,7 @@ export default function RunStats() {
             <div className="flex flex-wrap gap-x-6 gap-y-1 border-t pt-2 text-xs">
               {selected.map((channel) => (
                 <span key={channel} className="flex items-center gap-1.5">
-                  <span
-                    className="inline-block h-2 w-2 rounded-sm"
-                    style={{ backgroundColor: colourOf(channel) }}
-                  />
+                  <Swatch colour={colourOf(channel)} dash={dashOf(channel)} />
                   <span className="text-muted-foreground">ch {channel}</span>
                   <span className="font-medium tabular-nums">
                     {currentOf(channel) === null ? "—"
