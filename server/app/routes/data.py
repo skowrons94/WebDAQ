@@ -214,6 +214,11 @@ def conversion_status(run_number):
 def start_conversion(run_number):
     """Launch RUReader on this run's .caendat files. Returns immediately."""
     options = request.get_json(silent=True) or {}
+    if not isinstance(options, dict):
+        return jsonify({'message': 'Send the options as a JSON object.'}), 400
+    problem = run_data.check_options(options)
+    if problem:
+        return jsonify({'message': problem}), 400
     # An older RUReader needs the boards named explicitly (-d name id). The run
     # recorded them, so pass them along; a newer build reads them from the file
     # header and ignores this.

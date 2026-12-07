@@ -78,7 +78,7 @@ import {
 } from '@/components/run-parameters'
 import { runTypeChoices } from '@/lib/run-parameters'
 import { useCurrentModuleType } from '@/hooks/use-current-module'
-import { forceResetSequence, stopRunSequence } from '@/lib/run-actions'
+import { forceResetSequence, stopRunSequence, stopToast } from '@/lib/run-actions'
 import { noteRunAction, useRunStatus } from '@/hooks/use-run-status'
 import { useRunBadge } from '@/hooks/use-run-badge'
 import { StopRunBody } from '@/components/stop-run-body'
@@ -290,7 +290,8 @@ export function RunControlButtons({
       if (previous) {
         setLastRun({
           number: previous.run_number,
-          duration: Math.round((new Date(previous.end_time).getTime() - new Date(previous.start_time).getTime()) / 1000),
+          // Not rounded: formatElapsed floors, as Recent runs does.
+          duration: (new Date(previous.end_time).getTime() - new Date(previous.start_time).getTime()) / 1000,
         })
       }
     }).catch(() => { /* keep what is shown */ })
@@ -660,20 +661,14 @@ export function RunControlButtons({
       // Stop DAQ, then current measurement and stats.csv (lib/run-actions.ts,
       // shared with the phone run bar). The displayed state is cleared only
       // once the DAQ has really stopped: a failed stop leaves it running.
-      const { warnings } = await stopRunSequence(saveData)
+      const result = await stopRunSequence(saveData)
 
       onIsRunningChange(false)
       onStartTimeChange(null)
       setIsRunningStore(false)
       setStartTimeStore(null)
 
-      toast({
-        title: warnings.length ? 'Run stopped with warnings' : 'Run stopped',
-        description: warnings.length
-          ? `${warnings.join(' and ')}.`.replace(/^./, (c) => c.toUpperCase())
-          : undefined,
-        variant: warnings.length ? 'destructive' : undefined,
-      })
+      toast(stopToast(result))
 
       setStopFailed(false)
       notifyRunsChanged()

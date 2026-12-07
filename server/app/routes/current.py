@@ -290,13 +290,17 @@ def _on_run_state_changed(running: bool) -> None:
                 _run_start_current = None
             controller.reset_accumulated_charge()
             controller.set_accumulating(True)
+            global _run_charge_measured
+            _run_charge_measured = _measures()
         else:
             controller.set_accumulating(False)
             # Record the run's charge here rather than only in /current/stop:
             # the analysis needs it even when the browser that started the run
-            # is gone by the time it ends.
+            # is gone by the time it ends. A run no module measured has no
+            # charge (None), not a charge of 0.
+            measured = _run_charge_measured or _measures()
             _persist_run_charge(current_accumulating_run_number,
-                                controller.get_accumulated_charge())
+                                controller.get_accumulated_charge() if measured else None)
             # Nothing owns the charge until the next run starts.
             current_accumulating_run_number = None
             # The readings stop belonging to the run with it. Leaving this to
@@ -308,7 +312,19 @@ def _on_run_state_changed(running: bool) -> None:
         print(f"Warning: could not update charge accumulation for run state {running}: {e}")
 
 
-def _persist_run_charge(run_number: int, charge: float) -> None:
+# Whether a current module was connected when the run started: if it was not,
+# and is not at the stop either, the run's charge was not measured.
+_run_charge_measured = False
+
+
+def _measures() -> bool:
+    try:
+        return bool(controller is not None and controller.is_connected())
+    except Exception:
+        return False
+
+
+def _persist_run_charge(run_number: int, charge) -> None:
     """Store the run's accumulated charge in its metadata row, if it has one.
 
     Time during which the current monitor gave no reading is not in the charge
@@ -324,7 +340,7 @@ def _persist_run_charge(run_number: int, charge: float) -> None:
             run_metadata = RunMetadata.query.filter_by(run_number=int(run_number)).first()
             if run_metadata:
                 run_metadata.accumulated_charge = charge
-                if uncovered >= 1.0:
+                if charge is not None and uncovered >= 1.0:
                     note = (f"[charge] The beam current monitor gave no reading for "
                             f"{uncovered:.0f} s of this run: that time is not in the "
                             f"accumulated charge.")
@@ -342,6 +358,7 @@ daq_mgr.add_run_state_listener(_on_run_state_changed)
 if controller is not None and daq_mgr.is_running():
     if daq_mgr.get_save_data():
         current_accumulating_run_number = daq_mgr.get_run_number()
+    _run_charge_measured = _measures()
     controller.set_accumulating(True)
 
 
@@ -466,7 +483,7 @@ def stop_run_recording():
         # (_on_run_state_changed): there is no run left to write it to.
         return "Acquisition stopped", 200
     run_metadata = RunMetadata.query.filter_by(run_number=run_number).first()
-    if run_metadata:
+    if run_metadata and (_run_charge_measured or _measures()):
         run_metadata.accumulated_charge = controller.get_accumulated_charge()
         db.session.commit()
         sync_run_metadata_file(run_metadata)
@@ -1508,6 +1525,17 @@ def get_status():
                 if hasattr(controller, 'port_exists'):
                     basic_status["port_exists"] = controller.port_exists()
                     basic_status["port"] = getattr(controller, 'port_name', None)
+            # The reading the Overview shows (/current/data), for the modules
+            # whose branch above did not give one.
+            if basic_status["connected"] and "latest_measurement" not in basic_status:
+                try:
+                    if module_type == "tetramm" and not _is_single_channel():
+                        basic_status["latest_measurements"] = {
+                            str(k): float(v) for k, v in controller.get_data().items()}
+                    else:
+                        basic_status["latest_measurement"] = float(_charge_channel_reading())
+                except Exception:
+                    pass  # no reading yet; still connected
         except:
             basic_status["connected"] = False
 

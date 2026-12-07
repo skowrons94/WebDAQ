@@ -146,7 +146,7 @@ export function RecentRuns({ fill = false }: {
                     href={runHref(run.run_number)}
                     className={cn('flex min-h-11 items-center gap-3 rounded-md px-2 py-2 hover:bg-muted', stretch && 'xl:flex-1')}
                   >
-                    <span className="w-16 shrink-0 font-semibold tabular-nums">Run {run.run_number}</span>
+                    <span className="min-w-16 shrink-0 whitespace-nowrap font-semibold tabular-nums">Run {run.run_number}</span>
                     <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
                       {run.simulated && (
                         <span className="mr-1.5 rounded border border-warning/50 px-1 text-xs text-warning" title="Simulated data">

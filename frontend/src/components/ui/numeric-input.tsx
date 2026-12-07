@@ -1,7 +1,9 @@
 "use client"
 
 import * as React from "react"
+import { Tooltip } from "radix-ui"
 import { Input } from "@/components/ui/input"
+import { rangeText } from "@/lib/number-range"
 
 export interface NumericInputProps
   extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> {
@@ -9,6 +11,8 @@ export interface NumericInputProps
   value: number | string
   /** Called with the parsed number whenever the draft is a valid number. */
   onValueChange: (value: number) => void
+  /** What a typed number is stored as, when that differs (e.g. "Saved as 0 ns"); null when it is stored as typed. */
+  storedAs?: (value: number) => string | null
 }
 
 /**
@@ -23,7 +27,7 @@ export interface NumericInputProps
  * empty/invalid draft falls back to the last committed value.
  */
 const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps>(
-  ({ value, onValueChange, onBlur, onFocus, className, title, ...props }, ref) => {
+  ({ value, onValueChange, storedAs, onBlur, onFocus, className, title, ...props }, ref) => {
     const [draft, setDraft] = React.useState<string>(String(value))
     const [focused, setFocused] = React.useState(false)
     // A number outside min..max is not committed: the field says so (red,
@@ -33,20 +37,25 @@ const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps>(
     const inRange = (n: number) => n >= lo && n <= hi
     const draftNum = Number(draft)
     const outOfRange = draft.trim() !== "" && Number.isFinite(draftNum) && !inRange(draftNum)
+    // Shown beside the field while typing, on touch too: the range when the
+    // number is outside it, or what the number is stored as.
+    const note = outOfRange
+      ? rangeText(props.min as number | string | undefined, props.max as number | string | undefined)
+      : focused && draft.trim() !== "" && Number.isFinite(draftNum) && storedAs ? storedAs(draftNum) : null
 
     // Mirror external updates only while the user isn't typing.
     React.useEffect(() => {
       if (!focused) setDraft(String(value))
     }, [value, focused])
 
-    return (
+    const input = (
       <Input
         {...props}
         ref={ref}
         type="number"
         value={draft}
         aria-invalid={outOfRange || undefined}
-        title={outOfRange ? `From ${props.min ?? "…"} to ${props.max ?? "…"}` : title}
+        title={outOfRange ? undefined : title}
         className={outOfRange ? `${className ?? ""} border-destructive focus-visible:ring-destructive` : className}
         onFocus={(e) => {
           setFocused(true)
@@ -71,6 +80,19 @@ const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps>(
           onBlur?.(e)
         }}
       />
+    )
+    return (
+      <Tooltip.Provider>
+        <Tooltip.Root open={!!note}>
+          <Tooltip.Trigger asChild>{input}</Tooltip.Trigger>
+          <Tooltip.Portal>
+            <Tooltip.Content side="bottom" sideOffset={4} collisionPadding={8}
+              className={`z-[100] rounded-md border bg-popover px-2 py-1 text-xs shadow-md ${outOfRange ? "text-destructive" : "text-muted-foreground"}`}>
+              {note}
+            </Tooltip.Content>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+      </Tooltip.Provider>
     )
   },
 )

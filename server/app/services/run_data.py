@@ -440,6 +440,40 @@ TIME_UNITS = ("ps", "ns", "us", "ms", "s", "raw")
 MAX_BOARD_ID = 31
 
 
+def _whole(value: Any, low: int, high: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+
+
+def check_options(options: Dict[str, Any]) -> Optional[str]:
+    """What is wrong with conversion options a user sent, or None.
+
+    Unset (None or "") means RUReader's own default. A value outside what
+    RUReader takes is refused rather than changed quietly.
+    """
+    def unset(key: str) -> bool:
+        return options.get(key) in (None, "")
+
+    if not unset("source") and options["source"] not in ("raw", "coincidences"):
+        return "source is raw or coincidences."
+    if not unset("ts_unit") and options["ts_unit"] not in TIME_UNITS:
+        return f"ts_unit is one of {', '.join(TIME_UNITS)}."
+    if not unset("algo") and options["algo"] not in COMPRESSION_ALGOS:
+        return f"algo is one of {', '.join(COMPRESSION_ALGOS)}."
+    if not unset("compression") and not _whole(options["compression"], 0, 9):
+        return "compression is a whole number from 0 to 9."
+    if not unset("buffer_mb") and not _whole(options["buffer_mb"], 1, 1024):
+        return "buffer_mb is a whole number from 1 to 1024."
+    waves = options.get("wave_select")
+    if waves not in (None, "", {}):
+        if not isinstance(waves, dict):
+            return "wave_select maps a board id to trace 1 or 2."
+        for board_id, wave in waves.items():
+            if not (str(board_id).isdigit() and int(board_id) <= MAX_BOARD_ID) or wave not in (1, 2) \
+                    or isinstance(wave, bool):
+                return f"wave_select maps a board id (0 to {MAX_BOARD_ID}) to trace 1 or 2."
+    return None
+
+
 def _clamp_int(value: Any, low: int, high: int) -> int:
     """Coerce an option to an int inside [low, high]. Never raises."""
     try:

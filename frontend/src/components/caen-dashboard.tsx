@@ -34,6 +34,7 @@ import { Sis3316Dashboard } from "@/components/sis3316/sis3316-dashboard"
 import { GenericBoardSettings } from "@/components/generic-board-settings"
 import { hasPage, isGeneric } from "@/lib/daq-drivers"
 import { useIsPhone } from "@/hooks/use-is-phone"
+import { useRunStatus } from "@/hooks/use-run-status"
 import { boardLabel } from "@/lib/board-label"
 import { TrapezoidScaleDialog, type ChannelEnergyRegs, type ScaleReference } from "@/components/trapezoid-scale-dialog"
 import { nsPerUnitFor, type Scale } from "@/lib/trapezoid-scale"
@@ -993,6 +994,9 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
   const scaleOpener = useRef<HTMLElement | null>(null)
   const [tab, setTab] = useState(openScaleFor !== undefined ? "channels" : "general")
   const { toast } = useToast()
+  const isRunning = useRunStatus(s => s.isRunning)
+  const board = boardLabel(boardData)
+  const nextRun = isRunning ? "From the next run" : undefined
 
   // ── Unit conversion (board-specific) ─────────────────────
   const nsPerStep = getNsPerStep(boardData.name)
@@ -1010,6 +1014,14 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
     if (isTimeReg(reg.name) && nsPerStep > 1) return Math.round(v / nsPerStep)
     return Math.round(v)
   }
+
+  // A time is stored in whole steps: say what a typed value becomes (3 ns → 0 ns).
+  const storedAs = (reg: RegisterData) => isTimeReg(reg.name) && nsPerStep > 1
+    ? (ns: number) => {
+        const stored = Math.round(ns / nsPerStep) * nsPerStep
+        return stored === ns ? null : `Saved as ${stored} ns`
+      }
+    : undefined
 
   const unitForName = (name: string): string => {
     if (isDcOffsetReg(name)) return '%'
@@ -1069,7 +1081,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
     try {
       await setChannelEnabled(boardData.id, channel.toString(), enabled ? "1" : "0")
       setChannelEnabledState(prev => ({ ...prev, [channel]: enabled }))
-      toast({ title: `Channel ${channel} ${enabled ? "enabled" : "disabled"}` })
+      toast({ title: `Channel ${channel} ${enabled ? "on" : "off"}, ${board}`, description: nextRun })
     } catch {
       toast({
         title: `Could not ${enabled ? "enable" : "disable"} channel ${channel}`,
@@ -1168,10 +1180,10 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
       clearModified(saved)
       const failed = names.length - saved.length
       if (failed === 0) {
-        toast({ title: `${saved.length} setting${saved.length === 1 ? "" : "s"} saved`, description: "Applies from the next run." })
+        toast({ title: `${saved.length} setting${saved.length === 1 ? "" : "s"} saved, ${board}`, description: nextRun })
       } else {
         toast({
-          title: `${failed} of ${names.length} not saved`,
+          title: `${failed} of ${names.length} not saved, ${board}`,
           description: "Still marked in amber.",
           variant: "destructive",
         })
@@ -1858,6 +1870,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
               step={step}
               value={toDisplay(reg)}
               onValueChange={v => handleSettingChange(regName, fromDisplay(reg, v.toString()).toString())}
+              storedAs={storedAs(reg)}
               className={`h-8 text-sm ${isModified ? "border-warning" : ""}`}
             />
             {unit && <span className="text-xs text-muted-foreground w-7 shrink-0">{unit}</span>}
@@ -1902,6 +1915,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
             step={step}
             value={toDisplay(reg)}
             onValueChange={v => handleSettingChange(regName, fromDisplay(reg, v.toString()).toString())}
+            storedAs={storedAs(reg)}
             className={isModified ? "border-warning" : ""}
           />
           {unit && <span className="text-xs text-muted-foreground w-7 shrink-0">{unit}</span>}

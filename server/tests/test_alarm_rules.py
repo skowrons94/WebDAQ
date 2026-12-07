@@ -426,7 +426,7 @@ class MeasurementRuleTests(ManagerCase):
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0]['severity'], 'warning')
         self.assertEqual(sent[0]['lines'][0], 'Lab.pressure is 9 mbar, above 5 mbar')
-        self.assertIn('Run: 42', sent[0]['lines'][-1])
+        self.assertIn('During run 42', sent[0]['lines'][-1])
         for _ in range(20):
             self.assertEqual(self.tick(), [])          # still high: said once
         self.assertEqual(len(self.telegram.messages), 1)

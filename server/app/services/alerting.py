@@ -1118,8 +1118,9 @@ class AlertManager:
     def _run_line(self, running: bool) -> str:
         run = self.sources.run_number()
         if running and run is not None:
-            return f"Run: {run} (running)"
-        return 'No run is active'
+            # Read later, when the run may have ended: say when, not what is.
+            return f"During run {run}"
+        return 'No run was going'
 
     def _fire(self, rule: Dict[str, Any], subject: str, title: str,
               lines: List[str], now: float, value: Any = None) -> Optional[Dict[str, Any]]:
@@ -1170,7 +1171,7 @@ class AlertManager:
             rules = [r for r in self.rules
                      if r['enabled'] and r['type'] == BOARD_FAILURE]
         lines = [f"Board {board_id}: {failure_type}",
-                 f"Run: {run_number}" if run_number is not None
+                 f"During run {run_number}" if run_number is not None
                  else self._run_line(bool(self.sources.is_running())),
                  'The data from that point may be incomplete.']
         lines.extend(extra_lines or [])

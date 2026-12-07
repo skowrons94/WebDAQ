@@ -14,6 +14,7 @@ import {
   type AlertEvent, type AlertEventSummary,
 } from '@/lib/api'
 import { useAlertingHealth } from '@/hooks/use-alerting-health'
+import { useAccount } from '@/hooks/use-account'
 import { useNotificationReminderDismissal } from '@/hooks/use-notification-reminder-dismissal'
 
 /**
@@ -84,7 +85,9 @@ export function NotificationBell() {
   const undelivered = summary?.undelivered ?? 0
   const { problems, attention } = useAlertingHealth()
   const { canDismiss, dismissed, dismiss } = useNotificationReminderDismissal('notification-center')
-  const visibleProblems = problems.filter((problem) => !(problem.isSetupReminder && dismissed))
+  // A viewer cannot change the settings: no setup reminder, no link to them.
+  const viewer = useAccount().role === 'viewer'
+  const visibleProblems = problems.filter((problem) => !(problem.isSetupReminder && (dismissed || viewer)))
   // Notifications are each setup's choice: their state is said in the menu,
   // but only a real problem puts a mark on the bell.
   const warnings = attention.length > 0 ? 1 : 0
@@ -148,6 +151,12 @@ export function NotificationBell() {
         {/* Before the list: the list cannot show what was never raised. */}
         {visibleProblems.map((p) => (
           <div key={p.title} className="flex items-start border-b">
+            {viewer ? (
+              <p className="flex min-w-0 flex-1 items-start gap-2 px-3 py-2 text-xs text-muted-foreground">
+                <BellOff className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1"><span className="font-semibold">{p.title}.</span> {p.detail}</span>
+              </p>
+            ) : (
             <Link href={p.href} onClick={() => setOpen(false)}
                   className="flex min-w-0 flex-1 items-start gap-2 px-3 py-2 text-xs text-muted-foreground hover:bg-muted/50">
               <BellOff className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -156,6 +165,7 @@ export function NotificationBell() {
                 <span className="font-medium underline underline-offset-2">{p.linkLabel}</span>
               </span>
             </Link>
+            )}
             {p.isSetupReminder && canDismiss && (
               <DropdownMenuItem asChild onSelect={(event) => {
                 event.preventDefault()
@@ -194,7 +204,7 @@ export function NotificationBell() {
           <div className="flex items-start gap-2 border-b bg-warning/10 px-3 py-2 text-xs">
             <MailWarning className="mt-0.5 h-3.5 w-3.5 text-warning" />
             <span>
-              {undelivered} reached nobody. Check Settings, Notifications.
+              {undelivered} reached nobody.{viewer ? '' : ' Check Settings, Notifications.'}
             </span>
           </div>
         )}

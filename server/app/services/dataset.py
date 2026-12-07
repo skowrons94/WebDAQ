@@ -64,6 +64,16 @@ RUNS_DIR = 'runs'
 LOGBOOK_DIR = 'logbook'
 REPORT = 'report.md'
 
+
+def _markdown_report(number: int, text: str) -> str:
+    """The run report as Markdown: its underlined title becomes the heading."""
+    lines = text.strip().splitlines()
+    if len(lines) > 1 and lines[1] and set(lines[1]) == {'='}:
+        title, lines = lines[0], lines[2:]
+    else:
+        title = f'Run {number}'
+    return f'# {title}\n\n' + '\n'.join(lines).strip() + '\n'
+
 # RO-Crate 1.1's vocabulary has no term for a checksum; this is the one the
 # Workflow Run crates use, declared in the document's own context so that the
 # file is valid JSON-LD without anything being fetched.
@@ -1453,7 +1463,7 @@ def build(planned: Dict[str, Any], sink, meta: Optional[Dict[str, Any]] = None, 
         if 'report' in contents:
             try:
                 text = run_report.build_draft(number)['text']
-                result = _put(sink, prefix + REPORT, f'# Run {number}\n\n{text.strip()}\n', progress)
+                result = _put(sink, prefix + REPORT, _markdown_report(number, text), progress)
                 written[prefix + REPORT] = {'role': 'other', **result}
                 copied.append({'name': REPORT, 'role': 'other', **result})
             except Cancelled:

@@ -128,6 +128,8 @@ export function RunNotesEditor({ runNumber, notes, onSaved }: RunNotesEditorProp
   const { toast } = useToast()
   // A viewer reads the notes; writing them is an operator's.
   const readOnly = useAccount().role === "viewer"
+  // A viewer reads the notes: no editor, toolbar or template.
+  const view: EditorMode = readOnly ? "preview" : mode
 
   useEffect(() => {
     const next = notes ?? ""
@@ -243,7 +245,7 @@ export function RunNotesEditor({ runNumber, notes, onSaved }: RunNotesEditorProp
           <div>
             <CardTitle>Run notes</CardTitle>
           </div>
-          <div className="flex items-center rounded-lg border bg-background p-1">
+          {!readOnly && <div className="flex items-center rounded-lg border bg-background p-1">
             {([
               ["write", Pencil, "Write"],
               ["split", Columns2, "Split"],
@@ -263,12 +265,12 @@ export function RunNotesEditor({ runNumber, notes, onSaved }: RunNotesEditorProp
                 <span className="hidden sm:inline">{label}</span>
               </Button>
             ))}
-          </div>
+          </div>}
         </div>
       </CardHeader>
 
       <CardContent className="p-0">
-        {mode !== "preview" && (
+        {view !== "preview" && (
           <div className="flex flex-wrap items-center gap-1 border-b bg-muted/10 px-3 py-2">
             {toolbar.map(({ label, icon: Icon, action }) => (
               <Button
@@ -294,11 +296,11 @@ export function RunNotesEditor({ runNumber, notes, onSaved }: RunNotesEditorProp
         <div
           className={cn(
             "grid",
-            mode === "split" && "lg:grid-cols-2",
+            view === "split" && "lg:grid-cols-2",
           )}
         >
-          {mode !== "preview" && (
-            <div className={cn("p-4", mode === "split" && "border-b lg:border-b-0 lg:border-r")}>
+          {view !== "preview" && (
+            <div className={cn("p-4", view === "split" && "border-b lg:border-b-0 lg:border-r")}>
               <Textarea
                 ref={textareaRef}
                 readOnly={readOnly}
@@ -311,17 +313,17 @@ export function RunNotesEditor({ runNumber, notes, onSaved }: RunNotesEditorProp
               />
             </div>
           )}
-          {mode !== "write" && (
+          {view !== "write" && (
             <div className="bg-muted/10 p-4">
-              <div className="mb-2 text-xs font-semibold text-muted-foreground">
+              {!readOnly && <div className="mb-2 text-xs font-semibold text-muted-foreground">
                 Preview
-              </div>
+              </div>}
               <MarkdownPreview value={draft} />
             </div>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 border-t bg-muted/20 px-4 py-3">
+        {!readOnly && <div className="flex flex-wrap items-center gap-3 border-t bg-muted/20 px-4 py-3">
           {!draft && (
             <Button type="button" variant="ghost" size="sm" onClick={() => setDraft(EMPTY_NOTE)}>
               Use notes template
@@ -346,7 +348,7 @@ export function RunNotesEditor({ runNumber, notes, onSaved }: RunNotesEditorProp
               {saving ? "Saving…" : "Save notes"}
             </Button>}
           </div>
-        </div>
+        </div>}
       </CardContent>
     </Card>
   )

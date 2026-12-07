@@ -22,6 +22,24 @@ import { useVisualizationStore } from '@/store/visualization-settings-store'
 export interface StopRunResult {
   /** Side effects that did not complete; the DAQ itself is stopped. */
   warnings: string[]
+  /** No run was going: someone stopped it already, e.g. from another page. */
+  alreadyStopped?: boolean
+}
+
+/** The server's answer to a Stop with no run going. */
+export function isNotRunning(error: unknown): boolean {
+  const response = (error as { response?: { status?: number, data?: { code?: string } } })?.response
+  return response?.status === 409 && response.data?.code === 'not_running'
+}
+
+/** The toast after a Stop. */
+export function stopToast({ warnings, alreadyStopped }: StopRunResult) {
+  if (alreadyStopped) return { title: 'Run already stopped' }
+  return {
+    title: warnings.length ? 'Run stopped with warnings' : 'Run stopped',
+    description: warnings.length ? `${warnings.join(' and ')}.`.replace(/^./, (c) => c.toUpperCase()) : undefined,
+    variant: warnings.length ? 'destructive' as const : undefined,
+  }
 }
 
 /**
@@ -44,7 +62,15 @@ export async function stopRunSequence(saveData?: boolean): Promise<StopRunResult
   ]))
   const currentEnabled = useVisualizationStore.getState().settings.currentEnabled !== false
 
-  await stopRun()
+  try {
+    await stopRun()
+  } catch (error) {
+    if (!isNotRunning(error)) throw error
+    // Whoever stopped it closed its files too.
+    useRunControlStore.getState().update({ isRunning: false, startTime: null, known: true })
+    noteRunAction()
+    return { warnings, alreadyStopped: true }
+  }
   // The DAQ is stopped: say so now, and ignore any poll sent before the stop
   // (its answer would put "Running" back for a moment).
   useRunControlStore.getState().update({ isRunning: false, startTime: null, known: true })

@@ -193,7 +193,7 @@ const sortableHeader = (label: string, align: "left" | "right" = "left") =>
                 variant="ghost"
                 size="sm"
                 onClick={() => column.toggleSorting(sorted === "asc")}
-                className={`${align === "right" ? "-mr-2" : "-ml-2"} h-8 data-[state=open]:bg-accent`}
+                className={`${align === "right" ? "-mr-2 text-right" : "-ml-2 text-left"} h-auto min-h-8 whitespace-normal py-1 data-[state=open]:bg-accent`}
             >
                 {label}
                 <ArrowUpDown
@@ -552,7 +552,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
                         </div>
                     ) : (
                         <div
-                            className="cursor-pointer rounded p-2 min-h-12 text-sm hover:bg-muted/50 whitespace-pre-wrap break-words"
+                            className="cursor-pointer rounded p-2 min-h-12 text-sm hover:bg-muted/50 whitespace-pre-wrap [overflow-wrap:anywhere]"
                             onClick={() => setIsEditing(true)}
                             title="Click to edit"
                         >

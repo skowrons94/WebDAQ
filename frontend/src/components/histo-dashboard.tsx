@@ -526,6 +526,9 @@ const ROOT_COLOR_PRESETS: { hex: string; name: string; index: number }[] = [
   { hex: "#7f7f7f", name: "Gray", index: 10 },
   { hex: "#000000", name: "Black", index: 1 },
 ]
+// A new ROI's colour: not the spectrum's blue (ROOT 4) or the navy close to it,
+// where the ROI would not show.
+const NEW_ROI_COLORS = ROOT_COLOR_PRESETS.filter((c) => c.index !== 4 && c.index !== 14)
 
 type HistogramDialogProps = {
   isOpen: boolean
@@ -547,10 +550,13 @@ type ROIDialogProps = {
   onDelete?: (histogramId: string, roiId: string) => void
   /** A new ROI starts from these: the range on screen, the plot's unit, a colour not used yet. */
   defaults?: { low: number; high: number; unit: string; color: string; name: string }
+  /** The plot's unit, for an ROI being edited. */
+  unit?: string
 }
 
 // ROI Management Dialog
-const ROIDialog = ({ isOpen, onClose, histogramId, roi, onSave, onDelete, defaults }: ROIDialogProps) => {
+const ROIDialog = ({ isOpen, onClose, histogramId, roi, onSave, onDelete, defaults, unit: plotUnit }: ROIDialogProps) => {
+  const unit = defaults?.unit ?? plotUnit
   const [name, setName] = useState(roi?.name || "New ROI")
   const [low, setLow] = useState(String(roi?.low ?? 0))
   const [high, setHigh] = useState(String(roi?.high ?? 100))
@@ -606,11 +612,11 @@ const ROIDialog = ({ isOpen, onClose, histogramId, roi, onSave, onDelete, defaul
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-2">
-              <Label htmlFor="roi-low">From{defaults?.unit ? ` (${defaults.unit})` : ""}</Label>
+              <Label htmlFor="roi-low">From{unit ? ` (${unit})` : ""}</Label>
               <Input id="roi-low" type="number" value={low} onChange={(e) => setLow(e.target.value)} />
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="roi-high">To{defaults?.unit ? ` (${defaults.unit})` : ""}</Label>
+              <Label htmlFor="roi-high">To{unit ? ` (${unit})` : ""}</Label>
               <Input id="roi-high" type="number" value={high} onChange={(e) => setHigh(e.target.value)} />
             </div>
           </div>
@@ -1719,7 +1725,7 @@ export default function EnhancedHistogramDashboard() {
     return {
       low: round(lo + third), high: round(hi - third),
       unit: config && axisUnit(config) === "keV" ? "keV" : "ADC",
-      color: (ROOT_COLOR_PRESETS.find((c) => !used.has(c.hex)) ?? ROOT_COLOR_PRESETS[0]).hex,
+      color: (NEW_ROI_COLORS.find((c) => !used.has(c.hex)) ?? NEW_ROI_COLORS[0]).hex,
       name: `ROI ${highest + 1}`,
     }
   }
@@ -1903,7 +1909,7 @@ export default function EnhancedHistogramDashboard() {
     const config = histogramsRef.current.find((h) => h.id === histogramId)
     const norm = (c: string) => (c.startsWith("#") ? c : `#${c}`).toLowerCase()
     const used = new Set((config?.rois ?? []).map((r) => norm(r.color)))
-    const color = (ROOT_COLOR_PRESETS.find((c) => !used.has(c.hex)) ?? ROOT_COLOR_PRESETS[0]).hex
+    const color = (NEW_ROI_COLORS.find((c) => !used.has(c.hex)) ?? NEW_ROI_COLORS[0]).hex
     const round = (v: number) => Math.round(v * 100) / 100
     // "ROI n" with n one above the highest so far, so a deletion never repeats a name.
     const highest = Math.max(0, ...(config?.rois ?? []).map((r) => Number(/^ROI (\d+)$/.exec(r.name)?.[1] ?? 0)))
@@ -2303,6 +2309,10 @@ export default function EnhancedHistogramDashboard() {
           histogramId={selectedROI.histogramId}
           roi={selectedROI.roi}
           defaults={selectedROI.defaults}
+          unit={(() => {
+            const h = histograms.find((x) => x.id === selectedROI.histogramId)
+            return h ? axisUnit(h) : undefined
+          })()}
           onSave={saveROI}
           onDelete={deleteROI}
         />

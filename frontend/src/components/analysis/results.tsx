@@ -1,6 +1,7 @@
 'use client'
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { tickNumber } from '@/lib/chart-format'
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ScatterChart, Scatter, ErrorBar, ReferenceArea } from 'recharts'
 import { AnalysisResult, AnalysisPlot } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -62,15 +63,15 @@ const Plot = memo(function Plot({ plot, roiNodes, onROI, oneColour }: { plot: An
       {visible && <ResponsiveContainer width="100%" height="100%">
         {plot.kind === 'histogram' ? <LineChart data={data} margin={{ top: 8, right: 16, bottom: 20, left: 0 }} onMouseDown={e => updateDrag(e,true)} onMouseMove={e => updateDrag(e)} onMouseUp={finish} onMouseLeave={() => {setDragging(false);setSelection(null)}}>
           <CartesianGrid strokeDasharray="3 3" stroke={grid} />
-          <XAxis {...axis} dataKey="energy" type="number" domain={['dataMin', 'dataMax']} label={{ value: 'Energy (keV)', position: 'bottom', offset: 0 }} tickFormatter={n => Number(n).toPrecision(3)} />
+          <XAxis {...axis} dataKey="energy" type="number" domain={['dataMin', 'dataMax']} label={{ value: 'Energy (keV)', position: 'bottom', offset: 0 }} tickFormatter={tickNumber} />
           <YAxis {...axis} width={42} /><Tooltip {...tooltip} />{!oneColour && <Legend verticalAlign="top" />}
           {plot.series.map((s, i) => <Line key={s.run} dataKey={`Run ${s.run}`} type="step" stroke={colors[oneColour ? 0 : i % colors.length]} dot={false} isAnimationActive={false} />)}
           {plot.fit && <Line dataKey="fit" name="Fit" stroke="hsl(var(--foreground))" strokeDasharray="4 2" dot={false} isAnimationActive={false} />}
           {roi && <ReferenceArea x1={selection ? Math.min(...selection) : roi.min} x2={selection ? Math.max(...selection) : roi.max} fill="hsl(var(--primary))" fillOpacity={0.16} />}
         </LineChart> : plot.kind === 'time' ? <TimeChart plot={plot} oneColour={oneColour} /> : <ScatterChart margin={{ top: 8, right: 16, bottom: 20, left: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={grid} />
-          <XAxis {...axis} dataKey="x" type="number" name={plot.x_label} domain={['auto', 'auto']} label={{ value: plot.x_label, position: 'bottom', offset: 0 }} tickFormatter={n => Number(n).toPrecision(3)} />
-          <YAxis {...axis} dataKey="y" type="number" name={plot.y_label} width={48} tickFormatter={n => Number(n).toPrecision(2)} />
+          <XAxis {...axis} dataKey="x" type="number" name={plot.x_label} domain={['auto', 'auto']} label={{ value: plot.x_label, position: 'bottom', offset: 0 }} tickFormatter={tickNumber} />
+          <YAxis {...axis} dataKey="y" type="number" name={plot.y_label} width={48} tickFormatter={tickNumber} />
           <Tooltip content={({ active, payload }) => { const p = payload?.[0]?.payload; return active && p ? <div className="border rounded bg-popover text-popover-foreground p-2">Run {p.run}<br />{plot.x_label}: {p.x.toPrecision(6)}<br />{plot.y_label}: {p.y.toPrecision(6)} ± {p.error.toPrecision(3)}</div> : null }} />
           <Scatter data={data} fill={colors[0]} isAnimationActive={false}><ErrorBar dataKey="error" direction="y" width={4} stroke={colors[0]} /></Scatter>
         </ScatterChart>}
@@ -115,8 +116,8 @@ const TimeChart = memo(function TimeChart({ plot, oneColour = false, ...size }: 
   }, [plot])
   return <LineChart {...size} data={data} margin={{top:8,right:16,bottom:20,left:0}}>
     <CartesianGrid strokeDasharray="3 3" stroke={grid} />
-    <XAxis {...axis} dataKey="x" type="number" domain={['dataMin','dataMax']} label={{value:plot.x_label,position:'bottom',offset:0}} tickFormatter={n => Number(n).toPrecision(3)} />
-    <YAxis {...axis} width={48} tickFormatter={n => Number(n).toPrecision(2)} />
+    <XAxis {...axis} dataKey="x" type="number" domain={['dataMin','dataMax']} label={{value:plot.x_label,position:'bottom',offset:0}} tickFormatter={tickNumber} />
+    <YAxis {...axis} width={48} tickFormatter={tickNumber} />
     <Tooltip content={({active,payload,label}) => active && payload?.length ? <div className="rounded-lg border bg-popover p-2 text-popover-foreground shadow-md"><p>{plot.x_label}: {Number(label).toPrecision(6)}</p>{payload.map(p => <p key={String(p.dataKey)} style={{color:p.color}}>{p.name}: {Number(p.value).toPrecision(6)} ± {Number(p.payload[String(p.dataKey).replace('run','error')]).toPrecision(3)}</p>)}</div> : null} />
     {!oneColour && <Legend verticalAlign="top" />}
     {runs.map((run,i) => <Line key={run} dataKey={`run${run}`} name={`Run ${run}`} stroke={colors[oneColour ? 0 : i%colors.length]} dot={false} connectNulls isAnimationActive={false}>{errors.has(run) && <ErrorBar dataKey={`error${run}`} direction="y" width={2} />}</Line>)}
@@ -152,8 +153,8 @@ export function CompareChart({ sets }: { sets: { name: string; plot: Exclude<Ana
     <div className="h-72 w-full text-xs"><ResponsiveContainer width="100%" height="100%">
       <ScatterChart margin={{ top: 28, right: 16, bottom: 20, left: 0 }}>
         <CartesianGrid strokeDasharray="3 3" stroke={grid} />
-        <XAxis {...axis} dataKey="x" type="number" domain={['auto', 'auto']} label={{ value: xLabels[0], position: 'bottom', offset: 0 }} tickFormatter={n => Number(n).toPrecision(3)} />
-        <YAxis {...axis} dataKey="y" type="number" width={48} tickFormatter={n => Number(n).toPrecision(2)} />
+        <XAxis {...axis} dataKey="x" type="number" domain={['auto', 'auto']} label={{ value: xLabels[0], position: 'bottom', offset: 0 }} tickFormatter={tickNumber} />
+        <YAxis {...axis} dataKey="y" type="number" width={48} tickFormatter={tickNumber} />
         <Tooltip content={({ active, payload }) => { const p = payload?.[0]?.payload; return active && p ? <div className="rounded border bg-popover p-2 text-popover-foreground">{p.series}<br />Run {p.run}<br />x: {Number(p.x).toPrecision(6)}<br />y: {Number(p.y).toPrecision(6)} ± {Number(p.error).toPrecision(3)}</div> : null }} />
         <Legend verticalAlign="top" />
         {sets.map((s, i) => <Scatter key={s.name} name={s.name} data={s.plot.points.map(p => ({ ...p, series: s.name }))} fill={colors[i % colors.length]} line={{ stroke: colors[i % colors.length], strokeOpacity: 0.4 }} isAnimationActive={false}>

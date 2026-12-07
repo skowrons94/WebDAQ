@@ -442,7 +442,9 @@ def stop_run():
 
 def _stop_run():
     if not caen_acq.is_running() and not daq_mgr.is_running():
-        return jsonify({'message': 'Run stopped successfully!'}), 200
+        # Stopped already, most often from another page: say so, and do not
+        # let that page announce a stop of its own.
+        return jsonify({'message': 'No run is going', 'code': 'not_running'}), 409
 
     # Stop monitoring + spy, then the acquisition, then return the boards to the
     # daq_manager's probe connections.

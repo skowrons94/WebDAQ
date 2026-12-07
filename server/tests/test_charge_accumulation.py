@@ -216,6 +216,18 @@ class RunOwnershipTests(unittest.TestCase):
         self.mod._on_run_state_changed(False)
         self.assertFalse(self.controller.saving)
 
+    def test_a_run_no_module_measured_has_no_charge_not_zero(self):
+        self.controller.connected = False
+        self.run_cycle(905, save=True, charge=0.0)
+        self.assertEqual(self.stored, [(905, None)])
+        # Connected at the start only: measured, even if it dropped out later.
+        self.controller.connected = True
+        self.daq.run_number = 906
+        self.mod._on_run_state_changed(True)
+        self.controller.connected, self.controller.charge = False, 4.0
+        self.mod._on_run_state_changed(False)
+        self.assertEqual(self.stored[-1], (906, 4.0))
+
     def test_a_stop_with_the_monitor_unreachable_still_closes_the_log(self):
         # Run 852: a stop that found the monitor disconnected left the log
         # open, and the readings after its reconnection went into the finished

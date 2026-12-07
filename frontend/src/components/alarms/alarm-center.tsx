@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useToast } from '@/components/ui/use-toast'
 import { useAccount } from '@/hooks/use-account'
+import { useRunStatus } from '@/hooks/use-run-status'
 import { refreshAlarms } from '@/hooks/use-alarms'
 import {
   alarmDuration, alarmStory, muteWords, transportState, transportWords,
@@ -270,6 +271,7 @@ function MuteCard({ data, now, canOperate, busy, act }: {
   act: (key: string, work: () => Promise<unknown>, done?: string) => Promise<void>
 }) {
   const [reason, setReason] = useState('')
+  const isRunning = useRunStatus((state) => state.isRunning)
   if (data.mute) {
     return (
       <div role="status"
@@ -310,7 +312,8 @@ function MuteCard({ data, now, canOperate, busy, act }: {
             <BellOff className="mr-1.5 h-4 w-4" aria-hidden="true" />
             For 1 hour
           </Button>
-          <Button size="sm" variant="outline" disabled={busy}
+          <Button size="sm" variant="outline" disabled={busy || !isRunning}
+                  title={isRunning ? undefined : 'No run is going'}
                   onClick={() => act('mute-run', () => muteAlarms({ until_run_end: true, reason }),
                     'Messages muted until the run ends').then(() => setReason(''))}>
             <BellOff className="mr-1.5 h-4 w-4" aria-hidden="true" />

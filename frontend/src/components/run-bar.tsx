@@ -15,7 +15,7 @@ import { deriveRunBadge } from '@/hooks/use-run-badge'
 import { getDataCurrent, getSaveData } from '@/lib/api'
 import { StopRunBody } from '@/components/stop-run-body'
 import { QuickNoteButton } from '@/components/run-notes-editor'
-import { forceResetSequence, stopRunSequence } from '@/lib/run-actions'
+import { forceResetSequence, stopRunSequence, stopToast } from '@/lib/run-actions'
 import useRunControlStore from '@/store/run-control-store'
 import { formatHz } from '@/lib/format-rate'
 import { useDashboardTabStore } from '@/store/dashboard-tab-store'
@@ -86,12 +86,7 @@ export function RunBar() {
     if (stopping) return
     setStopping(true)
     try {
-      const { warnings } = await stopRunSequence()
-      toast({
-        title: warnings.length ? 'Run stopped with warnings' : 'Run stopped',
-        description: warnings.length ? `${warnings.join(' and ')}.`.replace(/^./, (c) => c.toUpperCase()) : undefined,
-        variant: warnings.length ? 'destructive' : undefined,
-      })
+      toast(stopToast(await stopRunSequence()))
     } catch (error) {
       console.error('Failed to stop run:', (error as Error)?.message ?? error)
       useRunControlStore.getState().update({ stopFailed: true })

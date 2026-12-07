@@ -981,7 +981,7 @@ function OverviewTab({ detail }: { detail: RunDetail }) {
               shifter; the user name would need the server to send it. */}
           <Field
             label="Accumulated charge"
-            value={detail.accumulated_charge !== null ? formatCharge(detail.accumulated_charge) : undefined}
+            value={detail.accumulated_charge !== null ? formatCharge(detail.accumulated_charge) : "not recorded"}
             hint="From the current module at run stop"
           />
           <Field label="Quality flag" value={detail.flag && detail.flag !== "unknown"
@@ -1114,7 +1114,7 @@ function LogbookRunHeader({
             label="Accumulated charge"
             value={
               detail.accumulated_charge === null
-                ? "—"
+                ? "Not recorded"
                 : formatCharge(detail.accumulated_charge)
             }
           />

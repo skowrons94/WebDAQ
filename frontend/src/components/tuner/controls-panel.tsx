@@ -62,6 +62,8 @@ interface Props {
   measuredBaseline?: number | null
   /** True while a value is typed but not yet committed. */
   onTyping?: (typing: boolean) => void
+  /** The labels of fields holding a number out of their range (not saved). */
+  onInvalid?: (labels: string[]) => void
   /** The energy-scale calculator for this channel (DAQ page), shown beside rescaling and fine gain. */
   scaleHref?: string
 }
@@ -72,7 +74,7 @@ interface Props {
  * `pending` and written with "Save all".
  */
 export function ControlsPanel({
-  dpp, channel, timing, settings, pending, onChange, online, isOnlineTunable, measuredBaseline, onTyping, scaleHref,
+  dpp, channel, timing, settings, pending, onChange, online, isOnlineTunable, measuredBaseline, onTyping, onInvalid, scaleHref,
 }: Props) {
   const specs = useMemo(() => controlsFor(dpp), [dpp])
   const rows = specs
@@ -85,6 +87,14 @@ export function ControlsPanel({
   // Tell the page while something is typed but not committed (Save all commits it).
   const typing = Object.keys(drafts).length > 0
   useEffect(() => { onTyping?.(typing) }, [typing]) // eslint-disable-line react-hooks/exhaustive-deps
+  const outOfRange = (spec: ControlSpec, draft: string | undefined) => {
+    if (draft === undefined || draft.trim() === '') return false
+    const n = Number(draft)
+    return !(n >= 0 && n <= toDisplay(rawMax(spec), spec.unit, timing))
+  }
+  const invalid = specs.filter((s) => outOfRange(s, drafts[s.id])).map((s) => s.label)
+  const invalidKey = invalid.join('|')
+  useEffect(() => { onInvalid?.(invalid) }, [invalidKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const rawOf = (key: string) => pending[key] ?? settings[key]?.value_dec ?? 0
   const valueOf = (spec: ControlSpec, key: string) => controlValue(spec, rawOf(key))
@@ -184,8 +194,11 @@ export function ControlsPanel({
                 const shown = toDisplay(v, spec.unit, timing)
                 const maxShown = toDisplay(rawMax(spec), spec.unit, timing)
                 const draft = drafts[spec.id]
-                const bad = draft !== undefined && draft.trim() !== ''
-                  && !(Number(draft) >= 0 && Number(draft) <= maxShown)
+                const bad = outOfRange(spec, draft)
+                // A time is stored in whole steps or samples: show what a typed value becomes.
+                const typed = draft !== undefined && draft.trim() !== '' && !bad ? Number(draft) : NaN
+                const stored = Number.isFinite(typed) ? toDisplay(fromDisplay(typed, spec.unit, timing), spec.unit, timing) : NaN
+                const rounds = Number.isFinite(stored) && stored !== typed
                 return (
                   <div className="flex items-center gap-1.5">
                     <Input
@@ -197,7 +210,6 @@ export function ControlsPanel({
                       min={0}
                       max={maxShown}
                       aria-invalid={bad || undefined}
-                      title={bad ? `From 0 to ${maxShown}` : undefined}
                       value={draft ?? String(shown)}
                       onChange={(e) => setDrafts((d) => ({ ...d, [spec.id]: e.target.value }))}
                       onBlur={(e) => {
@@ -210,7 +222,8 @@ export function ControlsPanel({
                       onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
                     />
                     {unit.label && <span className="w-6 text-xs text-muted-foreground">{unit.label}</span>}
-                    {bad && <span className="text-xs text-destructive">0–{maxShown}</span>}
+                    {bad && <span className="text-xs text-destructive">0–{maxShown}, not saved</span>}
+                    {rounds && <span className="text-xs text-muted-foreground">saved as {stored}</span>}
                   </div>
                 )
               })()

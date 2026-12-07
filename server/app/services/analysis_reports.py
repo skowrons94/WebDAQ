@@ -135,6 +135,12 @@ def add_version(ident: str, result: Dict[str, Any], author: str, note: str = '')
         report = _read(ident)
         if len(report['versions']) >= MAX_VERSIONS:
             raise AnalysisError(f'A report keeps at most {MAX_VERSIONS} versions. Start a new report.')
+        latest = report['versions'][-1]
+        # As stored: a round trip through JSON (tuples become lists).
+        if latest['result'] == json.loads(json.dumps(result)):
+            error = AnalysisError(f"Nothing changed since version {latest['version']}.")
+            error.status = 409
+            raise error
         report['versions'].append(_version(result, author, note, report['versions'][-1]['version'] + 1))
         report['updated_at'] = _now()
         _write(report)

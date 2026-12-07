@@ -6,6 +6,7 @@ import { useRunStatus, noteRunAction } from '@/hooks/use-run-status'
 import useRunControlStore from '@/store/run-control-store'
 import { forgetTunerSaveFlag, markTunerRunStarted, rememberTunerSaveFlag, restoreTunerSaveFlag, tunerOwnsRun, tunerRunRecordStarted, tunerRunStartUnknown } from '@/lib/tuner-save'
 import { getStartTime } from '@/lib/api'
+import { isNotRunning } from '@/lib/run-actions'
 import { StatusBadge } from '@/components/ui/status-badge'
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import {
@@ -414,7 +415,14 @@ export default function ParamTuner() {
         toast({ title: 'Data saving not restored', description: 'Check "Save to disk" on the Dashboard before the next run.', variant: 'destructive' })
       }
       toast({ title: 'Tuning run stopped' })
-    } catch {
+    } catch (error) {
+      if (isNotRunning(error)) {
+        // Stopped elsewhere; whoever stopped it restored saving.
+        useRunControlStore.getState().setIsRunning(false)
+        setIsAcquiring(false)
+        toast({ title: 'Run already stopped' })
+        return
+      }
       toast({ title: 'Could not stop the run', variant: 'destructive' })
     } finally {
       setBusy(false)
@@ -482,6 +490,9 @@ export default function ParamTuner() {
   const pendingRef = useRef(pending)
   pendingRef.current = pending
   const [typing, setTyping] = useState(false)
+  const [invalid, setInvalid] = useState<string[]>([])
+  const invalidRef = useRef(invalid)
+  invalidRef.current = invalid
   const [saving, setSaving] = useState(false)
   const saveAll = async () => {
     // A value still being typed is committed first (its field loses focus).
@@ -489,8 +500,9 @@ export default function ParamTuner() {
       document.activeElement.blur()
       await new Promise((r) => setTimeout(r, 50))
     }
+    const where = `${selectedBoard ? boardLabel(selectedBoard) : 'board'} ch ${selectedChannel}`
+    const bad = invalidRef.current
     const entries = Object.entries(pendingRef.current)
-    if (entries.length === 0) return
     let savedCount = 0
     let writtenCount = 0
     const group = `${Date.now()}`
@@ -515,12 +527,19 @@ export default function ParamTuner() {
       const names = entries.flatMap(([k, v]) => settings[k] ? fieldChanges(dpp, settings[k].address, settings[k].value_dec, v).map((c) => (c.spec?.label ?? settings[k].name).toLowerCase()) : [])
       noteBoardChange(names.slice(0, 3).join(', ') + (names.length > 3 ? '…' : ''))
     }
-    if (savedCount > 0) {
+    if (bad.length > 0) {
+      // Out of range: not saved, and still red in its field.
       toast({
-        title: `${plural(savedCount, 'setting')} saved`,
+        title: `Not saved: ${bad.join(', ').toLowerCase()}`,
+        description: savedCount > 0 ? `Out of range. ${plural(savedCount, 'other setting')} saved, ${where}.` : 'Out of range.',
+        variant: 'destructive',
+      })
+    } else if (savedCount > 0) {
+      toast({
+        title: `${plural(savedCount, 'setting')} saved, ${where}`,
         description: online
           ? `${writtenCount} written to the board.`
-          : 'Applies from the next run.',
+          : 'From the next run',
       })
     }
   }
@@ -846,6 +865,7 @@ export default function ParamTuner() {
               isOnlineTunable={isOnlineTunable}
               measuredBaseline={measuredBaseline}
               onTyping={setTyping}
+              onInvalid={setInvalid}
               scaleHref={`/DAQ?trapezoid=${encodeURIComponent(selectedBoardId)}:${selectedChannel}`}
             />
             <div className="flex items-center justify-end gap-2 border-t pt-4">

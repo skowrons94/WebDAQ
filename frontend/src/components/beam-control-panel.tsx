@@ -28,6 +28,7 @@ import { ConfirmAction } from '@/components/ui/confirm-action'
 import { useToast } from '@/components/ui/use-toast'
 import {
   getAccumulatedCharge,
+  getConnectedCurrent,
   getDataCurrent,
   getRunMetadataAll,
   getRunStartCurrent,
@@ -64,6 +65,8 @@ export function BeamControlPanel({
   const [beamCurrent, setBeamCurrent] = useState(0)
   const [runCharge, setRunCharge] = useState(0)
   const [totalCharge, setTotalCharge] = useState(0)
+  // No module connected: no reading, so no "0.00 µA" or "0.00 µC".
+  const [connected, setConnected] = useState(true)
   // The current at the start of the running run, from the server (the run's
   // current log, or the reading taken when it started). It used to be the
   // first reading this page saw, so every reload or other device moved it.
@@ -90,11 +93,13 @@ export function BeamControlPanel({
 
   const updateBeamTelemetry = useCallback(async () => {
     try {
-      const [current, accumulated, total] = await Promise.all([
+      const [current, accumulated, total, isConnected] = await Promise.all([
         getDataCurrent(),
         getAccumulatedCharge(),
         getTotalAccumulatedCharge(),
+        getConnectedCurrent().catch(() => true),
       ])
+      setConnected(isConnected !== false)
       setBeamCurrent(Number(current) || 0)
       setRunCharge(Number(accumulated) || 0)
       setTotalCharge(Number(total) || 0)
@@ -174,8 +179,8 @@ export function BeamControlPanel({
         <p className="text-xs font-medium text-muted-foreground">
           Beam current, live
         </p>
-        <p className="mt-1 text-3xl font-bold tabular-nums">{signed(beamCurrent, 2, false)} µA</p>
-        {isRunning && (
+        <p className="mt-1 text-3xl font-bold tabular-nums">{connected ? `${signed(beamCurrent, 2, false)} µA` : '—'}</p>
+        {isRunning && connected && (
           <p className="mt-1 text-xs text-muted-foreground">
             {beamCurrentChange !== null
               ? `${signed(beamCurrentChange, 2)} µA since the run started`
@@ -195,7 +200,7 @@ export function BeamControlPanel({
         </p>
         <p className="mt-1 text-3xl font-bold tabular-nums">
           {isRunning || unsavedJustNow
-            ? formatCharge(runCharge)
+            ? (connected ? formatCharge(runCharge) : '—')
             : lastRecord !== null && lastRecord.charge !== null ? formatCharge(lastRecord.charge) : '—'}
         </p>
         {!isRunning && !unsavedJustNow && lastRecord !== null && !lastRecord.ended && (

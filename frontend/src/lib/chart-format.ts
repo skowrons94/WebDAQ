@@ -160,3 +160,17 @@ export const xAxisLabel = (value: string) => ({
   offset: -18,
   style: { fontSize: 12 },
 })
+
+/**
+ * An axis tick: three significant figures, written out ("380", "0.012",
+ * "12300") between 0.001 and a million, in exponent form only outside that.
+ * toPrecision alone wrote 380 as "3.8e+2" on one axis and "380" on the other.
+ */
+export function tickNumber(value: number): string {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return ''
+  if (n === 0) return '0'
+  const a = Math.abs(n)
+  if (a < 1e-3 || a >= 1e6) return n.toExponential(1).replace('e+', 'e')
+  return String(Number(n.toPrecision(3)))
+}

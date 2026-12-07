@@ -497,7 +497,9 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                                 {headerGroup.headers.map((header) => (
                                     <TableHead
                                         key={header.id}
-                                        className="whitespace-nowrap bg-muted/30"
+                                        // Long parameter names wrap at a space, so the
+                                        // last column fits at 1440 px.
+                                        className="break-normal bg-muted/30 [overflow-wrap:normal]"
                                     >
                                         {header.isPlaceholder
                                             ? null

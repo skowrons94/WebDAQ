@@ -68,7 +68,9 @@ class Reports(WithTokens):
         self.assertEqual(report['version']['out_of_date'], [])
         self.assertEqual(report['version']['result']['nodes']['yield']['value'], 3.2)
 
-        again = self.post(f"/analysis/reports/{report['id']}/versions", {'job_id': self.job(), 'note': 'More runs'})
+        # The same result again is no new version.
+        self.post(f"/analysis/reports/{report['id']}/versions", {'job_id': self.job(), 'note': 'x'}, expect=409)
+        again = self.post(f"/analysis/reports/{report['id']}/versions", {'job_id': self.job(charge=13.0), 'note': 'More runs'})
         self.assertEqual((again['versions'], again['latest']), (2, 2))
         self.assertEqual([h['version'] for h in again['history']], [1, 2])
         first = self.client.get(f"/analysis/reports/{report['id']}?version=1", headers=self.victor).get_json()

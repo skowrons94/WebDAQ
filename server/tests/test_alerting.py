@@ -171,7 +171,7 @@ class BoardFailureAlertTests(AlertTestCase):
         self.assertEqual(len(self.zulip.messages), 1)
         self.assertIn('Board 0', self.telegram.messages[0])
         self.assertIn('2 data blocks', self.telegram.messages[0])
-        self.assertIn('Run: 42', self.zulip.messages[0])
+        self.assertIn('During run 42', self.zulip.messages[0])
 
     def test_one_message_per_board_per_run(self):
         self.rule(BOARD_FAILURE)
@@ -230,7 +230,7 @@ class StalledBoardTests(AlertTestCase):
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0]['subject'], '0')
         self.assertIn('no new data block', self.telegram.messages[0])
-        self.assertIn('Run: 42', self.telegram.messages[0])
+        self.assertIn('During run 42', self.telegram.messages[0])
 
         self.tick(60.0)                  # still stalled: no second message
         self.assertEqual(len(self.telegram.messages), 1)

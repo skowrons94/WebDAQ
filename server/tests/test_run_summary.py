@@ -60,6 +60,15 @@ class Table(LogbookCase):
         self.assertEqual(second[2], 'running')          # no end time
         self.assertEqual(second[5], '')
 
+    def test_one_charge_unit_for_the_column(self):
+        with self.app.app_context():
+            RunMetadata.query.filter_by(run_number=42).first().accumulated_charge = 1510.0
+            db.session.commit()
+        header, _, first, second = self.rows(self.summary('41,42')['markdown'])
+        self.assertIn('Charge (mC)', header)
+        self.assertEqual(first[header.index('Charge (mC)')], '0.013')
+        self.assertEqual(second[header.index('Charge (mC)')], '1.510')
+
     def test_the_experiments_parameters_with_their_units_and_the_roi_counts(self):
         fields = run_fields.clean_fields([{'key': 'gas_pressure', 'label': 'Gas pressure', 'type': 'number',
                                            'unit': 'mbar'}, {'key': 'beam', 'label': 'Beam', 'type': 'text'}])

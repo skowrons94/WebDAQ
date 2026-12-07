@@ -70,6 +70,10 @@ def _parameter_for(name: str, parameters: Dict[str, Dict[str, Any]]) -> Optional
     return None
 
 
+# The unit a current column's title carries ("Ch0(uA)"): the values say it.
+_UNIT_SUFFIX = re.compile(r"\s*\((?:uA|µA)\)$")
+
+
 def _duration(seconds: Optional[float]) -> str:
     if not seconds or seconds < 0:
         return "-"
@@ -307,7 +311,7 @@ def _build_text(run, facts: Dict[str, Any]) -> str:
         rows = [["  Channel", "Mean", "Charge"]]
         for channel in channels:
             rows.append([
-                f"  {channel['name']}",
+                "  " + _UNIT_SUFFIX.sub("", channel["name"]),
                 f"{_number(channel['mean_current_uA'])} uA",
                 f"{_number(channel['charge_uC'])} uC",
             ])

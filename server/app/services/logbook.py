@@ -967,9 +967,11 @@ def export_text(data: Dict[str, Any]) -> str:
         who = entry.get('signed') or entry.get('author') or 'unknown'
         if entry.get('signed') and entry.get('author') and entry['signed'] != entry['author']:
             who += f" (account {entry['author']})"
-        head = f"### {_local(entry['created'])[11:]}  {entry['type_label']}"
-        if entry.get('subject'):
-            head += f": {entry['subject']}"
+        subject, label = entry.get('subject') or '', entry['type_label'] or ''
+        # An automatic entry's subject often names its type already ("Alarm: Beam high").
+        if label and subject.lower().startswith(label.lower() + ':'):
+            label = ''
+        head = f"### {_local(entry['created'])[11:]}  " + ': '.join(filter(None, [label, subject]))
         if entry.get('trackable'):
             head += '  [done]' if entry.get('resolved') else '  [open]'
         about = [f'By {who}']

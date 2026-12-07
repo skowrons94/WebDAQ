@@ -29,7 +29,9 @@ export function AlertingStatusStrip() {
   const { problems, attention, destinations } = useAlertingHealth()
   const { canDismiss, dismissed, dismiss } = useNotificationReminderDismissal('overview')
   const problem = problems[0]
-  const showProblem = problem && !(problem.isSetupReminder && dismissed)
+  // A viewer cannot set up notifications: no reminder to.
+  const { role, isInstallationAdmin } = useAccount()
+  const showProblem = problem && !(problem.isSetupReminder && (dismissed || role === 'viewer'))
 
   // Alerts that a configured destination did not deliver: a fault of its own.
   // With no destination at all, the setup line above already says why.
@@ -42,7 +44,6 @@ export function AlertingStatusStrip() {
     return () => { alive = false; clearInterval(id) }
   }, [])
   // Registrations waiting for an administrator: a quiet line, with the way there.
-  const { isInstallationAdmin } = useAccount()
   const [waiting, setWaiting] = useState(0)
   useEffect(() => {
     if (!isInstallationAdmin) return

@@ -175,7 +175,7 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
     .filter((p) => p.column >= 0)
 
   return (
-    <Card className="overflow-hidden">
+    <Card className="min-w-0 overflow-hidden">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-4 pt-3">
         <h2 className="text-sm font-semibold">ROI integrals</h2>
         <div className="flex items-center gap-2">
@@ -193,7 +193,7 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b text-left text-xs text-muted-foreground">
-              <th scope="col" className="px-4 py-2 font-medium">Detector</th>
+              <th scope="col" className="px-3 py-2 font-medium sm:px-4">Detector</th>
               <th scope="col" className="px-2 py-2 font-medium">ROI</th>
               <th scope="col" className="hidden px-2 py-2 text-right font-medium sm:table-cell">Window</th>
               <th scope="col" className="px-2 py-2 text-right font-medium last:pr-4">Counts</th>
@@ -209,17 +209,17 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
                   className={`cursor-pointer hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${picked(r.key) ? 'bg-muted/40' : ''}`}
                   onClick={() => toggle(r.key)}
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(r.key) } }}>
-                <td className="max-w-[12rem] truncate px-4 py-1.5" onClick={(e) => e.stopPropagation()}>
+                <td className="max-w-[7rem] truncate px-3 py-1.5 sm:max-w-[12rem] sm:px-4" onClick={(e) => e.stopPropagation()}>
                   {/* The spectrum of this channel, selected on arrival. */}
                   <ChannelLink view="histograms" selection={{ board: r.boardId, channel: r.channel }}
                                title={`Spectrum of ${r.detector}`} className="hover:underline">
                     {r.detector}
                   </ChannelLink>
                 </td>
-                <td className="px-2 py-1.5">
-                  <span className="flex items-center gap-1.5">
+                <td className="max-w-[8rem] px-2 py-1.5 sm:max-w-none">
+                  <span className="flex min-w-0 items-center gap-1.5">
                     <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: r.color }} aria-hidden="true" />
-                    {r.name}
+                    <span className="truncate">{r.name}</span>
                   </span>
                 </td>
                 <td className="hidden whitespace-nowrap px-2 py-1.5 text-right text-muted-foreground sm:table-cell">

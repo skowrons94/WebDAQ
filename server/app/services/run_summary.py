@@ -2,7 +2,7 @@
 A table of runs for the logbook, in Markdown: one row per run, with what was
 recorded about it.
 
-    Run | Start | Duration | Type | Target | <the experiment's parameters> | Charge (µC) | <ROI counts>
+    Run | Start | Duration | Type | Target | <the experiment's parameters> | Charge (µC, mC or C) | <ROI counts>
 
 The parameters are the experiment's own (Settings → Run parameters), with
 their units, as each run recorded them. The ROI columns are the counts at the
@@ -64,6 +64,17 @@ def _number(value: Optional[float]) -> str:
     return f'{value:.3g}'
 
 
+def _charge_unit(charges: List[Optional[float]]):
+    """One unit for a table's charge column, by its largest value, as the pages
+    write a charge (lib/format-charge.ts): µC below 1000 µC, mC, then C."""
+    top = max((abs(c) for c in charges if c is not None), default=0)
+    if top >= 1e6:
+        return 'C', 1e-6, 3
+    if top >= 1e3:
+        return 'mC', 1e-3, 3
+    return 'µC', 1, 2
+
+
 def _duration(seconds: Optional[float]) -> str:
     if seconds is None:
         return 'running'
@@ -100,6 +111,8 @@ def summary(numbers: List[int]) -> Dict[str, Any]:
     # Columns: fixed ones, the parameters (in the experiment's order, then any
     # a run recorded under a definition since removed), charge, ROIs.
     rows: List[Dict[str, str]] = []
+    unit, scale, digits = _charge_unit([r.accumulated_charge for r in found])
+    charge_col = f'Charge ({unit})'
     param_cols: List[tuple] = []          # (key, header)
     roi_cols: List[str] = []
     order = [f['key'] for f in run_fields.load()]
@@ -121,7 +134,8 @@ def summary(numbers: List[int]) -> Dict[str, Any]:
             'Duration': _duration(duration),
             'Type': run_fields.run_type_label(run.run_type) if run.run_type else '',
             'Target': run.target_name or '',
-            'Charge (µC)': _number(run.accumulated_charge),
+            charge_col: ('' if run.accumulated_charge is None
+                         else f'{run.accumulated_charge * scale:.{digits}f}'),
             'Flag': run.flag if run.flag in ('good', 'bad') else '',
         }
         for key, header in param_cols:
@@ -135,7 +149,7 @@ def summary(numbers: List[int]) -> Dict[str, Any]:
         rows.append(row)
 
     headers = ['Run', 'Start', 'Duration', 'Type', 'Target'] + [h for _, h in param_cols] \
-        + ['Charge (µC)'] + [f'{label} (counts)' for label in roi_cols] + ['Flag']
+        + [charge_col] + [f'{label} (counts)' for label in roi_cols] + ['Flag']
     headers = [h for h in headers if h in ('Run', 'Start', 'Duration') or any(r.get(h) for r in rows)]
     numeric = {h for h in headers if h not in ('Start', 'Duration', 'Type', 'Target', 'Flag')
                and all(re.fullmatch(r'-?[\d.]+(e[-+]?\d+)?', r.get(h, '') or '0') for r in rows)}
