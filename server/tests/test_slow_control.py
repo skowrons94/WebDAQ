@@ -478,3 +478,151 @@ class WhatTheReviewFound(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SecondReview(unittest.TestCase):
+    """What the second code review found, kept found: one port under two
+    names, two adds at once, removing a device an alert rule watches."""
+
+    def setUp(self):
+        import tempfile
+        from app.services import slow_control
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.clock = Clock()
+        simulators.reset_world(self.clock)
+        simulators.forget_ports()
+        transport.forget_all()
+        self.m = slow_control.Manager(path=os.path.join(self.dir.name, 'sc.json'), clock=self.clock,
+                                      write_metrics=lambda points: None)
+        self.addCleanup(self.m.stop)
+
+    def test_a_port_is_the_same_under_another_name(self):
+        from app.utils.serial_ports import identity
+        real = os.path.join(self.dir.name, 'ttyUSB7')
+        open(real, 'w').close()
+        alias = os.path.join(self.dir.name, 'usb-FTDI_FT232R-if00-port0')
+        os.symlink(real, alias)
+        self.assertEqual(identity(alias), identity(real))
+        self.assertEqual(identity('com3'), 'COM3')
+        self.assertEqual(identity('\\\\.\\COM12'), 'COM12')
+        self.assertEqual(identity('sim:edwards_nxds:1'), 'sim:edwards_nxds:1')
+
+    def test_a_current_monitor_port_under_another_name_is_refused(self):
+        from app.services import slow_control
+        from app.utils.serial_ports import identity
+        real = os.path.join(self.dir.name, 'ttyUSB7')
+        open(real, 'w').close()
+        alias = os.path.join(self.dir.name, 'by-id-rbd')
+        os.symlink(real, alias)
+        with mock.patch.object(slow_control, 'port_name_ok', return_value=True), \
+                mock.patch.object(slow_control, '_current_monitor_ports', return_value={identity(real)}):
+            with self.assertRaises(slow_control.SlowControlError) as refused:
+                self.m.add({'driver': 'edwards_nxds', 'port': alias, 'label': 'Scroll'}, probe=False)
+        self.assertEqual(refused.exception.status, 409)
+        self.assertIn('current monitor', str(refused.exception))
+
+    def test_two_adds_at_once_make_one_device(self):
+        import threading
+        from app.services import slow_control
+        results = []
+
+        def slow_probe(*args, **kwargs):
+            time.sleep(0.2)
+            return {'model': 'nXDS'}
+
+        def add():
+            try:
+                results.append(self.m.add({'driver': 'edwards_nxds', 'port': 'sim:edwards_nxds:1',
+                                           'label': 'Scroll'}))
+            except slow_control.SlowControlError as e:
+                results.append(e)
+
+        with mock.patch.object(self.m, '_probe', side_effect=slow_probe):
+            threads = [threading.Thread(target=add) for _ in range(2)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(5)
+        self.assertEqual(len(self.m.devices), 1)
+        refusals = [r for r in results if isinstance(r, slow_control.SlowControlError)]
+        self.assertEqual(len(refusals), 1)
+        self.assertEqual(refusals[0].status, 409)
+
+    def test_limits_without_a_minimum_or_maximum_are_said(self):
+        from app.hardware.slow_control.base import ActionSpec, ParamSpec, check_params
+        spec = ActionSpec('set', 'Set', params=(ParamSpec('speed', 'Speed', 'Hz', min=None, max=100),))
+        with self.assertRaises(DeviceRefused) as refused:
+            check_params(spec, {'speed': 200})
+        self.assertIn('at most 100 Hz', str(refused.exception))
+
+
+class RemovingAWatchedDevice(InItsOwnExperiment):
+    def setUp(self):
+        super().setUp()
+        from app.services import slow_control
+        simulators.forget_ports()
+        transport.forget_all()
+        self.make('ana', 'admin')
+        self.ana = self.login('ana')
+        import tempfile
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.m = slow_control.reset_manager(slow_control.Manager(
+            path=os.path.join(self.dir.name, 'sc.json'), write_metrics=lambda points: None))
+        self.addCleanup(self.m.stop)
+
+    def test_removing_a_device_a_rule_watches_asks_first(self):
+        device = self.m.add({'driver': 'edwards_nxds', 'port': 'sim:edwards_nxds:1', 'label': 'Scroll'},
+                            probe=False)
+        rule = {'name': 'Scroll hot', 'params': {'source': 'slow_control', 'device': device['id']}}
+        with mock.patch('app.routes.slow_control._rules_watching', return_value=[rule['name']]):
+            refused = self.client.delete(f"/slow_control/devices/{device['id']}", headers=self.ana)
+            self.assertEqual(refused.status_code, 409)
+            self.assertEqual(refused.get_json()['code'], 'used_by_rules')
+            self.assertEqual(len(self.m.devices), 1)
+            gone = self.client.delete(f"/slow_control/devices/{device['id']}?force=1", headers=self.ana)
+        self.assertEqual(gone.status_code, 200, gone.get_json())
+        self.assertEqual(self.m.devices, [])
+
+
+class BrowserRoundFive(unittest.TestCase):
+    """What the fifth browser round found, kept found."""
+
+    def setUp(self):
+        import tempfile
+        from app.services import slow_control
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.clock = Clock()
+        simulators.reset_world(self.clock)
+        simulators.forget_ports()
+        transport.forget_all()
+        self.m = slow_control.Manager(path=os.path.join(self.dir.name, 'sc.json'), clock=self.clock,
+                                      write_metrics=lambda points: None)
+        self.addCleanup(self.m.stop)
+
+    def test_only_switchable_gauges_have_on_and_off(self):
+        driver = pfeiffer_gauge.TPG256(None, info={'channels': 6,
+                                                       'gauges': ['TPR', 'IKR', 'PKR', 'CMR', 'noSEn', '']})
+        ids = [a.id for a in driver.actions()]
+        self.assertEqual(ids, ['gauge2_on', 'gauge2_off', 'gauge3_on', 'gauge3_off', 'gauge6_on', 'gauge6_off'])
+
+    def test_a_device_in_stats_is_not_renamed_during_a_run(self):
+        from app.services import slow_control
+        device = self.m.add({'driver': 'edwards_nxds', 'port': 'sim:edwards_nxds:1', 'label': 'Scroll'}, probe=False)
+        with mock.patch.object(slow_control.Manager, '_sync_stats'):
+            self.m.update(device['id'], {'readings': {'speed': {'stats': True}}})
+            with mock.patch.object(slow_control, '_run_going', return_value=True):
+                with self.assertRaises(slow_control.SlowControlError) as refused:
+                    self.m.update(device['id'], {'label': 'Roots'})
+                self.assertEqual(refused.exception.status, 409)
+                self.m.update(device['id'], {'poll_s': 3})          # anything else still goes
+            self.assertEqual(self.m.update(device['id'], {'label': 'Roots'})['label'], 'Roots')
+
+    def test_a_refused_add_is_recorded_as_tried(self):
+        from app.services.audit import sentence
+        body = {'label': 'Scroll', 'port': '/dev/ttyUSB3'}
+        self.assertTrue(sentence('slow_control.add_device', 409, {}, body).startswith('Tried to add'))
+        self.assertTrue(sentence('slow_control.add_device', 201, {}, body,
+                                 {'device': 'Scroll', 'port': '/dev/ttyUSB3'}).startswith('Added'))

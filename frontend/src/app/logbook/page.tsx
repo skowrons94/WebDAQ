@@ -10,10 +10,13 @@ import { PageHeader } from '@/components/page-header';
 import { useSite } from '@/store/site-store';
 import { ExportsPanel } from '@/components/export/exports-panel';
 import { useEffect, useState } from 'react';
+import { useAccount } from '@/hooks/use-account';
 
 
 function LogbookPageContent() {
     const site = useSite()
+    // Viewers may download exports; only administrators import an ELOG.
+    const { role } = useAccount()
     // The tab can be named in the address (?tab=exports), so that a link from
     // a dialog lands on it. Read after the page is there: this page is also
     // built as a static file.
@@ -34,7 +37,7 @@ function LogbookPageContent() {
                     <TabsList>
                         <TabsTrigger value="timeline">Timeline</TabsTrigger>
                         <TabsTrigger value="runs">Runs</TabsTrigger>
-                        <TabsTrigger value="exports">Export, import</TabsTrigger>
+                        <TabsTrigger value="exports">{role === 'admin' ? 'Export, import' : 'Exports'}</TabsTrigger>
                         {site.has('elog') && <TabsTrigger value="elog">ELOG</TabsTrigger>}
                     </TabsList>
                     <TabsContent value="timeline">

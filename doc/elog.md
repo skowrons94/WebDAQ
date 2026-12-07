@@ -125,14 +125,21 @@ An administrator can bring a whole ELOG into WebDAQ's own logbook: Logbook →
 
 Each ELOG entry becomes an entry with its date, author, subject, text and
 attachments, tagged `elog`. An answer stays in its thread. The type keeps ELOG's
-name unless it matches one of the experiment's types. A `Run` attribute links the
-entry to that run when the run is recorded here. Other attributes become lines at
-the top of the text. HTML and ELCode texts are turned into plain text with light
-Markdown.
+name unless it matches one of the experiment's types; with both Type and
+Category set, the category is kept as a line. A `Run` attribute links the entry
+to that run only when the run is recorded here and the entry was written while
+it was going (12 hours either side): an old logbook's run 12 is not today's.
+Otherwise it stays a line of the text, as do the other attributes. HTML and
+ELCode texts are turned into text with light Markdown; HTML tables stay tables.
 
-Importing again skips the entries already here, so it can be repeated after the
-ELOG has grown. Attachments over the size limit (Settings → Entry types) are left
-out and listed in the notes under the result.
+Problems and to-dos written before the day of the import come in marked done,
+on their own date, so an old logbook does not fill the open items.
+
+Each logbook is imported as its own: a .zip may hold several logbook folders,
+which all number their entries from 1. Importing again skips the entries of
+that logbook already here, even when their subject was edited here, so it can be
+repeated after the ELOG has grown. Attachments over the size limit (Settings →
+Entry types) are left out and listed in the notes under the result.
 
 ## 6. When it does not work
 

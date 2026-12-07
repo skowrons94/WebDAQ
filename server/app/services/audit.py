@@ -684,7 +684,9 @@ SENTENCES: Dict[str, Any] = {
     'elog.set_settings': 'Changed the ELOG settings',
     'elog.post_entry': 'Posted an entry to the ELOG',
     'elog.start_import': 'Imported an ELOG into the logbook',
-    'slow_control.add_device': 'Added the slow-control device {device} on {port}',
+    # A refused add (no answer, a port in use) is what was tried, not done.
+    'slow_control.add_device': lambda a: (f"{'Added' if a.ok else 'Tried to add'} the slow-control device "
+                                          f"{a.get('device', a.get('label'))} on {a.get('port')}"),
     'slow_control.update_device': 'Changed the slow-control device {device}',
     'slow_control.remove_device': 'Removed the slow-control device {device}',
     'slow_control.device_action': 'Sent "{action_label}" to {device}',

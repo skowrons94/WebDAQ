@@ -52,7 +52,7 @@ _PHA_VALUES: Dict[str, int] = {
     "DC Offset": 0x8000,                     # DAC mid-scale
     "Fine Gain": 0x1000,
     "Baseline Hold-Off": 10,
-    "Input Dynamic Range/Coarse Gain": 0xA,
+    "Coarse Gain": 0xA,
 }
 _PSD_VALUES: Dict[str, int] = {
     "Record Length": 500,

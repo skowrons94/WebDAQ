@@ -142,3 +142,14 @@ export function toNs(raw: number, spec: RegisterSpec): number {
 export function fromNs(ns: number, spec: RegisterSpec): number {
   return spec.nsPerUnit ? Math.round(ns / spec.nsPerUnit) : Math.round(ns)
 }
+
+/**
+ * Whether a register in a dump is the one a curated row asks for: by name, or
+ * by the last part of an older combined name ("Input Dynamic Range/Coarse
+ * Gain", which dumps made before the name was settled still carry).
+ */
+export function sameRegister(name: string, wanted: string): boolean {
+  if (name === wanted) return true
+  const parts = name.split('/')
+  return parts.length > 1 && norm(parts[parts.length - 1]) === norm(wanted)
+}

@@ -3,6 +3,7 @@ import copy
 import json
 import logging
 import numpy as np
+import threading
 import time
 
 from datetime import datetime
@@ -258,14 +259,32 @@ if not isinstance(settings.get("monitors"), list):
     settings["monitors"] = []
 
 
+# One change of the settings at a time: a save, a swap of the charge source,
+# a module switch and the lifetime-total writer all take it, so none writes
+# the file (or reads `settings`) halfway through another's change.
+_settings_lock = threading.RLock()
+
+
 def _save_settings() -> None:
     """Write conf/current.json whole or not at all: a reader (slow control
     looking for the ports in use) never sees half a file."""
-    os.makedirs("conf", exist_ok=True)
-    temp = "conf/current.json.tmp"
-    with open(temp, "w") as f:
-        json.dump(settings, f, indent=2)
-    os.replace(temp, "conf/current.json")
+    with _settings_lock:
+        os.makedirs("conf", exist_ok=True)
+        temp = f"conf/current.json.{os.getpid()}.{threading.get_ident()}.tmp"
+        with open(temp, "w") as f:
+            json.dump(settings, f, indent=2)
+        os.replace(temp, "conf/current.json")
+
+
+def _holding_settings(view):
+    """Run a route with the settings lock held (see _settings_lock)."""
+    from functools import wraps
+
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        with _settings_lock:
+            return view(*args, **kwargs)
+    return wrapper
 
 
 monitors = current_monitors.Monitors(
@@ -273,18 +292,19 @@ monitors = current_monitors.Monitors(
     simulated=lambda: TEST_FLAG or demo.enabled(),
     carbon_target=monitoring.carbon_target)
 def _charge_source_for_monitors():
-    """(id, module_type, settings, reading) of the charge source, for the
-    monitors' alert source and the ports in use."""
+    """(id, module_type, settings, reading, label, sample time) of the charge
+    source, for the monitors' alert source and the ports in use."""
     module = settings.get("module_type", "none")
-    reading = None
+    reading, at = None, None
     try:
         if controller is not None and controller.is_connected():
             data = controller.get_data()
             reading = ({str(k): float(v) for k, v in data.items()} if isinstance(data, dict)
                        else (None if data is None else float(data)))
+            at = current_monitors.sample_time(controller)
     except Exception:
         reading = None
-    return _main_id(), module, _main_settings(), reading, _main_label()
+    return _main_id(), module, _main_settings(), reading, _main_label(), at
 
 
 monitors.charge_source = _charge_source_for_monitors
@@ -309,7 +329,9 @@ def _on_run_state_changed(running: bool) -> None:
     global current_accumulating_run_number
     # The other monitors log into the run directory of a run that saves data.
     try:
-        if running and daq_mgr.get_save_data() and monitors.configs:
+        # Even with none yet: one added during the run joins it with a header of
+        # its own (Monitors._append).
+        if running and daq_mgr.get_save_data():
             run = daq_mgr.get_run_number()
             daq_mgr.claim_run_directory(run)
             monitors.start_run(f"./data/run{run}/")
@@ -417,6 +439,7 @@ if controller is not None and daq_mgr.is_running():
 # Set ip and port
 @bp.route('/current/set_ip_port', methods=['POST'])
 @jwt_required_custom
+@_holding_settings
 def set_ip_port():
     """The TetrAMM's address: {"ip": "192.168.0.10", "port": 10001}."""
     global settings
@@ -431,8 +454,7 @@ def set_ip_port():
     controller.set_port(int(port))
     settings["tetramm_ip"] = ip
     settings["tetramm_port"] = port
-    with open("conf/current.json", "w") as f:
-        json.dump(settings, f)
+    _save_settings()
     return jsonify({"message": "IP and port set"}), 200
 
 # Get ip
@@ -956,6 +978,7 @@ def get_accumulated():
 
 @bp.route('/current/total_accumulated', methods=['GET'])
 @jwt_required_custom
+@_holding_settings
 def get_total_accumulated():
     global settings, _last_saved_total
     settings["total_accumulated"] = controller.get_total_accumulated_charge()
@@ -971,8 +994,7 @@ def get_total_accumulated():
         total = settings["total_accumulated"]
         if abs(total - _last_saved_total) >= _TOTAL_SAVE_THRESHOLD_UC:
             try:
-                with open("conf/current.json", "w") as f:
-                    json.dump(settings, f)
+                _save_settings()
                 _last_saved_total = total
             except Exception as e:
                 print(f"Warning: could not save the accumulated charge: {e}")
@@ -982,6 +1004,7 @@ def get_total_accumulated():
 # Reset total accumulated
 @bp.route('/current/reset_total_accumulated', methods=['POST'])
 @jwt_required_custom
+@_holding_settings
 def reset_total_accumulated():
     global settings, _last_saved_total
     settings["total_accumulated"] = 0
@@ -993,8 +1016,7 @@ def reset_total_accumulated():
     # written it at all.
     _last_saved_total = 0.0
     try:
-        with open("conf/current.json", "w") as f:
-            json.dump(settings, f)
+        _save_settings()
     except Exception as e:
         print(f"Warning: could not save the reset accumulated charge: {e}")
 
@@ -1029,6 +1051,12 @@ def demo_mode_changed(enabled: bool) -> None:
 
 
 def switch_module(new_module_type, force: bool = False):
+    """Change the current module, with the settings lock held (see _switch_module)."""
+    with _settings_lock:
+        return _switch_module(new_module_type, force)
+
+
+def _switch_module(new_module_type, force: bool = False):
     """Change the current module. Returns (body, status) as the route answers.
     `force`: rebuild it even when the type is the same (another instrument of
     the same kind became the charge source)."""
@@ -1218,6 +1246,7 @@ def get_module_settings():
 # Update module-specific settings
 @bp.route('/current/module_settings', methods=['POST'])
 @jwt_required_custom
+@_holding_settings
 def update_module_settings():
     global settings, controller
 
@@ -1304,6 +1333,12 @@ def update_module_settings():
             needs_reconnect = False
 
             if "port" in data:
+                # A port a slow-control device reads is not shared.
+                from ..utils.serial_ports import identity
+                owner = current_monitors.slow_control_port_owner(identity(data["port"]))
+                if owner:
+                    return jsonify({"error": f"{data['port']} is used by the slow-control "
+                                             f"device \"{owner}\"."}), 409
                 settings["rbd9103_port"] = data["port"]
                 if controller:
                     controller.set_port(data["port"])
@@ -1354,8 +1389,7 @@ def update_module_settings():
                             controller.set_bias(value)
 
         # Save settings to file
-        with open("conf/current.json", "w") as f:
-            json.dump(settings, f, indent=2)
+        _save_settings()
 
         if warning:
             return jsonify({"message": "Settings updated", "warning": warning}), 200
@@ -1394,8 +1428,7 @@ def _save_plugin_settings(key: str, changes):
         settings["plugins"] = {}
     settings["plugins"][key] = values
     try:
-        with open("conf/current.json", "w") as f:
-            json.dump(settings, f, indent=2)
+        _save_settings()
     except OSError as e:
         return jsonify({"error": f"The settings could not be saved to conf/current.json: {e}"}), 500
 
@@ -1696,6 +1729,12 @@ def add_monitor():
     if settings.get("module_type", "none") == "none" and not daq_mgr.is_running():
         body, status = _make_charge_source(config["id"])
         if status >= 400:
+            # Not added after all: a monitor that was to give the charge and
+            # cannot is not left behind as an ordinary one.
+            try:
+                monitors.remove(config["id"])
+            except current_monitors.MonitorError:
+                pass
             return jsonify(body), status
     return jsonify({"monitor": monitors.view(config) if monitors.get(config["id"]) else _main_view()}), 201
 
@@ -1762,6 +1801,13 @@ def remove_monitor(monitor_id):
     return jsonify({"message": "Removed"})
 
 
+@bp.route('/current/monitors/<monitor_id>/rules', methods=['GET'])
+@jwt_required_custom
+def monitor_rules(monitor_id):
+    """The alert rules watching this monitor: the page asks before removing it."""
+    return jsonify({"rules": _rules_watching(monitor_id)})
+
+
 def _rules_watching(monitor_id: str) -> list:
     """The names of the alert rules that watch this monitor."""
     try:
@@ -1789,7 +1835,10 @@ def _make_charge_source(monitor_id: str):
         chosen = monitors.get(monitor_id)
         if chosen is None:
             return {"message": "No such monitor."}, 404
-        return _swap_charge_source(chosen)
+        # No other change of the settings (a module switch, the lifetime
+        # total's save) in the middle of the swap or of its rollback.
+        with _settings_lock:
+            return _swap_charge_source(chosen)
     finally:
         daq_mgr.run_lock.release()
 

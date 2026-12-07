@@ -32,6 +32,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
 from ..hardware.slow_control import registry, transport
 from ..hardware.slow_control.base import DeviceError, DeviceRefused, SerialSettings, check_params
+from ..utils.serial_ports import identity
 
 logger = logging.getLogger(__name__)
 
@@ -443,23 +444,11 @@ class Manager:
         port = str(data.get('port') or '').strip()
         if not port_name_ok(port):
             raise SlowControlError('Give the serial port, e.g. /dev/ttyUSB0, /dev/serial/by-id/… or COM3.')
-        if port in _current_monitor_ports():
-            raise SlowControlError(f'{port} is used by a current monitor (Settings, Current monitors).', 409)
         label = ' '.join(str(data.get('label') or cls.label).split())[:MAX_LABEL]
         address = self._address(cls, data.get('address'))
         serial = _serial_settings(cls, data.get('serial'))
         with self.lock:
-            if len(self.devices) >= MAX_DEVICES:
-                raise SlowControlError(f'At most {MAX_DEVICES} devices.')
-            self._check_label(label)
-            for d in self.devices:
-                if d['port'] == port:
-                    if not cls.address or registry.get(d['driver']).address is None:
-                        raise SlowControlError(f"{port} is already used by {d['label']}.", 409)
-                    if d.get('address') == address:
-                        raise SlowControlError(f"{d['label']} already has address {address} on {port}.", 409)
-                    if self._settings(d).as_dict() != serial:
-                        raise SlowControlError(f"{port} is used by {d['label']} with other serial settings.", 409)
+            self._check_new(cls, label, port, address, serial)
         info: Dict[str, Any] = {}
         if probe:
             info = self._probe(cls, port, cls.serial.merged(serial), address)
@@ -474,12 +463,34 @@ class Manager:
                   'poll_s': _poll(data.get('poll_s', DEFAULT_POLL_S)), 'enabled': True, 'info': info,
                   'readings': {}}
         with self.lock:
+            # Again: the probe ran without the lock, and someone (or a second
+            # click) may have added the same port or name meanwhile.
+            self._check_new(cls, label, port, address, serial)
             self.devices.append(device)
             self.runtime[device['id']] = _Runtime()
             self._save()
             if self.running:
                 self._start_device(device)
             return self.describe(device)
+
+    def _check_new(self, cls, label: str, port: str, address, serial: Dict[str, Any]) -> None:
+        """Refuses a device that would share a name, a port a current monitor
+        uses, or a port another device uses (unless both are addressed on one
+        RS-485 bus with the same settings). Called with the lock held."""
+        if len(self.devices) >= MAX_DEVICES:
+            raise SlowControlError(f'At most {MAX_DEVICES} devices.')
+        self._check_label(label)
+        mine = identity(port)
+        if mine in _current_monitor_ports():
+            raise SlowControlError(f'{port} is used by a current monitor (Settings, Current monitors).', 409)
+        for d in self.devices:
+            if identity(d['port']) == mine:
+                if not cls.address or registry.get(d['driver']).address is None:
+                    raise SlowControlError(f"{port} is already used by {d['label']}.", 409)
+                if d.get('address') == address:
+                    raise SlowControlError(f"{d['label']} already has address {address} on {port}.", 409)
+                if self._settings(d).as_dict() != serial:
+                    raise SlowControlError(f"{port} is used by {d['label']} with other serial settings.", 409)
 
     def _probe(self, cls, port: str, settings: SerialSettings, address) -> Optional[Dict[str, Any]]:
         # Through the shared handle: another device on the same RS-485 bus
@@ -556,6 +567,13 @@ class Manager:
                 labels = [slug(self.reading_label(changed, s.id, s.label)) for s in known.values()]
                 if len(set(labels)) != len(labels):
                     raise SlowControlError('Two readings of this device would have the same name.')
+            # A rename moves its stats.csv column to another stored name: the
+            # run's column would go empty. It waits for the run to end.
+            renamed = changed['label'] != device['label'] or any(
+                self.reading_label(changed, sp.id, sp.label) != self.reading_label(device, sp.id, sp.label)
+                for sp in self._specs(device).readings())
+            if renamed and before and _run_going():
+                raise SlowControlError('Its readings are in stats.csv: rename it once the run has stopped.', 409)
             # A new dict, swapped in at once: a reading thread sees the old
             # settings or the new ones, never half of each.
             self.devices = [changed if d['id'] == device_id else d for d in self.devices]
@@ -669,15 +687,16 @@ class Manager:
         out = []
         for p in transport.list_ports(simulated):
             p = dict(p)
-            if p['port'] in used:
-                owner = used[p['port']]
+            if identity(p['port']) in used:
+                owner = used[identity(p['port'])]
                 # By name, as the page shows it.
                 p['in_use_by'] = labels.get(owner) or ('a current monitor' if owner == 'current' else owner)
             out.append(p)
         return out
 
     def _ports_in_use(self) -> Dict[str, str]:
-        used = {d['port']: d['id'] for d in self.devices}
+        """Port identity -> device id ('current' for a current monitor's)."""
+        used = {identity(d['port']): d['id'] for d in self.devices}
         for port in _current_monitor_ports():
             used.setdefault(port, 'current')
         return used
@@ -690,7 +709,7 @@ class Manager:
             used = self._ports_in_use()
             names = [p['port'] for p in transport.list_ports(simulated)] if not ports else \
                 [str(p) for p in ports if port_name_ok(str(p))]
-            names = [n for n in names if n not in used]
+            names = [n for n in names if identity(n) not in used]
             keys = [k for k in (drivers or list(registry.DRIVERS)) if registry.get(k)]
             self.discovery = {'state': 'running', 'found': [], 'tried': 0, 'total': len(names),
                               'message': f'Looking on {len(names)} port(s)…'}
@@ -705,7 +724,7 @@ class Manager:
                 cls = registry.get(key)
                 settings = cls.serial.merged({'timeout': DISCOVERY_TIMEOUT_S})
                 with transport.port_lock(name):
-                    if name in self._ports_in_use():
+                    if identity(name) in self._ports_in_use():
                         break                   # added meanwhile: not probed
                     try:
                         link = transport.acquire(name, settings)
@@ -775,9 +794,24 @@ def _poll(raw) -> float:
     return number
 
 
-def _current_monitor_ports() -> List[str]:
-    """Serial ports the current monitors use, from conf/current.json, so
-    discovery leaves them alone."""
+def _run_going() -> bool:
+    try:
+        from .daq_manager import get_daq_manager
+        return bool(get_daq_manager().is_running())
+    except Exception:
+        return False
+
+
+def _current_monitor_ports() -> set:
+    """The ports (by identity) the current monitors and the charge source
+    use, so slow control leaves them alone. Asked of the monitors in this
+    server; conf/current.json only when they are not loaded (a tool, a test)."""
+    try:
+        from ..hardware.current import monitors as current_monitors
+        if current_monitors._instance is not None:
+            return {identity(p) for p in current_monitors.ports_in_use()}
+    except Exception as e:
+        logger.debug(f'slow control: current monitor ports not asked: {e}')
     try:
         with open(os.path.join('conf', 'current.json'), encoding='utf-8') as f:
             stored = json.load(f)
@@ -798,13 +832,22 @@ def _current_monitor_ports() -> List[str]:
             for v in value:
                 walk(v, depth + 1)
     walk(stored)
-    return found
+    return {identity(p) for p in found}
 
 
 # ── The server's one manager ─────────────────────────────────────────────────
 
 _manager: Optional[Manager] = None
 _manager_lock = threading.Lock()
+
+
+def ports_in_use() -> Dict[str, str]:
+    """Port identity -> device name, of the slow-control devices: the current
+    monitors refuse these ports."""
+    if _manager is None:
+        return {}
+    with _manager.lock:
+        return {identity(d['port']): d['label'] for d in _manager.devices}
 
 
 def get_manager() -> Manager:

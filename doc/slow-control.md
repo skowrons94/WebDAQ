@@ -50,8 +50,9 @@ neither fires nor clears.
 
 ## Commanding
 
-Operators and administrators see a device's commands; viewers do not. Every
-command asks first. Stopping a pump, warming up the cryopump and starting a
-regeneration ask for the device's name to be typed. A device that has not answered recently refuses commands. A lost
+Operators and administrators see a device's commands; viewers do not. Most
+commands ask first; switching a gauge on does not. Stopping a pump, warming up
+the cryopump and starting a regeneration ask for the device's name to be typed,
+and the server refuses them without it. A device that has not answered recently refuses commands. A lost
 connection never switches anything, and nothing is sent again by itself. Every
 command is in the audit log with who sent it.

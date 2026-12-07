@@ -27,7 +27,7 @@ import tempfile
 import threading
 import uuid
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -48,6 +48,9 @@ RUN_KEY = re.compile(r'^run(\s*(number|no\.?|nr\.?|#))?$', re.IGNORECASE)
 STAMP = re.compile(r'^\d{6}_\d{6}_')
 MAX_WARNINGS = 50
 MAX_LOG_BYTES = 200 * 1024 * 1024
+# All .log text of one import together (a .zip can pack a lot of it).
+MAX_LOG_TOTAL = 500 * 1024 * 1024
+_YEAR = re.compile(r'^\d{4}$')
 
 
 class ImportError_(ValueError):
@@ -99,43 +102,103 @@ def _attachment_names(attributes: Dict[str, str]) -> List[str]:
     return [name.strip() for name in raw.split(',') if name.strip()]
 
 
-def from_files(paths: List[Tuple[str, str]]) -> Tuple[List[Dict[str, Any]], Callable[[str], Optional[bytes]]]:
+def logbook_name(log_paths: List[str], upload_name: str = '') -> str:
+    """The ELOG logbook a set of .log files belongs to: the folder holding
+    them ("Physics/2026/261207a.log" -> Physics; year folders are skipped),
+    else the .zip's own name. The source of the import: an entry's number is
+    only unique within its logbook."""
+    for path in log_paths:
+        parts = [p for p in path.replace('\\', '/').split('/')[:-1] if p and not _YEAR.match(p)]
+        if parts:
+            return parts[-1]
+    stem = os.path.splitext(os.path.basename(upload_name or ''))[0]
+    return stem
+
+
+def from_files(paths: List[Tuple[str, str]], name: str = ''):
     """
     Entries out of uploaded files: (path on disk, name it was sent as). A .zip
-    is the logbook folder; .log files are read as they are. Answers the entries
-    and a function that gives an attachment's bytes by its stored name.
+    holds one ELOG logbook folder or several (logbooks/Target/…, logbooks/Accel/…);
+    each folder is a source of its own, since every logbook numbers from #1.
+    Loose .log files are one source: `name` when given, else "files".
+
+    Answers the entries (each with its 'source'), a function giving an
+    attachment's bytes by (stored name, source), and a function that closes
+    the archives.
     """
     entries: List[Dict[str, Any]] = []
     archives: List[zipfile.ZipFile] = []
     loose: Dict[str, str] = {}
-    for path, name in paths:
-        if name.lower().endswith('.zip') or zipfile.is_zipfile(path):
+    # source -> attachment name -> (archive, member): an attachment is looked
+    # for beside its own logbook's .log files first.
+    index: Dict[str, Dict[str, Tuple[zipfile.ZipFile, zipfile.ZipInfo]]] = {}
+    anywhere: Dict[str, Tuple[zipfile.ZipFile, zipfile.ZipInfo]] = {}
+    given_name = ' '.join(str(name or '').split())[:150]
+    total = 0
+
+    def close():
+        for archive in archives:
             try:
-                archive = zipfile.ZipFile(path)
-            except zipfile.BadZipFile:
-                raise ImportError_(f'{name} is not a readable .zip file.')
-            archives.append(archive)
-            for info in archive.infolist():
-                if info.filename.lower().endswith('.log') and not info.is_dir():
+                archive.close()
+            except Exception:
+                pass
+
+    def count(size: int) -> None:
+        nonlocal total
+        total += size
+        if total > MAX_LOG_TOTAL:
+            raise ImportError_(f'The .log files hold more than {MAX_LOG_TOTAL // (1024 * 1024)} MB '
+                               f'of text: import the logbook in parts.')
+
+    try:
+        for path, given in paths:
+            if given.lower().endswith('.zip') or zipfile.is_zipfile(path):
+                try:
+                    archive = zipfile.ZipFile(path)
+                except zipfile.BadZipFile:
+                    raise ImportError_(f'{given} is not a readable .zip file.')
+                archives.append(archive)
+                members = [i for i in archive.infolist() if not i.is_dir()]
+                logs = [i for i in members if i.filename.lower().endswith('.log')]
+                # The folder of each logbook: where its .log files are.
+                folder_of = {}
+                for info in logs:
+                    folder = logbook_name([info.filename]) or given_name or \
+                        os.path.splitext(os.path.basename(given))[0] or 'files'
+                    folder_of[os.path.dirname(info.filename)] = folder
+                for info in logs:
                     if info.file_size > MAX_LOG_BYTES:
                         raise ImportError_(f'{info.filename} is larger than an ELOG day file can be.')
-                    entries.extend(parse_log(_decode(archive.read(info))))
-        elif name.lower().endswith('.log'):
-            with open(path, 'rb') as f:
-                entries.extend(parse_log(_decode(f.read())))
-        else:
-            loose[os.path.basename(name)] = path
+                    count(info.file_size)
+                    source = f'folder:{folder_of[os.path.dirname(info.filename)]}'
+                    for entry in parse_log(_decode(archive.read(info))):
+                        entry['source'] = source
+                        entries.append(entry)
+                for info in members:
+                    if info.filename.lower().endswith('.log'):
+                        continue
+                    base = os.path.basename(info.filename)
+                    anywhere.setdefault(base, (archive, info))
+                    folder = folder_of.get(os.path.dirname(info.filename)) or logbook_name([info.filename])
+                    if folder:
+                        index.setdefault(f'folder:{folder}', {}).setdefault(base, (archive, info))
+            elif given.lower().endswith('.log'):
+                count(os.path.getsize(path))
+                with open(path, 'rb') as f:
+                    for entry in parse_log(_decode(f.read())):
+                        entry['source'] = f"folder:{given_name or 'files'}"
+                        entries.append(entry)
+            else:
+                loose[os.path.basename(given)] = path
+    except BaseException:
+        close()
+        raise
 
-    index: Dict[str, Tuple[zipfile.ZipFile, zipfile.ZipInfo]] = {}
-    for archive in archives:
-        for info in archive.infolist():
-            if not info.is_dir() and not info.filename.lower().endswith('.log'):
-                index.setdefault(os.path.basename(info.filename), (archive, info))
-
-    def attachment(stored: str) -> Optional[bytes]:
+    def attachment(stored: str, source: str = '') -> Optional[bytes]:
         base = os.path.basename(stored)
-        if base in index:
-            archive, info = index[base]
+        found = (index.get(source) or {}).get(base) or anywhere.get(base)
+        if found:
+            archive, info = found
             # Checked before reading: a .zip can say a file is far larger than it packs.
             if info.file_size > logbook_types.max_attachment_bytes():
                 raise ImportError_(f'over the {logbook_types.max_attachment_bytes() // (1024 * 1024)} MB limit')
@@ -146,8 +209,14 @@ def from_files(paths: List[Tuple[str, str]]) -> Tuple[List[Dict[str, Any]], Call
         return None
 
     if not entries:
+        close()
         raise ImportError_('No ELOG entries found. Give the logbook folder as a .zip, or its .log files.')
-    return entries, attachment
+    return entries, attachment, close
+
+
+def server_source(url: str) -> str:
+    """The source of entries read from, or posted to, an ELOG server."""
+    return 'server:' + str(url or '').strip().rstrip('/').lower()
 
 
 def from_server(client, progress: Callable[[int, int], None]) -> Tuple[List[Dict[str, Any]], Callable[[str], Optional[bytes]]]:
@@ -170,7 +239,7 @@ def from_server(client, progress: Callable[[int, int], None]) -> Tuple[List[Dict
         entries.append({'mid': mid, 'attributes': attributes, 'text': read.get('text') or ''})
         progress(n, len(ids))
 
-    def attachment(url: str) -> Optional[bytes]:
+    def attachment(url: str, source: str = '') -> Optional[bytes]:
         return client.download_attachment(url)
 
     return entries, attachment
@@ -179,9 +248,10 @@ def from_server(client, progress: Callable[[int, int], None]) -> Tuple[List[Dict
 # ── Turning ELOG text into ours ──────────────────────────────────────────────
 
 class _Markdown(HTMLParser):
-    """Enough of HTML for an ELOG entry: paragraphs, lists, bold, links, tables."""
+    """Enough of HTML for an ELOG entry: paragraphs, lists, bold, links, and
+    tables as Markdown tables (a header row, then the rest)."""
 
-    BLOCK = {'p', 'div', 'br', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'ul', 'ol', 'pre',
+    BLOCK = {'p', 'div', 'br', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'pre',
              'blockquote', 'hr'}
 
     def __init__(self):
@@ -190,55 +260,94 @@ class _Markdown(HTMLParser):
         self.href: List[Optional[str]] = []
         self.skip = 0
         self.pre = 0
+        # The table being read: rows of cells, each cell a list of strings.
+        # A table inside a table is read as the text of its cell.
+        self.tables = 0
+        self.rows: List[List[List[str]]] = []
+        self.cell: Optional[List[str]] = None
+
+    def _emit(self, text: str) -> None:
+        (self.cell if self.cell is not None else self.out).append(text)
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         if tag in ('script', 'style', 'head', 'title'):
             self.skip += 1
+        elif tag == 'table':
+            self.tables += 1
+            if self.tables == 1:
+                self.rows, self.cell = [], None
+        elif tag == 'tr' and self.tables == 1:
+            self.rows.append([])
+            self.cell = None
+        elif tag in ('td', 'th') and self.tables == 1:
+            if not self.rows:
+                self.rows.append([])
+            self.cell = []
+            self.rows[-1].append(self.cell)
         elif tag in ('b', 'strong'):
-            self.out.append('**')
+            self._emit('**')
         elif tag in ('i', 'em'):
-            self.out.append('*')
+            self._emit('*')
         elif tag == 'li':
-            self.out.append('\n- ')
-        elif tag in ('td', 'th'):
-            self.out.append(' | ')
+            self._emit('\n- ')
         elif tag == 'a':
             self.href.append(a.get('href'))
-            self.out.append('[')
+            self._emit('[')
         elif tag == 'img':
-            alt = a.get('alt') or os.path.basename(a.get('src') or '') or 'image'
-            self.out.append(f'[{alt}]')
+            alt = a.get('alt') or _display_name(a.get('src') or '') or 'image'
+            self._emit(f'[{alt}]')
         elif tag == 'pre':
             self.pre += 1
-            self.out.append('\n```\n')
+            self._emit('\n```\n')
         elif tag in self.BLOCK:
-            self.out.append('\n')
+            self._emit(' ' if self.cell is not None else '\n')
         if tag in ('h1', 'h2', 'h3'):
-            self.out.append('**')
+            self._emit('**')
 
     def handle_endtag(self, tag):
         if tag in ('script', 'style', 'head', 'title'):
             self.skip = max(0, self.skip - 1)
+        elif tag == 'table':
+            self.tables = max(0, self.tables - 1)
+            if self.tables == 0:
+                self.cell = None
+                self.out.append(self._table())
+        elif tag in ('td', 'th') and self.tables == 1:
+            self.cell = None
         elif tag in ('b', 'strong'):
-            self.out.append('**')
+            self._emit('**')
         elif tag in ('i', 'em'):
-            self.out.append('*')
+            self._emit('*')
         elif tag == 'a':
             href = self.href.pop() if self.href else None
-            self.out.append(f']({href})' if href and not href.startswith('javascript:') else ']')
+            self._emit(f']({href})' if href and not href.lower().startswith('javascript:') else ']')
         elif tag == 'pre':
             self.pre = max(0, self.pre - 1)
-            self.out.append('\n```\n')
+            self._emit('\n```\n')
         elif tag in ('h1', 'h2', 'h3'):
-            self.out.append('**\n')
-        elif tag in ('p', 'div', 'tr', 'table', 'ul', 'ol', 'blockquote'):
-            self.out.append('\n')
+            self._emit('**' if self.cell is not None else '**\n')
+        elif tag in ('p', 'div', 'ul', 'ol', 'blockquote'):
+            self._emit(' ' if self.cell is not None else '\n')
 
     def handle_data(self, data):
         if self.skip:
             return
-        self.out.append(data if self.pre else re.sub(r'\s+', ' ', data))
+        if self.tables and self.cell is None:
+            return                      # between cells: white space only
+        self._emit(data if self.pre else re.sub(r'\s+', ' ', data))
+
+    def _table(self) -> str:
+        rows = [[' '.join(''.join(c).split()).replace('|', '\\|') for c in row] for row in self.rows]
+        rows = [r for r in rows if any(r)]
+        self.rows = []
+        if not rows:
+            return '\n'
+        width = max(len(r) for r in rows)
+        rows = [r + [''] * (width - len(r)) for r in rows]
+        lines = ['| ' + ' | '.join(rows[0]) + ' |', '|' + ' --- |' * width]
+        lines += ['| ' + ' | '.join(r) + ' |' for r in rows[1:]]
+        return '\n\n' + '\n'.join(lines) + '\n\n'
 
 
 def html_to_text(source: str) -> str:
@@ -264,7 +373,11 @@ def elcode_to_text(source: str) -> str:
     text = source or ''
     text = re.sub(r'\[url=([^\]]+)\](.*?)\[/url\]', r'[\2](\1)', text, flags=re.I | re.S)
     text = re.sub(r'\[url\](.*?)\[/url\]', r'\1', text, flags=re.I | re.S)
-    text = re.sub(r'\[img\](.*?)\[/img\]', lambda m: f'[{os.path.basename(m.group(1))}]', text, flags=re.I | re.S)
+    text = re.sub(r'\[img\](.*?)\[/img\]', lambda m: f'[{_display_name(m.group(1))}]', text, flags=re.I | re.S)
+    # A list is a block of its own: what follows [/list] is a new paragraph,
+    # not part of the last item.
+    text = re.sub(r'\[list(?:=[^\]]*)?\]', '\n', text, flags=re.I)
+    text = re.sub(r'\[/list\]', '\n\n', text, flags=re.I)
     for pattern, replacement in _ELCODE:
         text = pattern.sub(replacement, text)
     # Whatever else ELCode has (colours, sizes, quotes, tables) only dresses text.
@@ -310,13 +423,31 @@ def _type(label: str, types: List[Dict[str, Any]]) -> Tuple[str, str]:
     return logbook_types.value_from_label(label) or 'elog', label
 
 
-def _run(attributes: Dict[str, str]) -> Optional[int]:
+# How far outside a run's start..stop an entry may be written and still be
+# about it: notes are often written just before a run or the morning after.
+RUN_MARGIN = timedelta(hours=12)
+
+
+def _run(attributes: Dict[str, str], when: Optional[datetime]) -> Tuple[Optional[int], Optional[str]]:
+    """(run linked, line kept in the text). A Run attribute links the entry
+    to the run of that number recorded here only when the entry was written
+    while that run was going (± RUN_MARGIN): an old ELOG's run 12 is not
+    today's run 12. Otherwise the attribute stays a line of the text."""
     for key, value in attributes.items():
-        if RUN_KEY.match(key.strip()) and re.fullmatch(r'\s*\d{1,9}\s*', value or ''):
-            number = int(value)
-            if RunMetadata.query.filter_by(run_number=number).first() is not None:
-                return number
-    return None
+        if not RUN_KEY.match(key.strip()) or not str(value).strip():
+            continue
+        line = f'{key.strip()}: {str(value).strip()}'
+        if not re.fullmatch(r'\s*\d{1,9}\s*', value or '') or when is None:
+            return None, line
+        run = RunMetadata.query.filter_by(run_number=int(value)).first()
+        if run is None or run.start_time is None:
+            return None, line
+        start = logbook.local_to_utc(run.start_time)
+        stop = logbook.local_to_utc(run.end_time) if run.end_time else start
+        if start - RUN_MARGIN <= when <= stop + RUN_MARGIN:
+            return int(value), None
+        return None, line
+    return None, None
 
 
 def _display_name(stored: str) -> str:
@@ -326,77 +457,120 @@ def _display_name(stored: str) -> str:
 
 # ── The import ───────────────────────────────────────────────────────────────
 
-def import_entries(entries: List[Dict[str, Any]], attachment: Callable[[str], Optional[bytes]],
-                   username: str, progress: Callable[[int, int], None] = lambda n, total: None) -> Dict[str, Any]:
-    """Write the entries (oldest number first). Answers counts and warnings."""
+def import_entries(entries: List[Dict[str, Any]], attachment: Callable[..., Optional[bytes]],
+                   username: str, progress: Callable[[int, int], None] = lambda n, total: None,
+                   source: str = 'folder:files', configured_server: str = '') -> Dict[str, Any]:
+    """Write the entries (oldest number first, logbook by logbook). Answers
+    counts and warnings.
+
+    Each entry's 'source' names its logbook (server_source() or
+    "folder:<name>"; `source` for entries without one). An entry of that
+    logbook already here, by its number, is skipped, whatever its subject has
+    become here. Entries posted from here to the configured server
+    (`configured_server`) carry no source: they count as that server's, and
+    for a folder import as the same entry when number and subject both match
+    (the folder may be that server's)."""
     types = logbook_types.load_types()
+    trackable = {t['value'] for t in types if t.get('trackable')}
     limit = logbook_types.max_attachment_bytes()
     warnings: List[str] = []
+    # Problems and to-dos from before today are history, not open items: they
+    # come in marked done, on their own date (doc/elog.md).
+    today = logbook.local_to_utc(datetime.combine(datetime.now().date(), datetime.min.time()))
 
     def warn(text: str) -> None:
         if len(warnings) < MAX_WARNINGS:
             warnings.append(text)
 
-    # The entries already here, by ELOG number: a repeated import skips them.
-    known: Dict[int, LogEntry] = {e.elog_id: e for e in LogEntry.query.filter(LogEntry.elog_id.isnot(None)).all()}
-    # ELOG number -> the identifier of the first entry of its thread here.
-    roots: Dict[int, str] = {mid: (e.reply_to or e.identifier) for mid, e in known.items()}
+    # (logbook, ELOG number) -> the entry here.
+    known: Dict[Tuple[str, int], LogEntry] = {}
+    posted: Dict[int, LogEntry] = {}
+    for e in LogEntry.query.filter(LogEntry.elog_id.isnot(None)).all():
+        if e.elog_source:
+            known[(e.elog_source, e.elog_id)] = e
+        else:
+            # Posted from here: the configured server's.
+            known.setdefault((configured_server, e.elog_id), e)
+            posted[e.elog_id] = e
+    # (logbook, ELOG number) -> the identifier of the first entry of its thread here.
+    roots: Dict[Tuple[str, int], str] = {key: (e.reply_to or e.identifier) for key, e in known.items()}
     imported = skipped = attached = 0
     runs: List[Optional[int]] = []
-    ordered = sorted((e for e in entries if isinstance(e.get('mid'), int)), key=lambda e: e['mid'])
+    ordered = sorted((e for e in entries if isinstance(e.get('mid'), int)),
+                     key=lambda e: (e.get('source') or source, e['mid']))
     seen = set()
     for n, item in enumerate(ordered, 1):
         progress(n, len(ordered))
         mid = item['mid']
-        if mid in seen:
+        origin = item.get('source') or source
+        key = (origin, mid)
+        if key in seen:
             continue
-        seen.add(mid)
+        seen.add(key)
         if item.get('error'):
             warn(f"#{mid} not read: {item['error']}")
             continue
         attributes = item.get('attributes') or {}
         subject = ' '.join((attributes.get('Subject') or '').split())[:logbook.MAX_SUBJECT]
-        here = known.get(mid)
+        if key in known:
+            skipped += 1
+            continue
+        here = posted.get(mid) if origin != configured_server else None
         if here is not None and (here.subject or '') == subject:
+            roots[key] = here.reply_to or here.identifier
             skipped += 1
             continue
 
+        when = _when(attributes)
         text = entry_text(attributes, item.get('text') or '')
-        extra = [f'{k}: {v}' for k, v in attributes.items()
-                 if k.strip().lower() not in OWN and not RUN_KEY.match(k.strip()) and str(v).strip()]
+        type_name = attributes.get('Type') or attributes.get('Category') or ''
+        run_number, run_line = _run(attributes, when)
+        extra = []
+        for k, v in attributes.items():
+            name = k.strip().lower()
+            if not str(v).strip():
+                continue
+            if name == 'category' and attributes.get('Type'):
+                extra.append(f'{k}: {v}')          # the type is Type: Category stays a line
+            elif name not in OWN and not RUN_KEY.match(k.strip()):
+                extra.append(f'{k}: {v}')
+        if run_line:
+            extra.append(run_line)                 # a run not recorded here, or of another time
         if extra:
             text = '\n'.join(extra) + ('\n\n' + text if text else '')
-        run_number = _run(attributes)
         if not subject and not text:
             subject = f'ELOG #{mid}'
         if len(text) > logbook.MAX_TEXT:
             text = text[:logbook.MAX_TEXT - 40].rstrip() + '\n\n[Cut: longer than an entry may be.]'
             warn(f'#{mid}: text cut to {logbook.MAX_TEXT} characters')
-        value, label = _type(attributes.get('Type') or attributes.get('Category') or '', types)
+        value, label = _type(type_name, types)
         reply_to = None
         parent = attributes.get('In reply to') or ''
         if parent.strip().isdigit():
-            reply_to = roots.get(int(parent))
+            reply_to = roots.get((origin, int(parent)))
             if reply_to is None:
                 warn(f'#{mid} answers #{parent.strip()}, which is not here: kept as an entry of its own')
 
-        entry = LogEntry(identifier=str(uuid.uuid4()), created_at=_when(attributes) or logbook.utcnow(),
+        created = when or logbook.utcnow()
+        entry = LogEntry(identifier=str(uuid.uuid4()), created_at=created,
                          author=(attributes.get('Author') or '').strip()[:64] or None,
                          entry_type=value, type_label=label,
                          subject=subject or None, text=text or None,
-                         run_number=run_number, reply_to=reply_to, elog_id=mid)
+                         run_number=run_number, reply_to=reply_to, elog_id=mid,
+                         elog_source=origin)
+        if value in trackable and created < today:
+            entry.resolved_at, entry.resolved_by = created, 'ELOG import'
         entry.set_tags(['elog'])
         db.session.add(entry)
         db.session.flush()
-        roots[mid] = reply_to or entry.identifier
+        roots[key] = reply_to or entry.identifier
         runs.append(run_number)
 
         records = []
         for stored in _attachment_names(attributes)[:logbook.MAX_ATTACHMENTS]:
             try:
-                content = attachment(stored)
+                content = attachment(stored, origin)
             except Exception as e:
-                content = None
                 warn(f'#{mid}: attachment {_display_name(stored)} not read ({str(e)[:120]})')
                 continue
             if content is None:
@@ -440,7 +614,7 @@ def _set(**values) -> None:
 
 
 def start(app, source: str, username: str, files: Optional[List[Tuple[str, str]]] = None,
-          client=None) -> Dict[str, Any]:
+          client=None, logbook: str = '') -> Dict[str, Any]:
     """Begin an import; refused while one is going."""
     with _lock:
         if _state.get('state') == 'running':
@@ -450,16 +624,21 @@ def start(app, source: str, username: str, files: Optional[List[Tuple[str, str]]
                        'started_by': username, 'message': 'Reading…'})
 
     def work():
+        close = None
         try:
             with app.app_context():
+                configured = server_source(getattr(client, 'url', '') or _configured_url())
                 if source == 'server':
                     entries, fetch = from_server(client, lambda n, total: _set(done=n, total=total,
                                                                                message='Reading the ELOG…'))
+                    for entry in entries:
+                        entry['source'] = configured
                 else:
-                    entries, fetch = from_files(files or [])
+                    entries, fetch, close = from_files(files or [], logbook)
                 _set(done=0, total=len(entries), message='Writing entries…')
                 result = import_entries(entries, fetch, username,
-                                        lambda n, total: _set(done=n, total=total))
+                                        lambda n, total: _set(done=n, total=total),
+                                        configured_server=configured)
                 _set(state='done', message=_summary(result), **result)
                 logger.info(f'ELOG import by {username}: {_summary(result)}')
         except ImportError_ as e:
@@ -473,6 +652,8 @@ def start(app, source: str, username: str, files: Optional[List[Tuple[str, str]]
             except Exception:
                 pass
         finally:
+            if close is not None:
+                close()
             for path, _ in files or []:
                 try:
                     os.unlink(path)
@@ -481,6 +662,14 @@ def start(app, source: str, username: str, files: Optional[List[Tuple[str, str]]
 
     threading.Thread(target=work, name='elog-import', daemon=True).start()
     return status()
+
+
+def _configured_url() -> str:
+    try:
+        from .elog_client import get_elog_client
+        return get_elog_client().url or ''
+    except Exception:
+        return ''
 
 
 def _summary(result: Dict[str, Any]) -> str:

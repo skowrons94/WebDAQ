@@ -51,10 +51,14 @@ export function ElogImport() {
 
   const start = async (what: File[] | 'server') => {
     setSending(true)
+    // A new attempt replaces what the last one said.
+    setState(null)
     try {
       setState(await startElogImport(what))
     } catch (error) {
-      toast({ title: 'ELOG not imported', description: serverMessage(error, 'The server did not take it.'), variant: 'destructive' })
+      const message = serverMessage(error, 'The server did not take it.')
+      setState({ state: 'failed', message })
+      toast({ title: 'ELOG not imported', description: message, variant: 'destructive' })
     } finally {
       setSending(false)
       if (input.current) input.current.value = ''

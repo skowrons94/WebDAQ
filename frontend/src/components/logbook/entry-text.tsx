@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 
@@ -12,8 +13,20 @@ import { cn } from "@/lib/utils"
  * picture belongs in the attachments, not fetched from somewhere else by
  * every reader's browser. Line breaks are kept as typed.
  */
-export function EntryText({ value, className }: { value: string; className?: string }) {
+/** Lines shown of a long text before "Show all" (`collapse`). */
+export const COLLAPSED_LINES = 40
+
+export function EntryText({ value, className, collapse = false }: {
+  value: string
+  className?: string
+  /** A long text shows its first lines and a "Show all" button (the timeline). */
+  collapse?: boolean
+}) {
+  const [open, setOpen] = useState(false)
   if (!value.trim()) return null
+  const lines = value.split("\n")
+  const cut = collapse && !open && (lines.length > COLLAPSED_LINES || value.length > 6000)
+  const shown = cut ? lines.slice(0, COLLAPSED_LINES).join("\n").slice(0, 6000) : value
   return (
     <div className={cn("min-w-0 break-words text-sm leading-6 [overflow-wrap:anywhere]", className)}>
       <ReactMarkdown
@@ -56,8 +69,14 @@ export function EntryText({ value, className }: { value: string; className?: str
           td: ({ children, style }) => <td style={style} className="border-b px-2 py-1 align-top tabular-nums">{children}</td>,
         }}
       >
-        {value}
+        {shown}
       </ReactMarkdown>
+      {cut && (
+        <button type="button" onClick={() => setOpen(true)}
+                className="mt-1 text-xs font-medium text-primary underline underline-offset-2">
+          Show all ({lines.length} lines)
+        </button>
+      )}
     </div>
   )
 }

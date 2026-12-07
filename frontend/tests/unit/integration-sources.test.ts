@@ -10,6 +10,9 @@ describe('slow control card', () => {
     expect(lastActionText({ action: 'start', label: 'Start', by: 'olek', at, ok: true }, NOW)).toBe('Start by olek 3 min ago')
     expect(lastActionText({ action: 'stop', label: 'Stop', by: 'ana', at: NOW / 1000 - 12, ok: false }, NOW))
       .toBe('Stop by ana 12 s ago: failed')
+    expect(lastActionText({ action: 'start', label: 'Start', by: 'maria', at: NOW / 1000 - 120, ok: false,
+                            message: 'Turbo refused: not possible now.' }, NOW))
+      .toBe('Start by maria 2 min ago: failed (not possible now)')
     expect(lastActionText(null, NOW)).toBe('')
   })
 

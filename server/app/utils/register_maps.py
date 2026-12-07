@@ -212,7 +212,7 @@ def register_map(model_name: Optional[str], dpp: Optional[str],
                 if family == 'x782':
                     base.update(TRIANGLE_FACTORS)
             if family in ('x781', 'x782'):
-                base[COARSE_GAIN] = "Input Dynamic Range/Coarse Gain"
+                base[COARSE_GAIN] = "Coarse Gain"
             return base
         return dict(PHA_725)
     if family == 'x720':

@@ -130,7 +130,9 @@ export function AddDevice({ open, onOpenChange, onAdded }: {
   // What was found and is not added yet: a port taken since (added here or
   // elsewhere) drops out, also from an earlier search shown again.
   const taken = new Set(ports.filter((p) => p.in_use_by).map((p) => p.port))
-  const found = (discovery?.found ?? []).filter((f) => !taken.has(f.port))
+  // (A device with an address shares its line: another address on a port in
+  // use stays offered; the one added is removed from the list when added.)
+  const found = (discovery?.found ?? []).filter((f) => f.address != null || !taken.has(f.port))
   const foundMessage = discovery?.state === 'done'
     ? (found.length ? `Found ${found.length} device${found.length === 1 ? '' : 's'}.`
        : discovery.found?.length ? 'Everything found is added.' : discovery.message)
@@ -210,11 +212,19 @@ export function AddDevice({ open, onOpenChange, onAdded }: {
               <Select value={port} onValueChange={setPort}>
                 <SelectTrigger id="sc-port"><SelectValue placeholder={ports.length ? 'Choose' : 'No serial port'} /></SelectTrigger>
                 <SelectContent>
-                  {ports.map((p) => (
-                    <SelectItem key={p.port} value={p.port} disabled={!!p.in_use_by}>
-                      {p.port}{p.description ? ` · ${p.description}` : ''}{p.in_use_by ? ` (${p.in_use_by})` : ''}
-                    </SelectItem>
-                  ))}
+                  {ports.map((p) => {
+                    // An addressed device (RS-485) can join another's line;
+                    // a current monitor's port is never shared.
+                    const shared = !!p.in_use_by && !!chosen?.address && p.in_use_by !== 'a current monitor'
+                    const off = !!p.in_use_by && !shared
+                    return (
+                      <SelectItem key={p.port} value={p.port} disabled={off}
+                                  className={off ? 'text-muted-foreground' : undefined}>
+                        {p.port}{p.description ? ` · ${p.description}` : ''}
+                        {p.in_use_by ? (shared ? ` (used by ${p.in_use_by}: another address)` : ` (used by ${p.in_use_by})`) : ''}
+                      </SelectItem>
+                    )
+                  })}
                 </SelectContent>
               </Select>
             </div>

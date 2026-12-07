@@ -115,12 +115,39 @@ def update_device(device_id):
 @jwt_required_custom
 @experiment_admin_required
 def remove_device(device_id):
+    # An alert rule on one of its readings would go quiet without a word: say
+    # which, and remove it only when asked again with ?force=1.
+    if request.args.get('force') not in ('1', 'true'):
+        users = _rules_watching(device_id)
+        if users:
+            names = ', '.join(f'"{n}"' for n in users[:3]) + (' and others' if len(users) > 3 else '')
+            return jsonify({'message': f'Used by the alert rule {names}.', 'code': 'used_by_rules',
+                            'rules': users}), 409
     try:
         removed = slow_control.get_manager().remove(device_id)
     except SlowControlError as e:
         return _refused(e)
     g.audit_extra = {'device': removed['label']}
     return jsonify(removed)
+
+
+@bp.route('/slow_control/devices/<device_id>/rules', methods=['GET'])
+@jwt_required_custom
+def device_rules(device_id):
+    """The alert rules watching a reading of this device: the page asks before removing it."""
+    return jsonify({'rules': _rules_watching(device_id)})
+
+
+def _rules_watching(device_id: str) -> list:
+    """The names of the alert rules that watch a reading of this device."""
+    try:
+        from ..services.alerting import get_alert_manager
+        rules = list(get_alert_manager().rules)
+    except Exception:
+        return []
+    return [r.get('name') or r.get('id') for r in rules
+            if (r.get('params') or {}).get('source') == 'slow_control'
+            and (r.get('params') or {}).get('device') == device_id]
 
 
 @bp.route('/slow_control/devices/<device_id>/actions/<action>', methods=['POST'])

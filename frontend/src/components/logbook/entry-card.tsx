@@ -165,7 +165,7 @@ export function EntryCard({
         </button>
       )}
 
-      <EntryText value={entry.text} className="mt-2" />
+      <EntryText value={entry.text} className="mt-2" collapse />
 
       {entry.attachments.length > 0 && (
         <div className="mt-3 flex flex-wrap items-start gap-2">

@@ -75,7 +75,7 @@ _SAFE_PHA_724: Dict[int, str] = {
     0x1084: "Shaped Trigger Width",
     0x1098: "DC Offset",
     0x10A0: "DPP Algorithm Control 2",
-    0x10B4: "Input Dynamic Range/Coarse Gain",
+    0x10B4: "Coarse Gain",
     0x10B8: "Trapezoid Baseline Offset",
     0x10C4: "Fine Gain",
     0x10C8: "Energy skimming LLD",

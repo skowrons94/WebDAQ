@@ -319,7 +319,7 @@ class RBD9103Controller:
         try:
             self.logger.info(f"Connecting to RBD 9103 at {self.port_name} ({self.baudrate} baud)")
 
-            self.serial_port = serial.Serial(
+            options = dict(
                 port=self.port_name,
                 baudrate=self.baudrate,
                 bytesize=serial.EIGHTBITS,
@@ -328,6 +328,14 @@ class RBD9103Controller:
                 xonxoff=False,
                 timeout=self.connection_timeout
             )
+            # Exclusive, as slow control opens its ports: two programs (or a
+            # gauge and this picoammeter) never share one line. Windows ports
+            # are exclusive anyway; an old pyserial without the option opens
+            # it as before.
+            try:
+                self.serial_port = serial.Serial(exclusive=True, **options)
+            except TypeError:
+                self.serial_port = serial.Serial(**options)
 
             self.logger.info("Successfully connected to RBD 9103 device")
 

@@ -888,7 +888,7 @@ class MigrationTests(unittest.TestCase):
             con = sqlite3.connect(path)
             try:
                 self.assertEqual(con.execute('SELECT version_num FROM alembic_version').fetchall(),
-                                 [('a5c8e1f04d27',)])
+                                 [('b7d2e9a4c613',)])
                 columns = {row[1]: row for row in con.execute('PRAGMA table_info(log_entry)')}
                 self.assertEqual(set(columns), {c.name for c in LogEntry.__table__.columns})
                 self.assertTrue(columns['identifier'][3] and columns['created_at'][3])      # NOT NULL

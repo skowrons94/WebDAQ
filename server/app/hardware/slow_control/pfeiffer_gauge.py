@@ -26,6 +26,9 @@ from typing import Any, Dict, List, Optional
 from .base import ActionSpec, DeviceError, DeviceRefused, Driver, ReadingSpec, SerialSettings, value
 
 ACK, NAK, ENQ = b'\x06', b'\x15', b'\x05'
+# Gauge types (TID) that SEN can switch: cold cathode (IKR, IMR, IKT, IMT),
+# Pirani/cold cathode (PKR, MPT), Pirani/Bayard-Alpert (PBR), hot ion (HPT).
+SWITCHABLE = ('IKR', 'IMR', 'IKT', 'IMT', 'PKR', 'MPT', 'PBR', 'HPT')
 STATUS = {0: 'ok', 1: 'underrange', 2: 'overrange', 3: 'error', 4: 'off', 5: 'no_sensor', 6: 'error'}
 STATUS_TEXT = {1: 'below the range', 2: 'above the range', 3: 'sensor error', 4: 'switched off',
                5: 'no gauge', 6: 'identification error'}
@@ -76,10 +79,18 @@ class _PfeifferGauge(Driver):
         return out
 
     def actions(self) -> List[ActionSpec]:
+        """On and off for the gauges that can be switched: those with a high
+        voltage or a filament (cold cathode, Bayard-Alpert, their combinations).
+        A Pirani or a capacitance gauge is always on (SEN answers 0, "cannot
+        switch"); a channel with no gauge has nothing to switch. A gauge of
+        unknown type (TID not asked) keeps its buttons."""
+        names = self.info.get('gauges') or []
         out = []
         for n in range(1, self._channels() + 1):
-            out.append(ActionSpec(f'gauge{n}_on', f'Gauge {n} on', confirm=False,
-                                  description='Only gauges that can be switched (cold cathode, BA).'))
+            gauge = names[n - 1].strip().upper() if n - 1 < len(names) else ''
+            if gauge and not gauge.startswith(SWITCHABLE):
+                continue
+            out.append(ActionSpec(f'gauge{n}_on', f'Gauge {n} on', confirm=False))
             out.append(ActionSpec(f'gauge{n}_off', f'Gauge {n} off', confirm=True))
         return out
 

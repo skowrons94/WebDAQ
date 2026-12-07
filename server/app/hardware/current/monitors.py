@@ -28,6 +28,7 @@ import random
 import re
 import threading
 import time
+import uuid
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -115,13 +116,15 @@ def endpoint(module_type: str, s: Dict[str, Any]) -> Optional[str]:
     """What the instrument is reached through: two monitors cannot share one."""
     if module_type == 'tetramm':
         return f"tcp:{str(s.get('tetramm_ip', '')).strip().lower()}:{s.get('tetramm_port', 10001)}"
+    from ...utils.serial_ports import identity
     if module_type == 'rbd9103':
         port = str(s.get('rbd9103_port', '')).strip()
-        return f'serial:{port}' if port else None
+        # By the port it is, not the name it was given (a by-id link, com3).
+        return f'serial:{identity(port)}' if port else None
     for key, value in (s or {}).items():
         if 'port' in key.lower() and isinstance(value, str) and value.strip() \
                 and (value.startswith('/dev/') or value.upper().startswith('COM')):
-            return f'serial:{value.strip()}'
+            return f'serial:{identity(value)}'
     return None
 
 
@@ -228,12 +231,16 @@ class _Runtime:
                 return
             self._closed = True
             ctrl = self.controller
-        try:
-            if getattr(ctrl, 'is_acquiring', False):
-                ctrl.stop_acquisition()
-            ctrl.disconnect()
-        except Exception as e:
-            logger.warning(f"Stopping current monitor {self.config.get('label')}: {e}")
+        _disconnect(ctrl, self.config.get('label'))
+
+
+def _disconnect(ctrl, label) -> None:
+    try:
+        if getattr(ctrl, 'is_acquiring', False):
+            ctrl.stop_acquisition()
+        ctrl.disconnect()
+    except Exception as e:
+        logger.warning(f"Stopping current monitor {label}: {e}")
 
 
 class Monitors:
@@ -282,6 +289,7 @@ class Monitors:
             self._finish(old)
 
         def bring_up():
+            ctrl = None
             try:
                 ctrl = _build(config['module_type'], config.get('settings') or {}, self._simulated(), index)
                 if runtime.cancelled.is_set():
@@ -292,9 +300,16 @@ class Monitors:
             except Exception as e:
                 runtime.error = f'{type(e).__name__}: {e}'
                 logger.warning(f"Current monitor {config.get('label')}: {runtime.error}")
-            # Stopped while it was connecting: close what was just opened.
-            if runtime.cancelled.is_set():
-                runtime.close()
+            # Stopped while it was connecting: close what was just opened,
+            # here and directly. stop() may already have run close() while
+            # initialize() was still opening the port, which then did nothing.
+            if runtime.cancelled.is_set() and ctrl is not None:
+                with runtime._close_lock:
+                    closed_before = runtime._closed
+                if closed_before:
+                    _disconnect(ctrl, config.get('label'))      # close() came too early
+                else:
+                    runtime.close()
         # Connecting can take seconds (a TetrAMM that is off): not on the request.
         runtime.thread = threading.Thread(target=bring_up, name=f"monitor-{config['id']}", daemon=True)
         runtime.thread.start()
@@ -328,11 +343,13 @@ class Monitors:
             return next((c for c in self.configs if c.get('id') == monitor_id), None)
 
     def _new_id(self, taken: List[str]) -> str:
+        """An id never given before: an alert rule on a removed monitor must
+        not start watching the next one added."""
         taken = set(taken) | {c.get('id') for c in self.configs}
-        n = 2
-        while f'm{n}' in taken:
-            n += 1
-        return f'm{n}'
+        while True:
+            candidate = f'm{uuid.uuid4().hex[:8]}'
+            if candidate not in taken:
+                return candidate
 
     def check(self, label: str, module_type: str, s: Dict[str, Any],
               others: List[Tuple[str, str, Dict[str, Any], str]], exclude: Optional[str] = None) -> str:
@@ -356,6 +373,11 @@ class Monitors:
                 raise MonitorError(f'"{other_label}" is already a monitor: choose another label.', 409)
             if mine and endpoint(other_type, other_settings) == mine:
                 raise MonitorError(f'{mine.split(":", 1)[1]} is already used by another monitor.', 409)
+        if mine and mine.startswith('serial:'):
+            owner = slow_control_port_owner(mine.split(':', 1)[1])
+            if owner:
+                raise MonitorError(f'{mine.split(":", 1)[1]} is used by the slow-control device '
+                                   f'"{owner}".', 409)
         return label
 
     def add(self, label: str, module_type: str, s: Dict[str, Any], taken_ids: List[str]) -> Dict[str, Any]:
@@ -470,7 +492,10 @@ class Monitors:
             source = self._charge_source()
             if source is None or source[0] != monitor_id or source[3] is None:
                 return None
-            reading, at = source[3], time.time()
+            reading = source[3]
+            at = source[5] if len(source) > 5 and isinstance(source[5], (int, float)) else time.time()
+            if time.time() - at > max_age_s:
+                return None
         elif not runtime.connected or runtime.at is None or time.time() - runtime.at > max_age_s:
             return None
         else:
@@ -521,7 +546,11 @@ class Monitors:
                 return None
             else:
                 reading = float(data)
-            runtime.reading, runtime.at = reading, time.time()
+            runtime.reading = reading
+            # When the instrument took it, where it says: an acquisition that
+            # died while the connection stays up must not look live.
+            runtime.at = sample_time(ctrl)
+            runtime.error = None
             return reading
         except Exception as e:
             runtime.error = f'{type(e).__name__}: {e}'
@@ -542,20 +571,29 @@ class Monitors:
             runtimes = list(self._runtimes.values())
             folder = self._run_folder
         for runtime in runtimes:
-            reading = self._read_one(runtime)
-            if reading is None:
-                continue
-            name = slug(runtime.config['label'])
-            # The run's file is the one the monitor started it with.
-            file_name = runtime.run_file or self.file_name(runtime.config['label'])
-            if folder:
-                runtime.run_file = file_name
-            values = [reading] if not isinstance(reading, dict) else [reading[k] for k in sorted(reading, key=int)]
-            if isinstance(reading, dict):
-                points += [(f'current.{name}.ch{i}', v) for i, v in enumerate(values)]
-            else:
-                points.append((f'current.{name}', reading))
-            rows.append((runtime, file_name, values))
+            # One monitor that misbehaves (a plug-in's odd answer) costs its
+            # own reading, never the others'.
+            try:
+                reading = self._read_one(runtime)
+                if reading is None:
+                    continue
+                name = slug(runtime.config['label'])
+                # The run's file is the one the monitor started it with.
+                file_name = runtime.run_file or self.file_name(runtime.config['label'])
+                if folder:
+                    runtime.run_file = file_name
+                if isinstance(reading, dict):
+                    keys = channel_keys(reading)
+                    values = [reading[k] for k in keys]
+                    # Named by the instrument's own channel: "0" -> ch0, "left" -> left.
+                    points += [(f'current.{name}.{channel_name(k)}', reading[k]) for k in keys]
+                else:
+                    values = [reading]
+                    points.append((f'current.{name}', reading))
+                rows.append((runtime, file_name, values))
+            except Exception as e:
+                runtime.error = f'{type(e).__name__}: {e}'
+                logger.debug(f"Current monitor {runtime.config.get('label')}: {runtime.error}")
         if points:
             try:
                 host, port = self._carbon_target()
@@ -631,6 +669,48 @@ class Monitors:
                 f.write(f'{relative:.8e}\t' + ''.join(f'{v:.3e}\t' for v in values) + '\n')
         except OSError as e:
             logger.debug(f'Monitor {file_name}: not logged ({e})')
+
+
+def channel_keys(reading: Dict[str, Any]) -> List[str]:
+    """A reading's channels in order: numbers by value (0, 1, … 10), then the
+    others by name."""
+    numeric = sorted((k for k in reading if str(k).lstrip('-').isdigit()), key=lambda k: int(k))
+    other = sorted(k for k in reading if not str(k).lstrip('-').isdigit())
+    return numeric + other
+
+
+def channel_name(key) -> str:
+    """The Graphite name of a channel: ch0 for "0", the slug of anything else."""
+    text = str(key)
+    return f'ch{text}' if text.lstrip('-').isdigit() else (slug(text) or 'ch')
+
+
+def sample_time(ctrl) -> float:
+    """When the controller's last value was taken (its own time stamps), or
+    now when it keeps none."""
+    last = getattr(ctrl, 'last_sample_time', None)
+    if isinstance(last, (int, float)) and last > 1e9:
+        return float(last)
+    for name in ('times', 'time_stamps', 'timestamps'):
+        stamps = getattr(ctrl, name, None)
+        try:
+            if stamps is not None and len(stamps):
+                last = float(stamps[-1])
+                # Seconds since the epoch: anything else (a relative clock) is not usable.
+                if last > 1e9:
+                    return last
+        except (TypeError, ValueError, IndexError):
+            continue
+    return time.time()
+
+
+def slow_control_port_owner(port_identity: str) -> Optional[str]:
+    """The slow-control device on this port, by name; None when it is free."""
+    try:
+        from ...services import slow_control
+    except Exception:
+        return None
+    return slow_control.ports_in_use().get(port_identity)
 
 
 # The Monitors of this server (there is one), for ports_in_use().

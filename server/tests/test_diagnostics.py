@@ -32,7 +32,7 @@ from app.services import backup, diagnostics, recovery, updates   # noqa: E402
 from app.utils.jwt_utils import generate_token              # noqa: E402
 
 GB = 1024 ** 3
-HEAD = 'a5c8e1f04d27'
+HEAD = 'b7d2e9a4c613'
 
 
 class InADirectory(unittest.TestCase):

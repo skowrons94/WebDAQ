@@ -158,6 +158,15 @@ def check_params(spec: ActionSpec, given: Dict[str, Any]) -> Dict[str, float]:
         except (TypeError, ValueError):
             raise DeviceRefused(f'{p.label} is a number.')
         if number != number or (p.min is not None and number < p.min) or (p.max is not None and number > p.max):
-            raise DeviceRefused(f'{p.label} is from {p.min:g} to {p.max:g} {p.unit}'.rstrip() + '.')
+            unit = f' {p.unit}' if p.unit else ''
+            if p.min is not None and p.max is not None:
+                limits = f'from {p.min:g} to {p.max:g}{unit}'
+            elif p.min is not None:
+                limits = f'at least {p.min:g}{unit}'
+            elif p.max is not None:
+                limits = f'at most {p.max:g}{unit}'
+            else:
+                limits = 'a number'
+            raise DeviceRefused(f'{p.label} is {limits}.')
         out[p.id] = number
     return out

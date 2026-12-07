@@ -28,13 +28,13 @@ class StopDuringASlowQueryTests(unittest.TestCase):
         self.query_started = threading.Event()
         self.release_query = threading.Event()
 
-        def hanging_query(path, from_time='-10s'):
+        def hanging_query(path):
             self.query_started.set()
             # Stands in for a server that never answers.
             self.release_query.wait(timeout=10)
-            return (None, None)
+            return None
 
-        self.manager.get_last_value = hanging_query
+        self.manager.get_fresh_value = hanging_query
 
     def tearDown(self):
         self.release_query.set()

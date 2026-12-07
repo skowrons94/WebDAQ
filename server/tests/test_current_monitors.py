@@ -390,3 +390,144 @@ class BrowserFindings(_Setup):
             with self.assertRaises(module.MonitorError) as caught:
                 self.current.monitors.check('X', 'demo_thing', {}, [])
         self.assertTrue(str(caught.exception).startswith('It is only offered'))
+
+
+class SecondReview(_Setup):
+    """What the second code review found, kept found."""
+
+    def test_a_connection_finished_after_a_timed_out_stop_is_closed(self):
+        from app.hardware.current import monitors as module
+        state = {'open': False}
+        gate = __import__('threading').Event()
+
+        class Slow:
+            is_acquiring = False
+
+            def initialize(self):
+                gate.wait(2)
+                state['open'] = True            # the port opens only now
+
+            def disconnect(self):
+                state['open'] = False
+
+            def is_connected(self):
+                return state['open']
+
+            def get_data(self):
+                return 1.0
+
+        with mock.patch.object(module, '_build', return_value=Slow()), \
+                mock.patch.object(module.Monitors, 'STOP_WAIT_S', 0.05):
+            config = {'id': 'mz', 'label': 'Slow two', 'module_type': 'rbd9103', 'settings': {}, 'enabled': True}
+            self.current.monitors._start(config)
+            time.sleep(0.05)
+            runtime = self.current.monitors._runtimes['mz']
+            self.current.monitors.stop('mz')     # gives up waiting: close() before the port is open
+            gate.set()
+            runtime.thread.join(2)
+        self.assertFalse(state['open'], 'the connection made after the stop is closed')
+
+    def test_channels_that_are_not_numbers_cost_no_other_monitor(self):
+        from app.hardware.current import monitors as module
+        sent = []
+
+        class Named:
+            is_acquiring = False
+
+            def initialize(self):
+                pass
+
+            def disconnect(self):
+                pass
+
+            def is_connected(self):
+                return True
+
+            def get_data(self):
+                return {'left': 1.0, 'right': 2.0}
+
+        class Broken(Named):
+            def get_data(self):
+                raise RuntimeError('odd answer')
+
+        mon = self.current.monitors
+        with mock.patch.object(mon, '_runtimes', {}):
+            for key, ctrl in (('ma', Named()), ('mb', Broken())):
+                runtime = module._Runtime({'id': key, 'label': f'Mon {key}', 'module_type': 'rbd9103'})
+                runtime.controller = ctrl
+                mon._runtimes[key] = runtime
+            with mock.patch.object(mon._carbon, 'send', side_effect=lambda h, p, points, t: sent.extend(points)), \
+                    mock.patch.object(mon, '_simulated', return_value=False):
+                mon.poll()
+            self.assertEqual(sorted(p[0] for p in sent), ['current.mon_ma.left', 'current.mon_ma.right'])
+            self.assertIn('odd answer', mon._runtimes['mb'].error)
+        self.assertEqual(module.channel_keys({'10': 1, '2': 1, 'b': 1, 'a': 1}), ['2', '10', 'a', 'b'])
+
+    def test_a_reading_from_a_dead_acquisition_is_not_live(self):
+        from app.hardware.current import monitors as module
+
+        class Frozen:
+            is_acquiring = True
+            times = [time.time() - 120.0]
+
+            def is_connected(self):
+                return True
+
+            def get_data(self):
+                return 3.0
+
+        mon = self.current.monitors
+        runtime = module._Runtime({'id': 'mf', 'label': 'Frozen', 'module_type': 'rbd9103'})
+        runtime.controller = Frozen()
+        with mock.patch.object(mon, '_runtimes', {'mf': runtime}):
+            mon._read_one(runtime)
+            self.assertTrue(runtime.connected)
+            self.assertIsNone(mon.latest('mf'), 'two minutes old is not a reading now')
+            runtime.controller.times = [time.time()]
+            mon._read_one(runtime)
+            self.assertEqual(mon.latest('mf')[0], 3.0)
+            self.assertIsNone(runtime.error)
+
+    def test_a_port_a_slow_control_device_uses_is_refused(self):
+        from app.hardware.current import monitors as module
+        with mock.patch('app.services.slow_control.ports_in_use', return_value={'/dev/ttyUSB5': 'Scroll pump'}):
+            response = self.client.post('/current/monitors', headers=self.auth, json={
+                'label': 'Collimator', 'module_type': 'rbd9103', 'settings': {'rbd9103_port': '/dev/ttyUSB5'}})
+        self.assertEqual(response.status_code, 409, response.get_json())
+        self.assertIn('Scroll pump', response.get_json()['message'])
+        self.assertIsNone(module.slow_control_port_owner('/dev/ttyUSB6'))
+
+    def test_the_settings_file_is_only_written_whole(self):
+        import inspect
+        source = inspect.getsource(self.current)
+        self.assertEqual(source.count('open("conf/current.json", "w")'), 1,
+                         'only the first default file is written directly')
+
+
+class BrowserRoundFive(_Setup):
+    """What the fifth browser round found, kept found."""
+
+    def test_ids_are_never_given_twice(self):
+        mon = self.current.monitors
+        ids = {mon._new_id([]) for _ in range(200)}
+        self.assertEqual(len(ids), 200)
+
+    def test_a_monitor_counts_from_its_first_reading(self):
+        import tempfile
+        from app.services import run_data
+        folder = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__('shutil').rmtree(folder, ignore_errors=True))
+        path = os.path.join(folder, 'current_slit.txt')
+        with open(path, 'w') as f:
+            f.write('### Start time: 2026-12-07 10:00:00.000000 ###\n# Slit\n# Time(s)\tCh0(uA)\n')
+            for t in range(60, 121):
+                f.write(f'{t:.8e}\t1.000e+00\t\n')
+        with mock.patch.object(run_data, 'run_window', return_value=(0.0, 120.0)):
+            log = run_data._read_current_file(path, 7, 2000)
+        charge = log['integration']['channels'][0]['charge_uC']
+        self.assertAlmostEqual(charge, 60.0, places=3)      # 60 s at 1 µA, not 120
+
+    def test_the_rules_on_a_monitor_can_be_asked(self):
+        with mock.patch.object(self.current, '_rules_watching', return_value=['Slit high']):
+            answer = self.client.get('/current/monitors/m9/rules', headers=self.auth)
+        self.assertEqual(answer.get_json(), {'rules': ['Slit high']})

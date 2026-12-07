@@ -1587,6 +1587,10 @@ export const addCurrentMonitor = (body: { label: string; module_type: string; se
 export const updateCurrentMonitor = (id: string, body: { label?: string; settings?: CurrentModuleValues; enabled?: boolean; stats?: boolean }) =>
     api.put(`/current/monitors/${encodeURIComponent(id)}`, body).then(res => res.data as { monitor: CurrentMonitor });
 /** `force`: remove it although alert rules watch it (the server first says which). */
+/** The alert rules watching a monitor: asked before removing it. */
+export const getCurrentMonitorRules = (id: string) =>
+    api.get(`/current/monitors/${encodeURIComponent(id)}/rules`).then(res => (res.data?.rules ?? []) as string[]);
+
 export const removeCurrentMonitor = (id: string, force = false) =>
     api.delete(`/current/monitors/${encodeURIComponent(id)}${force ? '?force=1' : ''}`).then(res => res.data);
 export const setChargeSource = (id: string) =>
@@ -2885,8 +2889,13 @@ export const addSlowDevice = (body: { label: string; driver: string; port: strin
 export const updateSlowDevice = (id: string, body: SlowDeviceSettings) =>
     api.put(`/slow_control/devices/${encodeURIComponent(id)}`, body).then(res => res.data as SlowDevice);
 
-export const removeSlowDevice = (id: string) =>
-    api.delete(`/slow_control/devices/${encodeURIComponent(id)}`).then(res => res.data);
+/** The alert rules watching a device's readings: asked before removing it. */
+export const getSlowDeviceRules = (id: string) =>
+    api.get(`/slow_control/devices/${encodeURIComponent(id)}/rules`).then(res => (res.data?.rules ?? []) as string[]);
+
+/** `force`: also when alert rules watch it (the server asks first: 409 used_by_rules). */
+export const removeSlowDevice = (id: string, force = false) =>
+    api.delete(`/slow_control/devices/${encodeURIComponent(id)}${force ? '?force=1' : ''}`).then(res => res.data);
 
 /** `confirm`: the device's label as typed, which the server asks for a dangerous command. */
 export const slowDeviceAction = (id: string, action: string, params?: Record<string, number>, confirm?: string) =>

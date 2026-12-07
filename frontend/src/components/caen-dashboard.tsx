@@ -39,7 +39,7 @@ import { boardLabel } from "@/lib/board-label"
 import { TrapezoidScaleDialog, type ChannelEnergyRegs, type ScaleReference } from "@/components/trapezoid-scale-dialog"
 import { type Scale } from "@/lib/trapezoid-scale"
 import { decompositionFor, isAcquisitionControl, type BitFieldDef } from "@/lib/caen-bitfields"
-import { registerSpec, isRegisterHidden, isCoupleWide, toNs, fromNs, type RegisterSpec } from "@/lib/caen-register-specs"
+import { registerSpec, isRegisterHidden, isCoupleWide, sameRegister, toNs, fromNs, type RegisterSpec } from "@/lib/caen-register-specs"
 import { registerContext, type RegisterContext } from "@/lib/caen-family"
 
 // Bit fields per family and firmware: lib/caen-bitfields.ts.
@@ -83,6 +83,12 @@ interface BoardData {
   generic?: boolean
   /** AMC (DPP) firmware release, e.g. "128.78": tells the legacy x724 firmware apart. */
   amc_firmware?: string
+}
+
+/** The options offered: "Reserved" ones only when the board holds one now
+ *  (so it is still shown as what it is), never as a choice. */
+function shownOptions<T extends { value: number; label: string }>(options: T[], current: number): T[] {
+  return options.filter((o) => o.label !== "Reserved" || o.value === current)
 }
 
 interface RegisterData {
@@ -749,6 +755,10 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
   const [error, setError] = useState<string | null>(null)
   // Registers with unsaved edits — what actually gets written.
   const [modifiedSettings, setModifiedSettings] = useState<Set<string>>(new Set())
+  // Registers (by name) edited on the Board-wide card, for every channel at
+  // once: one edit there is one change, not one per channel.
+  const [boardWide, setBoardWide] = useState<Set<string>>(new Set())
+  useEffect(() => { if (modifiedSettings.size === 0 && boardWide.size) setBoardWide(new Set()) }, [modifiedSettings, boardWide])
   // Which individual bit fields were edited, keyed `${regName}#${start}:${end}`.
   // Several curated controls share one register (six of them live in DPP
   // Algorithm Control), so register-level tracking alone would light up every
@@ -914,12 +924,27 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
       .map(([name]) => name)
   }
 
+  /** How many changes these registers are, as the operator made them. */
+  const countChanges = (names: Iterable<string>): number => {
+    const keys = new Set<string>()
+    for (const n of Array.from(names)) {
+      const r = settings[n]
+      keys.add(r && boardWide.has(r.name) && parseInt(r.address, 16) <= 0x7000 ? `all:${r.name}` : n)
+    }
+    return keys.size
+  }
+  const noteBoardWide = (regName: string, everyChannel: boolean, targets: number) => {
+    const name = settings[regName]?.name
+    if (everyChannel && targets > 1 && name) setBoardWide(prev => new Set(prev).add(name))
+  }
+
   const handleSettingChange = (regName: string, value: string, everyChannel = false) => {
     const numValue = Number.parseInt(value)
     if (isNaN(numValue) || numValue < 0 || numValue > 4294967295) return
     // The same value again (50 ns typed over 48 ns, both 6 steps) is no change.
     const targets = editTargets(regName, everyChannel).filter(n => settings[n]?.value_dec !== numValue)
     if (targets.length === 0) return
+    noteBoardWide(regName, everyChannel, targets.length)
     setSettings(prev => {
       const next = { ...prev }
       for (const n of targets) {
@@ -964,6 +989,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
       .map(n => [n, settings[n].value_dec, setFieldInRegister(settings[n].value_dec, startBit, endBit, fieldValue)] as const)
       .filter(([, before, after]) => before !== after)
     if (changes.length === 0) return
+    noteBoardWide(regName, everyChannel, changes.length)
     setSettings(prev => {
       const next = { ...prev }
       for (const [n, , after] of changes) {
@@ -1025,8 +1051,10 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
         const chans = Array.from(new Set(saved
           .filter((n) => settings[n] && parseInt(settings[n].address, 16) <= 0x7000)
           .map((n) => settings[n].channel))).sort((a, b) => a - b)
-        const where = chans.length && chans.length <= 4 ? ` ch ${chans.join(", ")}` : ""
-        toast({ title: `${saved.length} setting${saved.length === 1 ? "" : "s"} saved, ${board}${where}`, description: nextRun })
+        const allChannels = saved.length > 1 && saved.every((n) => boardWide.has(settings[n]?.name))
+        const where = allChannels ? " all channels" : chans.length && chans.length <= 4 ? ` ch ${chans.join(", ")}` : ""
+        const count = countChanges(saved)
+        toast({ title: `${count} setting${count === 1 ? "" : "s"} saved, ${board}${where}`, description: nextRun })
       } else {
         toast({
           title: `${failed} of ${names.length} not saved, ${board}`,
@@ -1478,7 +1506,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {options.map(opt => (
+                      {shownOptions(options, fieldValue).map(opt => (
                         <SelectItem key={opt.value} value={opt.value.toString()}>
                           {opt.label}
                         </SelectItem>
@@ -1528,7 +1556,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
     key: string,
     everyChannel = false,
   ) => {
-    const entry = Object.entries(regs).find(([, r]) => r.name === item.register)
+    const entry = Object.entries(regs).find(([, r]) => sameRegister(r.name, item.register))
     if (!entry) return null
     const [regName, reg] = entry
     if (isRegisterHidden(reg.name, ctx)) return null
@@ -1612,7 +1640,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {options.map(opt => (
+                {shownOptions(options, value).map(opt => (
                   <SelectItem key={opt.value} value={opt.value.toString()}>
                     {opt.label}
                   </SelectItem>
@@ -1698,7 +1726,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
                 <SelectValue placeholder={`Non-standard (${reg.value_dec})`} />
               </SelectTrigger>
               <SelectContent>
-                {valueOptions.map(opt => (
+                {shownOptions(valueOptions, reg.value_dec).map(opt => (
                   <SelectItem key={opt.value} value={opt.value.toString()}>
                     {opt.label}
                   </SelectItem>
@@ -2299,8 +2327,8 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
         >
           <div className="mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-lg border bg-background/95 p-3 shadow-lg backdrop-blur-sm">
             <p className="text-sm">
-              <span className="font-semibold">{modifiedSettings.size}</span>{" "}
-              unsaved change{modifiedSettings.size === 1 ? "" : "s"}
+              <span className="font-semibold">{countChanges(modifiedSettings)}</span>{" "}
+              unsaved change{countChanges(modifiedSettings) === 1 ? "" : "s"}
               <span className="text-muted-foreground">, marked in amber</span>
             </p>
             <div className="flex gap-2">
@@ -2308,7 +2336,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
                 Discard
               </Button>
               <Button size="sm" onClick={handleSaveAll} disabled={busy}>
-                {savingAll ? "Saving…" : `Save ${modifiedSettings.size} change${modifiedSettings.size === 1 ? "" : "s"}`}
+                {savingAll ? "Saving…" : `Save ${countChanges(modifiedSettings)} change${countChanges(modifiedSettings) === 1 ? "" : "s"}`}
               </Button>
             </div>
           </div>

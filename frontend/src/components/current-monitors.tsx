@@ -11,11 +11,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { monitorStatus } from '@/lib/current-monitors'
+import { watchedText } from '@/lib/slow-control'
 import { ConfirmAction } from '@/components/ui/confirm-action'
 import { useToast } from '@/components/ui/use-toast'
 import { SchemaFields } from '@/components/schema-fields'
 import {
-  addCurrentMonitor, getCurrentModules, getCurrentMonitors, getSerialPorts, removeCurrentMonitor,
+  addCurrentMonitor, getCurrentModules, getCurrentMonitors, getSerialPorts, removeCurrentMonitor, getCurrentMonitorRules,
   setChargeSource, updateCurrentMonitor,
   type CurrentModuleInfo, type CurrentMonitor,
 } from '@/lib/api'
@@ -73,6 +74,14 @@ export function CurrentMonitors({ onChanged }: { onChanged?: () => void }) {
 
   const remove = async (m: CurrentMonitor, force = false) => {
     try {
+      // Asked first, so the expected answer is not a refused request.
+      if (!force) {
+        const rules = await getCurrentMonitorRules(m.id).catch(() => [] as string[])
+        if (rules.length) {
+          setWatched({ monitor: m, message: watchedText(rules) })
+          return
+        }
+      }
       await removeCurrentMonitor(m.id, force)
       toast({ title: `${m.label} removed` })
       load()

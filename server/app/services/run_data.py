@@ -247,8 +247,12 @@ def _read_current_file(path: str, run_number: int, max_points: int) -> Dict[str,
     result["available"] = True
     result["columns"] = columns
     result["n_samples"] = len(times)
-    result["integration"] = integrate_current(
-        times, values, columns[1:], window=run_window(run_number, result["start_time"]))
+    # current.txt is the run's charge: from its start to its stop. Another
+    # monitor's log counts from its own first reading to its last (one added
+    # during the run was not there before).
+    monitor = os.path.basename(path) != 'current.txt'
+    window = None if monitor else run_window(run_number, result["start_time"])
+    result["integration"] = integrate_current(times, values, columns[1:], window=window)
 
     step = max(1, len(times) // max_points)
     result["downsampled"] = step > 1

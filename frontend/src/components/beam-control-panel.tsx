@@ -228,7 +228,9 @@ export function BeamControlPanel({
         <p className="mt-1 text-xs text-muted-foreground">Since the last reset</p>
       </div>
       {otherMonitors.length > 0 && (
-        <div>
+        // A line of its own, and allowed to wrap: the blocks above stay whole
+        // (nowrap), this one would push the page sideways on a phone.
+        <div className="min-w-0 basis-full !whitespace-normal">
           <p className="text-xs text-muted-foreground">Other currents</p>
           {/* A TetrAMM's four channels wrap on a phone rather than scroll. */}
           <dl className="mt-1 grid min-w-0 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-sm">
@@ -236,7 +238,12 @@ export function BeamControlPanel({
               <div key={m.id} className="contents">
                 <dt className="text-muted-foreground">{m.label}</dt>
                 <dd><StatusBadge size="sm" state={monitorStatus(m).state} label={monitorStatus(m).label} /></dd>
-                <dd className="min-w-0 break-words font-mono tabular-nums">{formatMonitorReading(m)}</dd>
+                {/* One piece per channel, each kept whole: a phone wraps between them. */}
+                <dd className="flex min-w-0 flex-wrap gap-x-2 font-mono tabular-nums">
+                  {formatMonitorReading(m).split(' · ').map((piece, i) => (
+                    <span key={i} className="whitespace-nowrap">{piece}</span>
+                  ))}
+                </dd>
               </div>
             ))}
           </dl>

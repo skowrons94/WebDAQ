@@ -124,7 +124,7 @@ class StatsFileTests(unittest.TestCase):
         self.manager.add_path('daq.rate2', 'Board 1 rate', '')
         # No Graphite here: every sample is missing, which is itself the case
         # worth covering (the file must still be well formed).
-        self.manager.get_last_value = lambda path, from_time='-10s': (None, None)
+        self.manager.get_fresh_value = lambda path: None
 
     def tearDown(self):
         if self.manager.is_collecting():
@@ -196,3 +196,24 @@ class StatsFileTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FreshSamplesOnly(unittest.TestCase):
+    """A source that stopped (switched off, renamed, removed) during a run
+    leaves its stats.csv column at 0, not frozen at its last value."""
+
+    def test_an_old_sample_is_missing(self):
+        from datetime import datetime, timedelta
+        from unittest import mock
+        from app.services.stats_manager import StatsManager
+        manager = StatsManager(graphite_host='localhost', graphite_port=80)
+        now = datetime.now()
+        client = mock.Mock()
+        with mock.patch.object(StatsManager, 'metric_client', new_callable=mock.PropertyMock, return_value=client):
+            client.get_data.return_value = [(now - timedelta(seconds=3), 1.5), (now - timedelta(seconds=1), 2.5)]
+            self.assertEqual(manager.get_fresh_value('x'), 2.5)
+            client.get_data.return_value = [(now - timedelta(seconds=92), 1.5), (now - timedelta(seconds=90), 2.5)]
+            self.assertIsNone(manager.get_fresh_value('x'))
+            # A slow series (one point a minute) is still fresh 90 s on.
+            client.get_data.return_value = [(now - timedelta(seconds=150), 1.0), (now - timedelta(seconds=90), 2.0)]
+            self.assertEqual(manager.get_fresh_value('x'), 2.0)

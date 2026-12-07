@@ -54,8 +54,13 @@ class LogEntry(db.Model):
     # JSON list of {name, size, type, added_at, added_by}; the files are in
     # logbook/attachments/<identifier>/ of the experiment directory.
     attachments = db.Column(db.Text)
-    # The message number the external ELOG gave it, where it was posted there.
+    # The message number the external ELOG gave it, where it was posted there
+    # or imported from; and which ELOG logbook that number belongs to
+    # (services/elog_import.py: the server's address, or the imported
+    # folder's name). Posted entries leave the source empty: they belong to
+    # the configured server.
     elog_id = db.Column(db.Integer)
+    elog_source = db.Column(db.String(200))
 
     @staticmethod
     def _list(raw):

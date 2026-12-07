@@ -124,12 +124,23 @@ export function sparkPoints(values: number[], w: number, h: number, log: boolean
   return ys.map((y, i) => `${((i / (ys.length - 1)) * w).toFixed(1)},${(h - ((y - lo) / span) * (h - 2) - 1).toFixed(1)}`).join(' ')
 }
 
-/** The last command, quietly: "Start by olek 3 min ago", "Stop by olek 12 s ago: failed". */
+/** The last command, quietly: "Start by olek 3 min ago", "Stop by olek 12 s ago: failed (not possible now)". */
 export function lastActionText(a: SlowDevice['last_action'], now = Date.now()): string {
   if (!a || !a.label) return ''
   const ago = agoText(a.at, now)
   const who = a.by ? ` by ${a.by}` : ''
-  return `${a.label}${who}${ago ? ` ${ago}` : ''}${a.ok ? '' : ': failed'}`
+  const why = a.ok ? '' : failureReason(a.message)
+  return `${a.label}${who}${ago ? ` ${ago}` : ''}${a.ok ? '' : `: failed${why ? ` (${why})` : ''}`}`
+}
+
+/** Why a command failed, short: the server's message without the device's
+ *  name in front ("Turbo refused: …"), cut at about 60 characters. */
+export function failureReason(message: string | null | undefined): string {
+  let text = String(message ?? '').trim()
+  const colon = text.indexOf(': ')
+  if (colon > 0 && colon < 60) text = text.slice(colon + 2)
+  text = text.replace(/[.\s]+$/, '')
+  return text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text
 }
 
 /** What the card names the device by: its model as it answered, else the driver. */
@@ -137,4 +148,10 @@ export function modelText(d: Pick<SlowDevice, 'info' | 'model' | 'driver_label' 
   const model = (typeof d.info?.model === 'string' && d.info.model) || d.model || d.driver_label || d.driver
   const firmware = typeof d.info?.firmware === 'string' && d.info.firmware ? ` (fw ${d.info.firmware})` : ''
   return `${model}${firmware}`
+}
+
+/** "Used by the alert rule "Beam low"." — for removing what a rule watches. */
+export function watchedText(rules: string[]): string {
+  const names = rules.slice(0, 3).map((n) => `"${n}"`).join(', ') + (rules.length > 3 ? ' and others' : '')
+  return `Used by the alert rule${rules.length === 1 ? '' : 's'} ${names}.`
 }

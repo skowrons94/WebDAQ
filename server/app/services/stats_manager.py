@@ -478,6 +478,33 @@ class StatsManager:
 
         return (None, None)
 
+    # A sample older than this many of its series' own steps (and at least
+    # STALE_MIN_S) is not a value of now: a device switched off, renamed or
+    # removed during the run leaves its column at 0, not frozen at its last value.
+    STALE_STEPS = 3
+    STALE_MIN_S = 30.0
+
+    def get_fresh_value(self, path: str) -> Optional[float]:
+        """The metric's last value when it is recent, else None (written as 0)."""
+        try:
+            data = self.metric_client.get_data(path, '-5min', 'now')
+        except GraphiteUnavailable:
+            return None
+        except Exception as e:
+            self.logger.debug(f"Query failed for {path}: {e}")
+            return None
+        points = [(t, v) for t, v in data if v is not None]
+        if not points:
+            return None
+        last_time, last_value = points[-1]
+        step = 0.0
+        if len(points) > 1:
+            step = _seconds(last_time) - _seconds(points[-2][0])
+        age = time.time() - _seconds(last_time)
+        if age > max(self.STALE_MIN_S, self.STALE_STEPS * max(step, 0.0)):
+            return None
+        return last_value
+
     @staticmethod
     def _format_row(fields: List[str]) -> str:
         """One CSV record. Fields that contain a comma or a quote are quoted."""
@@ -674,8 +701,7 @@ class StatsManager:
                 for path_entry in path_entries:
                     if not self.collecting:
                         break          # Stop was pressed mid-sample: drop this row
-                    value, _timestamp = self.get_last_value(path_entry['path'])
-                    fields.append(self._format_value(value))
+                    fields.append(self._format_value(self.get_fresh_value(path_entry['path'])))
 
                 # A short row would put values under the wrong headings.
                 if self.collecting and len(fields) == len(path_entries) + 1:
@@ -707,3 +733,10 @@ class StatsManager:
             "collecting": self.collecting,
             "current_run": self.current_run_number
         }
+
+
+def _seconds(stamp) -> float:
+    """A point's time as seconds since the epoch (a datetime is local time)."""
+    if isinstance(stamp, datetime):
+        return stamp.timestamp()
+    return float(stamp)

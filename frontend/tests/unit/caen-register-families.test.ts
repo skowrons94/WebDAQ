@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { decompositionFor } from '@/lib/caen-bitfields'
-import { registerSpec, isRegisterHidden, isCoupleWide } from '@/lib/caen-register-specs'
+import { registerSpec, isRegisterHidden, isCoupleWide, sameRegister } from '@/lib/caen-register-specs'
 import { getFieldOptions, getRegisterOptions, getRegisterDoc } from '@/lib/caen-registers'
 import { registerContext, isLegacyPha, caenFamilyOf } from '@/lib/caen-family'
 
@@ -85,6 +85,14 @@ describe('CAEN registers per family and firmware', () => {
     expect(isRegisterHidden('Input Dynamic Range', pha724)).toBe(true)
     expect(labels(getRegisterOptions('Input Dynamic Range/Coarse Gain', registerContext('V1781', 'DPP-PHA'))))
       .toEqual(['0.3 Vpp', '1 Vpp', '3 Vpp', '10 Vpp'])
+    // The name the server writes now, and the curated "Input range" row finds it
+    // (also under the older combined name of earlier dumps).
+    expect(labels(getRegisterOptions('Coarse Gain', registerContext('V1781', 'DPP-PHA'))))
+      .toEqual(['0.3 Vpp', '1 Vpp', '3 Vpp', '10 Vpp'])
+    expect(sameRegister('Coarse Gain', 'Coarse Gain')).toBe(true)
+    expect(sameRegister('Input Dynamic Range/Coarse Gain', 'Coarse Gain')).toBe(true)
+    expect(sameRegister('Input Dynamic Range/Coarse Gain', 'Input Dynamic Range')).toBe(false)
+    expect(getRegisterDoc('Coarse Gain')?.description).toMatch(/x781/)
   })
 
   it('x724 legacy firmware: no DPP Algorithm Control 2, decimation and pile-up energy present', () => {

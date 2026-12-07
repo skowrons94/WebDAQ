@@ -279,7 +279,9 @@ def start_import():
                 if not name.lower().endswith(('.zip', '.log')):
                     raise elog_import.ImportError_(f'{name}: give a .zip of the logbook folder or .log files.')
                 kept.append(elog_import.keep_upload(upload.stream, name))
-            state = elog_import.start(current_app._get_current_object(), 'files', current_username(), files=kept)
+            # Which logbook the files are (optional): by default the .zip's folder.
+            state = elog_import.start(current_app._get_current_object(), 'files', current_username(), files=kept,
+                                      logbook=str(request.form.get('logbook') or ''))
         except elog_import.ImportError_ as e:
             for path, _ in kept:
                 try:
