@@ -230,9 +230,12 @@ def capability(version: Optional[str] = None) -> Dict[str, Any]:
     allowed, blocked_by = engine.can_change_versions(root)
     command = 'webdaq' if os.name == 'nt' else os.path.join(root, 'bin', 'webdaq')
     if not allowed:
+        # On Linux the program is root's (the server's account must not be able
+        # to change what root runs): updates go through sudo.
+        sudo = '' if os.name == 'nt' else 'sudo '
         out['reason'] = (f'The account the server runs as may not write {blocked_by}, so it cannot install '
                          f'a version. An administrator of the computer installs it instead: run the new '
-                         f'installer, or  {command} update --from <file>.')
+                         f'installer, or  {sudo}{command} update --from <file>.')
     elif _restart is None or os.environ.get(SUPERVISOR_ENV) != '1':
         out['reason'] = ('Updates are installed through the service, which starts the new version and goes '
                          f'back when it does not come up. This server was started by hand: start it with  '

@@ -202,6 +202,14 @@ def from_page(args) -> None:
             status, answer = response.status, json.loads(response.read().decode())
     except urllib.error.HTTPError as e:
         status, answer = e.code, e.read().decode('utf-8', 'replace')
+    if sys.platform.startswith('linux'):
+        # The Linux package belongs to root: the server's account cannot
+        # install a version (a taken-over server must not change what root
+        # runs). The page refuses and says how: sudo webdaq update --from.
+        said = json.dumps(answer) if isinstance(answer, dict) else str(answer)
+        check('the page refuses to install on the Linux package and says to use sudo webdaq update',
+              status in (403, 409) and 'sudo' in said and 'webdaq update' in said, f'{status} {said[:400]}')
+        return
     ok = status == 200 and isinstance(answer, dict) and answer.get('uploaded', {}).get('version') == args.version
     if not check(f'the release brought as a file is checked and unpacked ({args.version})', ok,
                  f'{status} {str(answer)[:400]}'):
