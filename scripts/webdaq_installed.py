@@ -255,15 +255,16 @@ def configure(root: str, version: str, kind: str, home: str, experiments: str, p
             # Never following a link: the account that owned this tree could
             # have put one there, and root would then chown what it points at.
             for here, dirs, files in os.walk(top, followlinks=False):
-                for name in [here] + [os.path.join(here, f) for f in files] + [os.path.join(here, d) for d in dirs]:
+                # `path`, not `name`: that is the service's name, started below.
+                for path in [here] + [os.path.join(here, f) for f in files] + [os.path.join(here, d) for d in dirs]:
                     try:
-                        info = os.lstat(name)
+                        info = os.lstat(path)
                         if stat.S_ISLNK(info.st_mode):
                             continue
                         if info.st_uid != 0:
-                            os.chown(name, 0, 0, follow_symlinks=False)
+                            os.chown(path, 0, 0, follow_symlinks=False)
                     except OSError as e:
-                        say('!', f'{name} could not be given back to root ({e}).')
+                        say('!', f'{path} could not be given back to root ({e}).')
                         break
         if user and self_update:
             say('·', 'Updates are installed by an administrator:  sudo webdaq update --from <file>  '

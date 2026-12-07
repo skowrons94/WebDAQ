@@ -197,6 +197,22 @@ class ConfigureTests(InATemporaryFolder):
         self.assertEqual(start[4:6], ['service', 'start'])
         self.assertEqual('--user' in install, POSIX)
 
+    @unittest.skipUnless(POSIX, 'the program is given back to root on Linux only')
+    def test_as_root_the_service_started_is_the_one_installed(self):
+        # The loop that gives the version trees back to root once reused the
+        # variable holding the service name: the start was asked for a
+        # service named after the last file walked, and refused.
+        self.version('v6.0.0')
+        with mock.patch.object(installed, '_run', return_value=True), \
+                mock.patch.object(installed.os, 'geteuid', return_value=0), \
+                mock.patch.object(installed.os, 'chown'), mock.patch.object(installed, '_own'), \
+                mock.patch.object(installed.subprocess, 'call', return_value=0) as called:
+            code, said = self.configure('v6.0.0', service=True, user='webdaq')
+        self.assertEqual(code, 0, said)
+        install, start = [c.args[0] for c in called.call_args_list]
+        self.assertEqual(install[install.index('--name') + 1], 'WebDAQ')
+        self.assertEqual(start[start.index('--name') + 1], 'WebDAQ')
+
     def test_an_incomplete_copy_is_refused_before_anything_is_changed(self):
         tree = self.version('v6.0.0')
         os.unlink(os.path.join(tree, 'server', 'main.py'))
