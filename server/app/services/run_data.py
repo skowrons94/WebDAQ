@@ -736,6 +736,12 @@ class ConversionManager:
         state["capabilities"] = self.capabilities()
         return state
 
+    def converting(self, run_number: int) -> bool:
+        """Whether a conversion of this run is writing its ROOT file now."""
+        with self._lock:
+            job = self._jobs.get(int(run_number))
+            return bool(job and job.get("state") == "running")
+
     def start(self, run_number: int, options: Optional[Dict[str, Any]] = None) -> Tuple[bool, str]:
         """Kick off a conversion. Returns (started, message)."""
         run_number = int(run_number)

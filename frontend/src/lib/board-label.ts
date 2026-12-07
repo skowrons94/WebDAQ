@@ -18,3 +18,15 @@ export function boardLabel(board: BoardLike | null | undefined, fallbackId?: str
 export function channelLabel(board: BoardLike | null | undefined, channel: string | number, fallbackId?: string | number): string {
   return `${boardLabel(board, fallbackId)} · ch ${channel}`
 }
+
+/**
+ * A stored channel name in the old form ("Board 0 - Channel 3", optionally
+ * followed by " / ROI name") as the rest of the site names it; anything else
+ * is returned as it is. `boards` gives the model of each board id.
+ */
+export function tidyChannelName(name: string, boards: BoardLike[] = []): string {
+  const m = /^Board (\S+) - Channel (\d+)(.*)$/.exec(name)
+  if (!m) return name
+  const board = boards.find((b) => String(b.id) === m[1])
+  return `${channelLabel(board, m[2], m[1])}${m[3]}`
+}

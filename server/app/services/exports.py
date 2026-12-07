@@ -219,6 +219,7 @@ class Job:
         self.cancel = threading.Event()
         self.done = threading.Event()
         self._saved = 0.0
+        self._write_lock = threading.Lock()
         # Called with the finished state, in the worker thread and inside the
         # application: what a deposit does with its dataset.
         self.then: Optional[Callable[[Dict[str, Any]], None]] = None
@@ -231,12 +232,15 @@ class Job:
         if not force and time.monotonic() - self._saved < SAVE_EVERY_S:
             return
         self._saved = time.monotonic()
-        with _lock:
-            snapshot = dict(self.state)
-        try:
-            _write_json(os.path.join(_job_dir(self.id), STATE_FILE), snapshot)
-        except OSError as e:
-            logger.error(f'The state of export {self.id} could not be written: {e}')
+        # One writer at a time, each with the state as it is when it writes:
+        # an older snapshot can no longer land after a newer one.
+        with self._write_lock:
+            with _lock:
+                snapshot = dict(self.state)
+            try:
+                _write_json(os.path.join(_job_dir(self.id), STATE_FILE), snapshot)
+            except OSError as e:
+                logger.error(f'The state of export {self.id} could not be written: {e}')
 
     def update(self, **fields) -> None:
         with _lock:
@@ -248,9 +252,26 @@ def _new_id() -> str:
     return f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(3)}"
 
 
+def _asked_by_admin() -> bool:
+    """Whether the request being answered comes from an administrator of the
+    experiment (True outside a request: the server itself)."""
+    try:
+        from ..utils.jwt_utils import experiment_role
+        from flask import has_request_context
+        return (not has_request_context()) or experiment_role() == 'admin'
+    except Exception:
+        return False
+
+
 def public(state: Dict[str, Any]) -> Dict[str, Any]:
     """An export as the page is told about it: no paths of single files, and what may be done with it."""
     shown = {key: value for key, value in state.items() if key not in ('files', 'plan')}
+    # Where an administrator wrote an export on the acquisition computer is
+    # not everyone's business: the folder is shown to administrators only.
+    if state.get('location') and not _asked_by_admin():
+        shown.pop('directory', None)
+        shown.pop('location', None)
+        shown['elsewhere'] = True
     outputs = state.get('outputs') or []
     single_zip = state.get('status') == 'done' and len(outputs) == 1 and outputs[0]['name'].endswith('.zip')
     shown['downloadable'] = state.get('status') == 'done' and all(o['name'].endswith('.zip') for o in outputs)
@@ -382,7 +403,8 @@ def _run(job: Job) -> None:
         os.makedirs(state['directory'], exist_ok=True)
         sink = dataset.SINKS[state['format']](state['directory'], state['name'])
         result = dataset.build(planned, sink, meta=state.get('meta'), compress_data=state['compress'],
-                               report=lambda **fields: job.update(**fields), cancelled=job.cancel.is_set)
+                               report=lambda **fields: job.update(**fields), cancelled=job.cancel.is_set,
+                               public=state.get('kind') == 'deposit')
         if job.cancel.is_set():
             raise dataset.Cancelled()
         paths = sink.finish()
@@ -589,7 +611,8 @@ def output_path(identifier: Any, part: Optional[str] = None) -> str:
             raise ExportError('This export has no file of that name.', 404)
     path = os.path.join(state['directory'], chosen['name'])
     if os.path.isdir(path):
-        raise ExportError(f'This export is a directory on the acquisition computer, not a file to download: {path}')
+        where = f': {path}' if _asked_by_admin() else ''
+        raise ExportError(f'This export is a directory on the acquisition computer, not a file to download{where}')
     if not os.path.isfile(path):
         raise ExportError('The file of this export is gone from the disk.', 404)
     return path

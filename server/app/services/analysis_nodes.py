@@ -117,7 +117,11 @@ def poisson_fit(model, counts, start, lower, upper, run):
     # change the model, and the full matrix is singular: the area's error is
     # then that of the area with the centroid and width held where they are.
     free = list(range(len(coeff)))
-    if np.linalg.cond(information) > 1e12:
+    # Judged on the matrix in the fit's own units: area, slope and baseline
+    # differ by orders of magnitude, and the raw matrix of a healthy peak in a
+    # wide window can look singular when it is not.
+    scaled = information * np.outer(scale, scale)
+    if np.linalg.cond(scaled) > 1e12:
         free = [0, 3, 4]
     covariance = np.zeros((len(coeff), len(coeff)))
     try:
@@ -126,6 +130,16 @@ def poisson_fit(model, counts, start, lower, upper, run):
         raise AnalysisError('Peak fit is unconstrained; adjust the window or binning.') from exc
     statistic = 2 * float(np.sum(mu - counts + np.where(counts > 0, counts * np.log(np.maximum(counts, 1e-300) / mu), 0)))
     return coeff, covariance, statistic
+
+
+def time_edges(start: float, stop: float, width: float) -> np.ndarray:
+    """Bin edges from start to stop in steps of width. A last bin shorter than
+    half a width joins the one before: a sliver of a bin would have a rate
+    made of a handful of counts over a fraction of a second."""
+    edges = np.arange(start, stop, width)
+    if edges.size > 1 and stop - edges[-1] < 0.5 * width:
+        edges = edges[:-1]
+    return np.append(edges, stop)
 
 
 def charge_per_bin(t, v, edges, lo, hi):
@@ -141,13 +155,17 @@ def charge_per_bin(t, v, edges, lo, hi):
     from .run_data import MAX_GAP_S
     t = np.asarray(t, dtype=float); v = np.asarray(v, dtype=float); edges = np.asarray(edges, dtype=float)
     dt = np.diff(t)
-    keep = (dt > 0) & (dt <= MAX_GAP_S)
+    # The same gap as integrate_current: ten seconds, or five of the
+    # monitor's own intervals for one read less often than that.
+    steps = dt[dt > 0]
+    max_gap = max(MAX_GAP_S, 5.0 * float(np.sort(steps)[len(steps) // 2])) if steps.size else MAX_GAP_S
+    keep = (dt > 0) & (dt <= max_gap)
     start, end, level = t[:-1][keep], t[1:][keep], v[:-1][keep]
     slope = (np.diff(v)[keep] / dt[keep]) if keep.any() else np.zeros(0)
     pieces = [(start, end, level, slope)]
-    if lo < t[0] and min(t[0], hi) - lo <= MAX_GAP_S:
+    if lo < t[0] and min(t[0], hi) - lo <= max_gap:
         pieces.insert(0, (np.array([lo]), np.array([min(t[0], hi)]), v[:1], np.zeros(1)))
-    if hi > t[-1] and hi - max(t[-1], lo) <= MAX_GAP_S:
+    if hi > t[-1] and hi - max(t[-1], lo) <= max_gap:
         pieces.append((np.array([max(t[-1], lo)]), np.array([hi]), v[-1:], np.zeros(1)))
     a, b, level, slope = (np.concatenate(parts) for parts in zip(*pieces))
     origin = a.copy()
@@ -321,7 +339,12 @@ def run_node(kind, p, args, ident, metadata, deadline, provenance):
             data = run_data.read_current(run, max_points=10_000_000)
             if p['column'] not in data['columns'][1:]: raise AnalysisError(f'Run {run}: choose one of {data["columns"][1:]}')
             col = data['columns'].index(p['column']); samples = np.asarray(data['samples'])
-            if len(samples)<2 or not np.isfinite(samples).all() or np.any(np.diff(samples[:,0])<=0): raise AnalysisError('Current log requires finite, strictly increasing samples.')
+            if len(samples) and np.isfinite(samples).all():
+                # A repeated or stepped-back time stamp (a clock correction) is
+                # skipped, as integrate_current skips it, not a reason to refuse.
+                increasing = np.concatenate(([True], samples[1:,0] > np.maximum.accumulate(samples[:-1,0])))
+                samples = samples[increasing]
+            if len(samples)<2 or not np.isfinite(samples).all(): raise AnalysisError('Current log requires at least two finite samples.')
             # current.txt counts seconds from its own 'Start time' line, written
             # when the current recording began; the events count from the
             # acquisition start, which is the run's Start Time. run_window
@@ -342,7 +365,7 @@ def run_node(kind, p, args, ident, metadata, deadline, provenance):
         for run in ev.runs:
             stop = p['stop'] or duration(args['metadata'][run])
             if not 0 <= p['start'] < stop or math.ceil((stop-p['start'])/p['width']) > 4096: raise AnalysisError('Time range needs 1–4096 bins and a non-negative start.')
-            bins[run] = np.append(np.arange(p['start'],stop,p['width']),stop); counts[run] = np.zeros(len(bins[run])-1)
+            bins[run] = time_edges(p['start'], stop, p['width']); counts[run] = np.zeros(len(bins[run])-1)
         for run, energy, times in chunks(ev, job, with_time=True):
             mask = (energy>p['min']) & (energy<p['max'])
             counts[run] += np.histogram(times[mask],bins=bins[run])[0]

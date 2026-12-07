@@ -237,14 +237,18 @@ class Sis3316Acquisition:
             return False
 
     def stop(self) -> bool:
+        """Stop the boards. Raises when they could not be stopped: the caller
+        (CaenAcquisition.stop) records that as an incomplete stop, and
+        _running stays set, so _sync never rebuilds or closes a DAQ that may
+        still be acquiring."""
         with self._lock:
-            self._running = False
             if self._daq is not None:
                 try:
                     self._daq.stop()
                 except Exception as e:
                     logger.error(f"SIS3316 stop failed: {e}")
-                    return False
+                    raise RuntimeError(f"SIS3316 boards did not stop: {e}") from e
+            self._running = False
         self._note_integrity()
         return True
 

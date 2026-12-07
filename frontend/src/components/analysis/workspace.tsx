@@ -21,6 +21,8 @@ import { RunQuery, emptyQuery } from './run-query'
 import { HelpTooltip, TooltipProvider } from '@/components/ui/tooltip'
 import { runHref } from '@/lib/run-rows'
 import { nodeSummary } from '@/lib/analysis-text'
+import { getRunFields, type RunType } from '@/lib/api'
+import { runTypeLabel } from '@/lib/run-parameters'
 import './workspace.css'
 
 // Browser storage can be unavailable (private window, blocked site data): the
@@ -241,6 +243,9 @@ export default function AnalysisWorkspace() {
   }, [batch.state, refreshRuns])
   const refreshReports = useCallback(async () => setReports((await getAnalysisReports()).reports), [])
   useEffect(() => { refreshReports().catch(() => {}) }, [refreshReports])
+  // The experiment's run types, so runs show "Long run", not "longrun".
+  const [runTypeList, setRunTypeList] = useState<RunType[]>([])
+  useEffect(() => { getRunFields().then((f) => setRunTypeList(f.run_types ?? [])).catch(() => {}) }, [])
   const openSaved = (r: { id: string }, version?: number) => action(async () => {
     setOpenReport(await getAnalysisReport(r.id, version)); setSelected(null); setSchemaRun(null)
   })
@@ -310,7 +315,7 @@ export default function AnalysisWorkspace() {
     const target = current?.data.kind === 'load_runs' ? current : nodes.find(n => n.data.kind === 'load_runs')
     if (!target) { setError('Add a Load Run(s) node first.'); return }
     setNodes(all => all.map(n => n.id === target.id ? { ...n, data: { ...n.data, params: { ...n.data.params, ...(query ? queryParams : { ...emptyQuery, runs: [...selectedRuns].sort((a,b) => a-b).join(', '), target: '', run_type: '' }) } } } : n))
-    setSelected(target.id); setNotice(query ? `Run query applied to ${target.id}` : `Runs applied to ${target.id}`)
+    setSelected(target.id); setNotice(query ? `Run query applied to ${target.data.spec.label}` : `Runs applied to ${target.data.spec.label}`)
   }
   const inspect = async (run: number) => {
     const requestId = ++schemaRequest.current
@@ -401,7 +406,7 @@ export default function AnalysisWorkspace() {
             {convertBlocker && <p className="text-xs text-muted-foreground" data-convert-blocker>{convertBlocker}</p>}
             {batch.state !== 'idle' && <details open={batch.state === 'running'} className="rounded border p-2 text-xs"><summary className="cursor-pointer">Batch: {batch.state}</summary>{batch.runs.map(row => <details key={row.run} className="mt-2"><summary>Run {row.run}: {row.state}</summary><pre className="whitespace-pre-wrap break-words max-h-48 overflow-auto mt-1">{row.message}</pre></details>)}</details>}
             {!runs.length && <p className="text-sm text-muted-foreground py-6">No runs yet</p>}
-            {visibleRuns.map(run => { const kind = formats[String(run.run_number)]; const blocked = kind && !kind.analysable; return <div key={run.run_number} className="rounded-lg border p-3 space-y-2"><label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1 h-4 w-4 accent-primary" checked={selectedRuns.includes(run.run_number)} disabled={!run.complete || !!blocked} onChange={e => setSelectedRuns(all => e.target.checked ? [...all, run.run_number] : all.filter(n => n !== run.run_number))} /><span className="min-w-0"><strong>Run {run.run_number}</strong><span className="block text-xs text-muted-foreground break-words">{run.target_name || 'No name'} · {run.run_type || 'No type'} · {blocked ? <span className="text-warning">Not analysable: {kind.reason}</span> : run.complete ? run.converted ? 'ROOT ready' : run.has_data ? 'Needs conversion' : 'No raw data' : 'In progress'}</span></span></label><div className="flex justify-between text-xs"><Link href={runHref(run.run_number)} className="text-muted-foreground hover:underline">Logbook ↗</Link>{run.converted && run.complete && <button className="text-primary" onClick={() => inspect(run.run_number)}>Inspect ROOT</button>}</div></div> })}
+            {visibleRuns.map(run => { const kind = formats[String(run.run_number)]; const blocked = kind && !kind.analysable; return <div key={run.run_number} className="rounded-lg border p-3 space-y-2"><label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1 h-4 w-4 accent-primary" checked={selectedRuns.includes(run.run_number)} disabled={!run.complete || !!blocked} onChange={e => setSelectedRuns(all => e.target.checked ? [...all, run.run_number] : all.filter(n => n !== run.run_number))} /><span className="min-w-0"><strong>Run {run.run_number}</strong><span className="block text-xs text-muted-foreground break-words">{run.target_name || 'No name'} · {runTypeLabel(runTypeList, run.run_type) || 'No type'} · {blocked ? <span className="text-warning">Not analysable: {kind.reason}</span> : run.complete ? run.converted ? 'ROOT ready' : run.has_data ? 'Needs conversion' : 'No raw data' : 'In progress'}</span></span></label><div className="flex justify-between text-xs"><Link href={runHref(run.run_number)} className="text-muted-foreground hover:underline">Logbook ↗</Link>{run.converted && run.complete && <button className="text-primary" onClick={() => inspect(run.run_number)}>Inspect ROOT</button>}</div></div> })}
           </>}
         </div>
       </aside>

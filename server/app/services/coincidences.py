@@ -57,6 +57,7 @@ boards hold their readout rather than drop a hit (HitSource.lossless).
 """
 
 import json
+import math
 import logging
 import os
 import threading
@@ -86,6 +87,10 @@ MAX_GATES = 16
 MAX_CHANNELS_PER_SIDE = 32
 MAX_SUM_BINS = 65536          # sum spectrum, uint32: 256 kB per gate at most
 CALIB_CHECK_S = 1.0           # how often the sum's calibrations are compared with the files
+
+# Largest time offset of a channel, ns (1 s): finite and bounded, so a typo
+# (NaN, 1e300) cannot make every later start fail.
+MAX_OFFSET_NS = 1e9
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "version": SCHEMA_VERSION,
@@ -182,8 +187,17 @@ def normalise_config(cfg: Any) -> Dict[str, Any]:
         board, _, ch = str(k).rpartition(":")
         if not board or not ch.isdigit():
             raise ValueError(f"Bad channel '{k}' in offsets_ns (expected 'board:channel')")
-        if float(v) != 0.0:
-            out["offsets_ns"][channel_key(board, ch)] = float(v)
+        try:
+            value = float(v)
+        except (TypeError, ValueError):
+            raise ValueError(f"The time offset of '{k}' is not a number")
+        # Finite and bounded: an offset of NaN or 1e300 ns would make every
+        # later start fail.
+        if not math.isfinite(value) or abs(value) > MAX_OFFSET_NS:
+            raise ValueError(f"The time offset of '{k}' must be between -{MAX_OFFSET_NS:g} and "
+                             f"{MAX_OFFSET_NS:g} ns")
+        if value != 0.0:
+            out["offsets_ns"][channel_key(board, ch)] = value
 
     gates = cfg.get("gates") or []
     if not isinstance(gates, list):
@@ -396,7 +410,8 @@ def sources_for_run(acq) -> Dict[str, HitSource]:
                 energy_bins=bins,
                 lossless=(lambda on, d=daq, i=idx: d.enable_hits(i, True, lossless=bool(on)))
                 if hasattr(daq, "hits_stalled") else None,
-                stalled=(lambda d=daq, i=idx: d.hits_stalled(i)) if hasattr(daq, "hits_stalled") else None)
+                stalled=(lambda d=daq, i=idx: d.hits_stalled(i)) if hasattr(daq, "hits_stalled") else None,
+                untimed=(lambda d=daq, i=idx: d.hits_untimed(i)) if hasattr(daq, "hits_untimed") else None)
         else:
             daq = acq.daq
             idx = acq.caen_index(bid)
@@ -1153,12 +1168,24 @@ class CoincidenceBuilder:
                             for p in problems.get(g["id"], [])), None)
                 raise ValueError("This run keeps only the coincidence file: at least one gate that "
                                  "works must keep writing to it" + (f". {why}" if why else "."))
+            old = self._config
             save_config(clean, self.config_path)
             self._config = clean
             if self._acq is not None:
                 # A running build restarts with the new gates; the ones not
                 # changed (gate and time offsets alike) keep what they collected.
-                self._setup(keep_unchanged=True)
+                try:
+                    self._setup(keep_unchanged=True)
+                except Exception:
+                    # Not kept: a configuration the build refuses must not
+                    # stay on disk, or every later start would fail on it.
+                    save_config(old, self.config_path)
+                    self._config = old
+                    try:
+                        self._setup(keep_unchanged=True)
+                    except Exception as e:
+                        logger.error(f"Coincidences: the previous gates could not be restored: {e}")
+                    raise
                 if self._writer is None:
                     self._open_file()            # a gate set to write during the run
                 self._log_change(clean)
@@ -1459,7 +1486,6 @@ class CoincidenceBuilder:
             hits = src.take()
             if hits.size == 0:
                 continue
-            dom.progress(bid, int(hits["time_ps"].max()), now)
             codes = np.full(64, -1, np.int32)
             shift = np.zeros(64, np.int64)
             for ch in range(64):
@@ -1467,6 +1493,10 @@ class CoincidenceBuilder:
                 if code is not None:
                     codes[ch] = code
                     shift[ch] = self._offsets.get(code, 0)
+            # How far the board has come, on the corrected clock: a later hit
+            # has a raw time past this one, so its corrected time is at least
+            # this plus the most negative offset of the board's channels.
+            dom.progress(bid, int(hits["time_ps"].max()) + min(0, int(shift.min())), now)
             ch = hits["channel"].astype(np.int64)
             det = np.where(ch < 64, codes[np.minimum(ch, 63)], -1)
             keep = det >= 0
@@ -1697,6 +1727,17 @@ class CoincidenceBuilder:
                     warnings[gid] = [f"Sum spectrum needs an energy calibration on: {where(g.sum_missing)}. "
                                      f"Calibrate {'it' if len(g.sum_missing) == 1 else 'them'} on the Histograms "
                                      f"page; the other outputs of this gate work."]
+            # A veto is only as good as its partners' data: hits that came
+            # after the build stopped waiting for a board were not checked.
+            for g in self._config.get("gates", []):
+                if g.get("mode") != "anticoincidence" or not g.get("enabled", True):
+                    continue
+                gate_boards = {r["board"] for r in g.get("channels", []) + g.get("partners", [])}
+                late = sum(d.late for d in self._domains.values() if gate_boards & set(d.boards))
+                if late:
+                    warnings.setdefault(g["id"], []).append(
+                        f"{late} hit{'' if late == 1 else 's'} came after the build stopped waiting for a "
+                        f"board: some hits this veto should have rejected may have passed.")
             return {
                 "running": self._acq is not None,
                 "gates": [g.status(now) for g in self._gates.values()],
@@ -1761,6 +1802,10 @@ class CoincidenceBuilder:
                 raise ValueError("No such gate in the current run")
             ref = g.channels[0]
             cfg = json.loads(json.dumps(self._config))
+            # The gates the new offsets were worked out on: a change made by
+            # someone else in between is not undone (StaleConfig).
+            base = revision(self._config)
+            self.last_align_base = base
             changed = {}
             for p in g.partners:
                 h = g.dt.get((ref, p))
@@ -1777,7 +1822,7 @@ class CoincidenceBuilder:
                 changed[p] = new
             if not changed:
                 raise ValueError("Not enough coincidences yet to find the Δt peaks")
-        self.set_config(cfg)
+        self.set_config(cfg, base_revision=base)
         return changed
 
 

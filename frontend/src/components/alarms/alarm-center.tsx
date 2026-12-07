@@ -20,7 +20,7 @@ import { useAccount } from '@/hooks/use-account'
 import { useRunStatus } from '@/hooks/use-run-status'
 import { refreshAlarms } from '@/hooks/use-alarms'
 import {
-  alarmDuration, alarmStory, muteWords, transportState, transportWords,
+  alarmDuration, alarmStory, currentValueText, muteWords, transportState, transportWords,
   type Alarm, alarmHideKey,
 } from '@/lib/alarm-rules'
 import {
@@ -235,6 +235,7 @@ function ActiveAlarm({ alarm, now, canOperate, busy, onAcknowledge }: {
           {alarm.lines.map((line, index) => (
             <p key={index} className="break-words text-sm text-muted-foreground">{line}</p>
           ))}
+          {currentValueText(alarm) && <p className="text-sm font-medium">{currentValueText(alarm)}</p>}
           <p className="mt-1 text-xs text-muted-foreground">
             {capital(alarmStory(alarm, now))}; on for {alarmDuration(alarm, now)}.
             {alarm.notifications > 1 ? ` Sent ${alarm.notifications} times.` : ''}
@@ -263,6 +264,10 @@ function ActiveAlarm({ alarm, now, canOperate, busy, onAcknowledge }: {
             <Label htmlFor={`ack-${alarm.id}`} className="text-xs">Comment (optional)</Label>
             <Input id={`ack-${alarm.id}`} value={comment} maxLength={500} autoFocus
                    placeholder="What is being done"
+                   onKeyDown={(e) => {
+                     // Enter acknowledges, also where the browser would not submit on its own.
+                     if (e.key === 'Enter' && !busy) { e.preventDefault(); e.currentTarget.form?.requestSubmit() }
+                   }}
                    onChange={(e) => setComment(e.target.value)} />
           </div>
           <Button type="submit" size="sm" disabled={busy}>Acknowledge</Button>

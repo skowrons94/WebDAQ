@@ -1,5 +1,7 @@
+import math
 # app/routes/histograms.py
 import os
+from ..services.spy_manager import WaveformsBusy
 from flask import Blueprint, request, jsonify
 from app.utils.jwt_utils import jwt_required_custom
 
@@ -251,7 +253,13 @@ def get_rebin():
 @bp.route('/histograms/rebin', methods=['POST'])
 @jwt_required_custom
 def set_rebin_factor():
-    spy_mgr.set_rebin_factor(request.json.get('factor', 1))
+    body = request.get_json(silent=True)
+    factor = body.get('factor', 1) if isinstance(body, dict) else None
+    if isinstance(factor, bool) or not isinstance(factor, (int, float)) or not math.isfinite(factor) \
+            or factor != int(factor) or not 1 <= int(factor) <= 1024:
+        return jsonify({'error': 'The rebin factor is a whole number from 1 to 1024.',
+                        'message': 'The rebin factor is a whole number from 1 to 1024.'}), 400
+    spy_mgr.set_rebin_factor(int(factor))
     return jsonify({'message': 'Rebin factor set successfully'}), 200
 
 def _event_classes():
@@ -374,50 +382,8 @@ def get_roi_histogram(board_id, channel, roi_min, roi_max):
     except Exception as e:
         return jsonify({'error': f'Failed to get ROI histogram: {str(e)}'}), 500
 
-@bp.route('/roi/<board_id>/<channel>/<int:roi_min>/<int:roi_max>', methods=['GET'])
-@jwt_required_custom
-def get_roi_integral(board_id, channel, roi_min, roi_max):
-    """
-    Calculate ROI integral for a histogram.
-    
-    Args:
-        board_id: Board ID string
-        channel: Channel number
-        roi_min: Minimum ROI value
-        roi_max: Maximum ROI value
-        
-    Returns:
-        ROI integral value
-    """
-    try:
-        boards = daq_mgr.get_boards()
-        integral = spy_mgr.get_roi_integral(board_id, channel, boards, roi_min, roi_max)
-        return jsonify(integral)
-    except Exception as e:
-        return jsonify({'error': f'Failed to calculate ROI integral: {str(e)}'}), 500
-
-@bp.route('/roi/<board_id>/<channel>/<int:roi_min>/<int:roi_max>/rebin/<int:rebin_factor>', methods=['GET'])
-@jwt_required_custom
-def get_roi_integral_rebinned(board_id, channel, roi_min, roi_max, rebin_factor):
-    """
-    Calculate ROI integral with custom rebin factor.
-    
-    Args:
-        board_id: Board ID string
-        channel: Channel number
-        roi_min: Minimum ROI value
-        roi_max: Maximum ROI value
-        rebin_factor: Rebin factor
-        
-    Returns:
-        ROI integral value
-    """
-    try:
-        boards = daq_mgr.get_boards()
-        integral = spy_mgr.get_roi_integral(board_id, channel, boards, roi_min, roi_max, rebin=rebin_factor)
-        return jsonify(integral)
-    except Exception as e:
-        return jsonify({'error': f'Failed to calculate rebinned ROI integral: {str(e)}'}), 500
+# (The per-request /roi/... integrals are gone: the dashboard and the run
+# records use roi_analysis, which integrates the unrebinned spectrum.)
 
 # Waveform Routes
 @bp.route('/waveforms/1/<board_id>/<channel>', methods=['GET'])
@@ -636,7 +602,11 @@ def activate_waveforms_board(board_id):
         board = _find_board(board_id)
         if board is None:
             return jsonify({'error': f'Board {board_id} not found'}), 404
-        if spy_mgr.set_waveform_for_board(board, True):
+        try:
+            done = spy_mgr.set_waveform_for_board(board, True)
+        except WaveformsBusy as e:
+            return jsonify({'error': str(e), 'message': str(e)}), 409
+        if done:
             return jsonify({'message': f'Waveforms activated for board {board_id}!'}), 200
         return jsonify({'message': f'Failed to activate waveforms for board {board_id}'}), 500
     except Exception as e:
@@ -658,7 +628,11 @@ def deactivate_waveforms_board(board_id):
         board = _find_board(board_id)
         if board is None:
             return jsonify({'error': f'Board {board_id} not found'}), 404
-        if spy_mgr.set_waveform_for_board(board, False):
+        try:
+            done = spy_mgr.set_waveform_for_board(board, False)
+        except WaveformsBusy as e:
+            return jsonify({'error': str(e), 'message': str(e)}), 409
+        if done:
             return jsonify({'message': f'Waveforms deactivated for board {board_id}!'}), 200
         return jsonify({'message': f'Failed to deactivate waveforms for board {board_id}'}), 500
     except Exception as e:

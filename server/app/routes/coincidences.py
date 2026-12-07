@@ -103,10 +103,13 @@ def align(gate_id):
     try:
         # The revisions before and after: a page whose gates were the "before"
         # ones takes the "after" as its own; any other is out of date anyway.
-        before = coincidences.revision(_builder().get_config())
-        offsets = _builder().align(gate_id)
-        return jsonify({'offsets_ns': offsets, 'revision_before': before,
-                        'revision': coincidences.revision(_builder().get_config())}), 200
+        builder = _builder()
+        offsets = builder.align(gate_id)
+        return jsonify({'offsets_ns': offsets, 'revision_before': getattr(builder, 'last_align_base', None),
+                        'revision': coincidences.revision(builder.get_config())}), 200
+    except coincidences.StaleConfig as e:
+        return jsonify({'error': str(e), 'message': str(e), 'code': 'stale',
+                        'config': _with_revision(_builder().get_config())}), 409
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
 

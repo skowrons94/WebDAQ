@@ -13,6 +13,7 @@ raises.
 """
 
 import logging
+import math
 import os
 import shutil
 from typing import Any, Dict, List, Optional
@@ -47,22 +48,75 @@ def live_metric_reading(metric: str) -> Optional[Reading]:
     return Reading(None, None)
 
 
-def slow_control_reading(metric: str, device: str = '', reading: str = '') -> Optional[Reading]:
+def slow_control_reading(metric: str, device: str = '', reading: str = '',
+                         params: Optional[Dict[str, Any]] = None) -> Optional[Reading]:
     """A gauge or pump reading, live from the slow-control threads; None
     while its device does not answer (which is "do not know"). By the
-    device and reading ids when the rule has them (they survive a rename)."""
+    device and reading ids when the rule has them (they survive a rename).
+
+    A gauge below or above its range reports the end of the range, not the
+    pressure: that number is only used where it settles the rule's question
+    (below a range that ends under the limit is "not above"), and otherwise
+    the answer is "do not know"."""
     try:
         from .slow_control import get_manager
         manager = get_manager()
         found = manager.live_value_by_id(device, reading) if device and reading else \
             manager.live_value(metric)
+        status = _slow_status(manager, metric, device, reading) if found is not None else None
     except Exception as e:
         logger.debug(f'alarms: slow control {metric}: {e}')
         return None
     if found is None:
         return None
     value, at = found
-    return Reading(value, at) if value is not None else Reading(None, None)
+    if value is None:
+        return Reading(None, None)
+    if status in ('underrange', 'overrange'):
+        settled = out_of_range_value(status, float(value), params or {})
+        return Reading(settled, at) if settled is not None else Reading(None, None)
+    return Reading(value, at)
+
+
+def _slow_status(manager, metric: str, device: str, reading: str) -> Optional[str]:
+    """The status the device gave with the reading (ok, underrange, ...)."""
+    if not (device and reading):
+        found = manager.reading_for(metric) or {}
+        device, reading = found.get('device'), found.get('reading')
+    if not (device and reading):
+        return None
+    with manager.lock:
+        runtime = manager.runtime.get(device)
+        values = getattr(runtime, 'values', {}) if runtime is not None else {}
+        return (values.get(reading) or {}).get('status')
+
+
+def out_of_range_value(status: str, limit: float, params: Dict[str, Any]) -> Optional[float]:
+    """A value standing for a reading known only to lie below (underrange)
+    or above (overrange) `limit`, when that settles the rule's condition;
+    None when it does not ("do not know")."""
+    condition = params.get('condition')
+    below = status == 'underrange'
+    just_under, just_over = math.nextafter(limit, -math.inf), math.nextafter(limit, math.inf)
+    try:
+        if condition == 'above':
+            threshold = float(params.get('threshold'))
+            if below:
+                return limit if limit <= threshold else None      # surely not above
+            return just_over if limit >= threshold else None       # surely above
+        if condition == 'below':
+            threshold = float(params.get('threshold'))
+            if below:
+                return just_under if limit <= threshold else None  # surely below
+            return limit if limit >= threshold else None           # surely not below
+        if condition == 'outside':
+            low, high = float(params.get('low')), float(params.get('high'))
+            if below:
+                return just_under if limit <= low else None        # surely outside, under it
+            return just_over if limit >= high else None            # surely outside, over it
+    except (TypeError, ValueError):
+        return None
+    return None
 
 
 def current_monitor_reading(monitor_id: str, channel: Optional[int] = None) -> Optional[Reading]:
@@ -224,7 +278,7 @@ def read(params: Dict[str, Any], now: float, sources: Any) -> Optional[Reading]:
         return sources.metric_reading(params.get('metric') or '')
     if kind == 'slow_control':
         return slow_control_reading(params.get('metric') or '', params.get('device') or '',
-                                    params.get('reading') or '')
+                                    params.get('reading') or '', params)
     if kind == 'current_monitor':
         return current_monitor_reading(params.get('monitor') or '', params.get('channel'))
     if kind == 'beam_current':

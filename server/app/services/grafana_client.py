@@ -53,6 +53,9 @@ class GrafanaClient:
         self.logger = logging.getLogger(__name__ + '.GrafanaClient')
         self.url = DEFAULT_URL
         self.api_key = ''
+        # Whether someone set an address: the default one is only a guess,
+        # and a lab without Grafana must not be told it is unreachable.
+        self.explicit = False
         self._load()
 
     # ── settings ─────────────────────────────────────────────────────────────
@@ -64,6 +67,7 @@ class GrafanaClient:
                     s = json.load(f)
                 self.url = s.get('url', DEFAULT_URL) or DEFAULT_URL
                 self.api_key = s.get('api_key', '')
+                self.explicit = bool(s.get('url'))
                 self.logger.info(f"Loaded Grafana settings ({self.url})")
                 return
             except Exception as e:
@@ -87,7 +91,7 @@ class GrafanaClient:
         return {
             'url': self.url,
             'api_key': self._mask(self.api_key),
-            'configured': bool(self.url),
+            'configured': bool(self.url) and self.explicit,
         }
 
     def set_settings(self, url: Optional[str] = None, api_key: Optional[str] = None,
@@ -101,6 +105,7 @@ class GrafanaClient:
             if url != self.url and not api_key:
                 self.api_key = ''
             self.url = url
+            self.explicit = bool(url)
         # An empty token means "leave it alone": the getter only ever returns a
         # mask, so the settings form cannot round-trip the real one.
         if clear_api_key:

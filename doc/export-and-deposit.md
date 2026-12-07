@@ -10,9 +10,9 @@ in Zenodo (or another repository) that gives the data a DOI.
 
 ## 1. Exporting runs
 
-**Logbook → Runs**: tick the runs and press **Export data…** — or press it with
-nothing ticked to export the runs the table shows with its filters, or to choose
-by date, run type and quality flag. On a run's own page the button is
+**Logbook → Runs**: tick the runs and press **Export N runs…** — or, with
+nothing ticked, **Export data…** to export the runs the table shows with its
+filters, or to choose by date, run type and quality flag. On a run's own page the button is
 **Export…**. Operators and administrators can export; viewers cannot.
 
 The dialog asks what goes in, and shows the size of each part and of the whole

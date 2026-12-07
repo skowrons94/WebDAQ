@@ -173,7 +173,11 @@ def _about(identifier) -> dict:
 @bp.route('/exports/<identifier>/cancel', methods=['POST'])
 @jwt_required_custom
 def cancel_export(identifier):
-    _about(identifier)
+    state = _about(identifier)
+    if state.get('kind') == 'deposit':
+        # A deposit is built and cancelled through its own page, where the
+        # same rule as for removing it applies.
+        raise exports.ExportError('This dataset belongs to a deposit: discard the deposit instead.', 409)
     return jsonify({'export': exports.cancel(identifier)})
 
 
@@ -206,6 +210,11 @@ def download_export(identifier):
     Sent from the disk a piece at a time, and in ranges: an interrupted
     download goes on where it stopped (curl -C -).
     """
+    state = exports.get(identifier)
+    if state.get('kind') == 'deposit' and experiment_role() not in ('operator', 'admin'):
+        # A deposit not published yet is a draft: only those who may work on
+        # it download it (a viewer reads the published record).
+        raise exports.ExportError('A deposit draft is downloaded by operators and administrators.', 403)
     path = exports.output_path(identifier, request.args.get('part') or None)
     return send_file(os.path.abspath(path), mimetype='application/zip', as_attachment=True,
                      download_name=os.path.basename(path), conditional=True, max_age=0)

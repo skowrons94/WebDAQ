@@ -851,8 +851,8 @@ export function CardHolder({
               </div>
               {isConnectedCurrent && picoReading && (
                 <p className="text-lg font-semibold tabular-nums">
-                  {formatReading(picoReading.value)}
-                  <span className="ml-1 text-sm font-medium text-muted-foreground">µA</span>
+                  {formatReading(picoReading.value)}{' '}
+                  <span className="text-sm font-medium text-muted-foreground">µA</span>
                 </p>
               )}
               {/* host:port in full: on a narrow card it wraps rather than

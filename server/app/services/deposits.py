@@ -227,12 +227,15 @@ def _save_all(deposits: List[Dict[str, Any]]) -> None:
     _write(DEPOSITS_FILE, {'version': VERSION, 'deposits': deposits})
 
 
-def _change(identifier: str, **fields) -> Dict[str, Any]:
-    """Read, change and write one deposit as one step."""
+def _change(identifier: str, _unless_discarded: bool = False, **fields) -> Dict[str, Any]:
+    """Read, change and write one deposit as one step. `_unless_discarded`:
+    a background step finishing late leaves a discarded deposit discarded."""
     with _lock:
         deposits = _all()
         for deposit in deposits:
             if deposit['id'] == identifier:
+                if _unless_discarded and deposit.get('status') == 'discarded':
+                    return deposit
                 deposit.update(fields)
                 deposit['updated'] = _now()
                 _save_all(deposits)
@@ -585,6 +588,10 @@ def _built(identifier: str, export: Dict[str, Any]) -> None:
     except DepositError:
         return
     if deposit.get('status') != 'building':
+        if deposit.get('status') == 'discarded':
+            # Discarded while its dataset was written: the dataset goes too,
+            # or it stays on the disk with nothing pointing at it.
+            _drop_export({**deposit, 'export_id': export.get('id') or deposit.get('export_id')})
         return                                  # discarded meanwhile
     if export['status'] != 'done':
         _change(identifier, status='failed' if export['status'] == 'failed' else 'interrupted',
@@ -679,21 +686,21 @@ def _upload(identifier: str, stop: threading.Event) -> None:
                                    progress=progress, cancelled=stop.is_set)
             entry.update(status='done', md5=sent['md5'], sent=item['bytes'])
             _change(identifier, files=state)
-        _change(identifier, status='draft', error=None, uploaded_at=_now())
+        _change(identifier, _unless_discarded=True, status='draft', error=None, uploaded_at=_now())
     except repository.Cancelled:
         _mark_unsent(identifier)
-        _change(identifier, status='interrupted', error='Stopped. Press "Go on" to send the rest.')
+        _change(identifier, _unless_discarded=True, status='interrupted', error='Stopped. Press "Go on" to send the rest.')
     except RepositoryError as e:
         _mark_unsent(identifier)
-        _change(identifier, status='interrupted', error=str(e))
+        _change(identifier, _unless_discarded=True, status='interrupted', error=str(e))
     except (DepositError, exports.ExportError) as e:
         _mark_unsent(identifier)
-        _change(identifier, status='interrupted', error=str(e))
+        _change(identifier, _unless_discarded=True, status='interrupted', error=str(e))
     except Exception as e:
         logger.exception('Deposit %s', identifier)
         try:
             _mark_unsent(identifier)
-            _change(identifier, status='interrupted', error=f'The upload stopped on an error: {e}')
+            _change(identifier, _unless_discarded=True, status='interrupted', error=f'The upload stopped on an error: {e}')
         except DepositError:
             pass
 

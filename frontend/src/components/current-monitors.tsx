@@ -4,6 +4,7 @@ import { requestError } from '@/lib/request-error'
 import { Switch } from '@/components/ui/switch'
 import { useCallback, useEffect, useState } from 'react'
 import { Plus, Pencil, Trash2 } from 'lucide-react'
+import { useAccount } from '@/hooks/use-account'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -32,6 +33,8 @@ import { serverMessage } from '@/lib/logbook'
  */
 export function CurrentMonitors({ onChanged }: { onChanged?: () => void }) {
   const { toast } = useToast()
+  // A viewer sees the monitors, not the controls the server would refuse.
+  const { canOperate } = useAccount()
   const [list, setList] = useState<CurrentMonitor[]>([])
   const [running, setRunning] = useState(false)
   const [modules, setModules] = useState<CurrentModuleInfo[]>(BUILTIN_MODULES)
@@ -107,9 +110,11 @@ export function CurrentMonitors({ onChanged }: { onChanged?: () => void }) {
           <CardTitle>Current monitors</CardTitle>
           <CardDescription>The run&apos;s charge is integrated from one of them.</CardDescription>
         </div>
-        <Button size="sm" variant="outline" className="shrink-0" onClick={() => setEditing('new')}>
-          <Plus className="mr-1.5 h-4 w-4" />Add
-        </Button>
+        {canOperate && (
+          <Button size="sm" variant="outline" className="shrink-0" onClick={() => setEditing('new')}>
+            <Plus className="mr-1.5 h-4 w-4" />Add
+          </Button>
+        )}
       </CardHeader>
       <CardContent className="min-w-0">
         {loadError && (
@@ -137,7 +142,7 @@ export function CurrentMonitors({ onChanged }: { onChanged?: () => void }) {
                   <tr key={m.id} className="border-t">
                     <td className="py-1.5 pr-3">
                       <input type="radio" name="charge-source" aria-label={`Integrate the charge from ${m.label}`}
-                             checked={m.is_charge_source} disabled={busy || running || m.is_charge_source}
+                             checked={m.is_charge_source} disabled={!canOperate || busy || running || m.is_charge_source}
                              title={running ? 'A run is going' : undefined}
                              onChange={() => void choose(m)} className="h-4 w-4 accent-primary" />
                     </td>
@@ -152,10 +157,11 @@ export function CurrentMonitors({ onChanged }: { onChanged?: () => void }) {
                     <td className="py-1.5 pr-3">
                       {m.is_charge_source
                         ? <span className="text-xs text-muted-foreground" title="Every saved run logs it in current.txt">current.txt</span>
-                        : <Switch checked={!!m.stats} aria-label={`${m.label} in stats.csv`}
+                        : <Switch checked={!!m.stats} aria-label={`${m.label} in stats.csv`} disabled={!canOperate}
                                   onCheckedChange={(on) => void setStats(m, on)} />}
                     </td>
                     <td className="whitespace-nowrap py-1.5 text-right">
+                      {canOperate && <>
                       <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Edit ${m.label}`}
                               onClick={() => setEditing(m)}>
                         <Pencil className="h-3.5 w-3.5" />
@@ -173,6 +179,7 @@ export function CurrentMonitors({ onChanged }: { onChanged?: () => void }) {
                           onConfirm={() => remove(m)}
                         />
                       )}
+                      </>}
                     </td>
                   </tr>
                 ))}

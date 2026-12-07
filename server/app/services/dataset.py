@@ -135,6 +135,9 @@ def slug(text: Any, limit: int = 48) -> str:
 
 # ── What a file of a run is ──────────────────────────────────────────────────
 
+_MONITOR_LOG = re.compile(r'^current_[A-Za-z0-9_.-]+\.txt$')
+
+
 def classify(name: str) -> Optional[str]:
     """
     Which choice a file of a run directory belongs to; None for what is never
@@ -153,7 +156,9 @@ def classify(name: str) -> Optional[str]:
     if lower.endswith('.cal') or name == 'calib_history.jsonl':
         return 'calibration'
     if (name in (run_data.CURRENT_FILE, run_data.STATS_FILE, run_data.ROI_HISTORY_FILE)
-            or name.startswith('stats.csv.part')):
+            or name.startswith('stats.csv.part') or _MONITOR_LOG.match(name)):
+        # current_<label>.txt: the log of another current monitor, written by
+        # the acquisition like current.txt.
         return 'monitoring'
     if lower.endswith(('.json', '.jsonl')):
         return 'configuration'
@@ -165,7 +170,7 @@ _ROLES = {'raw': 'raw-data', 'converted': 'root', 'configuration': 'board-config
 
 def _role(name: str, category: str) -> str:
     if category == 'monitoring':
-        return 'beam-current' if name == run_data.CURRENT_FILE else 'statistics'
+        return 'beam-current' if (name == run_data.CURRENT_FILE or _MONITOR_LOG.match(name)) else 'statistics'
     return _ROLES.get(category, 'other')
 
 
@@ -340,6 +345,13 @@ _RECORD_ESTIMATE = 12 * 1024
 _REPORT_ESTIMATE = 3 * 1024
 
 
+def _converting(run_number: int) -> bool:
+    try:
+        return run_data.get_conversion_manager().converting(run_number)
+    except Exception:
+        return False
+
+
 def plan(selection: Dict[str, Any], contents: List[str]) -> Dict[str, Any]:
     from . import logbook
     runs = select_runs(selection)
@@ -362,11 +374,18 @@ def plan(selection: Dict[str, Any], contents: List[str]) -> Dict[str, Any]:
             names = sorted(os.listdir(directory)) if os.path.isdir(directory) else []
         except OSError:
             names = []
+        # A ROOT file being written now is left out: copied half-written, it
+        # would pass its own checksum and be wrong.
+        converting = _converting(number)
+        if converting and 'converted' in contents:
+            skipped.append({'run_number': number, 'reason': 'ROOT file being converted, left out'})
         for name in names:
             path = os.path.join(directory, name)
             if not os.path.isfile(path) or os.path.islink(path):
                 continue
             category = classify(name)
+            if category == 'converted' and converting:
+                continue
             if category is None:
                 if (name not in (run_data.METADATA_FILE, run_data.CRATE_FILE) and not name.startswith('.')
                         and not name.lower().endswith(('.tmp', '.part'))):
@@ -425,8 +444,10 @@ def plan(selection: Dict[str, Any], contents: List[str]) -> Dict[str, Any]:
     }
 
 
-def _log_entries(numbers: List[int]) -> List[Dict[str, Any]]:
-    """The logbook entries about these runs, oldest first, as the logbook's own export gives them."""
+def _log_entries(numbers: List[int], revisions: bool = True) -> List[Dict[str, Any]]:
+    """The logbook entries about these runs, oldest first, as the logbook's own export gives them.
+    `revisions=False` (a deposit, made public): without the text an entry had
+    before an edit — what was edited out stays out."""
     from . import logbook, logbook_types
     from ..models.log_entry import LogEntry
     types = logbook_types.load_types()
@@ -434,7 +455,7 @@ def _log_entries(numbers: List[int]) -> List[Dict[str, Any]]:
     for start in range(0, len(numbers), 500):
         found += LogEntry.query.filter(LogEntry.run_number.in_(numbers[start:start + 500])).all()
     found.sort(key=lambda entry: (entry.created_at, entry.id))
-    return [logbook.serialise(entry, types, revisions=True) for entry in found]
+    return [logbook.serialise(entry, types, revisions=revisions) for entry in found]
 
 
 # ── Where it is written ──────────────────────────────────────────────────────
@@ -1424,7 +1445,7 @@ def _exported_snapshot(snapshot: Dict[str, Any], copied: List[Dict[str, Any]], a
 
 def build(planned: Dict[str, Any], sink, meta: Optional[Dict[str, Any]] = None, compress_data: bool = False,
           report: Optional[Callable[..., None]] = None,
-          cancelled: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
+          cancelled: Optional[Callable[[], bool]] = None, public: bool = False) -> Dict[str, Any]:
     """
     Write the planned dataset into `sink`. Returns what it wrote:
     {'about', 'files': {path: {bytes, sha256}}, 'bytes', 'runs'}.
@@ -1486,7 +1507,7 @@ def build(planned: Dict[str, Any], sink, meta: Optional[Dict[str, Any]] = None, 
 
     has_logbook = False
     if 'logbook' in contents:
-        entries = _log_entries(numbers)
+        entries = _log_entries(numbers, revisions=not public)
         if entries:
             has_logbook = True
             data = {

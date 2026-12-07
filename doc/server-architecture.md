@@ -69,7 +69,7 @@ Blueprints carry no URL prefix; each route spells its own path. There are 187 re
 | `auth` | `/auth/status`, `/auth/setup`, `/login`, `/me`, `/me/password`, `/users`, `/protected` | First-run setup, sessions, one's own password, and (administrators) the accounts. |
 | `experiment` | `/experiment/*` | Run start and stop, run metadata, notes and flags, adding and removing boards, data-saving settings, board status and diagnostics, auto-restart, and the superseded Telegram settings routes. |
 | `digitizer` | `/digitizer/*` | Register reads and writes, polarity and channel enables, the board scan, online tuning, board info. |
-| `histograms` | `/histograms/*`, `/roi/*`, `/waveforms/*`, `/psd/*`, `/spy/status` | Spectra and PSD maps, waveform traces and their per-board switch, the dashboard and ROI configuration, batch ROI integrals. |
+| `histograms` | `/histograms/*`, `/waveforms/*`, `/psd/*`, `/spy/status` | Spectra and PSD maps, waveform traces and their per-board switch, the dashboard and ROI configuration, batch ROI integrals. |
 | `current` | `/current/*` | The beam-current module: type, settings, connection, readings, history, accumulated and lifetime charge. |
 | `stats` | `/stats/*` | The Graphite server and metric tree, the monitored metric list, the per-run `stats.csv`, and board-rate queries. |
 | `data` | `/data/runs/*` | Completed runs: summary list, detail, current log, `stats.csv`, and the ROOT conversion. |

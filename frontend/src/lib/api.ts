@@ -2810,6 +2810,8 @@ export interface SlowActionParam { id: string; label: string; unit?: string; min
 export interface SlowAction {
     id: string;
     label: string;
+    /** What the driver says about it ("the backing pump must be running"). */
+    description?: string;
     confirm?: boolean;
     danger?: boolean;
     params?: SlowActionParam[];

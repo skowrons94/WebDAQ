@@ -56,11 +56,15 @@ import glob
 import json
 import os
 import re
+import logging
 import threading
+import time
 from datetime import datetime
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 MAGIC = b"WDQC1"
 FORMAT_NAME = "webdaq-coincidences"
@@ -100,6 +104,10 @@ DESCRIPTION = (
     "and calibrations, then 32-byte little-endian hit records grouped by event number.")
 
 
+# How often a flush also forces the data onto the disk.
+SYNC_EVERY_S = 10.0
+
+
 def file_name(run: int, part: int = 0) -> str:
     """run_<N>_coinc[_<part>].wdqc"""
     tail = f"_{part:04d}" if part else ""
@@ -128,25 +136,47 @@ class CoincidenceFileWriter:
         self.hits_written = 0
         self.paths: List[str] = []
         self._header: Dict[str, Any] = {}
+        self._synced = time.monotonic()
         self._new_part(header)
 
     def _new_part(self, header: Dict[str, Any]) -> None:
-        if self._file is not None:
-            self._file.close()
-        self._part += 1
+        # The new part is opened (and its header written) before the old one
+        # is closed: if it cannot be, the run goes on writing the old part
+        # rather than losing everything after this point.
+        part = self._part + 1
         os.makedirs(self.directory, exist_ok=True)
-        self._header = dict(header)
-        full = dict(self._header)
+        full = dict(header)
         full.update({"format": FORMAT_NAME, "version": FORMAT_VERSION, "run": self.run,
-                     "part": self._part, "time_unit": "ps", "record": RECORD_FIELDS})
+                     "part": part, "time_unit": "ps", "record": RECORD_FIELDS})
         full.setdefault("created", datetime.now().astimezone().isoformat(timespec="seconds"))
-        path = os.path.join(self.directory, file_name(self.run, self._part))
-        self._file = open(path, "wb")
+        path = os.path.join(self.directory, file_name(self.run, part))
         start = MAGIC + b"\n" + json.dumps(full, ensure_ascii=False).encode("utf-8") + b"\n"
-        self._file.write(start)
+        new_file = open(path, "wb")
+        try:
+            new_file.write(start)
+        except Exception:
+            new_file.close()
+            raise
+        if self._file is not None:
+            try:
+                self._sync(self._file)
+                self._file.close()
+            except Exception as e:
+                logger.warning(f"Coincidence file: closing part {self._part} failed: {e}")
+        self._file = new_file
+        self._part = part
+        self._header = dict(header)
         self._written = len(start)
         self.bytes_written += len(start)
         self.paths.append(path)
+
+    @staticmethod
+    def _sync(f) -> None:
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except OSError:
+            pass
 
     @property
     def header(self) -> Dict[str, Any]:
@@ -172,8 +202,26 @@ class CoincidenceFileWriter:
             if self._file is None:
                 return
             if self._max and self._written + len(data) > self._max and self._written > 4096:
-                self._new_part(self._header)
-            self._file.write(data)
+                try:
+                    self._new_part(self._header)
+                except Exception as e:
+                    # Keep writing the part that is open: a full part beats a
+                    # lost run.
+                    logger.error(f"Coincidence file: a new part could not be opened: {e}")
+            start = self._file.tell()
+            try:
+                self._file.write(data)
+                self._file.flush()
+            except Exception:
+                # A write cut short (disk full) would leave half a record, and
+                # everything after it read misaligned: go back to the last
+                # whole batch.
+                try:
+                    self._file.seek(start)
+                    self._file.truncate(start)
+                except Exception as e:
+                    logger.error(f"Coincidence file: could not cut back to the last whole batch: {e}")
+                raise
             self._written += len(data)
             self.bytes_written += len(data)
             self.hits_written += len(records)
@@ -183,20 +231,30 @@ class CoincidenceFileWriter:
         with self._lock:
             if self._file is not None:
                 self._file.flush()
+                # On the disk now and then, not only in the system's cache:
+                # a power cut then loses seconds, not the run.
+                now = time.monotonic()
+                if now - self._synced >= SYNC_EVERY_S:
+                    self._synced = now
+                    self._sync(self._file)
 
     def close(self) -> None:
         with self._lock:
             if self._file is not None:
                 try:
+                    self._sync(self._file)
                     self._file.close()
                 finally:
                     self._file = None
 
 
-def read_coincidence_file(path: str) -> Tuple[Dict[str, Any], np.ndarray]:
+def read_coincidence_file(path: str, complete: bool = True) -> Tuple[Dict[str, Any], np.ndarray]:
     """(header, hits) of one coincidence file. A file cut short in the middle
     of a record (a run that was killed) gives the whole records before it;
-    the last event may then miss hits, and is dropped when it might."""
+    the last event may then miss hits, and is dropped when it might.
+    `complete=False`: the run did not end properly (no summary was written),
+    so the last event may be incomplete even when the file ends on a record
+    boundary: it is dropped too."""
     with open(path, "rb") as f:
         if f.readline().strip() != MAGIC:
             raise ValueError(f"{path} is not a WebDAQ coincidence file (it does not start with WDQC1)")
@@ -207,7 +265,7 @@ def read_coincidence_file(path: str) -> Tuple[Dict[str, Any], np.ndarray]:
         data = f.read()
     cut = len(data) % RECORD_DTYPE.itemsize
     hits = np.frombuffer(data[:len(data) - cut], dtype=RECORD_DTYPE).copy()
-    if cut and hits.size:
+    if (cut or not complete) and hits.size:
         # The record that was being written belonged to the last event, or
         # started the next one: either way the last event may be incomplete.
         last = hits["event"][-1]
@@ -282,6 +340,18 @@ def to_root(paths: List[str], output: str) -> Dict[str, Any]:
                 "Energy": np.uint16, "EnergyShort": np.uint16, "EnergyKeV": np.float32,
                 "Gates": np.uint16, "Flags": np.uint8}
     tmp = output + ".part"
+    try:
+        return _to_root(paths, output, tmp, branches, uproot)
+    except BaseException:
+        # Nothing half-written is left behind for the next conversion to trip on.
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _to_root(paths, output, tmp, branches, uproot) -> Dict[str, Any]:
     hits = events = 0
     gates: Dict[str, Any] = {}
     boards_desc: Dict[int, str] = {}

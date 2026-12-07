@@ -732,17 +732,25 @@ class Manager:
                         link = transport.acquire(name, settings)
                     except DeviceError:
                         break                   # the port itself cannot be opened
+                    answers = []
                     try:
-                        info = cls.probe(link)
-                    except Exception as e:
-                        logger.debug(f'slow control: probe {key} on {name}: {e}')
-                        info = None
+                        # A bus (RS-485) can carry several of a kind: each of
+                        # the first addresses is asked in turn.
+                        for address in _discovery_addresses(cls):
+                            try:
+                                info = cls.probe(link, address) if address is not None else cls.probe(link)
+                            except Exception as e:
+                                logger.debug(f'slow control: probe {key} on {name} address {address}: {e}')
+                                info = None
+                            if info:
+                                answers.append((address, info))
                     finally:
                         transport.release(name)
-                if info:
+                for address, info in answers:
                     found.append({'port': name, 'driver': key, 'driver_label': cls.label,
                                   'model': info.get('model', ''), 'channels': info.get('channels'),
-                                  'address': info.get('address'), 'info': info})
+                                  'address': info.get('address', address), 'info': info})
+                if answers:
                     break
             with self.lock:
                 self.discovery['tried'] += 1
@@ -756,6 +764,20 @@ class Manager:
     def discovery_status(self) -> Dict[str, Any]:
         with self.lock:
             return dict(self.discovery, found=list(self.discovery.get('found') or []))
+
+
+# How many bus addresses discovery asks, from a driver's lowest one.
+DISCOVERY_ADDRESSES = 4
+
+
+def _discovery_addresses(cls) -> List[Optional[int]]:
+    """The addresses discovery asks a driver's device at: None for a driver
+    without addresses, else its first DISCOVERY_ADDRESSES (its default first)."""
+    if cls.address is None:
+        return [None]
+    default, low, high = cls.address
+    first = list(range(low, min(high, low + DISCOVERY_ADDRESSES - 1) + 1))
+    return [default] + [a for a in first if a != default]
 
 
 def _serial_settings(cls, given) -> Dict[str, Any]:

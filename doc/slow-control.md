@@ -22,7 +22,7 @@ there.
 
 ## Adding a device
 
-Administrators press **Add device**.
+Administrators press **Add device** (on an empty page, **Find devices**).
 
 - **Find** asks every free serial port what answers, with a harmless read-only
   question. Name what was found and press **Add**. A port already used by a

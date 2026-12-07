@@ -425,12 +425,17 @@ export function RunControlButtons({
 
   // What the last run recorded: the parameters that carry over start from it.
   const [lastParameters, setLastParameters] = useState<RunParameters>({})
+  // The fields the person has typed in: those keep what was typed; the others
+  // follow the last run (its record arrives after the fields are known, so an
+  // empty field is not yet a choice).
+  const editedParameters = useRef<Set<string>>(new Set())
   useEffect(() => {
     setParameters((typed) => {
       const next: Record<string, string> = {}
       for (const field of runFields) {
         const last = lastParameters[field.key]?.value
-        next[field.key] = typed[field.key] ?? (field.carry_over && last != null ? String(last) : '')
+        const carried = field.carry_over && last != null ? String(last) : ''
+        next[field.key] = editedParameters.current.has(field.key) ? (typed[field.key] ?? '') : carried
       }
       return next
     })
@@ -1012,7 +1017,10 @@ export function RunControlButtons({
             <RunParameterInputs
               fields={runFields}
               values={parameters}
-              onChange={(key, value) => setParameters((p) => ({ ...p, [key]: value }))}
+              onChange={(key, value) => {
+                editedParameters.current.add(key)
+                setParameters((p) => ({ ...p, [key]: value }))
+              }}
               idPrefix="run-parameter"
             />
           </div>

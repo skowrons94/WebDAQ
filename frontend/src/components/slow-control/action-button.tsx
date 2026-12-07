@@ -68,6 +68,7 @@ export function ActionButton({ device, action, onDone, blocked }: {
           <DialogHeader>
             <DialogTitle>{action.label}: {device.label}?</DialogTitle>
             <DialogDescription>
+              {action.description ? `${action.description} ` : ''}
               {danger ? `Type ${device.label} to confirm.` : 'Sent to the device at once.'}
             </DialogDescription>
           </DialogHeader>

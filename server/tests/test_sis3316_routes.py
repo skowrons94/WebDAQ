@@ -179,6 +179,35 @@ class Sis3316RouteTests(unittest.TestCase):
         s = self.get(f'/sis3316/{BOARD_ID}/settings').get_json()['settings']
         self.assertEqual(s['board']['raw_samples'], 0)
 
+    def test_waveforms_cannot_be_switched_during_a_run(self):
+        from unittest import mock
+        from app.services.sis3316_acquisition import get_sis3316_acquisition
+        before = self.get(f'/sis3316/{BOARD_ID}/settings').get_json()['settings']['board']['raw_samples']
+        with mock.patch.object(get_sis3316_acquisition(), 'is_running', return_value=True):
+            r = self.post(f'/waveforms/activate/{BOARD_ID}')
+        if r.status_code == 404:
+            self.skipTest('no per-board waveform route')
+        self.assertEqual(r.status_code, 409, r.get_json())
+        self.assertIn('next run', r.get_json()['message'])
+        after = self.get(f'/sis3316/{BOARD_ID}/settings').get_json()['settings']['board']['raw_samples']
+        self.assertEqual(after, before)
+
+    def test_a_failed_stop_is_reported_and_keeps_the_boards_running(self):
+        from unittest import mock
+        from app.services.sis3316_acquisition import get_sis3316_acquisition
+        sis = get_sis3316_acquisition()
+        sis._ensure_daq() if hasattr(sis, '_ensure_daq') else None
+        if sis._daq is None:
+            self.skipTest('no SIS3316 DAQ object outside a run')
+        sis._running = True
+        try:
+            with mock.patch.object(sis._daq, 'stop', side_effect=RuntimeError('link lost')):
+                with self.assertRaises(RuntimeError):
+                    sis.stop()
+            self.assertTrue(sis.is_running())
+        finally:
+            sis._running = False
+
 
 if __name__ == '__main__':
     unittest.main()

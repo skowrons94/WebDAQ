@@ -51,6 +51,9 @@ def test_connection():
 @bp.route('/grafana/alert-rules', methods=['GET'])
 @jwt_required_custom
 def list_alert_rules():
+    if not getattr(grafana_client, 'explicit', True):
+        # Grafana was never set up here: no rules, and nothing to complain about.
+        return jsonify([])
     try:
         return jsonify(grafana_client.list_alert_rules() or [])
     except GrafanaError as e:

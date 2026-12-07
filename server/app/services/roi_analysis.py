@@ -54,6 +54,10 @@ def _integrate(histogram: Any, low: float, high: float) -> float:
             first += 1
         if axis.GetBinCenter(last) > high:
             last -= 1
+        # A bound past either end of the axis stops at its last real bin: the
+        # underflow and overflow bins hold everything outside the spectrum.
+        first = max(first, 1)
+        last = min(last, axis.GetNbins())
         if last < first:
             return 0.0
         return float(histogram.Integral(first, last))
@@ -101,6 +105,8 @@ def compute_integrals(visible_only: bool = True,
             results.append({
                 "histogramId": roi["histogramId"],
                 "roiId": roi["roiId"],
+                # The spectrum could not be read: the 0 is not a count.
+                "unread": histogram is None,
                 "gross": gross,
                 # Reserved for the background estimator; see the module docstring.
                 "background": None,
@@ -124,11 +130,15 @@ def build_snapshot(run_number: int) -> Dict[str, Any]:
         rois = []
         for roi in entry["rois"]:
             result = results.get((entry["id"], roi["id"]), {})
+            unread = result.get("unread", True)
+            # A run's record never shows a count it did not read: no number,
+            # and why.
             rois.append({
                 **roi,
-                "gross": result.get("gross"),
-                "background": result.get("background"),
-                "net": result.get("net"),
+                "gross": None if unread else result.get("gross"),
+                "background": None if unread else result.get("background"),
+                "net": None if unread else result.get("net"),
+                **({"error": "The spectrum could not be read when the run stopped."} if unread else {}),
             })
         if not rois:
             continue
@@ -169,8 +179,12 @@ def write_run_snapshot(run_number: int) -> Optional[str]:
 
     path = os.path.join(directory, ROI_FILE)
     try:
-        with open(path, "w") as f:
+        # Whole or not at all: a temporary file swapped in.
+        from ..utils.files import replace as replace_file
+        temp = path + ".tmp"
+        with open(temp, "w") as f:
             json.dump(snapshot, f, indent=2)
+        replace_file(temp, path)
         logger.info(f"Wrote {path} with "
                     f"{sum(len(h['rois']) for h in snapshot['histograms'])} ROIs")
         return path

@@ -1,3 +1,4 @@
+import { pressureText } from '@/lib/slow-control'
 // The rule builder's own arithmetic, and the words the alarm pages use.
 //
 // Nothing here touches the page or the server: what a rule watches and how it
@@ -110,6 +111,10 @@ export interface Alarm {
   title: string
   lines: string[]
   value: number | string | null
+  /** The watched value now, while the alarm is on (when the server tells it). */
+  current_value?: number | string | null
+  current_unit?: string
+  current_at?: number | null
   run_number: number | null
   state: 'active' | 'acknowledged' | 'cleared'
   started_at: number
@@ -315,8 +320,17 @@ export function sourceWords(params: RuleParams, spec?: SourceSpec): string {
   }
 }
 
+/** Pressure units: their values span decades and read as on the gauges ("1.0e-6"). */
+const PRESSURE_UNITS = new Set(['mbar', 'bar', 'pa', 'hpa', 'kpa', 'torr', 'psi'])
+
+/** A value as the pages show it in this unit: pressures like the gauges, the rest plainly. */
+export function valueInUnit(value: number, unit: string): string {
+  return PRESSURE_UNITS.has(unit.trim().toLowerCase()) ? pressureText(value) : number(value)
+}
+
 export function conditionWords(params: RuleParams, spec?: SourceSpec): string {
   const unit = unitOf(params, spec)
+  const number = (value: number) => valueInUnit(value, unit)
   const withUnit = (value: number) => `${number(value)}${unit ? ` ${unit}` : ''}`
   switch (params.condition) {
     case 'above':
@@ -683,4 +697,12 @@ export function webhookUrlProblem(url: string): string | null {
     return 'This is not a web address.'
   }
   return null
+}
+
+/** "Now 6.0e-3 mbar": the watched value as it is now, or '' when not known. */
+export function currentValueText(alarm: Pick<Alarm, 'current_value' | 'current_unit' | 'state'>): string {
+  if (alarm.state === 'cleared' || alarm.current_value === null || alarm.current_value === undefined) return ''
+  const unit = (alarm.current_unit ?? '').trim()
+  const shown = typeof alarm.current_value === 'number' ? valueInUnit(alarm.current_value, unit) : String(alarm.current_value)
+  return `Now ${shown}${unit ? ` ${unit}` : ''}`
 }

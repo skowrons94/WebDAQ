@@ -277,7 +277,15 @@ const SortableHistogramCard = ({
           )}
           <Stat label="Counts" value={counts === undefined || unavailable ? "—" : Math.round(counts).toLocaleString()} />
         </div>
-        {emptyReason && !unavailable && <p className="text-xs text-muted-foreground">{emptyReason}</p>}
+        {emptyReason && !unavailable && (
+          <p className="text-xs text-muted-foreground">
+            {/* Spectra live in memory: after a restart or an experiment switch
+                the last run's are only in its files. */}
+            {!running && emptyReason.startsWith("No data yet")
+              ? "No spectra since the server started. Earlier runs' data are in their files."
+              : emptyReason}
+          </p>
+        )}
         {running && stats?.energyWarning && (
           <p className="flex items-start gap-1 text-xs text-warning" role="status">
             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />

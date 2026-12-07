@@ -1,5 +1,6 @@
 "use client"
 
+import { tidyChannelName } from '@/lib/board-label'
 import { useAccount } from '@/hooks/use-account'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { useState, useEffect, useCallback, useMemo } from "react"
@@ -1013,7 +1014,8 @@ function RunRoiHistory({ detail, className }: { detail: RunDetail; className?: s
     <Card className={className}>
       <CardHeader className="pb-0"><CardTitle className="text-sm">ROI counts</CardTitle></CardHeader>
       <RoiHistoryPlot history={history} columns={history.columns.map((_, i) => i)}
-                      names={history.columns.map((c) => c.label)}
+                      names={history.columns.map((c) => tidyChannelName(c.label,
+                        detail.board_info.map((b) => ({ id: b.board_id, model_name: b.model_name }))))}
                       colors={history.columns.every((c) => c.color) ? history.columns.map((c) => c.color as string) : undefined} />
     </Card>
   )

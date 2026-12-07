@@ -52,7 +52,9 @@ def detect():
     """
     stats = _read_json(monitoring.STATS_FILE)
     current = _read_json(_CURRENT_FILE)
-    grafana_url = get_grafana_client().url or ''
+    client = get_grafana_client()
+    # The default address is a guess, not a setting: no Grafana check for it.
+    grafana_url = (client.url or '') if getattr(client, 'explicit', True) else ''
 
     graphite_host = str(stats.get('graphite_host') or '')
     hosts = [graphite_host, 'localhost', monitoring.host_of_url(grafana_url),

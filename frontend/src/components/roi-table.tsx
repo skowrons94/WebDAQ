@@ -215,13 +215,12 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
                   className={`cursor-pointer hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${picked(r.key) ? 'bg-muted/40' : ''}`}
                   onClick={() => toggle(r.key)}
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(r.key) } }}>
-                <td className="max-w-[7rem] truncate px-3 py-1.5 sm:max-w-[12rem] sm:px-4" onClick={(e) => e.stopPropagation()}>
+                <td className="max-w-[7rem] break-words px-3 py-1.5 sm:max-w-[12rem] sm:px-4" onClick={(e) => e.stopPropagation()}>
                   {/* The spectrum of this channel, selected on arrival. */}
                   <ChannelLink view="histograms" selection={{ board: r.boardId, channel: r.channel }}
                                title={`Spectrum of ${r.detector}`} className="hover:underline">
-                    {/* On a phone the cell is narrow: the channel must not be what is cut. */}
-                    <span className="sm:hidden">{r.detector.includes(' · ch ') ? `${r.boardId} · ch ${r.channel}` : r.detector}</span>
-                    <span className="hidden sm:inline">{r.detector}</span>
+                    {/* Wraps on a phone rather than cutting the channel off. */}
+                    {r.detector}
                   </ChannelLink>
                 </td>
                 <td className="max-w-[8rem] px-2 py-1.5 sm:max-w-none">

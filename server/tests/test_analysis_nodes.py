@@ -106,10 +106,12 @@ class TimeNodesTests(unittest.TestCase):
             self.assertAlmostEqual(result['errors'][0],np.sqrt(3)/20)
             # No reading for more than 10 s: that time carries no charge, and a
             # bin left without any is left out rather than divided by zero.
-            current[1].update(time=np.array([0.,1.,12.]),current=np.array([4.,4.,4.]),window=(0,10))
+            # (Read every second, then silent for 12 s: a gap by the rule of
+            # run_data.integrate_current, ten seconds or five typical steps.)
+            current[1].update(time=np.array([0.,1.,2.,3.,4.,16.]),current=np.full(6,4.),window=(0,10))
             job=a.Job(time.monotonic()+60)
             result=run_node('yield_time',{},{'time_series':rate,'current':current},'y',{},job,{})[0]['time_series']['rows'][1]
-            self.assertEqual(result['charge_uC'],[4,0]); self.assertEqual(result['values'],[.75,None])
+            self.assertEqual(result['charge_uC'],[16,0]); self.assertEqual(result['values'],[3/16,None])
             self.assertTrue(any('without charge' in w for w in job.warnings))
 
 

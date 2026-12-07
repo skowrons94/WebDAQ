@@ -29,6 +29,10 @@ from ..utils.board_files import BOARD_FILE_LOCK, write_json_atomic
 logger = logging.getLogger(__name__)
 
 
+class WaveformsBusy(RuntimeError):
+    """A waveform switch refused now (an SIS3316 during a run)."""
+
+
 def calibrate_x_axis(histo: Any, offset: float, slope: float) -> None:
     """Map a histogram's x axis through energy = offset + slope * value.
 
@@ -39,6 +43,11 @@ def calibrate_x_axis(histo: Any, offset: float, slope: float) -> None:
 
     Works on the axis limits, so it holds for any binning: the 1-D spectra
     (0..nbins) and the PSD TH2 (0..QLONG_MAX in fewer bins) alike.
+
+    An SIS3316 is the exception: its spectrum is energy_max // histogram_divider,
+    so its calibration is in those divided channels while the run files hold
+    the undivided energy_max. Each board group of its HDF5 files carries the
+    channels' energy_divider: E = offset + slope * (energy_max // divider).
     """
     ax = histo.GetXaxis()
     ax.SetLimits(offset + slope * (ax.GetXmin() - 0.5), offset + slope * (ax.GetXmax() - 0.5))
@@ -328,16 +337,24 @@ class SpyManager:
     def _set_sis3316_waveforms(self, board: Dict[str, Any], enabled: bool) -> bool:
         from .sis3316_acquisition import get_sis3316_acquisition
         sis = get_sis3316_acquisition()
-        settings = sis.load_settings(board)
-        b = settings.setdefault("board", {})
-        if enabled:
-            if not int(b.get("raw_samples", 0)):
-                b["raw_samples"] = int(b.get("raw_samples_when_on", 0)) or self.SIS3316_DEFAULT_RAW_SAMPLES
-        else:
-            if int(b.get("raw_samples", 0)):
-                b["raw_samples_when_on"] = int(b["raw_samples"])
-            b["raw_samples"] = 0
-        sis.save_settings(board, settings)
+        # The raw length is fixed for a run (its files' waveform arrays have a
+        # fixed width): changed during one, every later settings save of the
+        # board would be refused until the run ends.
+        if sis.is_running():
+            raise WaveformsBusy('Waveforms of an SIS3316 are switched while stopped: '
+                                'they record from the next run.')
+        # Read and written under one lock: a settings save in between is not lost.
+        with BOARD_FILE_LOCK:
+            settings = sis.load_settings(board)
+            b = settings.setdefault("board", {})
+            if enabled:
+                if not int(b.get("raw_samples", 0)):
+                    b["raw_samples"] = int(b.get("raw_samples_when_on", 0)) or self.SIS3316_DEFAULT_RAW_SAMPLES
+            else:
+                if int(b.get("raw_samples", 0)):
+                    b["raw_samples_when_on"] = int(b["raw_samples"])
+                b["raw_samples"] = 0
+            sis.save_settings(board, settings)
         return True
 
     def set_waveform_for_board(self, board: Dict[str, Any], enabled: bool) -> bool:
@@ -394,6 +411,8 @@ class SpyManager:
             self.logger.info(f"Waveforms {state} for board {board['id']}")
             return True
 
+        except WaveformsBusy:
+            raise
         except Exception as e:
             self.logger.error(f"Error setting waveform state for board {board.get('id')}: {e}")
             return False

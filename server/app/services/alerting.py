@@ -434,6 +434,8 @@ class AlertManager:
         # In line when the transports were handed in, so that what was sent
         # can be looked at on the next line; otherwise on its own threads.
         self.delivery = Delivery(self.transports, clock=clock, inline=not live)
+        # How many destinations the last message was given to (see _notify).
+        self._handed_over = 0
         self._aside = _Aside(inline=not live)
         self.rules: List[Dict[str, Any]] = []
         # Rules the file held but that could not be understood, and why — shown on
@@ -805,13 +807,24 @@ class AlertManager:
         except Exception as e:
             # Nothing about telling people may reach the watcher.
             self.logger.error(f"Alert '{title}' could not be handed over: {e}")
-            results, skipped = {}, {}
+            results, skipped = {}, {name: 'error' for name in rule.get('transports') or []}
         if event_id:
             self._set_deliveries(event_id, results, skipped)
+        # Destinations the message was given to (sent, or queued to be sent):
+        # what an alarm may call "sent".
+        self._handed_over = sum(1 for name in rule.get('transports') or []
+                                if name not in skipped and results.get(name, True) is not False
+                                and name in self._known_transports())
         if self.delivery.inline and not any(results.values()):
             self.logger.warning(f"Alert '{title}' reached nobody (destinations: "
                                 f"{', '.join(rule['transports']) or 'none'})")
         return results
+
+    def _known_transports(self) -> set:
+        try:
+            return set(self.delivery._transports().keys())
+        except Exception:
+            return set()
 
     def _set_deliveries(self, event_id: str, results: Dict[str, bool],
                         skipped: Optional[Dict[str, str]]) -> None:
@@ -954,16 +967,35 @@ class AlertManager:
             last = alarm.get('last_notified_at') or alarm['started_at']
             if now - float(last) < rule['repeat_seconds']:
                 continue
-            self.alarms.update(alarm['id'], last_notified_at=now,
-                               notifications=int(alarm.get('notifications') or 0) + 1)
+            self.alarms.update(alarm['id'], last_notified_at=now)
             lines = list(alarm.get('lines') or []) + [
                 f"Still active after {alarm_rules.format_duration(now - float(alarm['started_at']))}; "
                 f"nobody has acknowledged it."]
-            self._notify(rule, 'repeat', alarm.get('subject', ''), f"{alarm['title']} (still active)",
-                         lines, alarm.get('value'), alarm, record_as=None)
+            results = self._notify(rule, 'repeat', alarm.get('subject', ''), f"{alarm['title']} (still active)",
+                                   lines, alarm.get('value'), alarm, record_as=None)
+            if self._handed_over:
+                # Counted only when it went somewhere.
+                self.alarms.update(alarm['id'], notifications=int(alarm.get('notifications') or 0) + 1)
 
     def list_alarms(self, history: int = 100) -> Dict[str, Any]:
-        return {'active': self.alarms.list_open(), 'history': self.alarms.list_history(history)}
+        active = self.alarms.list_open()
+        with self._lock:
+            rules = {rule['id']: rule for rule in self.rules}
+            states = {key: dict(value) for key, value in self.state.items()}
+        for alarm in active:
+            # The value at the start is in the alarm's text; how it stands now
+            # is what the shift needs to judge it.
+            state = states.get(f"{alarm['rule_id']}:{alarm.get('subject', '')}") or {}
+            rule = rules.get(alarm['rule_id']) or {}
+            value = state.get('value')
+            alarm['current_value'] = float(value) if isinstance(value, (int, float)) \
+                and not isinstance(value, bool) else None
+            alarm['current_at'] = state.get('measured_at')
+            try:
+                alarm['current_unit'] = alarm_rules.unit_of(rule['params']) if rule.get('params') else ''
+            except Exception:
+                alarm['current_unit'] = ''
+        return {'active': active, 'history': self.alarms.list_history(history)}
 
     def acknowledge(self, alarm_id: str, by: str, comment: str = '') -> Optional[Dict[str, Any]]:
         """Someone on shift takes the alarm: its repeats stop, its record goes on."""
@@ -1156,6 +1188,10 @@ class AlertManager:
         state.update({'latched': True, 'last_fired': now, 'value': value})
         alarm = self._raise_alarm(rule, subject, title, lines, now, value, notified=True)
         results = self._notify(rule, 'alarm', subject, title, lines, value, alarm, record_as='alert')
+        if alarm and not self._handed_over:
+            # Due, but there was nowhere to send it (no destination, or muted):
+            # the alarm does not say "sent".
+            self.alarms.update(alarm['id'], notifications=0)
         return {'rule': rule['id'], 'type': rule['type'], 'subject': subject,
                 'title': title, 'lines': lines, 'recovery': False, 'results': results,
                 'severity': rule.get('severity'), 'alarm': (alarm or {}).get('id')}
