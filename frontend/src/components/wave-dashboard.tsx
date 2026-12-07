@@ -128,7 +128,10 @@ export default function WaveformDashboard() {
   const histogramRefs = useRef<{[key: string]: HTMLDivElement | null}>({})
   const { toast } = useToast()
   // Viewers look; the board settings (dual trace, traces, probe) are not theirs.
-  const { canOperate } = useAccount()
+  // Only a known viewer is held back: while the account is still being
+  // read (or could not be), an operator's controls stay usable and the
+  // server refuses what is not allowed.
+  const canOperate = useAccount().role !== 'viewer'
   const initialFetchDone = useRef(false)
   const { settings, updateBoardChannelSelection, hydrateFromServer, hydrated } = useVisualizationStore()
   const storeReady = hydrated

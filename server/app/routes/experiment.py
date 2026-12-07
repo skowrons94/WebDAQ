@@ -162,6 +162,7 @@ def record_run_start(run_number, boards, user_id=None, notes=None, carry_over=No
                 logger.warning(f"Run {run_number} overwritten; its notes were: {run_metadata.notes!r}")
             run_metadata.start_time = datetime.now()
             run_metadata.end_time = None
+            run_metadata.stopped_by = None
             run_metadata.notes = None
             run_metadata.flag = 'unknown'
             run_metadata.accumulated_charge = None
@@ -194,6 +195,8 @@ def record_run_start(run_number, boards, user_id=None, notes=None, carry_over=No
         run_metadata.sync_mode = sync_mode
         db.session.commit()
         sync_run_metadata_file(run_metadata)
+        # The overwrite is done: its record is the new run's.
+        daq_mgr.overwrite_done(run_number)
     except Exception as e:
         # Non-fatal: the run itself is fine, but say why the record is thin.
         logger.error(f"Could not record run {run_number} metadata: {e}", exc_info=True)
@@ -413,6 +416,17 @@ def _start_run():
     refused = _scanning()
     if refused:
         return refused
+    unconfirmed = daq_mgr.unconfirmed_boards()
+    if unconfirmed:
+        names = ', '.join(f"{b.get('name', 'board')} {b.get('id')}" for b in unconfirmed)
+        return jsonify({'message': f'Check the boards on the Boards page: rebuilt after a damaged settings '
+                                   f'file ({names}). Confirm them there before a run.',
+                        'code': 'boards_unconfirmed'}), 409
+    if daq_mgr.settings_unconfirmed():
+        return jsonify({'message': 'The DAQ settings were unreadable and had no good copy: Save is off and the '
+                                   'file size limit is reset. Set Save (on or off) and the size limit again, '
+                                   'then start.',
+                        'code': 'settings_unconfirmed'}), 409
     # Check if DAQ is already running
     if daq_mgr.is_running():
         return jsonify({'message': 'A run is already going'}), 409
@@ -450,7 +464,8 @@ def _start_run():
             number = int(daq_mgr.get_run_number())
             record = RunMetadata.query.filter_by(run_number=number).first()
             directory = f"data/run{number}"
-            has_files = os.path.isdir(directory) and bool(os.listdir(directory))
+            # Only the settings a failed start copied there: not a run.
+            has_files = os.path.isdir(directory) and run_data.holds_run_files(directory)
             if has_files or (record is not None and record.end_time is not None):
                 return jsonify({'message': f'Run {number} already exists. Set the next run number above '
                                            f'the last run, or confirm overwriting run {number}.',
@@ -470,9 +485,11 @@ def _start_run():
     daq_mgr.release_digitizers()
     if not caen_acq.configure(boards, run, out_dir, max_file_bytes=max_bytes, write=save):
         daq_mgr.reacquire_digitizers()
+        daq_mgr.abandon_run_start(run)
         return jsonify({'message': 'Failed to configure acquisition'}), 500
     if not caen_acq.start():
         daq_mgr.reacquire_digitizers()
+        daq_mgr.abandon_run_start(run)
         return jsonify({'message': 'Failed to start acquisition'}), 500
 
     # Set running state and enable the on-demand spy.
@@ -577,6 +594,14 @@ def _stop_run():
                 run_metadata.end_time = datetime.now()
                 account = current_account()
                 run_metadata.stopped_by = account.username if account is not None else 'server'
+                if data_stopped_at:
+                    # The charge covers the whole run; the data do not.
+                    note = (f'[Its data stopped being written at '
+                            f'{datetime.fromtimestamp(data_stopped_at).strftime("%Y-%m-%d %H:%M:%S")} '
+                            f'(the data file could not be written: a full disk?). The charge is that of '
+                            f'the whole run, also the time with no data.]')
+                    run_metadata.notes = (f"{run_metadata.notes.rstrip()}\n\n{note}\n"
+                                          if run_metadata.notes else f"{note}\n")
                 db.session.commit()
                 sync_run_metadata_file(run_metadata)
         except Exception as e:
@@ -633,10 +658,26 @@ def _stop_run():
     # the coincidence summary): any that could not be written is said.
     if saved_run:
         from ..services import run_records
+        # Alerted once: only what the board monitor has not reported yet;
+        # Stop's answer lists them all.
+        unreported = run_records.pending(stopped_run)
         missing = run_records.take(stopped_run)
+        if 'metadata.json' in missing:
+            # The directory may be writable again: tried once more.
+            try:
+                row = RunMetadata.query.filter_by(run_number=stopped_run).first()
+                if row is not None:
+                    sync_run_metadata_file(row)
+                    if os.path.isfile(os.path.join('data', f'run{stopped_run}', 'metadata.json')):
+                        missing.pop('metadata.json', None)
+                        unreported.pop('metadata.json', None)
+            except Exception as e:
+                logger.error(f'Run {stopped_run}: metadata.json still not written: {e}')
         if missing:
             said = run_records.describe(missing)
             warnings.append(f'these files could not be written: {said}')
+        if unreported:
+            said = run_records.describe(unreported)
             _daq_problem(f'Run {stopped_run}: files not written',
                          f'These files of run {stopped_run} could not be written: {said}. '
                          f'Check that data/run{stopped_run} is writable and the disk is not full.',
@@ -827,8 +868,9 @@ def add_run_metadata():
         sync_run_metadata_file(run_metadata)
     if refused:
         names = {f['key']: f['label'] for f in fields}
-        said = '; '.join(f"{names.get(k, k)}: {why}" for k, why in refused.items())
-        return jsonify({'message': f'Saved, except {said}', 'refused': refused}), 200
+        said = '; '.join(f"{names.get(k, k)} ({run_fields.short_reason(names.get(k, k), why)})"
+                         for k, why in refused.items())
+        return jsonify({'message': f'Saved, except {said}.', 'refused': refused}), 200
     return jsonify({'message': 'Run metadata added successfully'}), 200
 
 @bp.route("/experiment/get_run_metadata/<run_number>", methods=['GET'])
@@ -1418,3 +1460,13 @@ def test_telegram():
     result = daq_mgr.test_telegram_connection()
     status_code = 200 if result['success'] else 400
     return jsonify(result), status_code
+
+
+@bp.route("/experiment/confirm_boards", methods=['POST'])
+@jwt_required_custom
+def confirm_boards():
+    """The boards rebuilt from their register files (after a damaged settings
+    file) were checked on the Boards page: runs may start again."""
+    if daq_mgr.is_running():
+        return jsonify({'message': 'A run is going.'}), 409
+    return jsonify({'confirmed': daq_mgr.confirm_boards()}), 200

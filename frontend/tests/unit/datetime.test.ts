@@ -57,11 +57,13 @@ describe('the date format', () => {
     expect(formatTime('2026-07-22T00:05:09Z', { display: utc('iso') })).toBe('00:05:09')
   })
 
-  it("leaves 'browser' to the browser, except where a list was always year-month-day", () => {
+  it("leaves 'browser' to the browser, on every page alike", () => {
     const browser: TimeDisplay = { timeZone: 'UTC', dateFormat: 'browser' }
     const date = new Date(MOMENT)
     expect(formatDate(MOMENT, { display: browser })).toBe(date.toLocaleDateString(undefined, { timeZone: 'UTC' }))
-    expect(formatDateTime(MOMENT, { display: browser, browser: 'iso' })).toBe('2026-07-22 07:45')
+    // A run list asks the same as a chart: one way of writing a moment.
+    expect(formatDateTime(MOMENT, { display: browser, browser: 'iso' }))
+      .toBe(formatDateTime(MOMENT, { display: browser }))
   })
 
   it('shows nothing for nothing', () => {
@@ -100,7 +102,8 @@ describe('what the pages format with once the installation has chosen', () => {
     } finally {
       setTimeDisplay(null)
     }
-    // The default: the browser's own clock, the run lists year-month-day.
-    expect(formatRunDate('2026-10-22T09:05:57.489797')).toBe('2026-10-22 09:05')
+    // The default: the browser's own clock and conventions, as everywhere.
+    expect(formatRunDate('2026-10-22T09:05:57.489797')).toBe(new Date('2026-10-22T09:05:57.489797').toLocaleString(
+      undefined, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }))
   })
 })

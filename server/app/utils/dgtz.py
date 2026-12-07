@@ -473,6 +473,9 @@ class Digitizer:
                 "LinkNb": str(self._link_num),
                 "BoardNb": str(self._board_id),
                 "ConnectionType": str(self._link_type),
+                # So the board's entry can be rebuilt from this file alone
+                # when settings.json is lost (daq_manager._boards_from_register_files).
+                "VMEAddress": f"{int(getattr(self, '_vme_address', 0) or 0):X}",
                 "Firmware": str(info.get("ROC_FirmwareRel", "")),
                 "AMCFirmware": amc,
                 "Manual": caen_families.manual(model, firmware_type, amc) or "",

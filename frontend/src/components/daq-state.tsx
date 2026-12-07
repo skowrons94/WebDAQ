@@ -132,16 +132,17 @@ export function DAQState({
 
   // The TetrAMM's address: typed here, sent once with Save (not on every
   // keystroke), checked first; not moved during a run, whose charge it reads.
-  const [ipDraft, setIpDraft] = useState(ipCurrent)
-  const [portDraft, setPortDraft] = useState(portCurrent)
+  // The server sends the port as a number: the fields hold text.
+  const [ipDraft, setIpDraft] = useState(String(ipCurrent ?? ''))
+  const [portDraft, setPortDraft] = useState(String(portCurrent ?? ''))
   const [savingAddress, setSavingAddress] = useState(false)
   useEffect(() => {
-    if (open) { setIpDraft(ipCurrent); setPortDraft(portCurrent) }
+    if (open) { setIpDraft(String(ipCurrent ?? '')); setPortDraft(String(portCurrent ?? '')) }
   // Only when the dialog opens: what is typed stays while it is open.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
   const addressProblem = tetrammAddressProblem(ipDraft, portDraft)
-  const addressChanged = ipDraft.trim() !== ipCurrent || portDraft.trim() !== String(portCurrent)
+  const addressChanged = ipDraft.trim() !== String(ipCurrent ?? '') || portDraft.trim() !== String(portCurrent ?? '')
   const saveAddress = async () => {
     if (addressProblem || !addressChanged || savingAddress || isRunning) return
     setSavingAddress(true)

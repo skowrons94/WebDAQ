@@ -594,7 +594,10 @@ def import_entries(entries: List[Dict[str, Any]], attachment: Callable[..., Opti
         imported += 1
         if imported % 100 == 0:
             db.session.commit()
+            # What is really in the logbook, for an import cut short.
+            _set(saved=imported)
     db.session.commit()
+    _set(saved=imported)
     logbook.sync_runs(runs)
     return {'imported': imported, 'skipped': skipped, 'attachments': attached, 'warnings': warnings}
 
@@ -636,7 +639,11 @@ def status() -> Dict[str, Any]:
                 last = None
             if isinstance(last, dict) and last.get('state') == 'running':
                 done, total = last.get('done') or 0, last.get('total') or 0
-                where = f' at {done} of {total}' if total else ''
+                saved = last.get('saved')
+                # The entries really written (saved in hundreds), not how far
+                # the reading had come.
+                where = (f' with {saved} of {total} entries saved' if saved is not None and total
+                         else f' at {done} of {total}' if total else '')
                 _state.clear()
                 _state.update({'state': 'failed', 'source': last.get('source'), 'done': done, 'total': total,
                                'message': f'The import was interrupted{where} by a server restart. '

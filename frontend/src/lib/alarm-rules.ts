@@ -706,3 +706,13 @@ export function currentValueText(alarm: Pick<Alarm, 'current_value' | 'current_u
   const shown = typeof alarm.current_value === 'number' ? valueInUnit(alarm.current_value, unit) : String(alarm.current_value)
   return `Now ${shown}${unit ? ` ${unit}` : ''}`
 }
+
+/** What to say when saving a destination sent rules that reached nobody to it
+ *  (the server answers `routed`: their names); null when nothing changed. */
+export function routedNote(result: unknown): string | null {
+  const routed = (result as { routed?: unknown } | null | undefined)?.routed
+  if (!Array.isArray(routed) || routed.length === 0) return null
+  const names = routed.filter((n): n is string => typeof n === 'string')
+  if (!names.length) return null
+  return names.length === 1 ? `"${names[0]}" now goes here too.` : `${names.length} rules that reached nobody now go here too.`
+}

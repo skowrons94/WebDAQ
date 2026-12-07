@@ -48,10 +48,11 @@ class TelegramNotifier:
 
     # --------------------------------------------------------------- settings
     def _load(self) -> None:
-        if os.path.exists(_SETTINGS_FILE):
+        if os.path.exists(_SETTINGS_FILE) or os.path.exists(_SETTINGS_FILE + '.bak'):
             try:
-                with open(_SETTINGS_FILE, 'r', encoding='utf-8') as f:
-                    s = json.load(f)
+                # Damage is set aside and the last good copy restored (utils/conf_files.py).
+                from ..utils import conf_files
+                s = conf_files.load_object(_SETTINGS_FILE, what='telegram notifier settings')
                 # A hand-edited file may hold a number: kept as text.
                 self.enabled = s.get('enabled') is True
                 self.bot_token = '' if s.get('bot_token') is None else str(s.get('bot_token')).strip()

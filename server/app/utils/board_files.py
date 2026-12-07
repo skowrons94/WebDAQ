@@ -46,7 +46,7 @@ def write_json_atomic(path: str, data, indent: int = 4) -> None:
         raise
 
 
-def write_private_json(path: str, data, indent: int = 4) -> None:
+def _write_private_once(path: str, data, indent: int = 4) -> None:
     """Write settings that hold a password, token or key: atomically, UTF-8,
     readable by this account only (0600 where the system has modes)."""
     directory = os.path.dirname(os.path.abspath(path)) or '.'
@@ -93,3 +93,15 @@ def _umask() -> int:
     except (OSError, ValueError, IndexError):
         pass
     return _UMASK_AT_IMPORT
+
+
+def write_private_json(path: str, data, indent: int = 4) -> None:
+    """Write settings that hold a password, token or key: atomically, UTF-8,
+    readable by this account only (0600 where the system has modes); the last
+    good copy (<path>.bak, private too) is what a file cut short is restored
+    from (utils/conf_files.py)."""
+    _write_private_once(path, data, indent)
+    try:
+        _write_private_once(path + '.bak', data, indent)
+    except OSError:
+        pass

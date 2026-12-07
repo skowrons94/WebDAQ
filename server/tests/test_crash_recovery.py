@@ -253,8 +253,237 @@ class AtStart(InItsOwnExperiment):
         os.makedirs(folder, exist_ok=True)
         for name in ('.backup.abc.tmp', '.backup.abc.tmp.db', 'kept.zip'):
             open(os.path.join(folder, name), 'w').close()
+            old = __import__('time').time() - 7200      # left by a backup two hours ago
+            os.utime(os.path.join(folder, name), (old, old))
         self.assertEqual(sorted(crash_recovery.remove_backup_leftovers()), ['.backup.abc.tmp', '.backup.abc.tmp.db'])
         self.assertEqual(os.listdir(folder), ['kept.zip'])
+
+
+class Round10(InItsOwnExperiment):
+    """The r10crash findings."""
+
+    def _manager(self, state):
+        import logging
+        import threading
+        from app.services.daq_manager import DAQManager
+        manager = DAQManager.__new__(DAQManager)
+        manager.logger = logging.getLogger('test')
+        manager._state_file_lock = threading.Lock()
+        manager.daq_state = dict(state)
+        manager.cleanup = lambda: None
+        return manager
+
+    def _open_row(self, number, **fields):
+        from app import db
+        from app.models.run_metadata import RunMetadata
+        with self.app.app_context():
+            db.session.add(RunMetadata(run_number=number, start_time=datetime(2026, 3, 14, 8), **fields))
+            db.session.commit()
+
+    def _row(self, number):
+        from app.models.run_metadata import RunMetadata
+        with self.app.app_context():
+            row = RunMetadata.query.filter_by(run_number=number).first()
+            return None if row is None else {c: getattr(row, c) for c in
+                                             ('end_time', 'stopped_by', 'accumulated_charge', 'notes', 'identifier')}
+
+    def test_a_run_left_open_is_closed_by_the_database_whatever_settings_json_says(self):
+        os.makedirs(os.path.join('data', 'run12'))
+        with open(os.path.join('data', 'run12', 'current.txt'), 'w') as f:
+            f.write(CURRENT)
+        self._open_row(12)
+        # settings.json damaged, no good copy: it names run 3 and no run.
+        manager = self._manager({'run': 3, 'save': False, 'running': False, 'boards': []})
+        manager._run_left_open = None
+        with self.app.app_context():
+            self.assertEqual(manager.close_run_left_open(), 12)
+        row = self._row(12)
+        self.assertIsNotNone(row['end_time'])
+        self.assertEqual(row['stopped_by'], 'server')
+        self.assertAlmostEqual(row['accumulated_charge'], 20.0, places=3)
+        self.assertEqual(manager.daq_state['run'], 13)
+        self.assertTrue(os.path.isfile(os.path.join('data', 'run12', 'metadata.json')))
+
+    def test_the_run_named_at_load_is_kept_before_the_floor_moves_on(self):
+        os.makedirs(os.path.join('data', 'run8'))
+        with open(os.path.join('conf', 'settings.json'), 'w') as f:
+            json.dump({'run': 8, 'running': True, 'save': True, 'boards': []}, f)
+        manager = self._manager({})
+        manager._load_or_create_state()
+        self.assertEqual(manager._running_run_at_load, 8)
+
+    def test_the_other_settings_files_come_back_from_their_last_good_copy(self):
+        from app.services import run_fields
+        run_fields.save(run_types=[{'value': 'beam', 'label': 'Beam', 'beam': True}])
+        with open(run_fields._FILE, 'w') as f:
+            f.write('{"run_types": [')
+        self.assertEqual([t['value'] for t in run_fields.load_run_types()], ['beam'])
+
+    def test_the_alert_rules_come_back_from_their_last_good_copy(self):
+        import logging
+        from app.services import alerting
+        from app.utils import conf_files
+        rule = {'type': alerting.BOARD_FAILURE, 'enabled': True, 'transports': ['email']}
+        conf_files.save_json(alerting._CONFIG_FILE, {'rules': [rule]}, indent=4)
+        open(alerting._CONFIG_FILE, 'w').close()
+        manager = alerting.AlertManager.__new__(alerting.AlertManager)
+        manager.logger = logging.getLogger('test')
+        manager.rules, manager.rejected_rules, manager.load_error = [], [], ''
+        manager._load()
+        self.assertEqual([r['transports'] for r in manager.rules], [['email']])
+        self.assertIn('last good copy was restored', manager.load_error)
+
+    def test_an_emptied_experiment_json_keeps_its_identifier(self):
+        from app.services import experiment_info
+        first = experiment_info.load()['identifier']
+        self.assertTrue(first)
+        open(experiment_info._FILE, 'w').close()            # zero bytes after a power cut
+        self.assertEqual(experiment_info.load()['identifier'], first)
+        os.remove(experiment_info._FILE)
+        self.assertEqual(experiment_info.load()['identifier'], first)
+
+    def _overwrite_left(self, number, with_data):
+        from app.services.daq_manager import overwrite_marker
+        aside = os.path.join('data', f'run{number}.overwritten-1')
+        os.makedirs(aside)
+        open(os.path.join(aside, f'run_{number}_0000.caendat'), 'wb').close()
+        os.makedirs(os.path.join('data', f'run{number}'))
+        open(os.path.join('data', f'run{number}', 'V1730_0.json'), 'w').close()   # copied at the start
+        if with_data:
+            open(os.path.join('data', f'run{number}', f'run_{number}_0000.caendat'), 'wb').close()
+        with open(overwrite_marker(number), 'w') as f:
+            json.dump({'run': number, 'aside': aside}, f)
+        return aside
+
+    def test_an_overwrite_that_took_no_data_puts_the_earlier_run_back(self):
+        from app.services import crash_recovery
+        self._overwrite_left(4, with_data=False)
+        with self.app.app_context():
+            self.assertEqual(len(crash_recovery.finish_overwrites()), 1)
+        self.assertEqual(os.listdir(os.path.join('data', 'run4')), ['run_4_0000.caendat'])
+        self.assertFalse(os.path.exists(os.path.join('data', 'run4.overwritten-1')))
+        self.assertFalse(os.path.exists(os.path.join('data', 'run4.overwriting.json')))
+
+    def test_an_overwrite_that_took_data_is_recorded_as_the_new_run(self):
+        from app.services import crash_recovery
+        self._open_row(4, end_time=datetime(2026, 3, 14, 9), stopped_by='ana', accumulated_charge=5.0,
+                       identifier='old')
+        aside = self._overwrite_left(4, with_data=True)
+        with self.app.app_context():
+            crash_recovery.finish_overwrites()
+        row = self._row(4)
+        self.assertEqual(row['stopped_by'], 'server')
+        self.assertIsNone(row['accumulated_charge'])
+        self.assertNotEqual(row['identifier'], 'old')
+        self.assertIn(aside, row['notes'])
+        self.assertTrue(os.path.isdir(aside))                 # the earlier run is kept
+
+    def test_an_orphan_starts_with_its_data_not_its_copied_settings(self):
+        from app.services import crash_recovery
+        os.makedirs(os.path.join('data', 'run3'))
+        os.makedirs(os.path.join('data', 'run5'))
+        copied = os.path.join('data', 'run3', 'V1730_0.json')
+        data = os.path.join('data', 'run3', 'run_3_0000.caendat')
+        open(copied, 'w').close()
+        open(data, 'wb').close()
+        os.utime(copied, (1_600_000_000, 1_600_000_000))     # copy2 keeps the old time
+        os.utime(data, (1_700_000_000, 1_700_000_000))
+        open(os.path.join('data', 'run5', 'V1730_0.json'), 'w').close()   # a start that failed
+        with self.app.app_context():
+            crash_recovery.finish_interrupted_runs()
+            from app.models.run_metadata import RunMetadata
+            row = RunMetadata.query.filter_by(run_number=3).first()
+            self.assertEqual(row.start_time, datetime.fromtimestamp(1_700_000_000))
+            self.assertIsNone(RunMetadata.query.filter_by(run_number=5).first())
+
+    def test_a_missing_metadata_json_is_written_again(self):
+        from app import db
+        from app.models.run_metadata import RunMetadata
+        from app.services import crash_recovery
+        os.makedirs(os.path.join('data', 'run6'))
+        with self.app.app_context():
+            db.session.add(RunMetadata(run_number=6, start_time=datetime(2026, 3, 14, 8),
+                                       end_time=datetime(2026, 3, 14, 9), accumulated_charge=1.0))
+            db.session.commit()
+            crash_recovery.finish_interrupted_runs()
+        with open(os.path.join('data', 'run6', 'metadata.json')) as f:
+            self.assertEqual(json.load(f)['Run Number'], 6)
+
+    def test_leftover_settings_temporaries_go(self):
+        from app.services import crash_recovery
+        old, new = os.path.join('conf', '.gates.json.123.tmp'), os.path.join('conf', 'x.json.tmp')
+        for path in (old, new, os.path.join('conf', 'settings.json.restoring')):
+            open(path, 'w').close()
+        for path in (old, os.path.join('conf', 'settings.json.restoring')):
+            os.utime(path, (1_600_000_000, 1_600_000_000))
+        self.assertEqual(sorted(crash_recovery.remove_conf_temporaries()),
+                         ['.gates.json.123.tmp', 'settings.json.restoring'])
+        self.assertTrue(os.path.exists(new))                  # being written right now
+
+    def test_the_set_aside_texts(self):
+        from app.services.diagnostics import set_aside_summary
+        one = set_aside_summary([{'file': 'conf/a.json', 'restored': True}])
+        self.assertEqual(one, 'Unreadable or missing at start: a.json. Restored from the last good copy.')
+        mixed = set_aside_summary([{'file': 'conf/a.json', 'restored': True},
+                                   {'file': 'conf/b.json', 'restored': False},
+                                   {'file': 'conf/b.json', 'restored': False}])
+        self.assertTrue(mixed.endswith('1 restored from the last good copy; the other started from the defaults.'))
+        none = set_aside_summary([{'file': 'conf/b.json'}])
+        self.assertTrue(none.endswith('Started from the defaults.'))
+        self.assertNotIn('; ', none)
+
+    def test_settings_lost_with_no_good_copy_hold_starts_until_save_is_set(self):
+        with open(os.path.join('conf', 'settings.json'), 'w') as f:
+            f.write('{"save": tr')
+        manager = self._manager({})
+        manager._update_project = lambda: None
+        manager.daq_state = manager._load_or_create_state()
+        self.assertTrue(manager.settings_unconfirmed())
+        manager.set_save_data(True)
+        self.assertFalse(manager.settings_unconfirmed())
+        # With a good copy, nothing to confirm.
+        from app.utils import conf_files
+        conf_files.save_json(os.path.join('conf', 'settings.json'), {'run': 1, 'save': True, 'boards': []})
+        with open(os.path.join('conf', 'settings.json'), 'w') as f:
+            f.write('{')
+        manager = self._manager({})
+        manager._update_project = lambda: None
+        manager.daq_state = manager._load_or_create_state()
+        self.assertFalse(manager.settings_unconfirmed())
+        self.assertTrue(manager.daq_state['save'])
+
+    def test_a_start_is_refused_while_the_settings_are_unconfirmed(self):
+        from app.routes import experiment
+        self.make('ana', 'admin')
+        ana = self.login('ana')
+        with mock.patch.object(experiment.daq_mgr, 'settings_unconfirmed', return_value=True), \
+                mock.patch.object(experiment.daq_mgr, 'unconfirmed_boards', return_value=[]), \
+                mock.patch.object(experiment.demo, 'run_refusal', return_value=None), \
+                mock.patch.object(experiment.driver_runs, 'run_refusal', return_value=None):
+            answer = self.client.post('/experiment/start_run', headers=ana)
+        self.assertEqual(answer.status_code, 409)
+        self.assertEqual(answer.get_json()['code'], 'settings_unconfirmed')
+        self.assertIn('Save', answer.get_json()['message'])
+
+    def test_a_crash_loop_makes_one_backup_an_hour(self):
+        import time
+        from app.services import backup
+        folder = backup.backups_dir(os.getcwd())
+        os.makedirs(folder, exist_ok=True)
+        self.assertEqual(backup._newest_automatic_age(os.getcwd()), float('inf'))
+        open(os.path.join(folder, 'backup-20261207T100000Z-auto.zip'), 'w').close()
+        self.assertLess(backup._newest_automatic_age(os.getcwd()), 3600)
+        old = time.time() - 7200
+        os.utime(os.path.join(folder, 'backup-20261207T100000Z-auto.zip'), (old, old))
+        self.assertGreaterEqual(backup._newest_automatic_age(os.getcwd()), 3600)
+
+    def test_an_interrupted_elog_import_says_what_was_saved(self):
+        from app.services import elog_import
+        with mock.patch.object(elog_import, '_state', {'state': 'idle'}):
+            with open(elog_import.STATE_FILE, 'w') as f:
+                json.dump({'state': 'running', 'done': 2300, 'saved': 2200, 'total': 20000, 'source': 'files'}, f)
+            state = elog_import.status()
+        self.assertIn('with 2200 of 20000 entries saved', state['message'])
 
 
 if __name__ == '__main__':

@@ -27,7 +27,7 @@ healthy right now, and nothing runs by itself — you press it.
 | **Reset the acquisition** | A run failed or the boards are wedged: closes the boards, reopens them, leaves them idle. | No. |
 | **Reconnect the current monitor** | The beam current reads disconnected, or stops updating. | Yes. |
 | **Restart the statistics** | `stats.csv` stopped being written mid-run. | Yes. |
-| **Re-check Graphite** | After a Graphite outage, to clear the "unavailable" state it leaves behind. | Yes. |
+| **Re-check the trend store** | After a Graphite outage, to clear the "unavailable" state it leaves behind. | Yes. |
 
 Two of these are refused while a run is in progress, with *"Not while a run is in
 progress"* written under the button. That is not a limitation to work around:
@@ -194,7 +194,7 @@ No Graphite server in the laboratory? Then none should be configured: choose
 
 Graphite is not answering. The light distinguishes this from "the metric has no
 data", which is the distinction that matters: check the host and port on the
-Stats page, then *Re-check Graphite* on Troubleshoot, which also clears the
+Stats page, then *Re-check the trend store* on Troubleshoot, which also clears the
 circuit breaker an outage leaves behind.
 
 The breaker exists to protect WebDAQ, not Graphite: with the server unreachable

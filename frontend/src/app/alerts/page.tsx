@@ -19,7 +19,7 @@ import { useSite } from '@/store/site-store'
  * unreachable Grafana that nothing is watching the run.
  */
 function BuiltInNotificationsCard() {
-  const { known, watching, destinations, enabledRules, problems } = useAlertingHealth()
+  const { known, watching, destinations, enabledRules, undeliverableRules, problems } = useAlertingHealth()
   const state = !known ? 'unknown' : problems.length ? 'warning' : 'running'
   const label = !known ? 'Checking…' : !watching ? 'Not watching' : problems.length ? problems[0].title : 'Watching'
   return (
@@ -35,8 +35,13 @@ function BuiltInNotificationsCard() {
         </div>
         {known && (
           <p className="mt-0.5 text-sm text-muted-foreground">
-            {enabledRules} rule{enabledRules === 1 ? '' : 's'} on, {destinations.length
-              ? `sent to ${destinations.join(' and ')}` : 'no destination'}.
+            {/* Where the rules go, not merely which destinations are set up:
+                a rule naming only one that is off reaches nobody. */}
+            {enabledRules} rule{enabledRules === 1 ? '' : 's'} on
+            {!destinations.length ? ', no destination'
+              : undeliverableRules === 0 ? `, sent to ${destinations.join(' and ')}`
+              : undeliverableRules === enabledRules ? `, none sent to ${destinations.join(' or ')}`
+              : `, ${enabledRules - undeliverableRules} sent to ${destinations.join(' and ')}`}.
           </p>
         )}
       </div>

@@ -163,6 +163,32 @@ class ApiInputs(InItsOwnExperiment):
         self.assertEqual(json.loads(json.dumps(current.settings)), before)
         self.refused(self.send('POST', '/current/set_ip_port', {'ip': '10.0.0.1', 'port': 2 ** 70}))
 
+    def test_what_decides_the_charge_is_fixed_during_a_run(self):
+        from app.routes import current
+        stash = dict(current.settings)
+        self.addCleanup(lambda: (current.settings.clear(), current.settings.update(stash)))
+        current.settings.update({'module_type': 'tetramm', 'tetramm_charge_channel': 0,
+                                 'tetramm_ip': '192.168.0.10', 'tetramm_port': 10001})
+        module = 'tetramm'
+        changes = {
+            'tetramm': ('charge_channel', (int(current.settings.get('tetramm_charge_channel', 0)) + 1) % 4,
+                        'tetramm_charge_channel'),
+            'rbd9103': ('port', '/dev/ttyUSB7', 'rbd9103_port'),
+            'graphite': ('metric', 'other.beam', 'graphite_metric'),
+        }.get(module)
+        if changes is None:
+            self.skipTest(f'no built-in charge module here ({module})')
+        field, value, key = changes
+        before = current.settings.get(key)
+        with mock.patch.object(current.daq_mgr, 'is_running', return_value=True), \
+                mock.patch.object(current, 'module_error', None):
+            refused = self.send('POST', '/current/module_settings', {field: value})
+            same = self.send('POST', '/current/module_settings', {field: before})
+        self.assertEqual(refused.status_code, 409, refused.get_json())
+        self.assertEqual(refused.get_json().get('code'), 'run_going')
+        self.assertEqual(current.settings.get(key), before)
+        self.assertNotEqual(same.status_code, 409, same.get_json())
+
     # ── numbers in addresses ───────────────────────────────────────────────
     def test_huge_numbers_are_not_a_server_error(self):
         huge = 99999999999999999999999

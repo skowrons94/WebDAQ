@@ -98,11 +98,12 @@ class EmailNotifier:
 
     # --------------------------------------------------------------- settings
     def _load(self) -> None:
-        if not os.path.exists(self.path):
+        if not (os.path.exists(self.path) or os.path.exists(self.path + '.bak')):
             return
         try:
-            with open(self.path, 'r', encoding='utf-8-sig') as f:
-                s = json.load(f)
+            # Damage is set aside and the last good copy restored (utils/conf_files.py).
+            from ..utils import conf_files
+            s = conf_files.load_object(self.path, what='email notifier settings')
             self.enabled = bool(s.get('enabled', False))
             self.host = str(s.get('host') or '')
             self.security = s.get('security') if s.get('security') in SECURITY else 'starttls'

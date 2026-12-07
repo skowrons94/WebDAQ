@@ -3,7 +3,7 @@ What the UI sweep found, kept found:
 
 * the built-in store opening fine is not enough: when its port is taken by
   another program the acquisition's rates never arrive, and the Stats light,
-  Troubleshoot's "Re-check Graphite" and System status say so;
+  Troubleshoot's "Re-check the trend store" and System status say so;
 * a run going with no rate arriving for a minute is a warning;
 * the TetrAMM address is not moved during a run.
 """
@@ -37,9 +37,11 @@ class ReceivingRates(unittest.TestCase):
 
     def test_nothing_for_a_minute_of_a_run_is_a_warning(self):
         listening = dict(TAKEN, listening=True, error=None, last_point=time.time() - 300)
-        daq = mock.Mock(is_running=lambda: True,
+        daq = mock.Mock(is_running=lambda: True, test_flag=False,
+                        get_boards=lambda: [{'id': '0', 'name': 'V1730', 'dpp': 'DPP-PHA'}],
                         get_start_time=lambda: datetime.fromtimestamp(time.time() - 600).isoformat())
         with mock.patch.object(self.metrics, 'listener_status', return_value=listening), \
+                mock.patch('app.services.demo.enabled', return_value=False), \
                 mock.patch('app.services.daq_manager.get_daq_manager', return_value=daq):
             problem = self.metrics.receiving_problem()
         self.assertFalse(problem['severe'])

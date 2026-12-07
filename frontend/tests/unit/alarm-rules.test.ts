@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { setTimeDisplay } from '@/lib/datetime'
+
+// These check the words around a time, written year-month-day 24 h; with no
+// format chosen a page uses the browser's own conventions (datetime.test.ts).
+beforeAll(() => setTimeDisplay({ timeZone: 'browser', dateFormat: 'iso' }))
+afterAll(() => setTimeDisplay(null))
 import {
   alarmDuration, alarmStory, alarmsToAnnounce, appliesWords, changeCondition, changeSource, clockTime,
   conditionWords, describeRule, durationWords, emptyRule, exampleMessage, fromTemplate, headerSummary,

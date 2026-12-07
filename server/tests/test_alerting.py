@@ -98,8 +98,9 @@ class RuleConfigTests(AlertTestCase):
         fresh = AlertManager(sources=self.sources,
                              transports={'telegram': self.telegram})
 
-        # It falls back to the default rule, but the operator's file is still there.
-        self.assertEqual([r['type'] for r in fresh.get_rules()], [BOARD_FAILURE])
+        # The last good copy comes back, and the damaged file is still there.
+        self.assertEqual([r['type'] for r in fresh.get_rules()], [BEAM_CURRENT])
+        self.assertIn('last good copy', fresh.load_error)
         import glob
         self.assertTrue(glob.glob(os.path.join(self.tmp, 'conf',
                                                'alerts.json.unreadable-*')),
@@ -716,6 +717,20 @@ class WatcherTests(AlertTestCase):
         sent = self.tick()
 
         self.assertEqual([a['type'] for a in sent], [BEAM_CURRENT])
+
+
+class OrphanRoutingTests(AlertTestCase):
+    def test_a_new_destination_takes_the_rules_that_reached_nobody(self):
+        for t, ready in ((self.telegram, False), (self.zulip, True)):
+            t.enabled, t.is_configured = ready, (lambda ready=ready: ready)
+        lost = self.rule(BEAM_CURRENT, threshold=5.0, transports=['telegram'])
+        heard = self.rule(BEAM_CURRENT, threshold=6.0, transports=['zulip'])
+        self.assertEqual(self.mgr.route_orphans_to('zulip'), [lost['name']])
+        by_id = {r['id']: r['transports'] for r in self.mgr.get_rules()}
+        self.assertEqual(by_id[lost['id']], ['telegram', 'zulip'])
+        self.assertEqual(by_id[heard['id']], ['zulip'])
+        # A destination that is not set up takes nothing.
+        self.assertEqual(self.mgr.route_orphans_to('telegram'), [])
 
 
 if __name__ == '__main__':

@@ -1064,6 +1064,26 @@ def check_instruments(live: bool = True) -> List[Dict[str, Any]]:
     return out
 
 
+def set_aside_summary(found: List[Dict[str, Any]]) -> str:
+    """One sentence per kind: which files, how many came back from their last
+    good copy, how many from the defaults. A file met twice counts once (its
+    latest entry)."""
+    latest: Dict[str, Dict[str, Any]] = {}
+    for e in found:
+        latest[os.path.basename(e.get('file') or '')] = e
+    names = ', '.join(sorted(latest))
+    restored = sum(1 for e in latest.values() if e.get('restored'))
+    others = len(latest) - restored
+    if not others:
+        tail = 'Restored from the last good copy.' if restored == 1 else 'All restored from their last good copies.'
+    elif not restored:
+        tail = 'Started from the defaults.'
+    else:
+        rest = 'the other' if others == 1 else f'the other {others}'
+        tail = f'{restored} restored from the last good copy; {rest} started from the defaults.'
+    return f'Unreadable or missing at start: {names}. {tail}'
+
+
 def check_conf_files() -> Dict[str, Any]:
     """Settings files that could not be read at start (cut short by a crash,
     a power cut, a full disk): set aside, never overwritten, until someone
@@ -1074,15 +1094,11 @@ def check_conf_files() -> Dict[str, Any]:
     entry = {e['name']: e for e in recovery.actions()}.get('set_aside')
     if not found:
         return item('conf_files', 'storage', 'Settings files', OK, 'Every settings file could be read.')
-    names = ', '.join(sorted({os.path.basename(e.get('file') or '') for e in found}))
-    restored = [e for e in found if e.get('restored')]
-    summary = (f'Unreadable at start and set aside: {names}. '
-               + (f'{len(restored)} restored from the last good copy; ' if restored else '')
-               + ('the others started from their defaults.' if len(restored) < len(found) else ''))
-    return item('conf_files', 'storage', 'Settings files', BAD, summary.strip(),
+    summary = set_aside_summary(found)
+    return item('conf_files', 'storage', 'Settings files', BAD, summary,
                 'Check these settings (boards, devices, gates, histograms, rules) and set them again '
                 'where needed. The unreadable files are kept in conf/. Then press "Mark as seen".',
-                admin={'files': [e.get('aside') for e in found]},
+                admin={'files': [e.get('aside') for e in found if e.get('aside')]},
                 action=_action(entry) if entry else None)
 
 
@@ -1100,7 +1116,7 @@ def check_metrics(recovery_entry: Optional[Dict[str, Any]]) -> Dict[str, Any]:
                     (recovery_entry or {}).get('detail') or 'Graphite could not be asked.',
                     '' if reachable else
                     'Trends and rate alerts have nothing to read until it answers; the run itself is not '
-                    'affected. Check that server, then press "Re-check Graphite".', details, action=action)
+                    'affected. Check that server, then press "Re-check the trend store".', details, action=action)
     store = state.get('store') or {}
     listener = state.get('listener') or {}
     newest = max([t for t in (store.get('last_write'), listener.get('last_point')) if t] or [0]) or None
@@ -1130,7 +1146,7 @@ def check_metrics(recovery_entry: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     if not reachable:
         return item('metrics', 'acquisition', 'Rates and trends', BAD,
                     (recovery_entry or {}).get('detail') or 'The built-in store cannot be read.',
-                    'Check the disk of the experiment directory, then press "Re-check Graphite".',
+                    'Check the disk of the experiment directory, then press "Re-check the trend store".',
                     details, admin, action=action)
     return item('metrics', 'acquisition', 'Rates and trends', OK,
                 'Built-in store.' + (f' Last value {human_age(age)} ago.' if age is not None else ''),

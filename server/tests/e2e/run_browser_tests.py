@@ -324,6 +324,15 @@ def run_flow(server, browser, tokens, check):
     browser.login(tokens['operator'])
     check('the Overview shows Start run',
           browser.open('/dashboard?tab=overview') and wait(lambda: browser.enabled('Start run')))
+    # Round 10: opening this dialog crashed the whole page (a port sent as a number).
+    browser.click('Acquisition settings')
+    check('Acquisition settings opens without an application error',
+          wait(lambda: 'Application error' not in browser.text() and browser.has('Close'), 10)
+          and 'Application error' not in browser.text())
+    browser.chrome.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
+    wait(lambda: not browser.has('Close'), 5)
+    browser.open('/dashboard?tab=overview')
+    wait(lambda: browser.enabled('Start run'))
     browser.fill('#targetName', 'E2E calibration')
     browser.click('Start run')
     check('the run starts from the page', wait(lambda: running(server, tokens['operator']), 60))

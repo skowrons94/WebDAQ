@@ -215,17 +215,12 @@ def load_all() -> Dict[str, List[Dict[str, Any]]]:
     """
     result = {'fields': [dict(f) for f in DEFAULT_FIELDS],
               'run_types': [dict(t) for t in DEFAULT_RUN_TYPES]}
-    try:
-        with open(_FILE, 'r', encoding='utf-8') as f:
-            stored = json.load(f)
-        if not isinstance(stored, dict):
-            raise ValueError('not an object')
-    except FileNotFoundError:
-        return result
-    except (OSError, ValueError) as e:
-        # Unreadable or edited into something invalid: say so, and carry on
-        # with the default rather than refuse to start runs.
-        logger.error(f'{_FILE} could not be used ({e}); using the default run parameters and types')
+    # Cut short or damaged: set aside (kept, reported) and the last good copy
+    # restored, else the defaults (utils/conf_files.py).
+    from ..utils import conf_files
+    stored = conf_files.load_json(_FILE, None, validate=lambda d: None if isinstance(d, dict) else 'not an object',
+                                  what='the run parameters and types')
+    if stored is None:
         return result
     for key, clean in (('fields', clean_fields), ('run_types', clean_run_types)):
         if key not in stored:
@@ -295,24 +290,17 @@ def save(fields=None, run_types=None) -> Dict[str, List[Dict[str, Any]]]:
         content = {'version': SCHEMA_VERSION,
                    'fields': current['fields'] if fields is None else clean_fields(fields),
                    'run_types': current['run_types'] if run_types is None else clean_run_types(run_types)}
-        os.makedirs(os.path.dirname(_FILE), exist_ok=True)
-        fd, temp = tempfile.mkstemp(prefix='.run_fields.', suffix='.tmp', dir=os.path.dirname(_FILE))
-        try:
-            with os.fdopen(fd, 'w', encoding='utf-8') as f:
-                json.dump(content, f, indent=4, ensure_ascii=False)
-                f.write('\n')
-            from ..utils.board_files import _umask
-            os.chmod(temp, 0o666 & ~_umask())
-            replace_file(temp, _FILE)
-        finally:
-            if os.path.exists(temp):
-                os.unlink(temp)
+        # Whole or not at all, and kept as the last good copy (.bak).
+        from ..utils import conf_files
+        conf_files.save_json(_FILE, content, indent=4)
     return {'fields': content['fields'], 'run_types': content['run_types']}
 
 
 # ── Values ───────────────────────────────────────────────────────────────────
 
-DECIMAL_COMMA = re.compile(r'^\s*[-+]?\d+,\d+\s*$')
+# A number as the page reads it (lib/run-parameters.ts): digits with a decimal
+# point or comma and an exponent. Python's float() would also take "1_000".
+NUMBER_TEXT = re.compile(r'^[-+]?(\d+([.,]\d*)?|[.,]\d+)([eE][-+]?\d+)?$')
 
 
 def clean_value(field: Dict[str, Any], value):
@@ -324,8 +312,10 @@ def clean_value(field: Dict[str, Any], value):
         if isinstance(value, bool):
             raise RunFieldError(f'{label} is a number.')
         # A decimal comma is a decimal point ("10,2" is 10.2), as the page reads it.
-        if isinstance(value, str) and DECIMAL_COMMA.match(value):
-            value = value.replace(',', '.')
+        if isinstance(value, str):
+            if not NUMBER_TEXT.match(value.strip()):
+                raise RunFieldError(f'{label} is a number.')
+            value = value.strip().replace(',', '.')
         try:
             number = float(value)
         except (TypeError, ValueError, OverflowError):
@@ -474,3 +464,14 @@ def describe(entry: Dict[str, Any]) -> str:
     if isinstance(value, float):
         value = f'{value:g}'
     return f"{value} {entry['unit']}" if entry.get('unit') else str(value)
+
+
+def short_reason(label: str, why: str) -> str:
+    """A refusal said after its field's name: "Beam energy is a number." ->
+    "must be a number" (no repeated name, no doubled full stop)."""
+    text = str(why or '').strip().rstrip('.')
+    if label and text.startswith(label + ' '):
+        text = text[len(label) + 1:]
+    if text.startswith('is '):
+        text = 'must be ' + text[3:]
+    return text

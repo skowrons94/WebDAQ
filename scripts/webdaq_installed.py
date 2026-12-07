@@ -33,6 +33,7 @@ Standard library only.
 """
 import json
 import os
+import stat
 import shutil
 import subprocess
 import sys
@@ -235,9 +236,14 @@ def configure(root: str, version: str, kind: str, home: str, experiments: str, p
         # next `sudo webdaq …`. Earlier versions gave <root> and versions/ to
         # that account for self-updates: taken back here.
         for path in (root, os.path.join(root, engine.VERSIONS), os.path.join(root, 'bin')):
+            if os.path.islink(path):
+                # Not followed (root would chown what it points at). An
+                # administrator may have made it a link on purpose: left alone.
+                say('!', f'{path} is a link: not changed. Check who owns what it points at.')
+                continue
             if os.path.isdir(path):
                 try:
-                    shutil.chown(path, 0, 0)
+                    os.chown(path, 0, 0, follow_symlinks=False)
                     os.chmod(path, 0o755)
                 except (OSError, LookupError) as e:
                     say('!', f'{path} could not be given back to root ({e}).')
@@ -246,11 +252,16 @@ def configure(root: str, version: str, kind: str, home: str, experiments: str, p
         versions = os.path.join(root, engine.VERSIONS)
         for top in ([os.path.join(versions, n) for n in os.listdir(versions)] if os.path.isdir(versions) else []) \
                 + [os.path.join(root, 'bin')]:
-            for here, dirs, files in os.walk(top):
+            # Never following a link: the account that owned this tree could
+            # have put one there, and root would then chown what it points at.
+            for here, dirs, files in os.walk(top, followlinks=False):
                 for name in [here] + [os.path.join(here, f) for f in files] + [os.path.join(here, d) for d in dirs]:
                     try:
-                        if not os.path.islink(name) and os.stat(name).st_uid != 0:
-                            os.chown(name, 0, 0)
+                        info = os.lstat(name)
+                        if stat.S_ISLNK(info.st_mode):
+                            continue
+                        if info.st_uid != 0:
+                            os.chown(name, 0, 0, follow_symlinks=False)
                     except OSError as e:
                         say('!', f'{name} could not be given back to root ({e}).')
                         break

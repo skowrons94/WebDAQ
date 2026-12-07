@@ -485,6 +485,26 @@ def listener_status() -> Dict[str, Any]:
 NO_RATES_AFTER_S = 60.0
 
 
+def _run_publishes_rates(daq) -> bool:
+    """Whether the run's boards send rates to the store: real CAEN boards and
+    SIS3316s do; plug-in driver boards do not, and simulated or demo boards
+    have their sending switched off on purpose."""
+    try:
+        from . import demo
+        if getattr(daq, 'test_flag', False) or demo.enabled():
+            return False
+        from ..hardware.daq import registry as daq_drivers
+        from .sis3316_acquisition import is_sis3316
+        for board in daq.get_boards():
+            if board.get('simulated') or demo.is_simulated(board):
+                continue
+            if is_sis3316(board) or daq_drivers.driver_key(board) == daq_drivers.CAEN:
+                return True
+    except Exception:
+        return True
+    return False
+
+
 def receiving_problem() -> Optional[Dict[str, Any]]:
     """Why the built-in store is not receiving the acquisition's rates, or None.
 
@@ -509,7 +529,7 @@ def receiving_problem() -> Optional[Dict[str, Any]]:
     try:
         from .daq_manager import get_daq_manager
         daq = get_daq_manager()
-        if not daq.is_running():
+        if not daq.is_running() or not _run_publishes_rates(daq):
             return None
         started = daq.get_start_time()
         from datetime import datetime

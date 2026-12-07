@@ -63,12 +63,14 @@ function RunGoingNote() {
   if (!isRunning) return null
   return (
     <p className="text-xs text-warning" role="note">
-      Applies at once to the running acquisition.
+      Applies at once to the running acquisition. The address, port and charge channel change once the run has stopped.
     </p>
   )
 }
 
 export function CurrentModuleSettings() {
+  // What decides the run's charge (address, charge channel, metric) is fixed during a run.
+  const chargeLocked = useRunStatus((st) => st.isRunning)
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const [moduleType, setModuleTypeState] = useState<string>('tetramm')
@@ -539,6 +541,7 @@ export function CurrentModuleSettings() {
                     value={tetramIp}
                     onChange={(e) => setTetramIp(e.target.value)}
                     placeholder="192.168.0.10"
+                    disabled={chargeLocked}
                   />
                 </div>
                 <div className="space-y-2">
@@ -548,6 +551,7 @@ export function CurrentModuleSettings() {
                     value={tetramPort}
                     onChange={(e) => setTetramPort(e.target.value)}
                     placeholder="10001"
+                    disabled={chargeLocked}
                   />
                 </div>
               </div>
@@ -570,7 +574,7 @@ export function CurrentModuleSettings() {
 
               <div className="space-y-2">
                 <Label htmlFor="tetram-charge-chn">Charge channel</Label>
-                <Select value={tetramChargeChannel} onValueChange={setTetramChargeChannel}>
+                <Select value={tetramChargeChannel} onValueChange={setTetramChargeChannel} disabled={chargeLocked}>
                   <SelectTrigger id="tetram-charge-chn">
                     <SelectValue />
                   </SelectTrigger>
@@ -626,6 +630,7 @@ export function CurrentModuleSettings() {
                   {!manualPort ? (
                     <Select
                       value={rbdPort}
+                      disabled={chargeLocked}
                       onValueChange={(v) => {
                         if (v === '__manual__') {
                           setManualPort(true)
@@ -662,6 +667,7 @@ export function CurrentModuleSettings() {
                       id="rbd-port"
                       className="flex-1"
                       value={rbdPort}
+                      disabled={chargeLocked}
                       onChange={(e) => setRbdPort(e.target.value)}
                       placeholder={portExample || 'Serial port'}
                     />
@@ -802,6 +808,7 @@ export function CurrentModuleSettings() {
                 <Input
                   id="metric-path"
                   value={metricPath}
+                  disabled={chargeLocked}
                   onChange={(e) => setMetricPath(e.target.value)}
                   placeholder="accelerator.beam_current"
                 />

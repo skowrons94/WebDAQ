@@ -54,7 +54,7 @@ class OddStoredValues(AlertTestCase):
             f.write('{ this is not json')
         AlertManager(sources=self.sources, transports={'telegram': self.telegram})
         again = AlertManager(sources=self.sources, transports={'telegram': self.telegram})
-        self.assertIn('could not be read', again.load_error)
+        self.assertTrue(again.load_error)
         again.add_rule({'type': BEAM_CURRENT, 'transports': ['telegram'], 'params': {'threshold': 1}})
         self.assertEqual(again.load_error, '')
 

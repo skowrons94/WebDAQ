@@ -411,6 +411,7 @@ _RUN_ENDPOINTS = frozenset({
 })
 _BOARD_ENDPOINTS = frozenset({
     'experiment.add_caen', 'experiment.remove_caen', 'experiment.refresh_board_connections',
+    'experiment.confirm_boards',
 })
 KINDS = ('run', 'logbook', 'boards', 'current', 'calibration', 'histograms', 'settings', 'analysis',
          'export', 'accounts', 'installation', 'backup', 'server')
@@ -613,6 +614,7 @@ SENTENCES: Dict[str, Any] = {
     'experiment.update_run_flag': 'Flagged run {run_number} as {flag}',
     'experiment.add_run_metadata': 'Edited the parameters of run {run_number}',
     'experiment.set_run_number': 'Set the next run number to {value}',
+    'experiment.confirm_boards': 'Confirmed the boards rebuilt after a damaged settings file',
     'experiment.update_save_data': lambda a: f'Turned data saving {_on_off(a)}',
     'experiment.update_limit_size': lambda a: f'Turned the data file size limit {_on_off(a)}',
     'experiment.update_file_size_limit': 'Set the data file size limit to {value}',

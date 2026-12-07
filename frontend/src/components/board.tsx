@@ -13,7 +13,7 @@ import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import * as z from "zod"
 import {
-  getBoardConfiguration, getDaqBoards, getDaqDrivers, addBoard, removeBoard, getBoardConnectivity,
+  getBoardConfiguration, getDaqBoards, getDaqDrivers, addBoard, removeBoard, confirmBoards, getBoardConnectivity,
   type DaqBoard, type DaqDriver, type DiscoveredBoard,
 } from '@/lib/api'
 import { useToast } from "@/components/ui/use-toast"
@@ -50,6 +50,10 @@ type ConfiguredBoard = Omit<BoardData, 'link_type' | 'dpp'> & {
   simulated?: boolean
   /** Model, e.g. "V1725S", once the board has been opened. */
   name?: string
+  /** Rebuilt from its register file after a damaged settings file: to be checked. */
+  rebuilt?: boolean
+  /** Its VME address was not in the register file (an older one). */
+  vme_unknown?: boolean
 } & Partial<Pick<DaqBoard, 'driver' | 'driver_label' | 'driver_version' | 'driver_available' | 'driver_error'
   | 'pages' | 'generic' | 'capabilities' | 'connection' | 'chan'>>
 
@@ -69,7 +73,7 @@ export function Board() {
   // Unknown (no answer yet) counts as running.
   const runActive = useRunStatus((st) => st.isRunning || !st.known || st.unreachable)
   // A viewer sees the boards, not the buttons the server would refuse.
-  const viewer = !useAccount().canOperate
+  const viewer = useAccount().role === 'viewer'
   const [boards, setBoards] = useState<ConfiguredBoard[]>([])
   // The node of a board picked from a scan for the form (not a form field).
   // The scanned board the form was filled from: its node is sent only while
@@ -267,6 +271,27 @@ export function Board() {
             </Button>
           )}
         />
+        {boards.some((b) => b.rebuilt) && (
+          <div role="alert" className="mb-3 rounded-md border border-warning/60 bg-warning/10 p-3 text-sm">
+            <p className="font-semibold">Rebuilt after a damaged settings file</p>
+            <p className="mt-1">
+              {boards.filter((b) => b.rebuilt).map((b) => `${b.name ?? 'Board'} ${b.id}`).join(', ')}: check
+              each board&apos;s link{boards.some((b) => b.rebuilt && b.vme_unknown) ? ' and VME address (not known)' : ''},
+              then confirm. Runs start once confirmed.
+            </p>
+            {!viewer && (
+              <Button size="sm" className="mt-2" disabled={runActive} onClick={async () => {
+                try {
+                  await confirmBoards()
+                  toast({ title: 'Boards confirmed' })
+                  fetchBoardConfiguration()
+                } catch (e: any) {
+                  toast({ title: 'Not confirmed', description: e?.response?.data?.message ?? String(e), variant: 'destructive' })
+                }
+              }}>Confirm boards</Button>
+            )}
+          </div>
+        )}
         {/* The board cards sit on the page itself: no card around cards. */}
             {boards.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-10 text-center">

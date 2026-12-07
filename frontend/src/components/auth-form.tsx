@@ -76,14 +76,15 @@ export function AuthForm({ onSubmit, type, askSetupCode = false }: AuthFormProps
                 <FormField
                     control={form.control}
                     name="password"
-                    render={({ field }) => (
+                    render={({ field, fieldState }) => (
                         <FormItem>
                             <FormLabel>Password</FormLabel>
                             <FormControl>
                                 <Input placeholder="password" type="password"
                                     autoComplete={setup ? 'new-password' : 'current-password'} {...field} />
                             </FormControl>
-                            {setup && <FormDescription>At least 8 characters.</FormDescription>}
+                            {/* The hint, or the error saying the same: not both. */}
+                            {setup && !fieldState.error && <FormDescription>At least 8 characters.</FormDescription>}
                             <FormMessage />
                         </FormItem>
                     )}

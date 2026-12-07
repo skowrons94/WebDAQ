@@ -97,7 +97,10 @@ export default function ParamTuner() {
   // From the app's shared run-status poller (hooks/use-run-status.ts).
   const isRunning = useRunStatus((s) => s.isRunning)
   // A viewer looks: nothing on this page writes for them (false while /me loads).
-  const { canOperate } = useAccount()
+  // Only a known viewer is held back: while the account is still being
+  // read (or could not be), an operator's controls stay usable and the
+  // server refuses what is not allowed.
+  const canOperate = useAccount().role !== 'viewer'
   // Online mode: write each change to the board as well as to its configuration,
   // so the effect shows up in the trace and the spectrum straight away. Off by
   // default — a session that only edits the configuration must stay possible.

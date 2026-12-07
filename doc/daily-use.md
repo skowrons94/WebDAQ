@@ -199,7 +199,7 @@ Two pages answer the question "is something wrong?".
 
 - **Troubleshoot** is for the run in front of you. It lists the recovery
   actions (**Reopen the boards**, **Reset the acquisition**, **Reconnect the
-  current monitor**, **Restart the statistics**, **Re-check Graphite**) and the
+  current monitor**, **Restart the statistics**, **Re-check the trend store**) and the
   history of every alert. Nothing there runs by itself; you press what you want
   to happen.
 - **System** is for the computer and the installation. Each line is green,

@@ -53,6 +53,7 @@ export default function GrafanaAlertManager() {
   const [editingUid, setEditingUid] = useState<string | null>(null)
   const [editingValue, setEditingValue] = useState<string>('')
   const [grafanaUrl, setGrafanaUrl] = useState<string>('')
+  const [notSetUp, setNotSetUp] = useState(false)
 
   // ─── Load alerts ───────────────────────────────────────────────────────────
   const loadAlerts = useCallback(async (isRefresh = false) => {
@@ -60,6 +61,14 @@ export default function GrafanaAlertManager() {
       if (isRefresh) setRefreshing(true)
       else setLoading(true)
       setError(null)
+      // Grafana is optional: never set up, it is not an error to show.
+      const settings = await getGrafanaSettings().catch(() => null)
+      if (settings && settings.configured === false) {
+        setNotSetUp(true)
+        setAlerts([])
+        return
+      }
+      setNotSetUp(false)
       // Ask whether Grafana answers first: the test answers 200 either way,
       // whereas listing an unreachable Grafana is a 502 that every browser
       // logs as an error. The card below already says what is wrong.
@@ -222,6 +231,11 @@ export default function GrafanaAlertManager() {
 
       {/* Grafana unreachable: that comes first, and the counters, filters
           and bulk actions (all about rules it could not list) are hidden. */}
+      {!loading && notSetUp && (
+        <p className="text-sm text-muted-foreground">
+          Grafana is not set up. It is optional: WebDAQ&apos;s own alert rules above work without it.
+        </p>
+      )}
       {/* A viewer cannot change the settings: one quiet line. */}
       {!loading && error && !canOperate && (
         <p className="text-sm text-muted-foreground">Grafana did not answer: {error}</p>
@@ -264,7 +278,7 @@ export default function GrafanaAlertManager() {
         </CardContent>
       </Card>
 
-      {!error && (<>
+      {!error && !notSetUp && (<>
       {/* Stats bar */}
       <div className="grid grid-cols-3 gap-3">
         <Card>
@@ -529,7 +543,7 @@ export default function GrafanaAlertManager() {
       )}
 
       {/* Footer */}
-      {!error && <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
+      {!error && !notSetUp && <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
         <span>
           {filteredAlerts.length} of {alerts.length} alert rules
         </span>

@@ -48,7 +48,18 @@ export function parameterProblem(fields: RunField[], values: Record<string, stri
 export function refusedText(fields: RunField[], refused: Record<string, string> | undefined | null): string | null {
   if (!refused || !Object.keys(refused).length) return null
   const labels = Object.fromEntries(fields.map((f) => [f.key, f.label]))
-  return Object.entries(refused).map(([key, why]) => `${labels[key] ?? key} not saved (${why.replace(/\.$/, '')})`).join('; ')
+  return Object.entries(refused).map(([key, why]) => {
+    const label = labels[key] ?? key
+    return `${label} not saved (${shortReason(label, why)})`
+  }).join('; ')
+}
+
+/** A refusal said after its field's name: "Beam energy is a number." -> "must be a number". */
+export function shortReason(label: string, why: string): string {
+  let text = String(why ?? '').trim().replace(/\.+$/, '')
+  if (label && text.startsWith(`${label} `)) text = text.slice(label.length + 1)
+  if (text.startsWith('is ')) text = `must be ${text.slice(3)}`
+  return text
 }
 
 /** As sent to the server: a decimal comma is accepted where a number is expected. */

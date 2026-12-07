@@ -472,47 +472,51 @@ class AlertManager:
 
     # ------------------------------------------------------------------- config
     def _load(self) -> None:
-        if os.path.exists(_CONFIG_FILE):
-            try:
-                # utf-8-sig: a rule's name may carry a unit sign, and the file
-                # may have been edited by hand on Windows.
-                with open(_CONFIG_FILE, 'r', encoding='utf-8-sig') as f:
-                    conf = json.load(f)
-                # One unreadable rule must not cost the others: keep every rule
-                # that makes sense and report the rest, rather than silently
-                # falling back to the defaults and losing a shift's work.
-                self.rules, self.rejected_rules = [], []
-                for raw in conf.get('rules', []):
-                    try:
-                        self.rules.append(self._normalise(raw))
-                    except AlertConfigError as e:
-                        self.rejected_rules.append({'rule': raw, 'reason': str(e)})
-                        self.logger.error(f"Ignoring an alert rule: {e}")
-                    except Exception as e:  # not even shaped like a rule
-                        self.rejected_rules.append({'rule': raw, 'reason': 'Not a rule.'})
-                        self.logger.error(f"Ignoring an alert rule that is not one: {e!r}")
-                # Said until someone edits the rules, not only on the start
-                # that found the problem.
-                self.load_error = str(conf.get('load_error') or '')
-                self.notify_recovery = bool(conf.get('notify_recovery', True))
-                self.logger.info(f"Loaded {len(self.rules)} alert rule(s)"
-                                 + (f", {len(self.rejected_rules)} ignored"
-                                    if self.rejected_rules else ""))
-                return
-            except Exception as e:
-                # Do not quietly replace the operator's rules with the defaults:
-                # keep the unreadable file so it can be looked at (or fixed).
-                self.logger.error(f"Error loading alert rules: {e}")
-                stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
-                backup = f"{_CONFIG_FILE}.unreadable-{stamp}"
+        from ..utils import conf_files
+
+        def check(data):
+            if not isinstance(data, dict):
+                return 'not an object'
+            if not isinstance(data.get('rules', []), list):
+                return 'its rules are not a list'
+            return None
+
+        had_file = os.path.exists(_CONFIG_FILE) or os.path.exists(_CONFIG_FILE + '.bak')
+        before = len(conf_files.problems())
+        # Cut short or damaged: set aside (kept, reported on System status) and
+        # the last good copy restored (utils/conf_files.py).
+        conf = conf_files.load_json(_CONFIG_FILE, None, validate=check, what='the alert rules') \
+            if had_file else None
+        if conf is not None:
+            # One unreadable rule must not cost the others: keep every rule
+            # that makes sense and report the rest, rather than silently
+            # falling back to the defaults and losing a shift's work.
+            self.rules, self.rejected_rules = [], []
+            for raw in conf.get('rules', []):
                 try:
-                    os.replace(_CONFIG_FILE, backup)
-                    self.logger.error(f"Kept the unreadable rules as {backup}")
-                    self.load_error = (f"The alert rules could not be read and were "
-                                       f"replaced by the default rule. The file is kept "
-                                       f"as {backup}.")
-                except OSError as move_error:
-                    self.logger.error(f"Could not keep the unreadable rules: {move_error}")
+                    self.rules.append(self._normalise(raw))
+                except AlertConfigError as e:
+                    self.rejected_rules.append({'rule': raw, 'reason': str(e)})
+                    self.logger.error(f"Ignoring an alert rule: {e}")
+                except Exception as e:  # not even shaped like a rule
+                    self.rejected_rules.append({'rule': raw, 'reason': 'Not a rule.'})
+                    self.logger.error(f"Ignoring an alert rule that is not one: {e!r}")
+            # Said until someone edits the rules, not only on the start that
+            # found the problem.
+            self.load_error = str(conf.get('load_error') or '')
+            if len(conf_files.problems()) > before:
+                self.load_error = ('The alert rules file was damaged: the last good copy was restored. '
+                                   'The damaged file is kept (System status).')
+            self.notify_recovery = bool(conf.get('notify_recovery', True))
+            if self.load_error and not conf.get('load_error'):
+                self._save()        # said again after a restart, until the rules are edited
+            self.logger.info(f"Loaded {len(self.rules)} alert rule(s)"
+                             + (f", {len(self.rejected_rules)} ignored" if self.rejected_rules else ""))
+            return
+        if had_file:
+            # Damaged with no good copy: kept aside (never overwritten), and said.
+            self.load_error = ('The alert rules could not be read and were replaced by the default rule. '
+                               'The damaged file is kept (System status).')
         # First start: keep doing what WebDAQ did before rules existed — tell
         # Telegram about board failures — so an upgrade changes nothing silently.
         self.rules = [self._normalise({
@@ -527,15 +531,13 @@ class AlertManager:
         if edited:
             self.load_error = ''
         try:
-            os.makedirs(os.path.dirname(_CONFIG_FILE), exist_ok=True)
-            temporary = f"{_CONFIG_FILE}.tmp"
+            from ..utils import conf_files
             stored = {'notify_recovery': self.notify_recovery,
                       'rules': self.rules + [r['rule'] for r in self.rejected_rules]}
             if self.load_error:
                 stored['load_error'] = self.load_error
-            with open(temporary, 'w', encoding='utf-8') as f:
-                json.dump(stored, f, indent=4)
-            replace_file(temporary, _CONFIG_FILE)
+            # Whole or not at all, and kept as the last good copy (.bak).
+            conf_files.save_json(_CONFIG_FILE, stored, indent=4)
         except Exception as e:
             self.logger.error(f"Error saving alert rules: {e}")
 
@@ -706,6 +708,25 @@ class AlertManager:
             except Exception:
                 ready[name] = False
         return ready
+
+    def route_orphans_to(self, name: str) -> List[str]:
+        """A destination was just set up: every enabled rule that reached
+        nobody (the built-in board-failure rule on a new installation names
+        Telegram) is sent there too. Answers the names of those rules."""
+        if name not in TRANSPORTS or not self.ready_transports().get(name):
+            return []
+        ready = self.ready_transports()
+        routed = []
+        with self._lock:
+            for rule in self.rules:
+                if rule.get('enabled') and not any(ready.get(t) for t in rule['transports']):
+                    rule['transports'] = list(dict.fromkeys(list(rule['transports']) + [name]))
+                    routed.append(rule['name'])
+            if routed:
+                self._save(edited=False)
+        if routed:
+            self.logger.info(f"Alert rules that reached nobody now go to {name}: {', '.join(routed)}")
+        return routed
 
     def get_status(self) -> Dict[str, Any]:
         """What each rule currently thinks, for the settings page."""

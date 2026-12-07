@@ -115,7 +115,8 @@ def set_email():
         email.set_settings(_body())
     except EmailSettingsError as e:
         return _refuse(str(e))
-    return jsonify({'message': 'E-mail settings updated', 'settings': email.get_settings()})
+    return jsonify({'message': 'E-mail settings updated', 'settings': email.get_settings(),
+                    'routed': alerts.route_orphans_to('email')})
 
 
 @bp.route('/notifications/transports/webhook', methods=['POST'])
@@ -127,7 +128,8 @@ def set_webhook():
         webhook.set_settings(_body())
     except WebhookSettingsError as e:
         return _refuse(str(e))
-    return jsonify({'message': 'Webhook settings updated', 'settings': webhook.get_settings()})
+    return jsonify({'message': 'Webhook settings updated', 'settings': webhook.get_settings(),
+                    'routed': alerts.route_orphans_to('webhook')})
 
 
 @bp.route('/notifications/routing', methods=['POST'])
@@ -167,7 +169,8 @@ def set_telegram():
     )
     _telegram().set_settings(**values)
     return jsonify({'message': 'Telegram settings updated',
-                    'settings': _telegram().get_settings()})
+                    'settings': _telegram().get_settings(),
+                    'routed': alerts.route_orphans_to('telegram')})
 
 
 @bp.route('/notifications/transports/zulip', methods=['POST'])
@@ -188,7 +191,8 @@ def set_zulip():
         clear_api_key=inputs.boolean(data, 'clear_api_key', default=False),
     )
     zulip.set_settings(**values)
-    return jsonify({'message': 'Zulip settings updated', 'settings': zulip.get_settings()})
+    return jsonify({'message': 'Zulip settings updated', 'settings': zulip.get_settings(),
+                    'routed': alerts.route_orphans_to('zulip')})
 
 
 @bp.route('/notifications/transports/<transport>/test', methods=['POST'])

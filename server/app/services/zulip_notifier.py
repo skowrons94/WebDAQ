@@ -59,10 +59,11 @@ class ZulipNotifier:
 
     # --------------------------------------------------------------- settings
     def _load(self) -> None:
-        if os.path.exists(_SETTINGS_FILE):
+        if os.path.exists(_SETTINGS_FILE) or os.path.exists(_SETTINGS_FILE + '.bak'):
             try:
-                with open(_SETTINGS_FILE, 'r', encoding='utf-8') as f:
-                    s = json.load(f)
+                # Damage is set aside and the last good copy restored (utils/conf_files.py).
+                from ..utils import conf_files
+                s = conf_files.load_object(_SETTINGS_FILE, what='zulip notifier settings')
                 self.enabled = bool(s.get('enabled', False))
                 self.site = str(s.get('site') or '')
                 self.bot_email = str(s.get('bot_email') or '')

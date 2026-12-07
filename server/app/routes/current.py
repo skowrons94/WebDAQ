@@ -1328,6 +1328,28 @@ def update_module_settings():
             raise inputs.InputError("The serial port is a device name such as /dev/ttyUSB0 or COM3.", "port")
     data = {k: v for k, v in checked.items() if v is not None}
 
+    # During a run, what decides the run's charge stays as it is: which
+    # instrument, channel, metric and scale. Device settings (range,
+    # samples) may still change.
+    if daq_mgr.is_running():
+        stored = {
+            "graphite": {"metric": ("graphite_metric", str), "scale": ("graphite_metric_scale", float)},
+            "tetramm": {"ip": ("tetramm_ip", str), "port": ("tetramm_port", int),
+                        "charge_channel": ("tetramm_charge_channel", int)},
+        }.get(module_type, {"port": ("rbd9103_port", str), "baudrate": ("rbd9103_baudrate", int)})
+        for field, (key, kind) in stored.items():
+            if field not in data:
+                continue
+            try:
+                same = kind(data[field]) == kind(settings.get(key))
+            except (TypeError, ValueError):
+                same = False
+            if kind is str:
+                same = str(data[field]).strip() == str(settings.get(key, "")).strip()
+            if not same:
+                return jsonify({"error": f"The run's charge comes from this setting ({field}): change it once "
+                                         f"the run has stopped.", "code": "run_going"}), 409
+
     try:
         if module_type == "graphite":
             if "metric" in data:

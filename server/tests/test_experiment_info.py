@@ -86,6 +86,7 @@ class IdentifierTests(InAScratchDirectory):
     def test_two_experiments_do_not_share_an_identifier(self):
         first = experiment_info.load()['identifier']
         os.remove(FILE)
+        os.remove(FILE + '.bak')         # a new experiment has neither
         self.assertNotEqual(experiment_info.load()['identifier'], first)
 
     def test_a_new_experiment_does_not_start_with_another_ones_identifier(self):
@@ -94,6 +95,7 @@ class IdentifierTests(InAScratchDirectory):
 
     def test_a_file_edited_into_nonsense_keeps_its_identifier(self):
         first = experiment_info.save({'title': 'Kept'})['identifier']
+        os.remove(FILE + '.bak')         # no last good copy: the identifier is read from the text
         with open(FILE, encoding='utf-8') as f:
             content = f.read()
         # A comma lost by hand: no longer JSON, but the identifier is legible.

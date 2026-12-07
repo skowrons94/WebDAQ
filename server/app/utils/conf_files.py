@@ -39,7 +39,8 @@ class Unreadable(ValueError):
 
 
 def _read(path: str, validate: Optional[Callable[[Any], Any]]) -> Any:
-    with open(path, 'r', encoding='utf-8') as f:
+    # utf-8-sig: a file saved with a byte-order mark (Windows Notepad) is valid.
+    with open(path, 'r', encoding='utf-8-sig') as f:
         text = f.read()
     if not text.strip():
         raise Unreadable('the file is empty')
@@ -106,27 +107,63 @@ def set_aside(path: str, reason: str, restored: bool = False, what: str = '') ->
     except OSError as e:
         logger.error(f'{path} is unreadable ({reason}) and could not be set aside: {e}')
         aside = None
-    entry = {'file': path, 'aside': aside, 'reason': reason, 'restored': restored,
-             'what': what, 'at': time.time()}
+    _record({'file': path, 'aside': aside, 'reason': reason, 'restored': restored,
+             'what': what, 'at': time.time()})
+    logger.error(f'{path} was unreadable ({reason}): kept as {aside}; '
+                 + ('the last good copy was restored.' if restored else 'started from the defaults.'))
+    return aside
+
+
+def _record(entry: Dict[str, Any]) -> None:
     with _lock:
         try:
             os.makedirs(os.path.dirname(SET_ASIDE_LOG) or '.', exist_ok=True)
             with open(SET_ASIDE_LOG, 'a', encoding='utf-8') as f:
                 f.write(json.dumps(entry) + '\n')
         except OSError as e:
-            logger.error(f'Could not record that {path} was set aside: {e}')
-    logger.error(f'{path} was unreadable ({reason}): kept as {aside}; '
-                 + ('the last good copy was restored.' if restored else 'started from the defaults.'))
-    return aside
+            logger.error(f'Could not record {entry.get("file")}: {e}')
+
+
+def _bak_mode(path: str) -> Optional[int]:
+    """The permissions of the last good copy: a restored file is as private
+    as it was (a file holding a password stays 0600)."""
+    try:
+        return os.stat(path + '.bak').st_mode & 0o777
+    except OSError:
+        return None
+
+
+def _read_bak(path: str, validate: Optional[Callable[[Any], Any]]) -> Any:
+    bak = path + '.bak'
+    if not os.path.exists(bak):
+        return None
+    try:
+        return _read(bak, validate)
+    except (Unreadable, OSError):
+        return None
 
 
 def load_json(path: str, default: Any = None, validate: Optional[Callable[[Any], Any]] = None,
               what: str = '') -> Any:
-    """The file's content; `default` (a copy) when it does not exist. An
-    unreadable file is set aside and the last good copy restored, else the
-    default is used. `validate(data)` returns a problem (str) or None."""
+    """The file's content; `default` (a copy) when neither it nor its last good
+    copy exists. An unreadable file is set aside and the last good copy
+    restored, else the default is used. `validate(data)` returns a problem
+    (str) or None."""
     if not os.path.exists(path):
-        return copy.deepcopy(default)
+        # Gone (set aside by an earlier start whose restore could not be
+        # written, or removed): the last good copy comes back rather than the
+        # defaults, which a first save would then write over the .bak too.
+        restored = _read_bak(path, validate)
+        if restored is None:
+            return copy.deepcopy(default)
+        try:
+            _write(path, restored, 2, _bak_mode(path))
+        except OSError as e:
+            logger.error(f'{path}: the last good copy could not be put back: {e}')
+        _record({'file': path, 'aside': None, 'reason': 'the file was missing', 'restored': True,
+                 'what': what, 'at': time.time()})
+        logger.error(f'{path} was missing: the last good copy was restored.')
+        return restored
     try:
         return _read(path, validate)
     except Unreadable as e:
@@ -135,21 +172,46 @@ def load_json(path: str, default: Any = None, validate: Optional[Callable[[Any],
         # Permissions, a disk error: not damage to set aside. Say so and go on.
         logger.error(f'{path} could not be read: {e}')
         return copy.deepcopy(default)
-    restored = None
-    bak = path + '.bak'
-    if os.path.exists(bak):
-        try:
-            restored = _read(bak, validate)
-        except (Unreadable, OSError):
-            restored = None
-    set_aside(path, reason, restored=restored is not None, what=what)
+    restored = _read_bak(path, validate)
+    # The restored copy is written first, beside the file: only once it is on
+    # disk is the damaged file moved aside and the copy moved in. On a full
+    # disk the damaged file stays where it is (and the .bak with it), so the
+    # next start tries again; nothing is left missing.
+    staged = None
     if restored is not None:
+        staged = f'{path}.restoring'
         try:
-            _write(path, restored, 2, None)
+            _write(staged, restored, 2, _bak_mode(path))
+        except OSError as e:
+            logger.error(f'{path}: the last good copy could not be put back: {e}')
+            staged = None
+    if restored is not None and staged is None:
+        logger.error(f'{path} is unreadable ({reason}); the last good copy is used for now and the '
+                     f'file is left in place until it can be replaced.')
+        return restored
+    set_aside(path, reason, restored=restored is not None, what=what)
+    if staged is not None:
+        try:
+            replace_file(staged, path)
         except OSError as e:
             logger.error(f'{path}: the last good copy could not be put back: {e}')
         return restored
     return copy.deepcopy(default)
+
+
+def load_object(path: str, what: str = '') -> Dict[str, Any]:
+    """A settings object for loaders that handle their own defaults: through
+    load_json (damage set aside, last good copy restored, reported); raises
+    ValueError when there is nothing usable."""
+    data = load_json(path, None, validate=lambda d: None if isinstance(d, dict) else 'not an object', what=what)
+    if data is None:
+        raise ValueError(f'{path}: nothing usable (damaged, no good copy)')
+    return data
+
+
+def exists(path: str) -> bool:
+    """The file, or its last good copy."""
+    return os.path.exists(path) or os.path.exists(path + '.bak')
 
 
 def problems() -> List[Dict[str, Any]]:
@@ -160,18 +222,26 @@ def problems() -> List[Dict[str, Any]]:
         with open(SET_ASIDE_LOG, 'r', encoding='utf-8') as f:
             lines = f.readlines()
     except OSError:
-        return out
+        lines = []          # no log yet: files set aside by older code are still listed below
+    entries = []
     for line in lines:
         try:
             entry = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(entry, dict):
+        if isinstance(entry, dict):
+            entries.append(entry)
+    # Entries with no set-aside copy (it could not be moved, or the file was
+    # missing) are marked seen by a later line naming them.
+    seen = {(e['seen_of'][0], e['seen_of'][1]) for e in entries
+            if isinstance(e.get('seen_of'), list) and len(e['seen_of']) == 2}
+    for entry in entries:
+        if 'seen_of' in entry:
             continue
         aside = entry.get('aside')
         if aside and not os.path.exists(aside):
             continue          # marked seen (moved) or removed by hand
-        if not aside and entry.get('seen'):
+        if not aside and (entry.get('seen') or (entry.get('file'), entry.get('at')) in seen):
             continue
         out.append(entry)
     # Set aside by other code before this module (settings.json, alerts.json):
@@ -201,4 +271,9 @@ def acknowledge() -> int:
                 moved += 1
             except OSError as e:
                 logger.error(f'{aside} could not be moved to {SEEN_DIR}: {e}')
+        elif not aside:
+            # Nothing to move (it could not be set aside, or the file was
+            # missing): recorded as seen, so it stops showing.
+            _record({'seen_of': [entry.get('file'), entry.get('at')], 'at': time.time()})
+            moved += 1
     return moved

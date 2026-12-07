@@ -6,8 +6,7 @@
  *                'UTC'
  *                a zone for everybody, e.g. 'Europe/Rome': a collaborator at
  *                home then reads the same clock as the people in the hall
- *   date format  'browser'  as each page always did: the browser's own
- *                           conventions, and year-month-day in the run lists
+ *   date format  'browser'  the browser's own conventions, on every page
  *                'iso'      2026-10-22 09:45
  *                'dmy'      22/10/2026 09:45
  *                'mdy'      10/22/2026 9:45 AM
@@ -94,19 +93,17 @@ const two = (n: number) => String(n).padStart(2, '0')
 export interface FormatOptions {
   /** With seconds (default: to the minute). */
   seconds?: boolean
-  /**
-   * What 'browser' means where this is shown: 'locale' (the browser's own
-   * conventions) or 'iso' (year-month-day, as the run lists always were).
-   */
+  /** No longer used: 'browser' is the browser's conventions everywhere. */
   browser?: 'locale' | 'iso'
   display?: TimeDisplay
   /** Shown for nothing or for what is not a date. */
   empty?: string
 }
 
-function style(options: FormatOptions | undefined, display: TimeDisplay): 'locale' | 'iso' | 'dmy' | 'mdy' {
-  if (display.dateFormat !== 'browser') return display.dateFormat
-  return options?.browser === 'iso' ? 'iso' : 'locale'
+function style(_options: FormatOptions | undefined, display: TimeDisplay): 'locale' | 'iso' | 'dmy' | 'mdy' {
+  // 'browser' is the browser's own conventions on every page: the run lists
+  // once kept year-month-day, so two pages wrote one moment two ways.
+  return display.dateFormat === 'browser' ? 'locale' : display.dateFormat
 }
 
 function dateText(p: ClockParts, how: 'iso' | 'dmy' | 'mdy'): string {

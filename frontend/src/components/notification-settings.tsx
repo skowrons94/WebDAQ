@@ -19,7 +19,7 @@ import {
   type BuilderRule, type RuleOptions, type Severity,
 } from '@/lib/alarm-rules'
 import { getDelivery, getRuleOptions, serverMessage, type DeliveryInfo } from '@/lib/alarms-api'
-import { nameCurrentMonitors, transportState } from '@/lib/alarm-rules'
+import { nameCurrentMonitors, routedNote, transportState } from '@/lib/alarm-rules'
 import { getCurrentMonitors } from '@/lib/api'
 
 import { Badge } from '@/components/ui/badge'
@@ -153,8 +153,10 @@ export function NotificationSettings() {
   async function act(key: string, work: () => Promise<unknown>, success?: string) {
     try {
       setBusy(key)
-      await work()
+      const result = await work()
       await refresh(false, key === 'telegram-save' ? 'telegram' : key === 'zulip-save' ? 'zulip' : null)
+      const routed = routedNote(result)
+      if (routed) toast({ title: 'Alert rules routed', description: routed })
       // The bell and the overview say when alerting is off: let them know now.
       void refreshAlertingHealth()
       void refreshAlarms()

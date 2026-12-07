@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/datetime'
 import type { UpdateStatus } from '@/lib/api'
 
 /**
@@ -29,8 +30,12 @@ export function updateSummary(status: UpdateStatus): { text: string; tone: 'plai
 
 /** "2026-11-30 14:05 UTC" from the server's timestamp; '' when there is none. */
 export function checkedAtText(checkedAt: string | null): string {
-  const found = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(checkedAt ?? '')
-  return found ? `${found[1]} ${found[2]} UTC` : ''
+  // In the installation's date format and time zone, like every other time.
+  if (!checkedAt) return ''
+  // The server writes UTC; an offset-less stamp is read as UTC too.
+  const iso = /[zZ]|[+-]\d{2}:?\d{2}$/.test(checkedAt) ? checkedAt : `${checkedAt}Z`
+  const text = formatDateTime(iso, { empty: '' })
+  return text
 }
 
 /** Only a link to GitHub's own pages is offered to click. */

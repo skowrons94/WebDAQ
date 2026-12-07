@@ -146,7 +146,8 @@ class ListTests(InAScratchDirectory):
         for content in ('{not json', '[]', '{"fields": [{"key": "Bad Key"}]}'):
             with open('conf/run_fields.json', 'w') as f:
                 f.write(content)
-            with self.assertLogs('app.services.run_fields', level='ERROR'):
+            # Logged by run_fields, or by utils/conf_files (which sets a file that is not JSON aside).
+            with self.assertLogs(level='ERROR'):
                 self.assertEqual(run_fields.load(), [])
 
 
@@ -163,6 +164,15 @@ class ValueTests(InAScratchDirectory):
                           'description': 'Target chamber pressure',
                           'term': 'https://example.org/vocab/pressure'})
         self.assertEqual(run_fields.values(self.run), {'gas_pressure': 0.35, 'beam': 'alpha'})
+
+    def test_a_number_is_read_as_the_page_reads_it(self):
+        field = {'key': 'e', 'label': 'Beam energy', 'type': 'number'}
+        self.assertEqual(run_fields.clean_value(field, ' 10,5 '), 10.5)
+        self.assertEqual(run_fields.clean_value(field, '1e3'), 1000.0)
+        for text in ('1_000', '0x10', 'inf', '1 000'):
+            with self.assertRaises(RunFieldError, msg=text):
+                run_fields.clean_value(field, text)
+        self.assertEqual(run_fields.short_reason('Beam energy', 'Beam energy is a number.'), 'must be a number')
 
     def test_values_that_do_not_fit_are_refused_and_nothing_is_changed(self):
         run_fields.apply(self.run, {'gas_pressure': 1}, self.fields)
@@ -349,6 +359,10 @@ class RouteTests(InAScratchDirectory):
         self.assertEqual(partly.status_code, 200)
         self.assertIn('terminal_voltage', partly.get_json()['refused'])
         self.assertEqual(self.record()['target_name'], 'kept')
+        # The message names each parameter once, with a short reason.
+        message = partly.get_json()['message']
+        self.assertRegex(message, r'^Saved, except [^()]+ \(must be a number\)\.$')
+        self.assertNotIn('..', message)
 
     def test_a_reused_run_number_starts_without_the_old_parameters(self):
         self.label(parameters={'terminal_voltage': 380})

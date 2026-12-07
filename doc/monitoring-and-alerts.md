@@ -431,7 +431,7 @@ now:
 | **Reset the acquisition** | a run failed or the boards are wedged (not during a run) |
 | **Reconnect the current monitor** | the beam current reads as disconnected, or stops updating |
 | **Restart the statistics** | `stats.csv` stopped being written mid-run. What was already collected is kept as `stats.csv.part1` |
-| **Re-check Graphite** | after a Graphite outage, to clear the "unavailable" state it leaves behind |
+| **Re-check the trend store** | after a Graphite outage, to clear the "unavailable" state it leaves behind |
 
 Nothing here runs by itself, and an action that would cost data is refused while a
 run is in progress and says so. Auto-restart remains the one thing that acts

@@ -1020,7 +1020,10 @@ export default function EnhancedHistogramDashboard() {
   }, [histograms])
 
   const { toast } = useToast()
-  const { canOperate } = useAccount()
+  // Only a known viewer is held back: while the account is still being
+  // read (or could not be), an operator's controls stay usable and the
+  // server refuses what is not allowed.
+  const canOperate = useAccount().role !== 'viewer'
   useEffect(() => { setSettingsLocalOnly(!canOperate) }, [canOperate])
   // resolvedTheme, not theme: with the OS theme ("system") theme is neither
   // "light" nor "dark", and the canvases stayed white on a dark page.

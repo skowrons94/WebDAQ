@@ -492,7 +492,9 @@ def get_connection_status():
     # Readable is not receiving: the light says so when no rate arrives.
     problem = metrics.receiving_problem() if builtin and reachable else None
     return jsonify({**answer, 'reachable': bool(reachable), 'error': error,
-                    'receiving_error': problem['message'] if problem else ''}), 200
+                    'receiving_error': problem['message'] if problem else '',
+                    # A warning (a run sending nothing for a minute) is not "down".
+                    'receiving_severe': bool(problem and problem.get('severe'))}), 200
 
 
 @bp.route('/stats/browse', methods=['GET'])

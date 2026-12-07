@@ -61,6 +61,12 @@ def _requester():
     except Exception:
         return None
 
+
+def overwrite_marker(run_number: int) -> str:
+    """Written while run N is being overwritten (data/runN.overwriting.json)."""
+    return os.path.join('data', f'run{int(run_number)}.overwriting.json')
+
+
 class DAQManager:
     """
     Centralized manager for DAQ system state and operations.
@@ -108,7 +114,9 @@ class DAQManager:
                 "cannot survive a restart — clearing that flag. Run "
                 f"{self.daq_state.get('run')} ended when the server stopped.")
             # Closed properly by close_run_left_open(), once there is a database.
-            self._run_left_open = (self.daq_state.get('run'), bool(self.daq_state.get('save')))
+            run_at_load = getattr(self, '_running_run_at_load', None)
+            self._run_left_open = (run_at_load if run_at_load is not None else self.daq_state.get('run'),
+                                   bool(self.daq_state.get('save')))
             self.daq_state['running'] = False
             self.daq_state['start_time'] = None
         
@@ -212,11 +220,19 @@ class DAQManager:
             return None
 
         existed = os.path.exists(settings_file)
+        good_copy = conf_files._read_bak(settings_file, check) is not None
         before = len(conf_files.problems())
         state = conf_files.load_json(settings_file, default_state, validate=check, what='the DAQ settings')
-        recovered = existed and len(conf_files.problems()) > before
+        # Restored (or set aside) now, whether the file was damaged or missing
+        # with a good copy beside it.
+        recovered = len(conf_files.problems()) > before
         for key, value in default_state.items():
             state.setdefault(key, value)
+        if recovered and not good_copy:
+            # No good copy: Save, the size limit and the run number are the
+            # defaults. Starts wait until someone sets Save again (a run that
+            # was meant to be saved must not quietly go unsaved).
+            state['settings_rebuilt'] = True
         if recovered and not state.get('boards'):
             rebuilt = self._boards_from_register_files()
             if rebuilt:
@@ -225,6 +241,14 @@ class DAQManager:
                                   f"{len(rebuilt)} board(s) rebuilt from their register files "
                                   f"({', '.join(b['name'] + ' ' + str(b['id']) for b in rebuilt)}). "
                                   "Check their connection settings on the Boards page.")
+        # The run that was going when the server stopped is the one this file
+        # (or its last good copy) names: kept before the floor below moves the
+        # number on, so close_run_left_open closes that run, not the next.
+        if state.get('running'):
+            try:
+                self._running_run_at_load = int(state.get('run'))
+            except (TypeError, ValueError):
+                self._running_run_at_load = None
         # Never below a run that exists on disk (the database is asked once
         # it is there, see raise_run_number_floor).
         floor = self._highest_run_on_disk() + 1
@@ -306,9 +330,14 @@ class DAQManager:
             except (OSError, ValueError, AttributeError):
                 continue
             amc = str(info.get('AMCFirmware') or '')
+            vme = str(info.get('VMEAddress') or '').strip()
             boards.append({
                 'id': board_id, 'name': str(info.get('BoardName') or model),
-                'vme': '0', 'link_type': link_types.get(str(info.get('ConnectionType')), 'USB'),
+                # Written to the register file since this version; for an older
+                # file it is unknown, and the run start waits for a person to
+                # confirm the board (a wrong address would program another board).
+                'vme': vme or '0', 'vme_unknown': not vme,
+                'link_type': link_types.get(str(info.get('ConnectionType')), 'USB'),
                 'link_num': int(info.get('LinkNb') or 0) if str(info.get('LinkNb') or '0').isdigit() else 0,
                 'dpp': dpp_from_firmware(amc) or 'DPP-PHA',
                 'chan': int(info.get('NbChannels') or 16) if str(info.get('NbChannels') or '').isdigit() else 16,
@@ -316,6 +345,26 @@ class DAQManager:
                 'rebuilt': True,
             })
         return boards
+
+    def unconfirmed_boards(self) -> List[Dict[str, Any]]:
+        """Boards rebuilt from their register files that nobody has checked yet."""
+        return [b for b in self.daq_state.get('boards', []) if b.get('rebuilt')]
+
+    def settings_unconfirmed(self) -> bool:
+        """settings.json was unreadable with no good copy and nobody has set
+        Save since."""
+        return bool(self.daq_state.get('settings_rebuilt'))
+
+    def confirm_boards(self) -> int:
+        """A person checked the rebuilt boards on the Boards page."""
+        changed = 0
+        for board in self.daq_state.get('boards', []):
+            if board.pop('rebuilt', None):
+                board.pop('vme_unknown', None)
+                changed += 1
+        if changed:
+            self._update_project()
+        return changed
 
     def _update_project(self) -> None:
         """Persist the DAQ state to conf/settings.json.
@@ -388,6 +437,7 @@ class DAQManager:
             save: Enable/disable data saving
         """
         self.daq_state['save'] = save
+        self.daq_state.pop('settings_rebuilt', None)       # Save was set by a person
         self._update_project()
         self.logger.info(f"Save data set to {save}")
     
@@ -1018,6 +1068,43 @@ class DAQManager:
             os.makedirs(f"data/run{run_number}", exist_ok=True)
             self._claimed_run = run_number
 
+    def overwrite_done(self, run_number: int) -> None:
+        """The overwritten run's record now describes the new run."""
+        try:
+            os.remove(overwrite_marker(run_number))
+        except OSError:
+            pass
+
+    def abandon_run_start(self, run_number: int) -> None:
+        """A start that failed before acquiring: its claim on data/run<N> ends,
+        and the settings it copied there are removed (an empty directory goes
+        too), so a retry does not find "run N already exists" and a restart
+        does not make a record for it. Anything else in the directory stays."""
+        from .run_data import holds_run_files
+        with self._claim_lock:
+            if self._claimed_run == run_number:
+                self._claimed_run = None
+            run_dir = f"data/run{run_number}"
+            if os.path.isdir(run_dir) and holds_run_files(run_dir):
+                return
+            try:
+                if os.path.isdir(run_dir):
+                    for name in os.listdir(run_dir):
+                        os.unlink(os.path.join(run_dir, name))
+                    os.rmdir(run_dir)
+                    self.logger.info(f"Run {run_number} did not start: its directory was removed")
+                # An overwrite that did not happen: the earlier run comes back.
+                marker = overwrite_marker(run_number)
+                if os.path.exists(marker):
+                    with open(marker, encoding='utf-8') as f:
+                        aside = json.load(f).get('aside')
+                    if aside and os.path.isdir(aside):
+                        os.rename(aside, run_dir)
+                        self.logger.info(f"Run {run_number} did not start: the earlier run is back")
+                    os.remove(marker)
+            except (OSError, ValueError) as e:
+                self.logger.warning(f"Run {run_number} did not start; its directory could not be put right: {e}")
+
     def _set_aside_old_run(self, run_number: int) -> Optional[str]:
         """A run started under a number whose directory already holds data (an
         overwrite, a run left unfinished by a crash) must not share it: the
@@ -1040,6 +1127,14 @@ class DAQManager:
         while os.path.exists(target):
             n += 1
             target = f"{run_dir}.overwritten-{stamp}-{n}"
+        # Said before it is done: a crash between the move and the new run's
+        # record must not leave the old record over new (or no) data. Startup
+        # (crash_recovery.finish_overwrites) reads this and puts things right.
+        try:
+            with open(overwrite_marker(run_number), 'w', encoding='utf-8') as f:
+                json.dump({'run': run_number, 'aside': target, 'at': datetime.now().isoformat()}, f)
+        except OSError as e:
+            self.logger.warning(f"Run {run_number}: the overwrite could not be noted: {e}")
         os.rename(run_dir, target)
         self.logger.warning(f"Run {run_number} started again: its earlier files were moved to {target}")
         return target
@@ -1459,31 +1554,34 @@ class DAQManager:
 
     def close_run_left_open(self) -> Optional[int]:
         """
-        Finish the record of a run the server did not get to stop: it was
-        killed, or the computer lost power. Returns that run's number, or None.
+        Finish the records of runs the server did not get to stop: it was
+        killed, or the computer lost power. Returns the highest such run, or
+        None.
 
-        Without this the run kept no end time, and — worse — the run number was
-        not moved on, so the next Start took the same number and the data just
-        taken were set aside as "overwritten". The end time is that of the last
-        thing written to the run's directory, which is when the data stopped.
-        Needs an application context. Called once, at startup.
+        Closed by what the database says (a record with a start and no end),
+        not only by the run settings.json names: a damaged settings file may
+        name another number. The end time is that of the last thing written
+        to the run's directory, which is when the data stopped; the charge is
+        integrated from its current.txt. The next run number then goes above
+        every run closed here. Needs an application context. Called once, at
+        startup (nothing is acquiring then).
         """
         left, self._run_left_open = getattr(self, '_run_left_open', None), None
-        if not left:
-            return None
-        run_number, saved = left
-        if not saved or run_number is None:
-            return None
         try:
             from app import db
             from ..models.run_metadata import RunMetadata
             from . import run_data
             from .run_metadata_snapshot import sync_run_metadata_file
-            directory = run_data.run_dir(run_number)
-            row = RunMetadata.query.filter_by(run_number=run_number).first()
-            if row is None and not os.path.isdir(directory):
-                return None               # it never got as far as being a run
-            if row is not None and row.end_time is None:
+            rows = {r.run_number: r for r in RunMetadata.query.filter(RunMetadata.end_time.is_(None)).all()}
+            if left and left[0] is not None and left[1]:
+                number = int(left[0])
+                if number not in rows:
+                    row = RunMetadata.query.filter_by(run_number=number).first()
+                    if row is not None and row.end_time is None:
+                        rows[number] = row
+            closed = []
+            for run_number, row in sorted(rows.items()):
+                directory = run_data.run_dir(run_number)
                 last_write = None
                 if os.path.isdir(directory):
                     times = [os.path.getmtime(os.path.join(directory, name)) for name in os.listdir(directory)]
@@ -1491,7 +1589,6 @@ class DAQManager:
                 row.end_time = datetime.fromtimestamp(last_write) if last_write else datetime.now()
                 row.stopped_by = row.stopped_by or 'server'
                 note = '[The DAQ server stopped without closing this run; the end time is that of its last data.]'
-                # Its live charge was never stored: integrate the run's own current log.
                 if row.accumulated_charge is None:
                     try:
                         from ..routes import current as current_routes
@@ -1503,14 +1600,33 @@ class DAQManager:
                         row.accumulated_charge = charge
                         note += ' [Its charge was integrated from its current.txt.]'
                 row.notes = f"{row.notes.rstrip()}\n\n{note}\n" if row.notes else f"{note}\n"
+                closed.append(row)
+            if closed:
                 db.session.commit()
-                sync_run_metadata_file(row)
-            self.increment_run_number()
-            self.logger.warning(f"Run {run_number} was left open by a server that did not stop cleanly: "
-                                f"it is closed now, and the next run is {self.daq_state.get('run')}.")
-            return run_number
+                for row in closed:
+                    try:
+                        sync_run_metadata_file(row)
+                    except Exception as e:
+                        self.logger.error(f"Run {row.run_number}: metadata.json not written again: {e}")
+            numbers = [r.run_number for r in closed]
+            if left and left[0] is not None and left[1]:
+                numbers.append(int(left[0]))
+            if not numbers:
+                return None
+            highest = max(numbers)
+            try:
+                current = int(self.daq_state.get('run') or 0)
+            except (TypeError, ValueError):
+                current = 0
+            if current <= highest:
+                self.daq_state['run'] = highest + 1
+                self._update_project()
+            self.logger.warning(f"Run(s) {', '.join(str(n) for n in sorted(set(numbers)))} were left open by a "
+                                f"server that did not stop cleanly: closed now; the next run is "
+                                f"{self.daq_state.get('run')}.")
+            return highest
         except Exception as e:
-            self.logger.error(f"Run {run_number}, left open by the last server, could not be closed: {e}")
+            self.logger.error(f"Runs left open by the last server could not be closed: {e}")
             return None
 
     def end_interrupted_run(self, why: str) -> None:

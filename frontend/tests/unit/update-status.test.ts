@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { checkedAtText, releaseNotesLink, updateSummary } from '@/lib/update-status'
+import { setTimeDisplay } from '@/lib/datetime'
 import type { UpdateStatus } from '@/lib/api'
 
 const base: UpdateStatus = {
@@ -30,8 +31,12 @@ describe('what the Settings page says about releases', () => {
     expect(updateSummary({ ...base, ok: null, checked_at: null, latest: null }).text).toContain('Not checked yet')
     expect(updateSummary({ ...base, enabled: false }).text).toContain('Switched off')
   })
-  it('the time of the last check is shown in UTC, or not at all', () => {
-    expect(checkedAtText('2026-11-30T14:05:09Z')).toBe('2026-11-30 14:05 UTC')
+  it('the time of the last check is shown in the installation format and zone, or not at all', () => {
+    setTimeDisplay({ timeZone: 'UTC', dateFormat: 'iso' })
+    expect(checkedAtText('2026-11-30T14:05:09Z')).toBe('2026-11-30 14:05')
+    setTimeDisplay({ timeZone: 'Europe/Rome', dateFormat: 'dmy' })
+    expect(checkedAtText('2026-11-30T14:05:09Z')).toBe('30/11/2026 15:05')
+    setTimeDisplay(null)
     expect(checkedAtText(null)).toBe('')
     expect(checkedAtText('yesterday')).toBe('')
   })

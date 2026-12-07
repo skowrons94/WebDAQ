@@ -61,6 +61,21 @@ def converted_root(files: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [f for f in files.get("root", []) if not f["name"].endswith("_coinc.root")]
 
 
+# What a start copies into data/run<N> before anything is acquired: the
+# board settings and calibrations, the gates and the histogram setup.
+_COPIED_AT_START = re.compile(r'^(?:[A-Za-z0-9.+-]+_\d+\.(?:json|cal)|coincidences\.json|histograms\.json)$')
+
+
+def holds_run_files(directory: str) -> bool:
+    """Whether a run directory holds anything besides what a start copies into
+    it (a start that failed before acquiring leaves only those)."""
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return False
+    return any(not _COPIED_AT_START.match(name) for name in names)
+
+
 def run_exists(run_number: int) -> bool:
     return os.path.isdir(run_dir(run_number))
 

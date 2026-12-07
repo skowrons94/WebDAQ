@@ -1,6 +1,7 @@
 'use client'
 
 import { requestError, wholeNumber } from '@/lib/request-error'
+import { routedNote } from '@/lib/alarm-rules'
 import { useCallback, useEffect, useState } from 'react'
 import { CheckCircle, Loader2, Plug, Plus, Trash2, XCircle } from 'lucide-react'
 
@@ -59,8 +60,10 @@ export function DeliverySettings({ canEdit, onChanged }: { canEdit: boolean; onC
   async function act(key: string, work: () => Promise<unknown>, done?: string) {
     try {
       setBusy(key)
-      await work()
+      const result = await work()
       await load()
+      const routed = routedNote(result)
+      if (routed) toast({ title: 'Alert rules routed', description: routed })
       void refreshAlertingHealth()
       onChanged?.()
       if (done) toast({ title: done })

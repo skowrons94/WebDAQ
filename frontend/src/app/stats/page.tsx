@@ -357,7 +357,10 @@ function StatsPageContent() {
 
         {/* Readable, but nothing arrives: rate history and rate alerts are empty. */}
         {connection?.reachable && connection.receiving_error && (
-          <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
+          <p role={connection.receiving_severe === false ? 'status' : 'alert'}
+             className={connection.receiving_severe === false
+               ? 'rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-sm'
+               : 'rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm'}>
             {connection.receiving_error}{' '}
             <Link href="/settings?view=monitoring" className="underline underline-offset-2">Settings → Monitoring</Link>
           </p>

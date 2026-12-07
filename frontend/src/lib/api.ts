@@ -698,6 +698,10 @@ export const addBoard = (boardData: any) =>
 export const removeBoard = (boardId: string) =>
     api.post('/experiment/remove_board', { id: boardId });
 
+/** The boards rebuilt from their register files after a damaged settings file were checked. */
+export const confirmBoards = () =>
+    api.post('/experiment/confirm_boards').then(res => res.data as { confirmed: number });
+
 // ── Digitizer drivers ────────────────────────────────────────────────────────
 // Every board belongs to a driver (server/app/hardware/daq): the built-in
 // ones (CAEN, SIS3316, the simulated board of demo mode) or one a laboratory
@@ -1477,8 +1481,9 @@ export const setIpPortCurrent = (ip: string, port: string) =>
     api.post('/current/set_ip_port', { ip, port });
 export const getIpCurrent = () =>
     api.get('/current/get_ip').then(res => res.data);
+// The server answers a number; the pages hold the port as text.
 export const getPortCurrent = () =>
-    api.get('/current/get_port').then(res => res.data);
+    api.get('/current/get_port').then(res => (res.data === null || res.data === undefined ? '' : String(res.data)));
 export const connectCurrent = () =>
     api.post('/current/connect');
 export const getConnectedCurrent = () =>

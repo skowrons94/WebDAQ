@@ -39,8 +39,8 @@ There are three kinds of account.
 | **Administrator** | An operator who also manages the accounts. |
 
 A viewer sees the line *Read-only account: you can follow the experiment, not
-change it.* at the top of every page. Buttons are still shown, but the server
-refuses them.
+change it.* at the top of every page. The buttons that would change something
+are disabled.
 
 Your name and your role are in the round account menu at the top right. **My
 account** in that menu is where you change your password.
@@ -54,7 +54,7 @@ button at the top left.
 | --- | --- |
 | **Run** | **Overview** (start and stop runs), **Channel rates**, **Monitored trends** |
 | **Data** | **Histograms**, **Waveforms**, **PSD**, **Coincidences**, **Logbook**, **Analysis** |
-| **DAQ** | **Boards**, **Board health**, **DAQ settings**, **Tuner** |
+| **DAQ** | **Boards**, **Board health**, **DAQ settings**, **Tuner**, **Slow control** |
 | **System** | **Alerts**, **Troubleshoot**, **System status**, **Settings**, **Help** |
 
 Some pages are missing if your laboratory does not use them.

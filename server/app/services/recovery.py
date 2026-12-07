@@ -146,7 +146,7 @@ def _graphite_state() -> Dict[str, Any]:
         # Readable is not receiving: the acquisition's rates arrive on its port.
         problem = _receiving_problem()
         if problem:
-            return {'ok': False, 'detail': problem['message']}
+            return {'ok': not problem.get('severe'), 'detail': problem['message']}
         return {'ok': True, 'detail': 'Rates and trends are kept by WebDAQ itself (the built-in store).'}
     where = f"{getattr(client, 'host', '?')}:{getattr(client, 'port', '?')}"
     return ({'ok': True, 'detail': f'Graphite at {where} is answering.'} if reachable else
@@ -276,7 +276,7 @@ def _recheck_graphite() -> Dict[str, Any]:
                                                  'cannot be read. Check the disk of the experiment directory.'}
         problem = _receiving_problem()
         if problem:
-            return {'success': False, 'message': f"{problem['message']} {problem['hint']}"}
+            return {'success': not problem.get('severe'), 'message': f"{problem['message']} {problem['hint']}"}
         return {'success': True, 'message': 'The built-in store of rates and trends is working.'}
     where = f"{getattr(client, 'host', '?')}:{getattr(client, 'port', '?')}"
     return ({'success': True, 'message': f'Graphite at {where} is answering again.'}
@@ -290,7 +290,8 @@ def _set_aside_state() -> Dict[str, Any]:
     if not found:
         return {'ok': True, 'detail': 'No settings file was set aside.',
                 'blocked': 'Nothing to mark.'}
-    return {'ok': False, 'detail': f'{len(found)} settings file(s) set aside.'}
+    count = len({e.get('file') for e in found})
+    return {'ok': False, 'detail': f"{count} settings file{'' if count == 1 else 's'} unreadable or missing at start."}
 
 
 def _mark_set_aside_seen() -> Dict[str, Any]:
@@ -344,7 +345,7 @@ _ACTIONS: Dict[str, Dict[str, Any]] = {
         'run': _mark_set_aside_seen,
     },
     'graphite': {
-        'label': 'Re-check Graphite',
+        'label': 'Re-check the trend store',
         'description': 'Test the Graphite server and clear the "unavailable" state that '
                        'an outage leaves behind.',
         'available_while_running': True,

@@ -5,6 +5,7 @@ import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"
 
 import { cn } from "@/lib/utils"
 import { buttonVariants } from "@/components/ui/button"
+import { rememberOpener, returnFocus } from "@/components/ui/dialog"
 
 const AlertDialog = AlertDialogPrimitive.Root
 
@@ -30,11 +31,17 @@ AlertDialogOverlay.displayName = AlertDialogPrimitive.Overlay.displayName
 const AlertDialogContent = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content>
->(({ className, ...props }, ref) => (
+>(({ className, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
+  // Focus back to what opened it, or to the page heading when that is gone
+  // (dialog.tsx returnFocus): Radix returns it only to its own Trigger.
+  const opener = React.useRef<HTMLElement | null>(null)
+  return (
   <AlertDialogPortal>
     <AlertDialogOverlay />
     <AlertDialogPrimitive.Content
       ref={ref}
+      onOpenAutoFocus={(event) => { rememberOpener(opener); onOpenAutoFocus?.(event) }}
+      onCloseAutoFocus={(event) => returnFocus(event, opener, onCloseAutoFocus)}
       // One column no wider than the box: an implicit grid track takes the
       // width of its widest child (a table, a plot), which pushed the content
       // past the dialog's edge on a phone.
@@ -45,7 +52,8 @@ const AlertDialogContent = React.forwardRef<
       {...props}
     />
   </AlertDialogPortal>
-))
+  )
+})
 AlertDialogContent.displayName = AlertDialogPrimitive.Content.displayName
 
 const AlertDialogHeader = ({

@@ -306,6 +306,13 @@ def _write(content: Dict[str, Any]) -> None:
     finally:
         if os.path.exists(temp):
             os.unlink(temp)
+    # The last good copy, which a file cut short is restored from (the
+    # identifier above all: it cannot be entered again).
+    try:
+        from ..utils import conf_files
+        conf_files._write(_FILE + '.bak', content, 4, None)
+    except OSError as e:
+        logger.warning(f'{_FILE}: the last good copy could not be kept: {e}')
 
 
 def _read() -> Dict[str, Any]:
@@ -316,8 +323,18 @@ def _read() -> Dict[str, Any]:
     identifier is the one thing in it that cannot be entered again: it is
     looked for in the text before anything gives up on the file.
     """
+    # Damaged or missing with a good last copy beside it: that copy comes
+    # back first (and the damaged file is set aside and reported), so a file
+    # emptied by a power cut never leads to a new identifier.
+    if os.path.exists(_FILE + '.bak'):
+        try:
+            from ..utils import conf_files
+            conf_files.load_json(_FILE, None, validate=lambda d: None if isinstance(d, dict) else 'not an object',
+                                 what='the experiment description')
+        except Exception as e:
+            logger.error(f'{_FILE}: its last good copy could not be checked: {e}')
     try:
-        with open(_FILE, 'r', encoding='utf-8') as f:
+        with open(_FILE, 'r', encoding='utf-8-sig') as f:
             raw = f.read()
     except FileNotFoundError:
         return {'stored': None, 'identifier': None, 'problem': None}

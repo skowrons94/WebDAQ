@@ -70,6 +70,7 @@ import hashlib
 import json
 import logging
 import os
+import time
 import re
 import shutil
 import sqlite3
@@ -1135,6 +1136,16 @@ _stop = threading.Event()
 _thread: Optional[threading.Thread] = None
 
 
+def _newest_automatic_age(directory: str) -> float:
+    """Seconds since the newest automatic backup was written (inf for none)."""
+    folder = backups_dir(directory)
+    try:
+        times = [os.path.getmtime(os.path.join(folder, n)) for n in os.listdir(folder) if _is_automatic(n)]
+    except OSError:
+        return float('inf')
+    return time.time() - max(times) if times else float('inf')
+
+
 def start_automatic(directory: str = '.', database: Optional[str] = None,
                     interval_s: float = AUTOMATIC_INTERVAL_S) -> threading.Thread:
     """
@@ -1152,10 +1163,15 @@ def start_automatic(directory: str = '.', database: Optional[str] = None,
     _stop.clear()
 
     def loop():
-        while True:
+        # A server restarted again and again (a crash loop, a power that comes
+        # and goes) must not make a full backup each time: the start skips its
+        # backup when an automatic one is less than an hour old.
+        if _newest_automatic_age(directory) >= 3600:
             automatic(directory, database)
+        while True:
             if _stop.wait(interval_s):
                 return
+            automatic(directory, database)
 
     _thread = threading.Thread(target=loop, name='backup', daemon=True)
     _thread.start()
