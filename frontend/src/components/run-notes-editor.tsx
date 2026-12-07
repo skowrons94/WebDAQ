@@ -105,7 +105,7 @@ export function MarkdownPreview({
           hr: () => <Separator className="my-6" />,
           table: ({ children }) => (
             <div className="my-4 overflow-auto rounded-lg border">
-              <table className="w-full text-sm">{children}</table>
+              <table className="w-full text-sm break-normal [overflow-wrap:normal]">{children}</table>
             </div>
           ),
           th: ({ children }) => <th className="whitespace-nowrap border-b bg-muted/50 px-3 py-2 text-left font-semibold">{children}</th>,

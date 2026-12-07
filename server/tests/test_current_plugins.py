@@ -781,7 +781,7 @@ class ThroughTheRoutes(InAScratchInstallation):
             self.assertFalse(self.get('/current/is_connected').get_json())
             # A run is still started: it records no current, and says so.
             message = self.post('/current/start/4712').get_json()['message']
-            self.assertEqual(message, 'TetrAMM not connected')
+            self.assertEqual(message, 'The current module is not connected')
             # Switched on again, it comes back by itself.
             self.post('/current/modules/example/settings', {'fail': False})
             wait_for(lambda: self.get('/current/status').get_json()['connected'], what='the reconnection')

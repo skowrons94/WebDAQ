@@ -21,6 +21,7 @@ import {
   extractThreshold,
 } from '@/lib/grafana-api'
 import { getGrafanaSettings, testGrafanaConnection } from '@/lib/api'
+import { useAccount } from '@/hooks/use-account'
 import { useGrafanaAlertsStore } from '@/store/grafana-alerts-store'
 import { useRunBadge } from '@/hooks/use-run-badge'
 import { StatusBadge } from '@/components/ui/status-badge'
@@ -36,6 +37,7 @@ interface AlertRule {
 type FilterMode = 'all' | 'active' | 'paused'
 
 export default function GrafanaAlertManager() {
+  const { canOperate } = useAccount()
   const { toast } = useToast()
   const { autoManageUids, toggleAutoManage } = useGrafanaAlertsStore()
   // The header's rule: Board failure wins over Running; a Tuner run says so.
@@ -220,7 +222,11 @@ export default function GrafanaAlertManager() {
 
       {/* Grafana unreachable: that comes first, and the counters, filters
           and bulk actions (all about rules it could not list) are hidden. */}
-      {!loading && error && (
+      {/* A viewer cannot change the settings: one quiet line. */}
+      {!loading && error && !canOperate && (
+        <p className="text-sm text-muted-foreground">Grafana did not answer: {error}</p>
+      )}
+      {!loading && error && canOperate && (
         <ErrorState
           // A 401/403 is an answer: Grafana is there but wants a token.
           title={/\((401|403)\)/.test(error) ? 'Grafana needs a service-account token' : 'Grafana not reachable'}

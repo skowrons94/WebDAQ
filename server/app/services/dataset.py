@@ -675,6 +675,7 @@ FIXED_COLUMNS: List[Dict[str, str]] = [
     {'key': 'simulated', 'label': 'Simulated',
      'description': 'true for a run of demo or test mode: no hardware was read'},
     {'key': 'started_by', 'label': 'Started by'},
+    {'key': 'stopped_by', 'label': 'Stopped by'},
     {'key': 'synchronisation', 'label': 'Board synchronisation'},
 ]
 TRAILING_COLUMNS: List[Dict[str, str]] = [
@@ -697,6 +698,7 @@ def table_row(snapshot: Dict[str, Any]) -> Dict[str, Any]:
         'flag': snapshot.get('Flag') or 'unknown',
         'simulated': bool(snapshot.get('Simulated')),
         'started_by': snapshot.get('User'),
+        'stopped_by': snapshot.get('Stopped By'),
         'synchronisation': (snapshot.get('Acquisition') or {}).get('Synchronisation'),
         'notes': snapshot.get('Notes'),
         'parameters': {p['Key']: p for p in snapshot.get('Parameters') or [] if p.get('Key')},

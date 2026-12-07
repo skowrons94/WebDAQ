@@ -11,6 +11,7 @@
  */
 
 import { create } from 'zustand'
+import { toast } from '@/components/ui/use-toast'
 import {
   type DashboardSettings,
   type HistogramConfig,
@@ -169,6 +170,7 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
       }))
     } catch (error) {
       console.error(`Failed to update histogram ${id}:`, error)
+      toast({ title: 'Histogram not saved', description: serverError(error), variant: 'destructive' })
     }
   },
 
@@ -230,6 +232,7 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
       }))
     } catch (error) {
       console.error(`Failed to add an ROI to ${histogramId}:`, error)
+      toast({ title: 'ROI not added', description: serverError(error), variant: 'destructive' })
     }
   },
 
@@ -244,6 +247,7 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
       }))
     } catch (error) {
       console.error(`Failed to update ROI ${roiId}:`, error)
+      toast({ title: 'ROI not saved', description: serverError(error), variant: 'destructive' })
     }
   },
 
@@ -259,8 +263,15 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
       }))
     } catch (error) {
       console.error(`Failed to remove ROI ${roiId}:`, error)
+      toast({ title: 'ROI not removed', description: serverError(error), variant: 'destructive' })
     }
   },
 }))
+
+/** The server's reason, when it gave one. */
+function serverError(error: unknown): string | undefined {
+  const data = (error as { response?: { data?: { error?: string; message?: string } } })?.response?.data
+  return data?.error ?? data?.message
+}
 
 export default useHistogramStore

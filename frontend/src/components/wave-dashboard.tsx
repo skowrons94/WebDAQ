@@ -115,6 +115,9 @@ export default function WaveformDashboard() {
   const [selectedWaveform, setSelectedWaveform] = useState<{[boardId: string]: number}>({})
   // Saved to the server only once somebody picks a trace: opening the page writes nothing.
   const userPickedRef = useRef(false)
+  // Boards whose running run records two traces (the server marks them "_dual"):
+  // trace 2 stays on offer when Dual trace is unticked for the next run.
+  const [recordsDual, setRecordsDual] = useState<Record<string, boolean>>({})
   const [boardSettings, setBoardSettings] = useState<{[boardId: string]: BoardSettings}>({})
   const [waveformConfigs, setWaveformConfigs] = useState<{[boardId: string]: WaveformConfig}>({})
   // Read by the drawing pass (dual trace halves the sample rate) without
@@ -504,7 +507,9 @@ export default function WaveformDashboard() {
             if (xa && known && !xa.fTitle) {
               const n = Number(histogram.fXaxis.fNbins) || 0
               // "_dual": this run records two traces (the server says so).
-              const ns = timing.sampleNs * (String(histogram.fName).endsWith('_dual') ? 2 : 1)
+              const dualNow = String(histogram.fName).endsWith('_dual')
+              setRecordsDual((d) => (d[board.id] === dualNow ? d : { ...d, [board.id]: dualNow }))
+              const ns = timing.sampleNs * (dualNow ? 2 : 1)
               if (n > 0) { xa.fXmin = 0; xa.fXmax = n * ns }
             }
             if (xa && !xa.fTitle) xa.fTitle = known ? 'Time (ns)' : 'Time (samples)'
@@ -857,7 +862,7 @@ export default function WaveformDashboard() {
                   {/* Which trace is drawn. With one trace there is nothing to
                       choose, so nothing is shown; with two, a neutral
                       segmented switch (not a primary action button). */}
-                  {config && config.dualTrace ? (
+                  {config && (config.dualTrace || (isRunning && recordsDual[board.id])) ? (
                     <div role="group" aria-label={`Trace shown, board ${board.id}`} className="inline-flex rounded-md border p-0.5 text-sm font-normal">
                       {[1, 2].map(n => {
                         const on = (selectedWaveform[board.id] || 1) === n

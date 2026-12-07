@@ -942,6 +942,10 @@ def _indented(text: str) -> List[str]:
     return [('    ' + line).rstrip() for line in (text or '').splitlines()]
 
 
+
+def _count(n, one, many):
+    return f"{n} {one if n == 1 else many}"
+
 def export_text(data: Dict[str, Any]) -> str:
     """
     The same as a file a person reads: day by day, oldest first, entries and
@@ -954,7 +958,7 @@ def export_text(data: Dict[str, Any]) -> str:
     if span.get('from') or span.get('to'):
         lines.append(f"From {_local(span.get('from')) or 'the beginning'} to {_local(span.get('to')) or 'now'}.")
     offset = datetime.now().astimezone().strftime('%z')
-    lines += [f"Exported {_local(data.get('exported'))}. {len(data['entries'])} entries, {len(data['runs'])} runs.",
+    lines += [f"Exported {_local(data.get('exported'))}. {_count(len(data['entries']), 'entry', 'entries')}, {_count(len(data['runs']), 'run', 'runs')}.",
               f"Times are the local time of the acquisition computer (UTC{offset[:3]}:{offset[3:]} when "
               f"exported); the JSON export has them in UTC.", '']
 

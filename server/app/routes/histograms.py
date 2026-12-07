@@ -59,7 +59,10 @@ def replace_dashboard_config():
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
         return jsonify({'error': 'Expected a configuration object'}), 400
-    return jsonify(histogram_config.replace_config(payload)), 200
+    try:
+        return jsonify(histogram_config.replace_config(payload)), 200
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
 
 
 @bp.route('/histograms/config/settings', methods=['PUT'])
@@ -79,7 +82,10 @@ def add_dashboard_histogram():
         return jsonify({'error': 'Expected a histogram object'}), 400
     if not str(payload.get('boardId', '')).strip():
         return jsonify({'error': 'A histogram needs a boardId'}), 400
-    return jsonify(histogram_config.add_histogram(payload)), 201
+    try:
+        return jsonify(histogram_config.add_histogram(payload)), 201
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
 
 
 @bp.route('/histograms/config/histograms/<histogram_id>', methods=['PUT'])
@@ -88,7 +94,10 @@ def update_dashboard_histogram(histogram_id):
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
         return jsonify({'error': 'Expected a histogram object'}), 400
-    updated = histogram_config.update_histogram(histogram_id, payload)
+    try:
+        updated = histogram_config.update_histogram(histogram_id, payload)
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
     if updated is None:
         return jsonify({'error': f'No histogram {histogram_id}'}), 404
     return jsonify(updated), 200
@@ -440,8 +449,11 @@ def get_waveform2(board_id, channel):
         JSON representation of waveform
     """
     try:
+        kind = request.args.get('kind', 'any')
+        if kind not in ('any', 'good', 'pileup', 'saturated'):
+            return jsonify({'error': "kind must be any, good, pileup or saturated"}), 400
         boards = daq_mgr.get_boards()
-        waveform = spy_mgr.get_waveform(board_id, channel, boards, "wave2")
+        waveform = spy_mgr.get_waveform(board_id, channel, boards, "wave2", kind)
         json_data = spy_mgr.convert_histogram_to_json(waveform)
         return json_data if json_data else ""
     except Exception as e:

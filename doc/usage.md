@@ -191,9 +191,8 @@ room shows the same thing.
 
 **Waveforms** and **PSD** are tabs on the same dashboard. Waveforms also carries
 the board-configuration controls that decide what the board digitises into a
-trace — dual trace, what trace 1 and trace 2 carry, and the digital probe. Those
-go to the board immediately, so treat them as a setup activity rather than
-something to touch mid-measurement.
+trace — dual trace, what trace 1 and trace 2 carry, and the digital probe. They
+apply from the next run.
 
 ---
 

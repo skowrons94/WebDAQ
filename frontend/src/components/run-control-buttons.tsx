@@ -1108,7 +1108,7 @@ export function RunControlButtons({
             <AlertDialogDescription asChild>
               <div className="space-y-2 text-sm text-muted-foreground">
                 <p>
-                  Its data files will be overwritten.
+                  Its record is replaced. Its old files are moved aside, not deleted.
                 </p>
                 {overwriteInfo?.known && (
                   <p className="rounded-md border bg-muted/40 px-3 py-2 text-foreground">

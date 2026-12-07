@@ -83,7 +83,27 @@ def _as_float(value: Any, fallback: Optional[float]) -> Optional[float]:
 
 
 
+def _colour(value: Any) -> str:
+    """A CSS hex colour, with its '#'; anything else is the default."""
+    if isinstance(value, str) and _COLOR.match(value.strip()):
+        value = value.strip()
+        return value if value.startswith("#") else f"#{value}"
+    return DEFAULT_ROI_COLOR
+
+
 _COLOR = re.compile(r"^#?(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+
+
+def _check_rois(rois: Any) -> None:
+    """Raises ValueError for the first ROI in a list that cannot be kept."""
+    if rois is None:
+        return
+    if not isinstance(rois, list):
+        raise ValueError('"rois" must be a list')
+    for roi in rois:
+        if not isinstance(roi, dict):
+            raise ValueError("An ROI must be an object")
+        _check_roi(roi)
 
 
 def _check_roi(raw: Dict[str, Any]) -> None:
@@ -232,7 +252,7 @@ class HistogramConfigStore:
             "name": str(raw.get("name") or "ROI"),
             "low": low,
             "high": high,
-            "color": str(raw.get("color") or DEFAULT_ROI_COLOR),
+            "color": _colour(raw.get("color")),
             "enabled": _as_bool(raw.get("enabled"), True),
             # Reserved for the background estimator. Stored verbatim so a future
             # model can define its own shape without a migration.
@@ -294,6 +314,9 @@ class HistogramConfigStore:
     # ────────────────────────────────────────────────────────────────── writing
 
     def replace_config(self, raw: Dict[str, Any]) -> Dict[str, Any]:
+        for histogram in (raw or {}).get("histograms") or []:
+            if isinstance(histogram, dict):
+                _check_rois(histogram.get("rois"))
         with self._lock:
             self._config = self._normalise(raw)
             return self._commit()
@@ -310,6 +333,7 @@ class HistogramConfigStore:
             return dict(self._config["settings"])
 
     def add_histogram(self, raw: Dict[str, Any]) -> Dict[str, Any]:
+        _check_rois((raw or {}).get("rois"))
         with self._lock:
             entry = self._normalise_histogram(
                 raw or {}, len(self._config["histograms"]))
@@ -327,6 +351,15 @@ class HistogramConfigStore:
             entry = self._find(histogram_id)
             if entry is None:
                 return None
+            # ROIs it already has pass as they are; new or changed ones are checked.
+            def key(r):
+                return (r.get("id"), r.get("low"), r.get("high"), r.get("color"))
+            kept = {key(r) for r in entry["rois"]}
+            rois = (partial or {}).get("rois")
+            if isinstance(rois, list):
+                _check_rois([r for r in rois if not (isinstance(r, dict) and key(r) in kept)])
+            else:
+                _check_rois(rois)
             merged = dict(entry)
             merged.update(partial or {})
             merged["id"] = histogram_id          # never reassigned by an update

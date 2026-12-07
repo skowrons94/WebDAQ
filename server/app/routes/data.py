@@ -53,7 +53,7 @@ def _summary(run: RunMetadata) -> dict:
         # On-disk state, so the list can show what is actually available.
         'has_data': bool(files['data']),
         'has_current': files['current'] is not None,
-        'converted': bool(files['root']),
+        'converted': bool(run_data.converted_root(files)),
         'n_data_files': len(files['data']),
         'total_bytes': files['total_bytes'],
         # A run still being taken has no end time yet.

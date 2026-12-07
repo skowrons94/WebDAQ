@@ -48,6 +48,19 @@ class BoardConfigError(ValueError):
     """
 
 
+
+def _requester():
+    """Who asked, when a person's request does this (a reset from the page)."""
+    try:
+        from flask import has_request_context
+        if not has_request_context():
+            return None
+        from ..utils.jwt_utils import current_account
+        account = current_account()
+        return account.username if account else None
+    except Exception:
+        return None
+
 class DAQManager:
     """
     Centralized manager for DAQ system state and operations.
@@ -1326,7 +1339,7 @@ class DAQManager:
                 row = RunMetadata.query.filter_by(run_number=run_number).first()
                 if row is not None and row.end_time is None:
                     row.end_time = datetime.now()
-                    row.stopped_by = 'server'
+                    row.stopped_by = _requester() or 'server'
                     db.session.commit()
                     sync_run_metadata_file(row)
             except Exception as e:

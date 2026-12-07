@@ -301,6 +301,8 @@ const SortableHistogramCard = ({
       <CardContent className="p-3 pt-0">
         {/* Chart with ROI legend overlay so card height is independent of ROI count */}
         <div className="relative w-full">
+          {/* The plot and what sits on it; on a phone the ROI legend follows below. */}
+          <div className="relative">
           <div
             ref={(el) => {
               histogramRefs.current[config.id] = el
@@ -330,6 +332,7 @@ const SortableHistogramCard = ({
               if (plot) onMarkROI(config.id, from, to, plot)
             }} />
           )}
+          </div>
 
           {!expanded && dashboardSettings.showROIs && config.rois.filter((r) => r.enabled).length > 0 && (
             <div className="pointer-events-none absolute top-2 left-2 right-2 z-10 flex justify-end max-md:static max-md:mt-1.5 max-md:justify-start">

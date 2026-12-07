@@ -345,6 +345,9 @@ def _start_run():
     if daq_mgr.is_running():
         return jsonify({'message': 'A run is already going'}), 409
     
+    if int(daq_mgr.get_run_number()) > MAX_RUN_NUMBER:
+        return jsonify({'message': f'The run number is above {MAX_RUN_NUMBER}. Set a lower one.'}), 409
+
     # Check if there are boards configured
     boards = daq_mgr.get_boards()
     if len(boards) == 0:
@@ -411,7 +414,8 @@ def _start_run_records(run_number):
         if not (current_routes.running and current_routes.current_accumulating_run_number == int(run_number)):
             message, status = current_routes.start_run_recording(run_number)
             logger.info(f'Beam current for run {run_number}: {message}')
-            if status >= 400:
+            kind = (getattr(current_routes, 'settings', None) or {}).get('module_type', 'tetramm')
+            if status >= 400 or (message != 'Acquisition started' and kind != 'none'):
                 warnings.append('beam current is not recorded')
     except Exception as e:
         logger.warning(f'Beam current recording for run {run_number} not started: {e}')
@@ -698,6 +702,7 @@ def get_run_metadata(run_number):
             'accumulated_charge': run_metadata.accumulated_charge,
             'user_id': run_metadata.user_id,
             'username': _username(run_metadata),
+            'stopped_by': run_metadata.stopped_by,
             'flag': run_metadata.flag,
             # Acquisition provenance captured at run start (empty for older runs).
             'board_info': run_metadata.get_board_info(),

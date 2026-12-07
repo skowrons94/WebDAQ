@@ -1,5 +1,6 @@
 'use client'
 
+import { useAccount } from '@/hooks/use-account'
 import { useCallback, useEffect, useState } from 'react'
 import {
   ArrowDownToLine,
@@ -56,6 +57,7 @@ export function BeamControlPanel({
   onPlacementChange,
 }: BeamControlPanelProps) {
   const isRunning = useRunStatus((state) => state.isRunning)
+  const viewer = useAccount().role === 'viewer'
   const runNumber = useRunStatus((state) => state.runNumber)
   const startTime = useRunStatus((state) => state.startTime)
   const unsavedRun = useRunStatus((state) => state.unsavedRun)
@@ -231,7 +233,7 @@ export function BeamControlPanel({
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
           <DropdownMenuLabel>Maintenance</DropdownMenuLabel>
-          <DropdownMenuItem onSelect={() => setConfirmReset(true)} className="text-destructive focus:text-destructive">
+          <DropdownMenuItem onSelect={() => setConfirmReset(true)} disabled={viewer} className="text-destructive focus:text-destructive">
             <RefreshCw className="mr-2 h-4 w-4" />
             Reset lifetime total…
           </DropdownMenuItem>

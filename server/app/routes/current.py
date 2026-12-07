@@ -408,7 +408,7 @@ def start_run_recording(run_number):
     """
     global running, current_accumulating_run_number
     if controller is None or not controller.is_connected():
-        return "TetrAMM not connected", 200
+        return "The current module is not connected", 200
 
     # Reset accumulated charge for this new run. Whether it *integrates* is not
     # decided here — that follows the DAQ run state (see _on_run_state_changed),

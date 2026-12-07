@@ -40,6 +40,7 @@ gets the value that makes it behave as it always did.
 
 import json
 import logging
+import math
 import os
 import queue
 import threading
@@ -596,15 +597,24 @@ class AlertManager:
                     f"Comparison must be one of {', '.join(COMPARISONS)}.")
         if 'threshold' in params:
             try:
+                if isinstance(params['threshold'], bool):
+                    raise ValueError
                 params['threshold'] = float(params['threshold'])
-            except (TypeError, ValueError):
+                if not math.isfinite(params['threshold']):
+                    raise ValueError
+            except (TypeError, ValueError, OverflowError):
                 raise AlertConfigError("The threshold has to be a number.")
+            if kind == BEAM_CURRENT and params['threshold'] < 0:
+                raise AlertConfigError("A beam current threshold is 0 or more.")
         for key, minimum in (('seconds', _MIN_SECONDS), ('poll_seconds', _MIN_POLL_S)):
             if key in params:
                 try:
-                    params[key] = max(minimum, int(params[key]))
-                except (TypeError, ValueError):
+                    value = int(params[key])
+                except (TypeError, ValueError, OverflowError):
                     raise AlertConfigError(f"'{key}' has to be a whole number of seconds.")
+                if value < 0:
+                    raise AlertConfigError(f"'{key}' cannot be negative.")
+                params[key] = max(minimum, value)
         if 'during_run_only' in params:
             params['during_run_only'] = bool(params['during_run_only'])
         if kind == GRAPHITE_METRIC:

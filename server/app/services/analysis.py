@@ -268,13 +268,24 @@ def root_module():
                             f"({platform_hints.setup_command()}).") from exc
 
 
-def root_paths(run, filename=''):
+def _same_file(name, filename):
+    """run12_coinc.root names the same file of every run as run7_coinc.root."""
+    def plain(n):
+        return re.sub(r'^run\d+', 'run', n)
+    return name == filename or plain(name) == plain(filename)
+
+
+def root_paths(run, filename='', every=False):
+    """The ROOT files a job reads. No file named: the run's conversion, not
+    its coincidence file (run<N>_coinc.root), which holds the same hits again."""
     base = Path(run_data.run_dir(run)).resolve()
     if base.parent != Path(run_data.DATA_DIR).resolve():
         raise AnalysisError('Run directories must be inside the experiment data directory (no external symlinks).')
-    names = [f['name'] for f in run_data.list_files(run)['root']]
+    files = run_data.list_files(run)
     if filename:
-        names = [name for name in names if name == filename]
+        names = [f['name'] for f in files['root'] if _same_file(f['name'], filename)]
+    else:
+        names = [f['name'] for f in (files['root'] if every else run_data.converted_root(files))]
     if not names:
         raise AnalysisError(f'Run {run}: no matching ROOT file. Convert this run first.')
     paths = [base / name for name in names]
@@ -285,7 +296,7 @@ def root_paths(run, filename=''):
 
 def inspect_run(run):
     out = []
-    for path in root_paths(run):
+    for path in root_paths(run, every=True):
         with root_module().open(path) as root:
             trees = []
             for name, obj in root.items(cycle=False):
@@ -554,7 +565,7 @@ def execute(graph, metadata, progress=lambda _: None, should_stop=None):
                     state = run_data.get_conversion_manager().status(run)['state']
                     if state in ('running', 'failed'):
                         raise AnalysisError(f'Run {run}: conversion is {state}; finish a successful conversion first.')
-                    if not run_data.list_files(run)['root'] and run_format(run) in ('hdf5', 'listmode'):
+                    if not run_data.converted_root(run_data.list_files(run)) and run_format(run) in ('hdf5', 'listmode'):
                         reason = SIS3316_REASON if run_format(run) == 'hdf5' else LISTMODE_REASON
                         raise AnalysisError(f'Run {run} is not analysable here: {reason}')
                     paths = tuple(root_paths(run, p['file']))

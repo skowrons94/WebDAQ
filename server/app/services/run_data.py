@@ -53,6 +53,12 @@ def run_dir(run_number: int) -> str:
     return os.path.join(DATA_DIR, f"run{int(run_number)}")
 
 
+def converted_root(files: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The ROOT files of the run's own conversion: not run<N>_coinc.root,
+    the coincidence file of a run that saved both."""
+    return [f for f in files.get("root", []) if not f["name"].endswith("_coinc.root")]
+
+
 def run_exists(run_number: int) -> bool:
     return os.path.isdir(run_dir(run_number))
 

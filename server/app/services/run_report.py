@@ -290,8 +290,12 @@ def _build_text(run, facts: Dict[str, Any]) -> str:
         # The experiment's run parameters, each with the unit it was recorded in.
         for entry in run_fields.entries(run).values():
             summary.append([entry.get("label", ""), run_fields.describe(entry)])
-        if run.flag:
+        if run.flag and run.flag != "unknown":
             summary.append(["Flag", str(run.flag)])
+        if getattr(run, "username", None):
+            summary.append(["Started by", str(run.username)])
+        if getattr(run, "stopped_by", None):
+            summary.append(["Stopped by", str(run.stopped_by)])
     lines += _table(summary)
     lines.append("")
 

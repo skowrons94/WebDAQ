@@ -129,7 +129,7 @@ def run_formats():
     out = {}
     for record in RunMetadata.query.all():
         kind = analysis.run_format(record.run_number)
-        converted = bool(run_data.list_files(record.run_number)['root'])
+        converted = bool(run_data.converted_root(run_data.list_files(record.run_number)))
         reason = None
         if kind == 'hdf5' and not converted:
             reason = analysis.SIS3316_REASON
@@ -277,8 +277,9 @@ def convert_batch():
         state = manager.status(run)['state']
         if state in ('running', 'failed'):
             raise analysis.AnalysisError(f'Run {run}: conversion is {state}. Check its logbook conversion tab before batching.')
-        rows.append({'run': run, 'state': 'skipped' if files['root'] else 'queued',
-                     'message': 'Existing ROOT output preserved.' if files['root'] else ''})
+        done = run_data.converted_root(files)
+        rows.append({'run': run, 'state': 'skipped' if done else 'queued',
+                     'message': 'Existing ROOT output preserved.' if done else ''})
         options[run] = {'boards': _boards_of(run)}
     with _lock:
         if _batch['state'] == 'running' or any(j['state'] == 'running' for j in _jobs.values()):

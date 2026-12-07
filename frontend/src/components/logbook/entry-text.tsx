@@ -48,7 +48,7 @@ export function EntryText({ value, className }: { value: string; className?: str
           hr: () => <hr className="my-3 border-border" />,
           table: ({ children }) => (
             <div className="my-2 overflow-x-auto rounded-md border">
-              <table className="w-full text-sm">{children}</table>
+              <table className="w-full text-sm break-normal [overflow-wrap:normal]">{children}</table>
             </div>
           ),
           // The column's alignment from the table's |---:| line (numbers to the right).

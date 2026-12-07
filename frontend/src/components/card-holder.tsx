@@ -1,5 +1,6 @@
 'use client'
 
+import { useAccount } from '@/hooks/use-account'
 import { hasWaveformSwitch, isGeneric, type DriverBoard } from '@/lib/daq-drivers'
 import {
   useState,
@@ -144,6 +145,7 @@ export function CardHolder({
   expandForBeam = false,
 }: CardHolderProps) {
   const { toast } = useToast()
+  const viewer = useAccount().role === 'viewer'
   const { settings } = useVisualizationStore()
   // Treat a missing flag (older persisted settings) as enabled.
   const currentEnabled = settings.currentEnabled !== false
@@ -672,7 +674,7 @@ export function CardHolder({
             <Switch
               checked={waveformsOn}
               onCheckedChange={(checked) => handleBoardWaveformToggle(String(board.id), checked)}
-              disabled={isRunning}
+              disabled={isRunning || viewer}
               aria-label={`Waveforms of ${boardLabel(board)}`}
             />
           </div>

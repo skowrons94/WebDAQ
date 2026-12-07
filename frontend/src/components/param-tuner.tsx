@@ -1,5 +1,6 @@
 'use client'
 
+import { ViewerReadOnly } from '@/components/viewer-read-only'
 import { hasPage, type DriverBoard } from '@/lib/daq-drivers'
 import { useRunStatus, noteRunAction } from '@/hooks/use-run-status'
 import useRunControlStore from '@/store/run-control-store'
@@ -719,6 +720,7 @@ export default function ParamTuner() {
             sits beside it (it used to be in the page heading and again in
             the rates strip). */}
         <div className="flex flex-wrap items-center gap-2">
+          <ViewerReadOnly>
           <Button
             onClick={handleStart}
             disabled={isAcquiring || isRunning || !runKnown || busy}
@@ -735,6 +737,7 @@ export default function ParamTuner() {
           >
             Stop
           </Button>
+          </ViewerReadOnly>
           <span id="tuner-run-consequence" className="text-xs text-muted-foreground">
             Not saved to disk.
           </span>
@@ -831,6 +834,7 @@ export default function ParamTuner() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-5">
+            <ViewerReadOnly>
             <ControlsPanel
               dpp={dpp}
               channel={selectedChannel}
@@ -857,6 +861,7 @@ export default function ParamTuner() {
                 )}
               </Button>
             </div>
+            </ViewerReadOnly>
           </CardContent>
         </Card>
       </div>

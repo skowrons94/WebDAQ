@@ -210,6 +210,7 @@ export function ControlsPanel({
                       onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
                     />
                     {unit.label && <span className="w-6 text-xs text-muted-foreground">{unit.label}</span>}
+                    {bad && <span className="text-xs text-destructive">0–{maxShown}</span>}
                   </div>
                 )
               })()

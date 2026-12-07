@@ -780,7 +780,7 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
         {bothFiles && (
           <Button variant="outline" onClick={() => launch("coincidences")}
                   disabled={viewer || starting || running || !!noConverter || !status?.capabilities?.wdqc}
-                  title="The .wdqc file, to run{N}_coinc.root">
+                  title={`The .wdqc file, to run${detail.run_number}_coinc.root`}>
             {status?.coincidences_converted ? "Convert coincidences again" : "Convert coincidences"}
           </Button>
         )}

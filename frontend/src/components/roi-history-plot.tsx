@@ -25,8 +25,17 @@ export function RoiHistoryPlot({ history, columns, names, colors }: {
   /** The ROIs' own colours: used when they tell the lines apart. */
   colors?: string[]
 }) {
-  const own = colors && colors.length === columns.length && new Set(colors).size === colors.length
-  const colour = (k: number) => own ? colors![k] : chartColour(k)
+  // Each ROI in its own colour, as in the table; a palette colour only for
+  // one with none, an unusable one, or one an earlier ROI already has.
+  const hex = (c: string | undefined) => {
+    const v = (c ?? '').trim()
+    return /^#?([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v) ? (v.startsWith('#') ? v : `#${v}`).toLowerCase() : null
+  }
+  const mine = (colors ?? []).map(hex)
+  const colour = (k: number) => {
+    const c = mine[k]
+    return c && mine.indexOf(c) === k ? c : chartColour(k)
+  }
 
   const [chosen, setChosen] = useState<'charge' | 'time'>('charge')
   const by = history.charge_known ? chosen : 'time'

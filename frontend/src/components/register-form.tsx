@@ -56,7 +56,7 @@ export function RegisterForm({ approval, onSession, onBack }: {
   return (
     <form onSubmit={submit} className="space-y-4">
       <div className="grid gap-1.5">
-        <Label htmlFor="reg-username">User name</Label>
+        <Label htmlFor="reg-username">Username</Label>
         <Input id="reg-username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
       </div>
       <div className="grid gap-1.5">
