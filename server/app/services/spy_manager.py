@@ -250,38 +250,6 @@ class SpyManager:
             self.logger.error(f"Error getting waveform {waveform_type} for board {board_id}, channel {channel}: {e}")
             return None
     
-    def get_roi_integral(self, board_id: str, channel: int, boards: List[Dict[str, Any]], 
-                        roi_min: int, roi_max: int, rebin: int = 16) -> float:
-        """
-        Calculate ROI (Region of Interest) integral for a histogram.
-        
-        Args:
-            board_id: Board ID string
-            channel: Channel number
-            boards: List of board configurations
-            roi_min: Minimum ROI value
-            roi_max: Maximum ROI value
-            rebin: Rebin factor for histogram
-            
-        Returns:
-            Integral value or 0.0 if error
-        """
-        try:
-            histo = self.get_histogram(board_id, channel, boards, rebin=rebin)
-            
-            if histo:
-                integral = histo.Integral(
-                    histo.FindBin(roi_min), 
-                    histo.FindBin(roi_max)
-                )
-                return float(integral)
-            else:
-                return 0.0
-                
-        except Exception as e:
-            self.logger.error(f"Error calculating ROI integral: {e}")
-            return 0.0
-    
     def get_roi_histogram(self, board_id: str, channel: int, boards: List[Dict[str, Any]], 
                          roi_min: int, roi_max: int, rebin: int = 16) -> Any:
         """

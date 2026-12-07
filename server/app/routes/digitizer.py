@@ -490,7 +490,18 @@ def _registers_view(raw_registers: dict) -> dict:
 @jwt_required_custom
 def get_available_settings():
     """Get list of available register settings."""
+    # Per board model and DPP when asked (?model=V1724&dpp=DPP-PHA), else the
+    # x725/x730 maps every board without a known family gets.
+    model = (request.args.get('model') or '')[:40]
+    dpp = request.args.get('dpp') or ''
+    amc = (request.args.get('amc_firmware') or '')[:40]
+    if dpp:
+        maps = {dpp: register_maps.register_map(model or None, dpp, amc or None)}
+    else:
+        maps = {kind: register_maps.register_map(model or None, kind, amc or None)
+                for kind in ('DPP-PHA', 'DPP-PSD')}
     return jsonify({
-        'common_registers': register_map,
-        'description': 'Common digitizer register mappings'
+        'common_registers': {kind: {f'0x{addr:04X}': name for addr, name in regs.items()}
+                             for kind, regs in maps.items()},
+        'description': 'Register addresses (channel 0 or board) and names, per DPP firmware',
     })

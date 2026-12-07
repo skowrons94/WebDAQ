@@ -757,10 +757,15 @@ def get_psd_histogram(board_id, channel):
     """
     try:
         boards = daq_mgr.get_boards()
+        board = next((b for b in boards if str(b.get('id')) == str(board_id)), None)
+        chans = board.get('chan') if board else None
+        if board is None or not str(channel).isdigit() or (
+                isinstance(chans, int) and chans > 0 and not int(channel) < chans):
+            return jsonify({'error': 'No such board or channel.', 'message': 'No such board or channel.'}), 404
         histo = spy_mgr.get_histogram(board_id, channel, boards, histogram_type='psd')
-        if histo is None:
-            # No such board or channel, or nothing acquired yet: as the other
-            # histogram routes answer it.
+        if histo is None or not hasattr(histo, 'RebinX'):
+            # Nothing acquired yet, or a board without a PSD histogram: as the
+            # other histogram routes answer it.
             return ""
         # caendaq PSD is 2048 x-bins; rebin to a compact 128 x 256 for the browser.
         histo.RebinX(16)

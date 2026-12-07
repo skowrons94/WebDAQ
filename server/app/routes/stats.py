@@ -299,21 +299,43 @@ def get_paths():
 @jwt_required_custom
 def add_path():
     """Add a new metric path to the configuration."""
+    from ..utils import inputs
+    from ..services.stats_manager import path_problem
+    data = inputs.body()
+    problem = path_problem(data.get('path')) if data.get('path') is not None else 'Missing required field: path'
+    if problem:
+        return jsonify({'error': problem, 'message': problem, 'field': 'path'}), 400
+    path = data['path'].strip()
+    alias = inputs.text(data, 'alias', max_len=100)
+    unit = inputs.text(data, 'unit', max_len=30)
     try:
-        data = request.get_json(silent=True) or {}
-        path = data.get('path')
-        alias = data.get('alias')
-        unit = data.get('unit')
-
-        if not path:
-            return jsonify({'error': 'Missing required field: path'}), 400
-
         if stats_manager.add_path(path, alias, unit):
             return jsonify({'message': 'Path added successfully', 'path': path}), 201
         else:
             return jsonify({'error': 'Failed to add path or path already exists'}), 400
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
+@bp.route('/stats/paths', methods=['DELETE'])
+@jwt_required_custom
+def remove_path_by_body():
+    """Remove a monitored path named in the body: {"path": "..."} as stored, or
+    {"index": n}, its place in GET /stats/paths. For a path too long or too odd
+    to put in an address."""
+    from ..utils import inputs
+    data = inputs.body()
+    paths = stats_manager.get_paths()
+    if 'index' in data:
+        n = inputs.integer(data, 'index', lo=0, hi=max(len(paths) - 1, 0), required=True)
+        if not paths:
+            return jsonify({'error': 'No path to remove.', 'message': 'No path to remove.'}), 404
+        target = paths[n].get('path')
+    else:
+        target = data.get('path')
+    if not isinstance(target, str) or not stats_manager.remove_path(target):
+        return jsonify({'error': 'Path not found', 'message': 'Path not found'}), 404
+    return jsonify({'message': 'Path removed successfully'}), 200
 
 
 @bp.route('/stats/paths/<path:path>', methods=['DELETE'])
@@ -333,11 +355,12 @@ def remove_path(path):
 @jwt_required_custom
 def update_path(path):
     """Update a metric path configuration."""
+    from ..utils import inputs
+    data = inputs.body()
+    alias = inputs.text(data, 'alias', max_len=100)
+    enabled = inputs.boolean(data, 'enabled')
+    unit = inputs.text(data, 'unit', max_len=30)
     try:
-        data = request.get_json(silent=True) or {}
-        alias = data.get('alias')
-        enabled = data.get('enabled')
-        unit = data.get('unit')
 
         if stats_manager.update_path(path, alias, enabled, unit):
             return jsonify({'message': 'Path updated successfully'}), 200

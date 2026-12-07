@@ -65,6 +65,33 @@ def create_app(config_class=Config):
     binds.setdefault('accounts', instance.accounts_database_uri())
     app.config['SQLALCHEMY_BINDS'] = binds
 
+    # Path numbers (runs, boards, entries) are at most 2^31-1: a larger one is
+    # no such page (404), never an overflow deep in the run database.
+    from werkzeug.routing import IntegerConverter as _IntegerConverter
+    from app.utils.inputs import MAX_INDEX as _MAX_INDEX, InputError as _InputError
+
+    class IntegerConverter(_IntegerConverter):
+        # Keeps werkzeug's class name: tools that look at a rule's converters
+        # (the route tests) still recognise it as the int converter.
+        def __init__(self, map, fixed_digits=0, min=None, max=None, signed=False):
+            super().__init__(map, fixed_digits=fixed_digits, min=min,
+                             max=_MAX_INDEX if max is None else max, signed=signed)
+
+    app.url_map.converters['int'] = IntegerConverter
+    # A request field that cannot be taken (app/utils/inputs.py): 400, naming it.
+    app.register_error_handler(_InputError, lambda e: e.response())
+
+    @app.before_request
+    def _json_bodies_are_objects():
+        # Every route that reads a JSON body reads an object. A list, a string
+        # or a number would otherwise reach `.get()` and answer 500.
+        from flask import request as _request, jsonify as _jsonify
+        if _request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and _request.is_json:
+            body = _request.get_json(silent=True)
+            if body is not None and not isinstance(body, dict):
+                return _jsonify({'message': 'The request body must be a JSON object.',
+                                 'error': 'The request body must be a JSON object.'}), 400
+
     db.init_app(app)
     migrate.init_app(app, db)
     jwt.init_app(app)

@@ -18,6 +18,7 @@ Purpose: Centralized statistics collection from Graphite
 """
 
 import os
+import re
 import json
 import logging
 import time
@@ -57,6 +58,49 @@ DEFAULT_STATS_FIRST_INTERVAL_MS = 2000
 MIN_STATS_INTERVAL_MS = 100
 MAX_STATS_INTERVAL_MS = 600000
 
+
+
+# A monitored path: a metric name, or a Graphite pattern (*, ?, [..], {a,b}).
+MAX_PATH_LENGTH = 300
+_PATH = re.compile(r'^[A-Za-z0-9_\-+%#@:=~*?\[\]{},]+(?:\.[A-Za-z0-9_\-+%#@:=~*?\[\]{},]+)*$')
+
+
+def path_problem(path) -> Optional[str]:
+    """Why `path` cannot be monitored, or None."""
+    if not isinstance(path, str):
+        return 'The path is text, a metric name such as lab.vacuum.'
+    path = path.strip()
+    if not path:
+        return 'The path cannot be empty.'
+    if len(path) > MAX_PATH_LENGTH:
+        return f'The path is at most {MAX_PATH_LENGTH} characters.'
+    if not _PATH.match(path):
+        return 'The path is a metric name such as lab.vacuum: letters, digits and _ - + % # @ : = ~, parts joined by dots.'
+    return None
+
+
+def _clean_paths(entries, logger=None) -> list:
+    """The stored paths that can be used; the others are dropped with a warning
+    (a path stored before paths were checked must not stop every run's stats)."""
+    kept = []
+    for entry in entries if isinstance(entries, list) else []:
+        problem = path_problem(entry.get('path')) if isinstance(entry, dict) else 'not an entry'
+        if problem:
+            if logger:
+                logger.warning(f"Stats path dropped from conf/stats.json ({problem}): {str(entry)[:120]}")
+            continue
+        entry = dict(entry)
+        entry['path'] = entry['path'].strip()
+        if not isinstance(entry.get('alias'), str) or not entry['alias'].strip():
+            entry['alias'] = entry['path']
+        if not isinstance(entry.get('unit'), str):
+            entry['unit'] = ''
+        if not isinstance(entry.get('enabled'), bool):
+            entry['enabled'] = True
+        if any(k['path'] == entry['path'] for k in kept):
+            continue
+        kept.append(entry)
+    return kept
 
 class StatsManager:
     """
@@ -125,6 +169,12 @@ class StatsManager:
                 # what the Stats page opens with and write it down, so that
                 # adding a metric later does not pin it behind the user's back.
                 changed = False
+                if not isinstance(config, dict):
+                    raise ValueError('conf/stats.json is not an object')
+                cleaned = _clean_paths(config.get('paths', []), self.logger)
+                if cleaned != config.get('paths'):
+                    config['paths'] = cleaned
+                    changed = True
                 if isinstance(config, dict) and 'pinned' not in config:
                     config['pinned'] = pinned_metrics.seed(config.get('paths'))
                     changed = True
@@ -202,6 +252,9 @@ class StatsManager:
         Returns:
             True if added successfully, False otherwise
         """
+        if path_problem(path):
+            return False
+        path = path.strip()
         try:
             # Check if path already exists
             existing_paths = [p['path'] for p in self.stats_config.get('paths', [])]
@@ -424,7 +477,9 @@ class StatsManager:
         choke on becomes '_', and leading/trailing dots are trimmed because they
         would produce empty path segments.
         """
-        raw = str(prefix or '').strip()
+        if not isinstance(prefix, str) or len(prefix) > 200:
+            raise ValueError("The metric prefix is a text of at most 200 characters, such as lunadaq.")
+        raw = prefix.strip()
         cleaned = ''.join(
             c if (c.isalnum() and c.isascii()) or c in '.-' else '_' for c in raw
         ).strip('.')

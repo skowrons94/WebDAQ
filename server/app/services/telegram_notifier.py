@@ -78,9 +78,11 @@ class TelegramNotifier:
     @staticmethod
     def _mask_token(token: str) -> str:
         token = '' if token is None else str(token)
-        if not token or len(token) < 20:
-            return '*' * len(token) if token else ''
-        return token[:10] + '*' * (len(token) - 15) + token[-5:]
+        # That one is set, and its last two characters to tell two apart:
+        # the bot id before the colon is half of what a token needs.
+        if len(token) < 12:
+            return '*' * len(token)
+        return '*' * (len(token) - 2) + token[-2:]
 
     def is_configured(self) -> bool:
         return bool(self.bot_token and self.chat_id)

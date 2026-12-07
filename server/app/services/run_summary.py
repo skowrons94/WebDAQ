@@ -36,6 +36,8 @@ def parse_runs(text: str) -> List[int]:
         lo, hi = int(m.group(1)), int(m.group(2) or m.group(1))
         if hi < lo:
             lo, hi = hi, lo
+        if hi > 2 ** 31 - 1:
+            raise RunSummaryError(f'"{part[:20]}": a run number is at most {2 ** 31 - 1}.')
         if hi - lo + 1 + len(numbers) > MAX_RUNS:
             raise RunSummaryError(f'At most {MAX_RUNS} runs in one table.')
         for n in range(lo, hi + 1):

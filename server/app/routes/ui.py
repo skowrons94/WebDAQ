@@ -262,9 +262,16 @@ def write_cache():
         return jsonify({'success': False, 'error': 'Too large'}), 413
     try:
         path = _cache_path(kind)
-        with open(path + '.tmp', 'w', encoding='utf-8') as f:
-            f.write(text)
-        replace_file(path + '.tmp', path)
+        # One temporary file per write: two pages saving at once must not
+        # share one (the second rename then found it gone).
+        temporary = f'{path}.{os.getpid()}.{threading.get_ident()}.{time.monotonic_ns()}.tmp'
+        try:
+            with open(temporary, 'w', encoding='utf-8') as f:
+                f.write(text)
+            replace_file(temporary, path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
     except OSError as e:
         logger.error(f'Could not save the {kind} preferences: {e}')
         return jsonify({'success': False, 'error': 'Failed to write cache data'}), 500

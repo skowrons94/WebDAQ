@@ -73,6 +73,8 @@ def story(alarm: Dict[str, Any]) -> str:
             parts.append('not acknowledged by anyone')
     else:
         parts.append('still active')
+    if alarm.get('flaps'):
+        parts.append(f"came back {alarm['flaps']} time{'s' if alarm['flaps'] != 1 else ''} within minutes of clearing")
     return ', '.join(parts)
 
 
@@ -94,6 +96,10 @@ def logbook_text(alarm: Dict[str, Any]) -> Tuple[str, str]:
                  + (f" Run {run}." if run is not None and not named else ''))
     return subject, '\n'.join(lines)
 
+
+
+# An alarm that comes back this soon after it cleared is the same alarm again.
+FLAP_WINDOW_S = 600.0
 
 class AlarmStore:
     def __init__(self, path: str = _FILE, max_history: int = MAX_HISTORY):
@@ -167,6 +173,21 @@ class AlarmStore:
                 existing.update({'value': value, 'title': title, 'lines': list(lines)})
                 self._save()
                 return dict(existing)
+            # A condition flapping around its threshold comes back within
+            # minutes: the same alarm (and its one logbook entry) is reopened
+            # and counts the returns, rather than a new one each time.
+            recent = next((a for a in reversed(self.history)
+                           if a.get('rule_id') == rule['id'] and a.get('subject') == subject), None)
+            if recent is not None and recent.get('cleared_at') is not None \
+                    and float(now) - float(recent['cleared_at']) <= FLAP_WINDOW_S:
+                self.history.remove(recent)
+                recent.update({'value': value, 'title': title, 'lines': list(lines),
+                               'state': ACTIVE, 'cleared_at': None, 'clear_reason': '',
+                               'acknowledged_at': None, 'acknowledged_by': None,
+                               'flaps': int(recent.get('flaps') or 0) + 1})
+                self.open.append(recent)
+                self._save()
+                return dict(recent, reopened=True)
             alarm = {
                 'id': uuid.uuid4().hex[:12],
                 'rule_id': rule['id'], 'rule_type': rule.get('type', ''),

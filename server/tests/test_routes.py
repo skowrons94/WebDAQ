@@ -378,9 +378,10 @@ class ActivityRouteTests(RouteTestCase):
         self.assertEqual(settings['chat_id'], '-1001234567890')
         self.assertIs(settings['enabled'], False)
 
-    def test_an_enabled_flag_given_as_a_string_is_still_a_boolean(self):
+    def test_an_enabled_flag_given_as_a_string_is_refused(self):
+        # "false" used to switch it on (a non-empty string): now it is refused.
         response = self.post('/notifications/transports/telegram', {'enabled': 'false'})
-        self.assertIs(response.get_json()['settings']['enabled'], True)  # non-empty string
+        self.assertEqual(response.status_code, 400)
         self.post('/notifications/transports/telegram', {'enabled': False})
 
     def test_marking_an_empty_list_marks_nothing(self):

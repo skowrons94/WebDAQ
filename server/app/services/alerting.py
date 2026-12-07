@@ -875,7 +875,11 @@ class AlertManager:
             new = self.alarms.find_open(rule['id'], subject) is None
             alarm = self.alarms.raise_alarm(rule, subject, title, lines, severity, now, value=value,
                                             run_number=self._run_now(), notified=notified)
-            if new:
+            if new and alarm.get('reopened'):
+                # The same alarm back: its logbook entry is brought up to date;
+                # its one-off actions (stop the run, flag it) are not repeated.
+                self._aside.submit(self._write_logbook, dict(alarm))
+            elif new:
                 self._aside.submit(self._follow_up, dict(alarm), rule.get('on_critical', 'none'))
             return alarm
         except Exception as e:

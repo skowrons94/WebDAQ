@@ -268,7 +268,11 @@ class Manager:
                 v = dict(v, at=now)
                 rt.values[rid] = v
                 number = v.get('value')
-                if isinstance(number, (int, float)) and not isinstance(number, bool):
+                # A gauge below or above its range reports its range limit as
+                # the value: that is not a pressure, so it is neither kept in
+                # the history nor stored as a measurement (stats.csv, trends).
+                in_range = v.get('status') in (None, 'ok')
+                if in_range and isinstance(number, (int, float)) and not isinstance(number, bool):
                     hist = rt.history.setdefault(rid, deque(maxlen=self._history_len(device)))
                     hist.append((now, float(number)))
                     spec = specs.get(rid)

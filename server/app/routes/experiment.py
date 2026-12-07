@@ -71,16 +71,32 @@ def _between_runs(what: str):
     def wrap(view):
         @functools.wraps(view)
         def guarded(*args, **kwargs):
+            global _changing
             if not _run_lock.acquire(blocking=False):
+                # Say what holds it: a run going, another of these changes,
+                # or a start or stop.
+                if daq_mgr.is_running():
+                    return _busy_running(what)
+                other = _changing
+                if other:
+                    message = f'Another change ({other}) is being made: try again in a moment.'
+                    return jsonify({'message': message, 'code': 'busy'}), 409
                 return _busy()
             try:
                 if daq_mgr.is_running():
                     return _busy_running(what)
+                _changing = what
                 return view(*args, **kwargs)
             finally:
+                _changing = None
                 _run_lock.release()
         return guarded
     return wrap
+
+
+# What a _between_runs change holding the run lock is changing, for the
+# refusal of a second one at the same moment.
+_changing = None
 
 
 def _busy():
@@ -466,7 +482,10 @@ def _start_run_records(run_number):
     try:
         from .stats import stats_manager
         if not (stats_manager.collecting and stats_manager.current_run_number == int(run_number)):
-            stats_manager.start_run(int(run_number))
+            # A refusal is said, not swallowed: the run would go on with no stats.csv.
+            if not stats_manager.start_run(int(run_number)):
+                logger.warning(f'stats.csv for run {run_number} not started (see the server log)')
+                warnings.append('metrics are not recorded')
     except Exception as e:
         logger.warning(f'stats.csv for run {run_number} not started: {e}')
         warnings.append('metrics are not recorded')
@@ -904,7 +923,8 @@ def update_save_data():
 def update_limit_size():
     if daq_mgr.is_running():
         return _busy_running('the file size limit')
-    limit_size = bool((request.get_json(silent=True) or {}).get("value"))
+    from ..utils import inputs
+    limit_size = inputs.boolean(inputs.body(), "value", required=True, what="value")
     daq_mgr.set_limit_data_size(limit_size)
     return jsonify(daq_mgr.get_limit_data_size())
 
@@ -915,12 +935,18 @@ def update_limit_size():
 def update_file_size_limit():
     if daq_mgr.is_running():
         return _busy_running('the file size limit')
-    try:
-        file_size_limit = int((request.get_json(silent=True) or {})["value"])
-        if file_size_limit < 0:
-            raise ValueError
-    except (KeyError, TypeError, ValueError):
-        return jsonify({'message': 'The size limit must be a whole number, 0 or more'}), 400
+    from ..utils import inputs
+    data = request.get_json(silent=True)
+    value = data.get("value") if isinstance(data, dict) else None
+    # A whole number (the page sends one; "100" is taken too), at most 10^9:
+    # 1e308 was kept as a 309-digit number.
+    if isinstance(value, str) and value.strip().isdigit():
+        value = int(value.strip())
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 10 ** 9:
+        return jsonify({'message': 'The size limit must be a whole number from 0 to 1000000000'}), 400
+    file_size_limit = value
     daq_mgr.set_data_size_limit(file_size_limit)
     return jsonify(daq_mgr.get_data_size_limit())
 

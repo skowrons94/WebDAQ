@@ -21,6 +21,7 @@ needs to make a calibration there instead of typing numbers on another page:
 import json
 import logging
 import os
+import time
 import re
 import threading
 from datetime import datetime
@@ -121,10 +122,15 @@ def _paths(board_name: str, board_id: str) -> Tuple[str, str]:
 
 def _atomic_write(path: str, text: str) -> None:
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        f.write(text)
-    replace_file(tmp, path)
+    # One temporary file per write: two saves at once must not share one.
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.{time.monotonic_ns()}.tmp"
+    try:
+        with open(tmp, "w") as f:
+            f.write(text)
+        replace_file(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def read_table(board_name: str, board_id: str, channels: int) -> List[Tuple[float, float]]:

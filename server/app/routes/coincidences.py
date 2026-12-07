@@ -74,14 +74,32 @@ def _with_revision(cfg):
 @jwt_required_custom
 def put_config():
     payload = request.get_json(silent=True)
-    base = payload.pop('baseRevision', None) if isinstance(payload, dict) else None
+    if not isinstance(payload, dict):
+        return jsonify({'error': 'The configuration is a JSON object.',
+                        'message': 'The configuration is a JSON object.'}), 400
+    base = payload.pop('baseRevision', None)
+    # A whole configuration, as GET gives it: a body without the gates or the
+    # Save choice would otherwise wipe the gates and switch Save as a side
+    # effect of filling in the defaults.
+    known = set(_builder().get_config()) | {'revision'}
+    unknown = sorted(set(payload) - known)
+    missing = [k for k in ('gates', 'raw_data', 'coincidence_file') if k not in payload]
+    problem = (f'Unknown field: {unknown[0][:60]}.' if unknown
+               else f'Send the whole configuration (as GET gives it): {missing[0]} is missing.' if missing
+               else 'gates is a list.' if not isinstance(payload.get('gates'), list)
+               else 'raw_data and coincidence_file are true or false.'
+               if not (isinstance(payload.get('raw_data'), bool) and isinstance(payload.get('coincidence_file'), bool))
+               else None)
+    if problem:
+        return jsonify({'error': problem, 'message': problem}), 400
+    payload.pop('revision', None)
     try:
         return jsonify(_with_revision(_builder().set_config(payload, base_revision=base))), 200
     except coincidences.StaleConfig as e:
         return jsonify({'error': str(e), 'message': str(e), 'code': 'stale',
                         'config': _with_revision(_builder().get_config())}), 409
     except ValueError as e:
-        return jsonify({'error': str(e)}), 400
+        return jsonify({'error': str(e), 'message': str(e)}), 400
 
 
 @bp.route('/coincidences/status', methods=['GET'])

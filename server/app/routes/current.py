@@ -459,15 +459,18 @@ if controller is not None and daq_mgr.is_running():
 def set_ip_port():
     """The TetrAMM's address: {"ip": "192.168.0.10", "port": 10001}."""
     global settings
-    body = request.get_json(silent=True) or {}
-    ip, port = str(body.get('ip') or ''), str(body.get('port') or '')
+    from ..utils import inputs
+    body = inputs.body()
     # An old route of the TetrAMM's. A plug-in has no such thing to set (its
     # address, if it has one, is one of its own settings), and a port that is
     # not a number is a typing mistake, not a server error.
-    if current_modules.is_plugin(settings.get("module_type")) or not port.isdigit():
+    if current_modules.is_plugin(settings.get("module_type")):
         return jsonify({"message": "An IP address and a port number can only be set for the TetrAMM"}), 400
+    ip = inputs.text(body, 'ip', required=True, max_len=253, allow_empty=False,
+                     pattern=r"[A-Za-z0-9.\-:\[\]]+", what='The address')
+    port = inputs.integer(body, 'port', required=True, lo=1, hi=65535, allow_text=True)
     controller.set_ip(ip)
-    controller.set_port(int(port))
+    controller.set_port(port)
     settings["tetramm_ip"] = ip
     settings["tetramm_port"] = port
     _save_settings()
@@ -610,10 +613,14 @@ def stop_acquisition():
 @jwt_required_custom
 def set_setting(settings):
     """One setting of the current module: {"value": …}."""
-    value = (request.get_json(silent=True) or {}).get('value')
-    if value is None:
-        return jsonify({"message": "A value is required."}), 400
+    data = request.get_json(silent=True)
+    value = data.get('value') if isinstance(data, dict) else None
+    if value is None or isinstance(value, (dict, list)) or len(str(value)) > 100:
+        return jsonify({"message": "A value is required: a number or a short text."}), 400
     value = str(value)
+    known = getattr(controller, 'settings', None)
+    if isinstance(known, dict) and known and settings not in known:
+        return jsonify({"message": f"The current module has no setting {settings[:40]}."}), 404
     if( not controller.is_connected() ):
         return jsonify({"message": "TetrAMM not connected"}), 200
     if( not controller.is_acquiring):
@@ -1286,6 +1293,37 @@ def update_module_settings():
         return jsonify({"error": f"The current module \"{module_type}\" is not available: {module_error}"}), 400
     if current_modules.is_plugin(module_type):
         return _save_plugin_settings(module_type, data)
+
+    # Every field checked before any is applied: a refusal changes nothing
+    # (before, an address was set on the device and then int() of the port
+    # failed, leaving half a change and a 500).
+    from ..utils import inputs
+    if module_type == "graphite":
+        checked = {
+            "metric": inputs.text(data, "metric", max_len=300, pattern=r"[A-Za-z0-9_\-+%#@:=~.*?\[\]{},]+"),
+            "scale": inputs.number(data, "scale", lo=-1e12, hi=1e12),
+            "poll_interval_s": inputs.number(data, "poll_interval_s", lo=0.2, hi=3600),
+        }
+        if checked["scale"] == 0:
+            raise inputs.InputError("scale cannot be 0.", "scale")
+    elif module_type == "tetramm":
+        checked = {
+            "ip": inputs.text(data, "ip", max_len=253, allow_empty=False, pattern=r"[A-Za-z0-9.\-:\[\]]+",
+                              what="The address"),
+            "port": inputs.integer(data, "port", lo=1, hi=65535, allow_text=True),
+            "charge_channel": inputs.integer(data, "charge_channel", lo=0, hi=3, allow_text=True),
+            "device_settings": inputs.mapping(data, "device_settings", max_items=50, value_max_len=100),
+        }
+    else:
+        checked = {
+            "port": inputs.text(data, "port", max_len=200, allow_empty=False, what="The serial port"),
+            "baudrate": inputs.integer(data, "baudrate", lo=300, hi=4000000, allow_text=True),
+            "high_speed": inputs.boolean(data, "high_speed"),
+            "device_settings": inputs.mapping(data, "device_settings", max_items=50, value_max_len=100),
+        }
+        if checked["port"] is not None and ('..' in checked["port"] or '\x00' in checked["port"]):
+            raise inputs.InputError("The serial port is a device name such as /dev/ttyUSB0 or COM3.", "port")
+    data = {k: v for k, v in checked.items() if v is not None}
 
     try:
         if module_type == "graphite":

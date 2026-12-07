@@ -32,12 +32,15 @@ def get_settings():
 @experiment_admin_required
 def set_settings():
     """Update the connection settings. An empty token keeps the stored one."""
-    data = request.get_json() or {}
-    grafana_client.set_settings(
-        url=data.get('url'),
-        api_key=data.get('api_key'),
-        clear_api_key=bool(data.get('clear_api_key')),
+    from ..utils import inputs
+    data = inputs.body()
+    # All of it checked before anything is kept: a refusal changes nothing.
+    values = dict(
+        url=inputs.text(data, 'url', max_len=500),
+        api_key=inputs.text(data, 'api_key', max_len=500),
+        clear_api_key=inputs.boolean(data, 'clear_api_key', default=False),
     )
+    grafana_client.set_settings(**values)
     return jsonify({'message': 'Grafana settings updated', 'settings': grafana_client.get_settings()})
 
 

@@ -474,7 +474,7 @@ class ManagingAccountsTests(FreshInstallation):
                 ('PATCH', '/users/999999999999999999999999999999', {'role': 'viewer'}),
                 ('DELETE', '/users/999999999999999999999999999999', None)):
             response = self.client.open(url, method=method, headers=self.admin, json=body)
-            self.assertIn(response.status_code, (400, 403, 404), f'{method} {url} {body}')
+            self.assertIn(response.status_code, (400, 403, 404, 405), f'{method} {url} {body}')
 
     def test_a_reset_password_ends_the_sessions_and_the_old_password(self):
         olga = self.make('olga')

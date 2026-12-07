@@ -116,6 +116,28 @@ def _same(stored: Any, seen: Any) -> bool:
     return stored == seen
 
 
+def _check_histogram(raw: Any) -> None:
+    """A histogram's own fields, when given: which board and channel, its labels.
+    A nonsense board (true, 1e308) would otherwise be kept as "Board True"."""
+    if not isinstance(raw, dict):
+        raise ValueError("A histogram is an object.")
+    board = raw.get("boardId", raw.get("board_id"))
+    if board is not None:
+        if isinstance(board, bool) or not (
+                (isinstance(board, int) and 0 <= board <= 9999)
+                or (isinstance(board, str) and re.fullmatch(r"[A-Za-z0-9_\-]{1,40}", board.strip()))):
+            raise ValueError("boardId is a board id such as 0.")
+    channel = raw.get("channel")
+    if channel is not None and (isinstance(channel, bool) or not (
+            (isinstance(channel, int) and 0 <= channel <= 255)
+            or (isinstance(channel, str) and channel.strip().isdigit() and int(channel) <= 255))):
+        raise ValueError("channel is a whole number from 0 to 255.")
+    for key in ("label", "customLabel"):
+        value = raw.get(key)
+        if value is not None and (not isinstance(value, str) or len(value) > 200):
+            raise ValueError(f"{key} is a text of at most 200 characters.")
+
+
 def _check_rois(rois: Any) -> None:
     """Raises ValueError for the first ROI in a list that cannot be kept."""
     if rois is None:
@@ -348,8 +370,8 @@ class HistogramConfigStore:
 
     def replace_config(self, raw: Dict[str, Any]) -> Dict[str, Any]:
         for histogram in (raw or {}).get("histograms") or []:
-            if isinstance(histogram, dict):
-                _check_rois(histogram.get("rois"))
+            _check_histogram(histogram)
+            _check_rois(histogram.get("rois"))
         with self._lock:
             self._config = self._normalise(raw)
             return self._commit()
@@ -366,6 +388,7 @@ class HistogramConfigStore:
             return dict(self._config["settings"])
 
     def add_histogram(self, raw: Dict[str, Any]) -> Dict[str, Any]:
+        _check_histogram(raw or {})
         _check_rois((raw or {}).get("rois"))
         with self._lock:
             entry = self._normalise_histogram(
@@ -380,6 +403,7 @@ class HistogramConfigStore:
 
     def update_histogram(self, histogram_id: str,
                          partial: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        _check_histogram(partial or {})
         with self._lock:
             entry = self._find(histogram_id)
             if entry is None:

@@ -43,14 +43,17 @@ def get_settings():
 @experiment_admin_required
 def set_settings():
     """Update the connection settings. An empty password keeps the stored one."""
-    data = request.get_json() or {}
-    elog_client.set_settings(
-        enabled=data.get('enabled'),
-        url=data.get('url'),
-        user=data.get('user'),
-        password=data.get('password'),
-        default_attributes=data.get('default_attributes'),
+    from ..utils import inputs
+    data = inputs.body()
+    # All of it checked before anything is kept: a refusal changes nothing.
+    values = dict(
+        enabled=inputs.boolean(data, 'enabled'),
+        url=inputs.text(data, 'url', max_len=500),
+        user=inputs.text(data, 'user', max_len=100),
+        password=inputs.text(data, 'password', max_len=200, strip=False),
+        default_attributes=inputs.mapping(data, 'default_attributes'),
     )
+    elog_client.set_settings(**values)
     return jsonify({'message': 'ELOG settings updated', 'settings': elog_client.get_settings()})
 
 
@@ -108,11 +111,18 @@ def post_entry():
             return jsonify({'message': 'attributes must be a JSON object'}), 400
         attachments = request.files.getlist('attachments')
     else:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'message': 'The entry is a JSON object.'}), 400
 
-    text = data.get('text', '')
-    attributes = dict(data.get('attributes') or {})
+    from ..utils import inputs
+    text = inputs.text(data, 'text', default='', max_len=200000, strip=False)
+    attributes = dict(inputs.mapping(data, 'attributes', default={}) or {})
     reply_to = data.get('reply_to') or None
+    if reply_to is not None:
+        reply_to = inputs.index(reply_to, 'reply_to', lo=1)
+    if data.get('encoding') not in (None, 'plain', 'HTML', 'ELCode'):
+        return jsonify({'message': 'encoding is plain, HTML or ELCode.'}), 400
     # Arrives as the string 'true' when the form is multipart.
     suppress = str(data.get('suppress_email', '')).lower() in ('1', 'true', 'yes')
 

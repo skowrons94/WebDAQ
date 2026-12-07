@@ -54,7 +54,7 @@ def _numbers(text) -> list:
             high = int(last) if dash else low
         except ValueError:
             raise exports.ExportError('runs is a list of run numbers, like 41,42,50-53.')
-        if low < 0 or high < low or high - low > dataset.MAX_RUNS:
+        if low < 0 or high < low or high - low > dataset.MAX_RUNS or high > 2 ** 31 - 1:
             raise exports.ExportError('runs is a list of run numbers, like 41,42,50-53.')
         numbers.extend(range(low, high + 1))
         if len(numbers) > dataset.MAX_RUNS:

@@ -148,16 +148,24 @@ def set_routing():
 @experiment_admin_required
 def set_telegram():
     """Update Telegram. An empty bot token keeps the stored one."""
-    data = request.get_json(silent=True) or {}
+    from ..utils import inputs
+    data = inputs.body()
     chat = data.get('chat_id')
-    if chat not in (None, '') and not re.fullmatch(r'-?\d+|@\w{5,}', str(chat).strip()):
+    if isinstance(chat, int) and not isinstance(chat, bool):
+        chat = str(chat)
+    if chat is not None and not isinstance(chat, str):
         return jsonify({'message': 'The chat ID is a number (e.g. -1001234567890) or a @channelname.'}), 400
-    _telegram().set_settings(
-        enabled=data.get('enabled'),
-        bot_token=data.get('bot_token'),
-        chat_id=data.get('chat_id'),
-        clear_bot_token=bool(data.get('clear_bot_token')),
+    if chat not in (None, '') and not re.fullmatch(r'-?\d+|@\w{5,}', chat.strip()):
+        return jsonify({'message': 'The chat ID is a number (e.g. -1001234567890) or a @channelname.'}), 400
+    # Everything checked before anything is kept.
+    values = dict(
+        enabled=inputs.boolean(data, 'enabled'),
+        bot_token=inputs.text(data, 'bot_token', max_len=200, pattern=r'[A-Za-z0-9:_\-]+',
+                              what='The bot token'),
+        chat_id=chat,
+        clear_bot_token=inputs.boolean(data, 'clear_bot_token', default=False),
     )
+    _telegram().set_settings(**values)
     return jsonify({'message': 'Telegram settings updated',
                     'settings': _telegram().get_settings()})
 
@@ -167,16 +175,19 @@ def set_telegram():
 @experiment_admin_required
 def set_zulip():
     """Update Zulip. An empty API key keeps the stored one."""
-    data = request.get_json() or {}
-    zulip.set_settings(
-        enabled=data.get('enabled'),
-        site=data.get('site'),
-        bot_email=data.get('bot_email'),
-        api_key=data.get('api_key'),
-        stream=data.get('stream'),
-        topic=data.get('topic'),
-        clear_api_key=bool(data.get('clear_api_key')),
+    from ..utils import inputs
+    data = inputs.body()
+    # Everything checked before anything is kept.
+    values = dict(
+        enabled=inputs.boolean(data, 'enabled'),
+        site=inputs.text(data, 'site', max_len=300, pattern=r'[^\s{}<>"]+', what='The Zulip address'),
+        bot_email=inputs.text(data, 'bot_email', max_len=200, pattern=r'[^\s@]+@[^\s@]+', what='The bot e-mail'),
+        api_key=inputs.text(data, 'api_key', max_len=200, pattern=r'[A-Za-z0-9_\-]+', what='The API key'),
+        stream=inputs.text(data, 'stream', max_len=100),
+        topic=inputs.text(data, 'topic', max_len=100),
+        clear_api_key=inputs.boolean(data, 'clear_api_key', default=False),
     )
+    zulip.set_settings(**values)
     return jsonify({'message': 'Zulip settings updated', 'settings': zulip.get_settings()})
 
 
@@ -516,12 +527,21 @@ def set_watcher():
     evaluated. The settings page shows whether it is watching, so it also has to
     offer the way to start it rather than leaving the operator stuck.
     """
-    data = request.get_json(silent=True) or {}
-    action = str(data.get('action', 'start')).lower()
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    action = data.get('action', 'start')
     if action not in ('start', 'stop'):
-        return jsonify({'error': "action has to be 'start' or 'stop'"}), 400
+        return jsonify({'error': "action has to be 'start' or 'stop'",
+                        'message': "action has to be 'start' or 'stop'"}), 400
     if action == 'start':
         alerts.start()
-    else:
-        alerts.stop()
-    return jsonify({'message': f'Alert watcher {action}ed', 'status': alerts.get_status()})
+        return jsonify({'message': 'Alert watcher started', 'status': alerts.get_status()})
+    # Stopping it silences every alarm: an administrator's decision, not an
+    # operator's (operators acknowledge and mute).
+    from ..utils.jwt_utils import experiment_role, current_token
+    if current_token() is not None or experiment_role() != 'admin':
+        return jsonify({'error': 'Only an administrator can stop the alert watcher.',
+                        'message': 'Only an administrator can stop the alert watcher.',
+                        'code': 'admin_only'}), 403
+    alerts.stop()
+    return jsonify({'message': 'Alert watcher stopped', 'status': alerts.get_status()})

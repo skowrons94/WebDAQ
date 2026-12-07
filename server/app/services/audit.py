@@ -991,16 +991,24 @@ def _webhook_addresses_shortened(body, removed: List[str]):
         return body
     from urllib.parse import urlsplit
     endpoints = []
+    def shortened(url: str) -> str:
+        try:
+            parts = urlsplit(url)
+            kept = f'{parts.scheme}://{parts.hostname or ""}/' if parts.scheme else ''
+        except ValueError:
+            kept = ''
+        _note_removed(url, removed)
+        return kept + REDACTED
+
     for endpoint in body['endpoints']:
         if isinstance(endpoint, dict) and isinstance(endpoint.get('url'), str):
-            url = endpoint['url']
-            try:
-                parts = urlsplit(url)
-                kept = f'{parts.scheme}://{parts.hostname or ""}/'
-            except ValueError:
-                kept = ''
-            _note_removed(url, removed)
-            endpoint = dict(endpoint, url=kept + REDACTED)
+            endpoint = dict(endpoint, url=shortened(endpoint['url']))
+        elif isinstance(endpoint, str):
+            # Sent wrongly (a plain address, refused with 400): still an
+            # address, kept out of the trail the same way.
+            endpoint = shortened(endpoint)
+        elif not isinstance(endpoint, dict):
+            endpoint = REDACTED
         endpoints.append(endpoint)
     return dict(body, endpoints=endpoints)
 
@@ -1063,6 +1071,11 @@ def _record_request(response):
         path = request.url_rule.rule if request.url_rule is not None else ''
     if endpoint == 'notifications.set_webhook':
         body = _webhook_addresses_shortened(body, removed)
+    elif endpoint == 'notifications.test_transport' and isinstance(body, dict) \
+            and isinstance(body.get('endpoint'), (str, dict)):
+        # A webhook tried out is its address too.
+        shortened = _webhook_addresses_shortened({'endpoints': [body['endpoint']]}, removed)
+        body = dict(body, endpoint=shortened['endpoints'][0])
     query = sanitise(request.args.to_dict(flat=True), removed=removed) if request.args else {}
     clean_body = sanitise(body, removed=removed)
     if args:
