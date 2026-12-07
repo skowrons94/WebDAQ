@@ -528,6 +528,7 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
                         'conf': sum(1 for name in files if name.startswith('conf/')),
                         'calib': sum(1 for name in files if name.startswith('calib/')),
                         'logbook': sum(1 for name in files if name.startswith('logbook/')) + len(outside),
+                        'analysis_reports': sum(1 for name in files if name.startswith('analysis/reports/')),
                         'runs': len(runs),
                         'run_files': sum(1 for name in files if name.startswith('data/')),
                     },

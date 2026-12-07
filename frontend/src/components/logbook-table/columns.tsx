@@ -50,6 +50,7 @@ import { useRunStatus } from "@/hooks/use-run-status"
 import { formatElapsed, useElapsed } from "@/components/run-status-indicator"
 import { useForm } from "react-hook-form"
 import { formatRunDate, runRowNote, runRowState, runHref } from "@/lib/run-rows"
+import { useAccount } from "@/hooks/use-account"
 
 export type RunMetadata = {
     id: string
@@ -418,6 +419,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
             !value || value === "all" ? true : (row.getValue(columnId) || "unknown") === value,
         cell: ({ row }) => {
             const [flag, setFlag] = useState(row.original.flag || "unknown")
+            const viewer = useAccount().role === "viewer"
 
             useEffect(() => {
                 setFlag(row.original.flag || "unknown")
@@ -442,6 +444,10 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
                         // neutral, so a real "Bad" (or an alert) stands out.
                         : "text-muted-foreground bg-muted/50 border-border"
 
+            if (viewer) {
+                return <span className={`inline-flex h-8 items-center rounded-md border px-2.5 text-sm ${flagClass}`}>
+                    {flag === "good" ? "Good" : flag === "bad" ? "Bad" : "Not flagged"}</span>
+            }
             return (
                 <Select value={flag} onValueChange={handleFlagChange}>
                     <SelectTrigger className={`h-8 w-auto min-w-[6.5rem] gap-2 ${flagClass}`}
@@ -586,6 +592,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
         cell: ({ row }) => {
             const data = row.original
             const [open, setOpen] = useState(false)
+            const viewer = useAccount().role === "viewer"
 
             const handleEditSubmit = (formData: EditRunFormData) => {
                 addRunMetadata(
@@ -628,10 +635,12 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
                             >
                                 Copy charge
                             </DropdownMenuItem>
+                            {!viewer && <>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem onClick={() => setOpen(true)}>
                                 Edit entry…
                             </DropdownMenuItem>
+                            </>}
                         </DropdownMenuContent>
                     </DropdownMenu>
 

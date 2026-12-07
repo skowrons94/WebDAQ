@@ -157,7 +157,7 @@ class WhatIsInAnArchive(InItsOwnExperiment):
         self.assertIs(manifest['includes_credentials'], True)
         self.assertIs(manifest['raw_data'], False)
         self.assertEqual(manifest['included'],
-                         {'database': True, 'conf': 4, 'calib': 1, 'logbook': 0, 'runs': 2, 'run_files': 5})
+                         {'database': True, 'conf': 4, 'calib': 1, 'logbook': 0, 'analysis_reports': 0, 'runs': 2, 'run_files': 5})
         self.assertTrue(manifest['created'].endswith('+00:00'))
 
     def test_every_file_has_its_sha256_in_the_manifest(self):

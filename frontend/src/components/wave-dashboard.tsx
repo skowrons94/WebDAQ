@@ -3,7 +3,7 @@
 import { useRunStatus } from '@/hooks/use-run-status'
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { hasPage, isCaen, offersWaveforms } from '@/lib/daq-drivers'
-import { getBoardsWithDrivers, getExperimentStats, getWaveform1, getWaveform2, getProbe1, getProbe2, getBoardSettings, setSetting, readViewCache, writeViewCache, type WaveformKind } from '@/lib/api'
+import { getBoardsWithDrivers, getExperimentStats, getWaveform1, getBoardSettings, setSetting, readViewCache, writeViewCache, type WaveformKind } from '@/lib/api'
 import { pickChannel } from '@/components/tuner/use-channel-rates'
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Pause, Play } from 'lucide-react'
@@ -126,6 +126,7 @@ export default function WaveformDashboard() {
   const storeReady = hydrated
   const waveConfigSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const waveConfigLoadedRef = useRef(false)
+  const waveConfigSavedRef = useRef<string | null>(null)
   // Which event's trace to show, remembered in this browser only.
   const [eventKind, setEventKind] = useState<WaveformKind>(() => {
     try {
@@ -183,7 +184,12 @@ export default function WaveformDashboard() {
       .then(data => {
         if (cancelled) return
         if (data?.selectedWaveform) {
-          setSelectedWaveform(prev => ({ ...prev, ...(data.selectedWaveform as typeof prev) }))
+          setSelectedWaveform(prev => {
+            const next = { ...prev, ...(data.selectedWaveform as typeof prev) }
+            // What the server holds: not written back just for having been read.
+            waveConfigSavedRef.current = JSON.stringify(next)
+            return next
+          })
         }
         waveConfigLoadedRef.current = true
       })
@@ -197,9 +203,12 @@ export default function WaveformDashboard() {
   // Persist selectedWaveform to server whenever it changes (debounced)
   useEffect(() => {
     if (!waveConfigLoadedRef.current) return
+    const text = JSON.stringify(selectedWaveform)
+    if (text === waveConfigSavedRef.current) return
     if (waveConfigSaveTimeoutRef.current) clearTimeout(waveConfigSaveTimeoutRef.current)
     waveConfigSaveTimeoutRef.current = setTimeout(() => {
       // A viewer may not save it (403): the choice then stays on this page.
+      waveConfigSavedRef.current = text
       writeViewCache('wave-config', { selectedWaveform })
         .catch(err => { if (err?.response?.status !== 403) console.error('Failed to persist wave-config:', err) })
     }, 400)
@@ -467,11 +476,10 @@ export default function WaveformDashboard() {
           // an added driver delivers its samples and nothing else.
           const sis = !isCaen(board)
           const [waveData, p1Data, p2Data] = await Promise.all([
-            waveformNum === 1
-              ? getWaveform1(board.id, channelIndex.toString(), eventKind)
-              : getWaveform2(board.id, channelIndex.toString()),
-            sis ? null : getProbe1(board.id, channelIndex.toString()).catch(() => null),
-            sis ? null : getProbe2(board.id, channelIndex.toString()).catch(() => null),
+            getWaveform1(board.id, channelIndex.toString(), eventKind),
+            // No probes are read out by the acquisition: nothing to ask for.
+            null as unknown,
+            null as unknown,
           ])
 
           if (stale()) return
@@ -831,24 +839,6 @@ export default function WaveformDashboard() {
                   {/* Which trace is drawn. With one trace there is nothing to
                       choose, so nothing is shown; with two, a neutral
                       segmented switch (not a primary action button). */}
-                  {config && config.dualTrace ? (
-                    <div role="group" aria-label={`Trace shown, board ${board.id}`} className="inline-flex rounded-md border p-0.5 text-sm font-normal">
-                      {[1, 2].map(n => {
-                        const on = (selectedWaveform[board.id] || 1) === n
-                        return (
-                          <button
-                            key={n}
-                            type="button"
-                            aria-pressed={on}
-                            onClick={() => handleWaveformSwitch(board.id, n)}
-                            className={`rounded px-3 py-1 transition-colors pointer-coarse:min-h-11 ${on ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                          >
-                            Waveform {n}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  ) : null}
                 </CardTitle>
                 {hasPage(board, 'sis3316') && (
                   <p className="text-sm text-muted-foreground">
@@ -858,18 +848,16 @@ export default function WaveformDashboard() {
                 )}
                 {config && isCaen(board) && (
                   <div className="text-sm text-muted-foreground space-y-2">
-                    <div className="flex items-center space-x-4">
-                      <div className="flex items-center space-x-2">
-                        <Checkbox
-                          aria-label={`Dual trace, board ${board.id}`}
-                          checked={config.dualTrace}
-                          onCheckedChange={(checked: boolean) => handleDualTraceToggle(board.id, checked)}
-                        />
-                        <Label className="text-sm cursor-pointer" onClick={() => handleDualTraceToggle(board.id, !config.dualTrace)}>
-                          Dual trace
-                        </Label>
-                      </div>
-                    </div>
+                    {/* Only one trace is read out (the acquisition exposes no second
+                        trace or digital probes): dual trace would only halve
+                        the sampling of the one shown. Said where a board has it on. */}
+                    {config.dualTrace && (
+                      <p className="text-xs">
+                        Dual trace is on in this board&apos;s settings: the trace keeps every other sample.{' '}
+                        <button type="button" className="underline underline-offset-2"
+                                onClick={() => handleDualTraceToggle(board.id, false)}>Switch it off</button> (from the next run).
+                      </p>
+                    )}
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                       <div className="flex w-full items-center gap-2 sm:w-auto">
                         <Label className="min-w-16 text-sm">Trace 1:</Label>
@@ -882,44 +870,6 @@ export default function WaveformDashboard() {
                           </SelectTrigger>
                           <SelectContent>
                             {getTraceOptions(board.id, 1).map((option) => (
-                              <SelectItem key={option.value} value={option.value.toString()}>
-                                {option.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      {config.dualTrace && (
-                        <div className="flex w-full items-center gap-2 sm:w-auto">
-                          <Label className="min-w-16 text-sm">Trace 2:</Label>
-                          <Select
-                            value={getCurrentTraceValue(board.id, 2).toString()}
-                            onValueChange={(value: string) => handleTraceTypeChange(board.id, 2, parseInt(value))}
-                          >
-                            <SelectTrigger className="h-8 min-w-0 flex-1 text-xs sm:w-48 sm:flex-none" aria-label={`Trace 2, board ${board.id}`}>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {getTraceOptions(board.id, 2).map((option) => (
-                                <SelectItem key={option.value} value={option.value.toString()}>
-                                  {option.label}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      )}
-                      <div className="flex w-full items-center gap-2 sm:w-auto">
-                        <Label className="min-w-16 text-sm">Digital probe:</Label>
-                        <Select
-                          value={getCurrentDigitalProbeValue(board.id).toString()}
-                          onValueChange={(value: string) => handleDigitalProbeChange(board.id, parseInt(value))}
-                        >
-                          <SelectTrigger className="h-8 min-w-0 flex-1 text-xs sm:w-48 sm:flex-none" aria-label={`Digital probe, board ${board.id}`}>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {DIGITAL_PROBE_OPTIONS.map((option) => (
                               <SelectItem key={option.value} value={option.value.toString()}>
                                 {option.label}
                               </SelectItem>

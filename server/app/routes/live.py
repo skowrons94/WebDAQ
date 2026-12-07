@@ -55,10 +55,10 @@ def fingerprint(status: int, body: bytes) -> str:
 
 def _answer(client, item, headers):
     if not isinstance(item, dict) or not isinstance(item.get('path'), str):
-        return {'status': 400, 'data': {'error': 'Each item needs a path.'}}
+        return {'status': 400, 'data': {'error': 'Each item needs a path.', 'message': 'Each item needs a path.'}}
     path = item['path']
     if not ALLOWED.match(path):
-        return {'status': 400, 'data': {'error': f'{path} cannot be fetched through /live.'}}
+        return {'status': 400, 'data': {'error': f'{path} cannot be fetched through /live.', 'message': f'{path} cannot be fetched through /live.'}}
     params = item.get('params') if isinstance(item.get('params'), dict) else {}
     params = {str(k): str(v) for k, v in params.items() if v is not None}
     resp = client.get(path, query_string=params, headers=headers,
@@ -82,7 +82,7 @@ def live():
     payload = request.get_json(silent=True) or {}
     items = payload.get('items', [])
     if not isinstance(items, list) or len(items) > MAX_ITEMS:
-        return jsonify({'error': f'Send "items", a list of at most {MAX_ITEMS}.'}), 400
+        return jsonify({'error': f'Send "items", a list of at most {MAX_ITEMS}.', 'message': f'Send "items", a list of at most {MAX_ITEMS}.'}), 400
     headers = {k: v for k, v in request.headers.items()
                if k.lower() in ('authorization', 'x-forwarded-for')}
     client = current_app.test_client(use_cookies=False)

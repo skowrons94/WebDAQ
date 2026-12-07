@@ -254,7 +254,7 @@ class RouteTests(InItsOwnInstallation):
     def test_anyone_reads_the_name_and_modules_and_nothing_else(self):
         body = self.client.get('/site').get_json()
         self.assertEqual(set(body), {'name', 'modules', 'organisation', 'accent', 'logo',
-                                     'time_zone', 'date_format'})
+                                     'time_zone', 'date_format', 'registration'})
 
     def test_only_an_administrator_changes_the_installation(self):
         for method, url in (('GET', '/site/settings'), ('PUT', '/site/settings'),

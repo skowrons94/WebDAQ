@@ -367,6 +367,25 @@ export function InstallationSettings() {
         </CardContent>
       </Card>
 
+      <Card>
+        <CardContent className="space-y-2 pt-6">
+          <Label htmlFor="site-registration">New accounts</Label>
+          <Select value={settings.registration ?? 'approval'} disabled={busy}
+                  onValueChange={(v) => change({ registration: v as 'off' | 'approval' | 'open' }, 'Saved')}>
+            <SelectTrigger id="site-registration" className="w-full sm:w-80"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="approval">People register, an administrator approves</SelectItem>
+              <SelectItem value="open">People register and are viewers at once</SelectItem>
+              <SelectItem value="off">Only administrators make accounts</SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            Registering is on the login page. A new account never gets more than viewer by itself; on an
+            experiment kept to its members, the person then asks to join.
+          </p>
+        </CardContent>
+      </Card>
+
       <UpdateCheckSettings enabled={settings.update_check} repository={settings.update_repository} busy={busy}
         onEnabled={(on) => change({ update_check: on }, on ? 'Update check on' : 'Update check off')}>
         <Button variant="outline" className="w-fit" disabled={busy} onClick={runGuideAgain}>

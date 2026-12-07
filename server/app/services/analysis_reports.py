@@ -42,9 +42,13 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+class ReportNotFound(AnalysisError):
+    status = 404
+
+
 def _path(ident: str) -> Path:
     if not isinstance(ident, str) or not _ID.match(ident):
-        raise AnalysisError('No such report.')
+        raise ReportNotFound('No such report.')
     return directory() / f'{ident}.json'
 
 
@@ -53,7 +57,7 @@ def _read(ident: str) -> Dict[str, Any]:
     try:
         return json.loads(path.read_text(encoding='utf-8'))
     except FileNotFoundError:
-        raise AnalysisError('No such report.') from None
+        raise ReportNotFound('No such report.') from None
     except (OSError, ValueError) as exc:
         raise AnalysisError(f'The report {ident} could not be read.') from exc
 
@@ -151,7 +155,7 @@ def delete(ident: str) -> None:
     with _lock:
         path = _path(ident)
         if not path.exists():
-            raise AnalysisError('No such report.')
+            raise ReportNotFound('No such report.')
         path.unlink()
 
 
@@ -172,7 +176,7 @@ def get(ident: str, version: Optional[int] = None) -> Dict[str, Any]:
     versions = report['versions']
     chosen = versions[-1] if version is None else next((v for v in versions if v['version'] == version), None)
     if chosen is None:
-        raise AnalysisError(f'This report has no version {version}.')
+        raise ReportNotFound(f'This report has no version {version}.')
     return {**_summary(report),
             'history': [{k: v[k] for k in ('version', 'created_at', 'author', 'note', 'runs')} for v in versions],
             'version': {**chosen, 'out_of_date': out_of_date(chosen['result'])}}

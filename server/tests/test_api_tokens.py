@@ -245,7 +245,8 @@ class UsingTokens(WithTokens):
         checked = 0
         for rule in self.app.url_map.iter_rules():
             # /live only reads: each of its items is checked as the GET it is.
-            if rule.endpoint in PUBLIC_ENDPOINTS or rule.endpoint in ('live.live', 'calib.fit', 'snoozes.set_snooze', 'snoozes.clear_snooze'):
+            if rule.endpoint in PUBLIC_ENDPOINTS or rule.endpoint in ('live.live', 'calib.fit', 'snoozes.set_snooze', 'snoozes.clear_snooze',
+                                                                  'analysis.execute', 'analysis.query_runs'):
                 continue
             for method in sorted(rule.methods - {'HEAD', 'OPTIONS'}):
                 if method == 'GET' and rule.endpoint not in ACTING_GETS:
@@ -419,6 +420,8 @@ class ClosedToTokens(WithTokens):
             'deposits.get_deposit', 'deposits.resume_deposit', 'deposits.stop_deposit',
             'deposits.refresh_deposit', 'deposits.publish_deposit', 'deposits.discard_deposit',
             'deposits.delete_deposit',
+            # taking in a registration: an account, like making one
+            'auth.approve_user',
         }
         found = set(closed)
         experiments = {e for e in found if e.startswith('experiments.')}

@@ -57,7 +57,8 @@ logger = logging.getLogger(__name__)
 
 _FILE = os.path.join('conf', 'access.json')
 MAX_MEMBERS = 200
-_lock = threading.Lock()
+# Re-entrant: taking a join request in saves the list, which takes it too.
+_lock = threading.RLock()
 
 
 class AccessError(ValueError):
@@ -321,4 +322,93 @@ def describe(user, state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         'installation_admin': is_installation_admin(user),
         'experiment': experiment_name(),
         'max_members': MAX_MEMBERS,
+        # Who asked to join, for those who can take them in.
+        'requests': requests_for_page() if role_in_experiment(user, state) == 'admin' else [],
     }
+
+
+# ── Asking to join ───────────────────────────────────────────────────────────
+# Someone with an account who is not on the list of a restricted experiment
+# can ask to join it, with a line saying who they are. The experiment's
+# administrators see the requests in Settings → Access and take one in (with a
+# role) or turn it down. Kept apart from the list, in conf/access-requests.json:
+# {username: {"note": ..., "at": ISO time}}.
+
+_REQUESTS = os.path.join('conf', 'access-requests.json')
+MAX_REQUESTS = 200
+
+
+def _read_requests() -> Dict[str, Dict[str, str]]:
+    try:
+        with open(_REQUESTS, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        return {k: v for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_requests(requests: Dict[str, Dict[str, str]]) -> None:
+    os.makedirs(os.path.dirname(_REQUESTS), exist_ok=True)
+    fd, temp = tempfile.mkstemp(prefix='.access-requests.', suffix='.tmp', dir=os.path.dirname(_REQUESTS))
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(requests, f, indent=2, ensure_ascii=False)
+        replace_file(temp, _REQUESTS)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+
+def my_request(user) -> Optional[Dict[str, str]]:
+    return _read_requests().get(user.username) if user is not None else None
+
+
+def ask_to_join(user, note) -> Dict[str, str]:
+    if note is not None and (not isinstance(note, str) or len(note) > 300):
+        raise AccessError('The note is text of at most 300 characters.')
+    with _lock:
+        state = _read()
+        if role_in_experiment(user, state) is not None:
+            raise AccessError('You can already open this experiment.', 409)
+        requests = _read_requests()
+        if user.username not in requests and len(requests) >= MAX_REQUESTS:
+            raise AccessError('Too many requests are waiting. Ask an administrator directly.', 409)
+        requests[user.username] = {'note': ' '.join((note or '').split()),
+                                   'at': datetime.now().isoformat(timespec='seconds')}
+        _write_requests(requests)
+    logger.info(f'{user.username} asked to join this experiment')
+    return requests[user.username]
+
+
+def withdraw(user) -> None:
+    with _lock:
+        requests = _read_requests()
+        if requests.pop(user.username, None) is not None:
+            _write_requests(requests)
+
+
+def answer_request(username: str, role: Optional[str], by) -> Dict[str, Any]:
+    """role: take them in with it; None: turn the request down."""
+    with _lock:
+        requests = _read_requests()
+        if username not in requests:
+            raise AccessError(f'{username} has not asked to join.', 404)
+        if role is not None:
+            if role not in ROLES:
+                raise AccessError(f"The role is one of: {', '.join(ROLES)}.")
+            state = _read()
+            save({'members': {**state['members'], username: role}}, by)
+        requests.pop(username, None)
+        _write_requests(requests)
+    return load()
+
+
+def requests_for_page() -> List[Dict[str, Any]]:
+    from . import accounts
+    out = []
+    for name, req in sorted(_read_requests().items(), key=lambda kv: kv[1].get('at', '')):
+        account = accounts.find(name)
+        out.append({'username': name, 'note': req.get('note', ''), 'at': req.get('at'),
+                    'full_name': getattr(account, 'full_name', None) if account else None,
+                    'has_account': account is not None})
+    return out

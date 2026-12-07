@@ -19,6 +19,10 @@ What a laboratory sets once for its installation, rather than per experiment.
               does not depend on it (utils/times.py)
     modules   which optional parts this laboratory uses; one that is switched
               off is not offered anywhere in the pages
+    registration
+              whether people may make their own account on the login page:
+              'off', 'approval' (it waits for an administrator, who gives it a
+              role; the default) or 'open' (a viewer at once)
     update_check, update_repository
               whether the server asks GitHub once a day for the latest release,
               and of which repository (services/updates.py)
@@ -141,12 +145,16 @@ def _clean(raw: Any) -> Dict[str, Any]:
     organisation = ' '.join(organisation.split())
     if len(organisation) > 100:
         raise SiteError('The organisation is at most 100 characters.')
+    registration = raw.get('registration', 'approval')
+    if registration not in ('off', 'approval', 'open'):
+        raise SiteError('registration is off, approval or open.')
     accent = raw.get('accent', '')
     if not isinstance(accent, str) or (accent.strip() and not _ACCENT.fullmatch(accent.strip())):
         raise SiteError('The accent colour is written #rrggbb (for example #b4235a), or left empty.')
     return {'name': name, 'modules': modules,
             'update_check': update_check, 'update_repository': repository.strip(),
             'organisation': organisation, 'accent': accent.strip().lower(),
+            'registration': registration,
             'time_zone': clean_time_zone(raw.get('time_zone', 'browser')),
             'date_format': _date_format(raw.get('date_format', 'browser'))}
 
@@ -208,6 +216,7 @@ def load() -> Dict[str, Any]:
             for key, check in (('organisation', lambda v: isinstance(v, str) and len(v) <= 100),
                                ('accent', lambda v: isinstance(v, str) and (not v or _ACCENT.fullmatch(v))),
                                ('date_format', lambda v: v in DATE_FORMATS),
+                               ('registration', lambda v: v in ('off', 'approval', 'open')),
                                ('time_zone', lambda v: isinstance(v, str) and bool(_TIME_ZONE.fullmatch(v)))):
                 if key in stored and not check(stored[key]):
                     del stored[key]
@@ -229,7 +238,8 @@ def save(raw: Any) -> Dict[str, Any]:
                   'modules': {**current['modules'], **(raw.get('modules') if isinstance(raw.get('modules'), dict) else {})}}
         if 'modules' in raw and not isinstance(raw['modules'], dict):
             raise SiteError('modules is an object of name and true/false.')
-        for key in ('update_check', 'update_repository', 'organisation', 'accent', 'time_zone', 'date_format'):
+        for key in ('update_check', 'update_repository', 'organisation', 'accent', 'time_zone', 'date_format',
+                    'registration'):
             merged[key] = raw.get(key, current[key])
         settings = _clean(merged)
         _write_json(_path(), settings)
@@ -262,6 +272,7 @@ def public() -> Dict[str, Any]:
     settings = load()
     return {'name': settings['name'], 'modules': settings['modules'],
             'organisation': settings['organisation'], 'accent': settings['accent'],
+            'registration': settings['registration'],
             'time_zone': settings['time_zone'], 'date_format': settings['date_format'],
             'logo': logo_address()}
 

@@ -335,6 +335,20 @@ def looks_like_an_experiment(directory: str) -> bool:
             or os.path.isdir(os.path.join(directory, 'data')))
 
 
+def _clearly_an_experiment(directory: str) -> bool:
+    """Stricter than looks_like_an_experiment, for offering unasked: its own
+    files (the run database, its settings or description), or a run folder.
+    An empty data/ is any program's folder."""
+    if (os.path.isfile(os.path.join(directory, 'app.db'))
+            or os.path.isfile(os.path.join(directory, 'conf', 'settings.json'))
+            or os.path.isfile(os.path.join(directory, 'conf', 'experiment.json'))):
+        return True
+    try:
+        return any(re.fullmatch(r'run\d+', name) for name in os.listdir(os.path.join(directory, 'data')))
+    except OSError:
+        return False
+
+
 MAX_SCANNED = 500
 SCAN_BUDGET_S = 2.0
 
@@ -366,7 +380,7 @@ def discover(clock=time.monotonic) -> Dict[str, Any]:
             continue
         directory = os.path.join(base, name)
         try:
-            if not os.path.isdir(directory) or not looks_like_an_experiment(directory):
+            if not os.path.isdir(directory) or not _clearly_an_experiment(directory):
                 continue
         except OSError:
             continue

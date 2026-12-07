@@ -218,6 +218,61 @@ def create(username, password, role='operator', email=None) -> User:
     return user
 
 
+REGISTRATION_POLICIES = ('off', 'approval', 'open')
+
+
+@_one_at_a_time
+def register(username, password, full_name=None, email=None, note=None, policy='approval') -> User:
+    """
+    An account made by the person themself, from the login page. With the
+    installation's registration 'approval' it waits (pending) until an
+    administrator approves it, with the role they choose; with 'open' it is a
+    viewer at once. Never more than a viewer by itself.
+    """
+    if policy not in ('approval', 'open'):
+        raise AccountError('This installation does not take registrations. Ask an administrator for an account.', 403)
+    def text(value, limit, what):
+        if value is None:
+            return None
+        if not isinstance(value, str) or len(value.strip()) > limit:
+            raise AccountError(f'{what} is text of at most {limit} characters.')
+        return ' '.join(value.split()) or None
+    full_name = text(full_name, 80, 'The name')
+    note = text(note, 300, 'The note')
+    email = text(email, 120, 'The e-mail address')
+    if email and not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
+        raise AccountError('That is not an e-mail address.')
+    username = check_username(username)
+    check_password(password)
+    if find(username):
+        raise AccountError(f'There is already an account called {username}. Choose another name.', 409)
+    user = User(username=username, email=email, role='viewer', active=True,
+                pending=(policy == 'approval'), full_name=full_name, request_note=note)
+    user.set_password(password)
+    db.session.add(user)
+    db.session.commit()
+    return user
+
+
+def approve(user: User, role='viewer') -> User:
+    """A registration taken in, with the role it gets."""
+    check_role(role)
+    if not user.pending:
+        raise AccountError(f'{user.username} is not waiting for approval.', 409)
+    user.pending = False
+    user.role = role
+    db.session.commit()
+    return user
+
+
+def pending_password_matches(username, password) -> bool:
+    """Whether these credentials are right but the account waits for approval:
+    the login page then says so, instead of "wrong password"."""
+    user = find(username) if isinstance(username, str) else None
+    return bool(user is not None and user.pending and user.active and isinstance(password, str)
+                and user.check_password(password))
+
+
 @_one_at_a_time
 def create_first_admin(username, password) -> User:
     """The setup step. Only while there is no account at all."""
@@ -369,7 +424,7 @@ def authenticate(username, password) -> Optional[User]:
     user = find(username) if isinstance(username, str) else None
     if not isinstance(password, str):
         return None
-    if user is None or not user.active:
+    if user is None or not user.active or user.pending:
         # Spend the time a real check takes, so that how long the answer took
         # does not say whether the name exists.
         check_password_hash(_DUMMY_HASH, password)

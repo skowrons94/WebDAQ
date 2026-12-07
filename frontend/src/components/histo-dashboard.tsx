@@ -5,7 +5,7 @@ import { useDashboardTabStore } from '@/store/dashboard-tab-store'
 import Link from "next/link"
 import { useState, useEffect, useMemo, useRef, useCallback } from "react"
 import { isCaen, offersPsd, type DriverBoard } from "@/lib/daq-drivers"
-import { getBoardsWithDrivers, getCalibStatus, getExperimentStats, getHistogramLive, setRebinFactor, type CalibStatus } from "@/lib/api"
+import { getBoardsWithDrivers, getCalibStatus, getExperimentStats, getHistogramLive, getRebinFactor, setRebinFactor, type CalibStatus } from "@/lib/api"
 import { CalibrationDialog } from "@/components/calibration-dialog"
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
@@ -127,7 +127,7 @@ function ROIMarker({ onMark, frame }: {
 
 // Sortable Histogram Card Component
 const SortableHistogramCard = ({
-  config, title, caenRegisters, roiIntegrals, stats, counts, unavailable, running, expanded, calibrated, markingROIs, onMarkROI, frameRect,
+  config, title, caenRegisters, roiIntegrals, stats, counts, unavailable, emptyReason, running, expanded, calibrated, markingROIs, onMarkROI, frameRect,
   onAddROI, onROIFromView, onCalibrate, onResetZoom, onEditHistogram, onEditROI, onToggleExpand, onHide,
   onZoomToROI, onToggleROI, dashboardSettings, getHistogramSize, histogramRefs, splitsEvents, onEventChoice,
 }: {
@@ -152,6 +152,8 @@ const SortableHistogramCard = ({
   counts: number | undefined
   /** The last read of this spectrum failed: why (not the same as a spectrum with no counts). */
   unavailable: string | undefined
+  /** Why the spectrum is empty, as the server says it ("No counts yet on channel 2"). */
+  emptyReason?: string
   running: boolean
   expanded: boolean
   onAddROI: (id: string) => void
@@ -275,6 +277,7 @@ const SortableHistogramCard = ({
           )}
           <Stat label="Counts" value={counts === undefined || unavailable ? "—" : Math.round(counts).toLocaleString()} />
         </div>
+        {emptyReason && !unavailable && <p className="text-xs text-muted-foreground">{emptyReason}</p>}
         {running && stats?.energyWarning && (
           <p className="flex items-start gap-1 text-xs text-warning" role="status">
             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
@@ -538,10 +541,12 @@ type ROIDialogProps = {
   /** The id is absent when creating: the server assigns it. */
   onSave: (histogramId: string, roi: Partial<ROI> & { id?: string }) => void
   onDelete?: (histogramId: string, roiId: string) => void
+  /** A new ROI starts from these: the range on screen, the plot's unit, a colour not used yet. */
+  defaults?: { low: number; high: number; unit: string; color: string; name: string }
 }
 
 // ROI Management Dialog
-const ROIDialog = ({ isOpen, onClose, histogramId, roi, onSave, onDelete }: ROIDialogProps) => {
+const ROIDialog = ({ isOpen, onClose, histogramId, roi, onSave, onDelete, defaults }: ROIDialogProps) => {
   const [name, setName] = useState(roi?.name || "New ROI")
   const [low, setLow] = useState(roi?.low || 0)
   const [high, setHigh] = useState(roi?.high || 100)
@@ -556,13 +561,13 @@ const ROIDialog = ({ isOpen, onClose, histogramId, roi, onSave, onDelete }: ROID
       setColor(roi.color)
       setEnabled(roi.enabled)
     } else {
-      setName("New ROI")
-      setLow(0)
-      setHigh(100)
-      setColor("#ff0000")
+      setName(defaults?.name ?? "New ROI")
+      setLow(defaults?.low ?? 0)
+      setHigh(defaults?.high ?? 100)
+      setColor(defaults?.color ?? "#ff0000")
       setEnabled(true)
     }
-  }, [roi])
+  }, [roi, defaults])
 
   const handleSave = () => {
     // Only the definition. Integrals and rates are measurements the server
@@ -591,11 +596,11 @@ const ROIDialog = ({ isOpen, onClose, histogramId, roi, onSave, onDelete }: ROID
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-2">
-              <Label htmlFor="roi-low">Low value</Label>
+              <Label htmlFor="roi-low">From{defaults?.unit ? ` (${defaults.unit})` : ""}</Label>
               <Input id="roi-low" type="number" value={low} onChange={(e) => setLow(Number(e.target.value))} />
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="roi-high">High value</Label>
+              <Label htmlFor="roi-high">To{defaults?.unit ? ` (${defaults.unit})` : ""}</Label>
               <Input id="roi-high" type="number" value={high} onChange={(e) => setHigh(Number(e.target.value))} />
             </div>
           </div>
@@ -886,7 +891,7 @@ export default function EnhancedHistogramDashboard() {
   const [roiDialogOpen, setRoiDialogOpen] = useState(false)
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false)
   const [selectedHistogram, setSelectedHistogram] = useState<HistogramConfig | null>(null)
-  const [selectedROI, setSelectedROI] = useState<{ histogramId: string; roi: ROI | null }>({
+  const [selectedROI, setSelectedROI] = useState<{ histogramId: string; roi: ROI | null; defaults?: ROIDialogProps["defaults"] }>({
     histogramId: "",
     roi: null,
   })
@@ -913,6 +918,8 @@ export default function EnhancedHistogramDashboard() {
 
   // Update interval ref to properly manage the interval
   const updateIntervalRef = useRef<NodeJS.Timeout | null>(null)
+  const emptyReasonsRef = useRef<Record<string, string>>({})
+  const [emptyReasons, setEmptyReasons] = useState<Record<string, string>>({})
 
   // Zoom together: this browser's choice, off unless switched on here. Not
   // the experiment's shared settings, where one person's switch moved
@@ -1003,7 +1010,11 @@ export default function EnhancedHistogramDashboard() {
       await loadConfig()
       // The spy manager's rebin has to match what the stored settings say, or the
       // first integrals come back binned differently from the spectra on screen.
-      setRebinFactor(useHistogramStore.getState().settings.rebinFactor)
+      // Only when it differs: opening the page must not write (and a viewer
+      // may not).
+      const wanted = useHistogramStore.getState().settings.rebinFactor
+      getRebinFactor()
+        .then((current) => (Number(current?.factor ?? current) === wanted ? null : setRebinFactor(wanted)))
         .catch((error) => console.error("Failed to apply the rebin factor:", error))
       await fetchBoardConfiguration()
     }
@@ -1317,6 +1328,13 @@ export default function EnhancedHistogramDashboard() {
     histogram.fLineColor = 4
     histogram.fFillColor = 4
     histogram.fFillStyle = 3001
+    // An empty spectrum's title says why (no run, no counts yet, a board not in
+    // the run): kept for the card, then taken off the canvas.
+    const reason = histogram.fName === "no_data" ? String(histogram.fTitle || "") : ""
+    if ((emptyReasonsRef.current[config.id] ?? "") !== reason) {
+      emptyReasonsRef.current[config.id] = reason
+      setEmptyReasons({ ...emptyReasonsRef.current })
+    }
     histogram.fTitle = ""
     histogram.fName = `hist_${config.id}`
     histogram.fStats = 0
@@ -1669,8 +1687,30 @@ export default function EnhancedHistogramDashboard() {
 
   // ROI management
   const addROI = (histogramId: string) => {
-    setSelectedROI({ histogramId, roi: null })
+    setSelectedROI({ histogramId, roi: null, defaults: roiDefaults(histogramId) })
     setRoiDialogOpen(true)
+  }
+
+  // What a new ROI on this plot starts from: the range on screen (the middle
+  // third of it), the plot's unit, the first colour it does not use yet.
+  const roiDefaults = (histogramId: string): ROIDialogProps["defaults"] => {
+    const config = histogramsRef.current.find((h) => h.id === histogramId)
+    const fp = histogramPainters.current[histogramId]?.getFramePainter?.()
+    const hist = canvasObjects.current[histogramId]?.fPrimitives?.arr?.find((p: any) => p._typename?.startsWith?.("TH1"))
+    const zoomed = fp && fp.zoom_xmin < fp.zoom_xmax
+    const lo = Number(zoomed ? fp.zoom_xmin : hist?.fXaxis?.fXmin ?? 0)
+    const hi = Number(zoomed ? fp.zoom_xmax : hist?.fXaxis?.fXmax ?? 100)
+    const third = (hi - lo) / 3
+    const round = (v: number) => Number(v.toPrecision(5))
+    const norm = (c: string) => (c.startsWith("#") ? c : `#${c}`).toLowerCase()
+    const used = new Set((config?.rois ?? []).map((r) => norm(r.color)))
+    const highest = Math.max(0, ...(config?.rois ?? []).map((r) => Number(/^ROI (\d+)$/.exec(r.name)?.[1] ?? 0)))
+    return {
+      low: round(lo + third), high: round(hi - third),
+      unit: config && axisUnit(config) === "keV" ? "keV" : "ADC",
+      color: (ROOT_COLOR_PRESETS.find((c) => !used.has(c.hex)) ?? ROOT_COLOR_PRESETS[0]).hex,
+      name: `ROI ${highest + 1}`,
+    }
   }
 
   const editROI = (histogramId: string, roi: ROI) => {
@@ -1863,7 +1903,8 @@ export default function EnhancedHistogramDashboard() {
     })
     roisChanged(histogramId)
     if (!overlapped) {
-      toast({ title: "ROI added", description: `${round(xmin)} – ${round(xmax)}. ${
+      const unit = config && axisUnit(config) === "keV" ? " keV" : ""
+      toast({ title: "ROI added", description: `${round(xmin)} – ${round(xmax)}${unit}. ${
         // "Tap" on a touch screen, where nothing is clicked.
         typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches ? "Tap" : "Click"
       } its name to rename or adjust it.` })
@@ -2206,6 +2247,7 @@ export default function EnhancedHistogramDashboard() {
                     stats={statsFor(config.boardId, config.channel)}
                     counts={entries[config.id]}
                     unavailable={failures[config.id]}
+                    emptyReason={emptyReasons[config.id] || undefined}
                     running={running}
                     expanded={expandedId === config.id}
                     onAddROI={addROI}
@@ -2249,6 +2291,7 @@ export default function EnhancedHistogramDashboard() {
           onClose={() => setRoiDialogOpen(false)}
           histogramId={selectedROI.histogramId}
           roi={selectedROI.roi}
+          defaults={selectedROI.defaults}
           onSave={saveROI}
           onDelete={deleteROI}
         />
@@ -2308,6 +2351,9 @@ export default function EnhancedHistogramDashboard() {
                   <p className="text-sm text-muted-foreground">
                     {count} plot{count === 1 ? "" : "s"}{units.length > 1 ? ` in ${rangeDialog.unit}` : ""}.
                   </p>
+                  {rangeDialog.lo !== "" && rangeDialog.hi !== "" && Number.isFinite(lo) && Number.isFinite(hi) && !(lo < hi) && (
+                    <p className="text-sm text-destructive">From must be below To.</p>
+                  )}
                   <DialogFooter>
                     <Button type="submit" disabled={!valid}>Apply</Button>
                   </DialogFooter>

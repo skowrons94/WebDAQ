@@ -37,6 +37,24 @@ In the list of accounts you can:
 Give each person their own account. The logbook, the run records and **Who did
 what** on the **Troubleshoot** page all carry the name of the account.
 
+### People making their own account
+
+On the login page, **Create one** lets people register: a user name, their
+name, e-mail, a password, and a line for the administrator (who they are, which
+experiment). **Settings**, **Installation**, **New accounts** decides what
+happens then:
+
+- **People register, an administrator approves** (the default): the account
+  waits. It is listed under **Settings**, **Users**, **Waiting for approval**,
+  and the Overview says so to administrators. **Approve** with a role, or
+  **Remove**. Until then the person cannot log in and is told why.
+- **People register and are viewers at once**: they can look at everything and
+  change nothing until an administrator gives them more.
+- **Only administrators make accounts**: no **Create one** on the login page.
+
+A registration never gets more than viewer by itself. Registrations from one
+computer are limited to a few an hour.
+
 ### Who may open an experiment
 
 By default every account can open every experiment. To keep one experiment to a
@@ -48,6 +66,12 @@ group, open **Settings**, **Access** in that experiment:
 
 A person can be an operator in one experiment and a viewer in another.
 Administrators of the installation always have access.
+
+Someone with an account who is not a member sees **Members only** with **Ask
+to join**: a line about who they are, sent to the experiment's administrators.
+They find it in **Settings**, **Access**, **Asking to join** (and on the
+Overview), and press **Let in** with a role, or **Turn down**. The person gets
+in at once, without logging in again.
 
 ## API tokens
 

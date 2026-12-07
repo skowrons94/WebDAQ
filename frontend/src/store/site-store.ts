@@ -28,9 +28,11 @@ type SiteLook = {
   logo: string | null
   timeZone: string
   dateFormat: DateFormat
+  /** Whether people may make their own account on the login page. */
+  registration: 'off' | 'approval' | 'open'
 }
 
-const DEFAULT_LOOK: SiteLook = { organisation: '', accent: '', logo: null, timeZone: 'browser', dateFormat: 'browser' }
+const DEFAULT_LOOK: SiteLook = { organisation: '', accent: '', logo: null, timeZone: 'browser', dateFormat: 'browser', registration: 'off' }
 
 /** From what the server sent or the browser remembered; anything odd is the default. */
 function lookOf(raw: any): SiteLook {
@@ -40,6 +42,7 @@ function lookOf(raw: any): SiteLook {
     logo: typeof raw?.logo === 'string' && raw.logo.startsWith('/site/logo') ? raw.logo : null,
     timeZone: typeof (raw?.time_zone ?? raw?.timeZone) === 'string' ? (raw.time_zone ?? raw.timeZone) : 'browser',
     dateFormat: (raw?.date_format ?? raw?.dateFormat ?? 'browser') as DateFormat,
+    registration: ['off', 'approval', 'open'].includes(raw?.registration) ? raw.registration : 'off',
   }
 }
 
@@ -113,6 +116,7 @@ export function useSite() {
   // Read so that a page showing dates draws them again when the setting changes.
   const timeZone = useSiteStore((s) => s.timeZone)
   const dateFormat = useSiteStore((s) => s.dateFormat)
+  const registration = useSiteStore((s) => s.registration)
   const load = useSiteStore((s) => s.load)
   useEffect(() => { load() }, [load])
   return {
@@ -122,6 +126,7 @@ export function useSite() {
     logo,
     timeZone,
     dateFormat,
+    registration,
     /** Whether this laboratory uses a module (unknown ones: yes). */
     has: (module: SiteModule) => modules[module] !== false,
   }

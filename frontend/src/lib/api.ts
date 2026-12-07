@@ -137,6 +137,24 @@ export const NOT_MEMBER_EVENT = 'webdaq:not-member';
 export const login = (username: string, password: string) =>
     api.post('/login', { username, password });
 
+// An account made by the person themself (Settings → Installation decides
+// whether, and whether it waits for an administrator).
+export type Registration = { username: string; password: string; full_name?: string; email?: string; note?: string }
+export const registerAccount = (value: Registration) =>
+    api.post('/auth/register', value).then(res => res.data as ({ status: 'pending'; username: string; message: string } | Session));
+export const approveAccount = (id: number, role: string) =>
+    api.post(`/users/${id}/approve`, { role }).then(res => res.data.user);
+
+// Asking to join an experiment kept to its members, and answering.
+export type JoinRequest = { note: string; at: string }
+export const getMyJoinRequest = () =>
+    api.get('/experiment/access/request').then(res => res.data.request as JoinRequest | null);
+export const askToJoin = (note: string) =>
+    api.post('/experiment/access/request', { note }).then(res => res.data.request as JoinRequest);
+export const withdrawJoinRequest = () => api.delete('/experiment/access/request');
+export const answerJoinRequest = (username: string, role: string | null) =>
+    api.post(`/experiment/access/requests/${encodeURIComponent(username)}`, { role }).then(res => res.data);
+
 // ── Accounts ─────────────────────────────────────────────────────────────────
 // viewer: sees everything, changes nothing. operator: runs the experiment.
 // admin: an operator who also manages the accounts.
@@ -150,6 +168,10 @@ export interface Account {
     active: boolean;
     created_at: string | null;
     last_login: string | null;
+    /** Registered by the person themself, waiting for an administrator. */
+    pending?: boolean;
+    full_name?: string | null;
+    request_note?: string | null;
 }
 
 export interface Session {
@@ -230,6 +252,8 @@ export interface ExperimentAccess {
     installation_admin: boolean;
     experiment: { title: string; directory: string };
     max_members: number;
+    /** Who asked to join (only for those who can let them in). */
+    requests?: { username: string; note: string; at: string | null; full_name: string | null; has_account: boolean }[];
 }
 
 export const getExperimentAccess = () =>
@@ -363,6 +387,8 @@ export interface SiteSettings {
     update_repository: string;
     /** The laboratory or institute, where it names itself. */
     organisation: string;
+    /** Whether people may make their own account: off, approval (default), open (viewers at once). */
+    registration: 'off' | 'approval' | 'open';
     /** '#rrggbb', or '' for the built-in colour. */
     accent: string;
     /** Where the logo is served, or null when there is none. */
@@ -379,6 +405,7 @@ export const getSiteSettings = () =>
 export const setSiteSettings = (change: { name?: string; modules?: Record<string, boolean>;
                                          update_check?: boolean; update_repository?: string;
                                          organisation?: string; accent?: string;
+                                         registration?: 'off' | 'approval' | 'open';
                                          time_zone?: string; date_format?: string }) =>
     api.put('/site/settings', change).then(res => res.data as SiteSettings);
 
@@ -2353,6 +2380,9 @@ export type CoincGateStatus = {
 };
 export type CoincStatus = {
     running: boolean;
+    /** Coincidences only was asked for and cannot be done: why (this run / the next). */
+    raw_kept?: string | null;
+    raw_kept_next?: string | null;
     gates: CoincGateStatus[];
     problems: Record<string, string[]>;
     warnings?: Record<string, string[]>;   // one output of the gate is off; the rest works

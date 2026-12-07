@@ -44,6 +44,8 @@ from flask_jwt_extended import (create_access_token, get_jwt, get_jwt_identity,
 # installation is called.
 PUBLIC_ENDPOINTS = frozenset({
     'auth.login',
+    # Making one's own account, where the installation allows it.
+    'auth.register',
     'auth.status',
     'auth.setup',
     'experiment.run_active',
@@ -74,6 +76,10 @@ VIEWER_MAY_POST = frozenset({
     'live.live',
     # Fits a peak of the live spectrum and returns it; stores nothing.
     'calib.fit',
+    # An offline analysis: it reads converted runs and computes; it changes
+    # no record (saving a workflow or a report is an operator's).
+    'analysis.execute',
+    'analysis.query_runs',
     # A person hiding a warning from themself for a while.
     'snoozes.set_snooze',
     'snoozes.clear_snooze',
@@ -85,6 +91,10 @@ VIEWER_MAY_POST = frozenset({
 NOT_MEMBER_MAY = frozenset({
     'auth.me',
     'auth.change_password',
+    # Asking to be let in, and seeing that one has.
+    'access.get_my_request',
+    'access.ask_to_join',
+    'access.withdraw_request',
 })
 
 # GETs that change something, for historical reasons. A new route that acts

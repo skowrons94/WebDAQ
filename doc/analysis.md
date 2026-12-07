@@ -3,7 +3,7 @@
 The **Analysis** page (sidebar: Data → Analysis) builds graph workflows
 against the active experiment's run database and converted ROOT event trees. It
 does not issue acquisition commands, and it never competes with a run: while a
-run is going, **Run pipeline** and **Batch convert** are disabled and the server
+run is going, **Run workflow** and **Batch convert** are disabled and the server
 answers them with 409. A job that is running when a run starts stops at its next
 chunk of events with *Stopped: a run started*; a batch conversion finishes the
 run it is converting (RUReader cannot be paused) and starts no other. Start with the supplied spectrum/yield graph, or add nodes from the
@@ -127,7 +127,7 @@ Peak area, Sideband subtraction and Peak fit provide **counts** for Yield and
 
 In a spectrum chart, select the destination ROI/fit node, then **drag across the
 chart** or edit its two bounds. This updates the node and marks results stale;
-**Run pipeline** recalculates. Choose a spectrum in the same calibrated energy
+**Run workflow** recalculates. Choose a spectrum in the same calibrated energy
 coordinates as the destination. Sideband bounds remain inspector parameters.
 
 ## Time analysis and ROOT trees
@@ -212,7 +212,7 @@ is remembered in this browser. A second grip resizes Results: width on wide
 screens, height when the panel is below the graph. Both sizes are remembered.
 The focused grips also support arrow keys and Home/End.
 
-**Workflows**, beside Node library and Runs, lists saved workflows with names
+**Workflows**, beside Nodes and Runs, lists saved workflows with names
 and descriptions. **Save workflow** creates a named entry or updates the current
 one; **Save a copy** creates a variant. Loading another workflow asks before
 replacing unsaved edits. The library is stored atomically in
@@ -253,7 +253,7 @@ records it used and all it computed, for each version. Saving is for operators;
 deleting is for its author or an administrator. A version holds at most 8 MB of
 results.
 
-**Run pipeline** validates ports, required inputs, graph cycles, ranges and
+**Run workflow** validates ports, required inputs, graph cycles, ranges and
 parameters before starting a background job. The page remains responsive. It
 resumes polling an active job after a reload in the same browser tab. Completed
 results are held in memory (latest ten jobs): save the ones to keep as reports

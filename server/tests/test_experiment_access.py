@@ -157,7 +157,8 @@ class NotAMemberTests(ThePeople):
         self.assertGreater(checked, 200)
 
     def test_what_stays_open_to_them_is_only_what_it_says(self):
-        self.assertEqual(NOT_MEMBER_MAY, {'auth.me', 'auth.change_password'})
+        self.assertEqual(NOT_MEMBER_MAY, {'auth.me', 'auth.change_password',
+                                          'access.get_my_request', 'access.ask_to_join', 'access.withdraw_request'})
         endpoints = {rule.endpoint for rule in self.app.url_map.iter_rules()}
         self.assertLessEqual(NOT_MEMBER_MAY, endpoints)
 

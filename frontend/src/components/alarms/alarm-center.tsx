@@ -8,6 +8,8 @@ import {
 
 import { SeverityBadge } from '@/components/alarms/severity-badge'
 import { HideMenu } from '@/components/hide-menu'
+import { useHidden, useSnoozeStore } from '@/store/snooze-store'
+import { formatTime } from '@/lib/datetime'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -232,7 +234,7 @@ function ActiveAlarm({ alarm, now, canOperate, busy, onAcknowledge }: {
           {alarm.comment && <p className="text-xs text-muted-foreground">Comment: {alarm.comment}</p>}
           {alarm.action && <p className="text-xs font-medium">{alarm.action}</p>}
         </div>
-        <HideMenu keys={[alarmHideKey(alarm)]} what="this alarm" />
+        <HiddenOrHide alarm={alarm} />
         {canOperate && !taken && !asking && (
           <div className="flex flex-col items-start gap-1 sm:items-end">
             <Button size="sm" disabled={busy} onClick={() => setAsking(true)} aria-describedby={`ack-note-${alarm.id}`}>
@@ -380,5 +382,20 @@ function ThisBrowserCard() {
         </div>
       </CardContent>
     </Card>
+  )
+}
+
+/** "Hide for me", or, once hidden, until when and the way back. */
+function HiddenOrHide({ alarm }: { alarm: Alarm }) {
+  const key = alarmHideKey(alarm)
+  const isHidden = useHidden()
+  const until = useSnoozeStore((st) => st.hidden[key])
+  const show = useSnoozeStore((st) => st.show)
+  if (!isHidden(key)) return <HideMenu keys={[key]} what="this alarm" />
+  return (
+    <span className="flex items-center gap-2 text-xs text-muted-foreground">
+      Hidden for you until {formatTime(until * 1000)}
+      <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => void show(key)}>Show</button>
+    </span>
   )
 }

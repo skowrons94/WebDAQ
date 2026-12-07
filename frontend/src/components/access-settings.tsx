@@ -18,7 +18,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useAccount } from '@/hooks/use-account'
 import { headerExperiment } from '@/lib/experiments'
 import {
-  getExperimentAccess, listAccounts, setExperimentAccess,
+  answerJoinRequest, getExperimentAccess, listAccounts, setExperimentAccess,
   type AccessMember, type Account, type ExperimentAccess, type Role,
 } from '@/lib/api'
 
@@ -132,6 +132,26 @@ export function AccessSettings() {
           experiment until it is saved again.
           {canEdit && ' Any change below saves a new list.'}
         </p>
+      )}
+
+      {canEdit && (access.requests?.length ?? 0) > 0 && (
+        <Card className="border-primary/40">
+          <CardContent className="space-y-3 pt-6">
+            <p className="text-sm font-medium">Asking to join</p>
+            <ul className="divide-y">
+              {access.requests!.map((q) => <JoinRequestRow key={q.username} request={q} busy={busy}
+                onAnswer={async (r) => {
+                  try {
+                    setBusy(true)
+                    setAccess(await answerJoinRequest(q.username, r))
+                    toast({ title: r ? `${q.username} can open this experiment as ${ROLE_LABEL[r as Role].toLowerCase()}` : `${q.username} turned down` })
+                  } catch (error) {
+                    toast({ title: 'Not changed', description: said(error, 'The server refused it.'), variant: 'destructive' })
+                  } finally { setBusy(false) }
+                }} />)}
+            </ul>
+          </CardContent>
+        </Card>
       )}
 
       <Card>
@@ -310,5 +330,25 @@ export function AccessSettings() {
         </Card>
       )}
     </>
+  )
+}
+
+function JoinRequestRow({ request, busy, onAnswer }: {
+  request: NonNullable<ExperimentAccess['requests']>[number]; busy: boolean; onAnswer: (role: string | null) => void
+}) {
+  const [role, setRole] = useState<Role>('viewer')
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
+      <div className="min-w-0 flex-1 basis-48">
+        <p className="truncate text-sm font-medium">{request.username}{request.full_name ? ` · ${request.full_name}` : ''}</p>
+        {request.note && <p className="break-words text-xs">“{request.note}”</p>}
+      </div>
+      <select aria-label={`Role for ${request.username}`} className="h-9 rounded-md border bg-background px-2 text-sm"
+              value={role} onChange={(e) => setRole(e.target.value as Role)}>
+        {(['viewer', 'operator', 'admin'] as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+      </select>
+      <Button size="sm" disabled={busy} onClick={() => onAnswer(role)}>Let in</Button>
+      <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAnswer(null)}>Turn down</Button>
+    </li>
   )
 }

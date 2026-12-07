@@ -146,8 +146,8 @@ before the spectrum is sent. It affects the ROI integrals too, which is the
 point — what you count is what you see. Raise it when the statistics are thin and
 the spectrum looks like noise.
 
-**What is sent.** A spectrum arrives with no more bins than its plot has pixels
-in the range shown: the server merges neighbouring channels, keeping the highest
+**What is sent.** A spectrum arrives with about as many bins as its plot has
+pixels in the range shown (at most twice as many): the server merges neighbouring channels, keeping the highest
 of each group, so the plot looks the same and the y axis stays counts per
 channel. Zoom in and the finer bins follow at once, down to single channels.
 Counts and ROI integrals are always taken from every channel, on the server.
@@ -267,10 +267,12 @@ saturation filter needs the caendaq build that keeps a trace per kind; an older
 build says so on the plot.)
 
 Both select boards and channels independently of the histogram dashboard. The
-Waveforms tab also carries the board-configuration controls that decide what the
-board digitises into a trace — dual trace, what each trace carries, and the
-digital probe. Those are written to the board as soon as you change them, so they
-belong to setting a board up rather than to a measurement in progress.
+Waveforms tab also carries **Trace 1**, which signal of the board the trace
+shows (the input, or a stage of the filter). It is saved in the board's settings
+and applies from the next run. One trace is read out: the acquisition gives no
+second trace and no digital probes, so they are not offered. A board whose
+settings have dual trace on says so above its traces (the one trace then keeps
+every other sample), with a link to switch it off.
 
 ---
 

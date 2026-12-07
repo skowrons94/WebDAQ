@@ -68,6 +68,16 @@ def create_app(config_class=Config):
     db.init_app(app)
     migrate.init_app(app, db)
     jwt.init_app(app)
+    # Refusals worded as every other route's ({"message"}, as doc/api.md says),
+    # with the library's own "msg" kept for scripts that read it.
+    from flask import jsonify as _jsonify
+
+    def _no_session(reason, status=401):
+        return _jsonify({'message': reason, 'msg': reason}), status
+
+    jwt.unauthorized_loader(lambda reason: _no_session('Log in first (no session or API token was sent).'))
+    jwt.invalid_token_loader(lambda reason: _no_session(f'This session is not valid ({reason}). Log in again.', 422))
+    jwt.expired_token_loader(lambda header, payload: _no_session('This session has ended. Log in again.'))
     CORS(app, origins=app.config.get('CORS_ORIGINS', '*'))
 
     from app.models import user as _user_model  # noqa: F401  (registers the accounts table)

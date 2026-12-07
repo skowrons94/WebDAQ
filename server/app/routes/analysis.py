@@ -95,7 +95,7 @@ def payload():
 
 @bp.errorhandler(analysis.AnalysisError)
 def invalid(error):
-    return jsonify({'message': str(error)}), 400
+    return jsonify({'message': str(error)}), getattr(error, 'status', 400)
 
 
 @bp.get('/analysis/context')

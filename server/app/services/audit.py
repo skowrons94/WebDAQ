@@ -747,6 +747,12 @@ SENTENCES: Dict[str, Any] = {
     'auth.setup': lambda a: f"Set up the installation: first administrator {a.get('username')}",
     'auth.change_password': 'Changed their own password',
     'auth.create_user': 'Created the account {username} ({role})',
+    'access.ask_to_join': 'Asked to join this experiment',
+    'access.withdraw_request': 'Withdrew their request to join this experiment',
+    'access.answer_request': lambda a: (f"Let {a.get('username')} into this experiment as {a.get('role')}"
+                                        if a.body.get('role') else f"Turned down {a.get('username')}'s request to join"),
+    'auth.register': 'Registered the account {username} (by the person themself)',
+    'auth.approve_user': lambda a: f"Approved the account {a.get('target', '#' + a.get('user_id'))} as {a.get('role')}",
     'auth.update_user': _update_user,
     'auth.delete_user': lambda a: f"Removed the account {a.get('target', '#' + a.get('user_id'))}",
     'auth.create_token': lambda a: (f"Made the API token {a.get('name')} ({a.get('role', 'viewer')}"
@@ -946,7 +952,7 @@ def _note_before():
             daq = get_daq_manager()
             if daq.is_running():
                 g.audit_run = _whole_number(daq.get_run_number())
-        elif endpoint in ('auth.update_user', 'auth.delete_user'):
+        elif endpoint in ('auth.update_user', 'auth.delete_user', 'auth.approve_user'):
             from .. import db
             from ..models.user import User
             user_id = (request.view_args or {}).get('user_id')
@@ -1118,7 +1124,7 @@ def _record_request(response):
     # What they were in this experiment (its access list may give another role
     # than the installation's), which is what decided whether they could.
     role = (getattr(g, 'experiment_role', None) or account.role) if account is not None else None
-    if account is None and endpoint in ('auth.login', 'auth.setup') and 200 <= status < 300:
+    if account is None and endpoint in ('auth.login', 'auth.setup', 'auth.register') and 200 <= status < 300:
         # The session did not exist when the request arrived: the answer says
         # whose it is.
         user = answer.get('username') if isinstance(answer.get('username'), str) else None

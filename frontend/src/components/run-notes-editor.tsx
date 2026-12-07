@@ -32,6 +32,7 @@ import { Separator } from "@/components/ui/separator"
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/components/ui/use-toast"
 import { cn } from "@/lib/utils"
+import { useAccount } from "@/hooks/use-account"
 
 type EditorMode = "write" | "split" | "preview"
 
@@ -125,6 +126,8 @@ export function RunNotesEditor({ runNumber, notes, onSaved }: RunNotesEditorProp
   const [saving, setSaving] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const { toast } = useToast()
+  // A viewer reads the notes; writing them is an operator's.
+  const readOnly = useAccount().role === "viewer"
 
   useEffect(() => {
     const next = notes ?? ""
@@ -198,7 +201,7 @@ export function RunNotesEditor({ runNumber, notes, onSaved }: RunNotesEditorProp
         title: "Notes not saved",
         description: conflict
           ? "Someone else changed them. Copy your draft, reload, and add it again."
-          : "Your draft is still here.",
+          : `${error?.response?.data?.message ?? "No answer from the server."} Your draft is still here.`,
         variant: "destructive",
       })
     } finally {
@@ -298,6 +301,7 @@ export function RunNotesEditor({ runNumber, notes, onSaved }: RunNotesEditorProp
             <div className={cn("p-4", mode === "split" && "border-b lg:border-b-0 lg:border-r")}>
               <Textarea
                 ref={textareaRef}
+                readOnly={readOnly}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={handleKeyDown}
@@ -337,10 +341,10 @@ export function RunNotesEditor({ runNumber, notes, onSaved }: RunNotesEditorProp
               <RotateCcw className="mr-2 h-3.5 w-3.5" />
               Discard
             </Button>
-            <Button type="button" size="sm" disabled={!dirty || saving} onClick={save}>
+            {!readOnly && <Button type="button" size="sm" disabled={!dirty || saving} onClick={save}>
               <Save className="mr-2 h-3.5 w-3.5" />
               {saving ? "Saving…" : "Save notes"}
-            </Button>
+            </Button>}
           </div>
         </div>
       </CardContent>

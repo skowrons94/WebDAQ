@@ -1,5 +1,6 @@
 "use client"
 
+import { useAccount } from '@/hooks/use-account'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { useState, useEffect, useCallback, useMemo } from "react"
 import {
@@ -590,6 +591,7 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
 // ── ROOT conversion ──────────────────────────────────────────────────────────
 
 function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: () => void }) {
+  const viewer = useAccount().role === 'viewer'
   const [status, setStatus] = useState<ConversionStatus | null>(null)
   const [starting, setStarting] = useState(false)
   const [tsUnit, setTsUnit] = useState("ps")
@@ -767,7 +769,8 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
           </div>
         )}
 
-        <Button onClick={launch} disabled={starting || running || !detail.has_data || !!noConverter || support.supported === false}>
+        <Button onClick={launch} disabled={viewer || starting || running || !detail.has_data || !!noConverter || support.supported === false}
+                title={viewer ? "Converting is for operators" : undefined}>
           {(starting || running) && <ReloadIcon className="mr-2 h-4 w-4 animate-spin" />}
           {running ? "Converting…" : detail.converted ? "Convert again" : "Convert to ROOT"}
         </Button>

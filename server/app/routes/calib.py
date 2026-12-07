@@ -83,14 +83,14 @@ def put_channel(board_id, channel):
     try:
         offset, slope = float(payload['offset']), float(payload['slope'])
     except (KeyError, TypeError, ValueError):
-        return jsonify({'error': 'offset and slope must be numbers'}), 400
+        return jsonify({'error': 'offset and slope must be numbers', 'message': 'offset and slope must be numbers'}), 400
     points = payload.get('points')
     if points is not None and not isinstance(points, list):
-        return jsonify({'error': 'points must be a list'}), 400
+        return jsonify({'error': 'points must be a list', 'message': 'points must be a list'}), 400
     try:
         result = calibration.save(board, channel, offset, slope, points, run_dir=_run_dir())
     except ValueError as e:
-        return jsonify({'error': str(e)}), 400
+        return jsonify({'error': str(e), 'message': str(e)}), 400
     return jsonify(result), 200
 
 
@@ -105,19 +105,19 @@ def fit(board_id, channel):
     try:
         xmin, xmax = float(payload['xmin']), float(payload['xmax'])
     except (KeyError, TypeError, ValueError):
-        return jsonify({'error': 'xmin and xmax must be numbers'}), 400
+        return jsonify({'error': 'xmin and xmax must be numbers', 'message': 'xmin and xmax must be numbers'}), 400
 
     from ..services.caen_acquisition import get_caen_acquisition
     acq = get_caen_acquisition()
     daq, index = acq.get_daq(), acq.board_index(board_id)
     if daq is None or index is None:
-        return jsonify({'error': 'No spectrum: start a run with this board'}), 409
+        return jsonify({'error': 'No spectrum: start a run with this board', 'message': 'No spectrum: start a run with this board'}), 409
     kind = 'qlong' if str(board.get('dpp', '')).upper().endswith('PSD') else 'energy'
     try:
         spectrum = np.asarray(getattr(daq, kind)(index, channel))
         return jsonify(calibration.fit_peak(spectrum, xmin, xmax)), 200
     except ValueError as e:
-        return jsonify({'error': str(e)}), 422
+        return jsonify({'error': str(e), 'message': str(e)}), 422
 
 
 @bp.route('/calib/solve', methods=['POST'])
@@ -127,7 +127,7 @@ def solve():
     try:
         return jsonify(calibration.solve(payload.get('points') or [])), 200
     except (ValueError, KeyError, TypeError) as e:
-        return jsonify({'error': str(e)}), 400
+        return jsonify({'error': str(e), 'message': str(e)}), 400
 
 
 # ── The routes of the old calibration page, kept for it ────────────────────

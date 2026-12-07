@@ -276,7 +276,7 @@ class ClosedByDefaultTests(FreshInstallation):
         self.assertGreater(checked, 200)    # the whole surface, not a handful
 
     def test_the_public_list_is_only_what_it_says(self):
-        self.assertEqual(PUBLIC_ENDPOINTS, {'auth.login', 'auth.status', 'auth.setup',
+        self.assertEqual(PUBLIC_ENDPOINTS, {'auth.login', 'auth.status', 'auth.setup', 'auth.register',
                                             'experiment.run_active', 'site.get_site', 'site.get_logo', 'static',
                                             'ui.page', 'ui.healthz', 'ui.server_status', 'ui.server_control',
                                             'ui.read_cache', 'ui.write_cache'})

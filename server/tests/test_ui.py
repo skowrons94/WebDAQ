@@ -148,7 +148,7 @@ class WithABuild(unittest.TestCase):
         self.assertFalse(audit.should_record('ui.healthz', 'GET'))
 
     def test_the_working_directories_of_the_launcher_are_gone(self):
-        self.assertEqual(self.client.get('/api/cache?type=working-directories').status_code, 400)
+        self.assertEqual(self.client.get('/api/cache?type=working-directories', headers=self.auth).status_code, 400)
         self.assertEqual(self.client.post('/api/cache', headers=self.auth,
                                           json={'type': 'working-directories', 'data': {'directories': []}}
                                           ).status_code, 400)
@@ -169,19 +169,20 @@ class WithABuild(unittest.TestCase):
         for body in ([1], 'x', 5, None):
             self.assertEqual(self.client.post('/api/server-control', json=body).status_code, 400, body)
 
-    def test_view_preferences_are_read_by_anyone_and_saved_by_an_operator(self):
-        got = self.client.get('/api/cache?type=wave-config').get_json()
+    def test_view_preferences_are_read_with_a_login_and_saved_by_an_operator(self):
+        self.assertEqual(self.client.get('/api/cache?type=wave-config').status_code, 401)
+        got = self.client.get('/api/cache?type=wave-config', headers=self.viewer).get_json()
         self.assertEqual(got, {'success': True, 'data': {'selectedWaveform': {}}})
         body = {'type': 'wave-config', 'data': {'selectedWaveform': {'0': 2}}}
         self.assertEqual(self.client.post('/api/cache', json=body).status_code, 401)
         self.assertEqual(self.client.post('/api/cache', json=body, headers=self.viewer).status_code, 403)
         self.assertEqual(self.client.post('/api/cache', json=body, headers=self.auth).status_code, 200)
-        self.assertEqual(self.client.get('/api/cache?type=wave-config').get_json()['data'],
+        self.assertEqual(self.client.get('/api/cache?type=wave-config', headers=self.auth).get_json()['data'],
                          {'selectedWaveform': {'0': 2}})
         for bad in ({'type': '../../etc/passwd', 'data': {}}, {'type': 'wave-config', 'data': 'x'}, {},
                     [1], 'x', {'type': ['wave-config'], 'data': {}}):
             self.assertEqual(self.client.post('/api/cache', json=bad, headers=self.auth).status_code, 400, bad)
-        self.assertEqual(self.client.get('/api/cache?type=../../secret').status_code, 400)
+        self.assertEqual(self.client.get('/api/cache?type=../../secret', headers=self.auth).status_code, 400)
 
 
 class WithoutABuild(unittest.TestCase):
@@ -252,7 +253,8 @@ class MalformedRequestTests(unittest.TestCase):
         for url, value in (('/digitizer/polarity/0/x', 1), ('/digitizer/polarity/0/0', 'x'),
                            ('/digitizer/channel/0/x', 1), ('/digitizer/channel/0/0', 7)):
             response = self.client.post(url, headers=self.auth, json={'value': value})
-            self.assertEqual((response.status_code, response.get_json()), (400, -1), url)
+            self.assertEqual(response.status_code, 400, url)
+            self.assertIn('message', response.get_json(), url)
 
     def test_a_board_configuration_must_be_one(self):
         self.assertEqual(self.post('/digitizer/0/config', {'run_number': 'x'}).status_code, 400)

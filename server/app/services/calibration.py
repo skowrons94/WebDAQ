@@ -194,6 +194,10 @@ def fit_peak(spectrum: np.ndarray, xmin: float, xmax: float) -> Dict[str, Any]:
     """
     from scipy.optimize import curve_fit
 
+    if not xmin < xmax:
+        raise ValueError("The start of the range (xmin) must be below its end (xmax)")
+    if len(spectrum) and not np.asarray(spectrum).any():
+        raise ValueError("Too few counts: this channel has no counts yet")
     lo, hi = int(max(0, np.floor(xmin))), int(min(len(spectrum), np.ceil(xmax)))
     if hi - lo < 5:
         raise ValueError("Zoom on a peak first: the range holds fewer than 5 channels")

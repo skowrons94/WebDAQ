@@ -99,7 +99,7 @@ class Reports(WithTokens):
         self.post('/analysis/reports', {'name': '', 'job_id': self.job()}, expect=400)
         self.post('/analysis/reports', {'name': 'x', 'kind': 'magic', 'job_id': self.job()}, expect=400)
         self.assertEqual(self.client.get('/analysis/reports/../../etc', headers=self.olga).status_code, 404)
-        self.assertEqual(self.client.get('/analysis/reports/' + 'a' * 32, headers=self.olga).status_code, 400)
+        self.assertEqual(self.client.get('/analysis/reports/' + 'a' * 32, headers=self.olga).status_code, 404)
 
     def test_who_may_do_what(self):
         self.post('/analysis/reports', {'name': 'x', 'job_id': self.job()}, auth=self.victor, expect=403)

@@ -34,6 +34,7 @@ import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { useAccount } from '@/hooks/use-account'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -506,7 +507,8 @@ const CONDITION_MENU: Record<Condition, (sumKind: boolean, veto: boolean) => str
   sum_energy: () => 'Sum of the energies',
 }
 
-function GateResults({ gate, status, boards, onAligned }: {
+function GateResults({ gate, status, boards, onAligned, canAlign = true }: {
+  canAlign?: boolean
   gate: CoincGate
   status: CoincStatus['gates'][number] | undefined
   boards: Board[]
@@ -542,7 +544,7 @@ function GateResults({ gate, status, boards, onAligned }: {
       toast({ title: 'Channels aligned in time', description: `${moved.join(', ')}. The gate starts over.` })
       onAligned(res.offsets_ns)
     } catch (e: any) {
-      toast({ title: 'Could not align', description: e?.response?.data?.error ?? String(e), variant: 'destructive' })
+      toast({ title: 'Could not align', description: e?.response?.data?.message ?? e?.response?.data?.error ?? 'No answer from the server.', variant: 'destructive' })
     }
   }
 
@@ -608,11 +610,11 @@ function GateResults({ gate, status, boards, onAligned }: {
                   {dtFull ? 'Around the window' : 'Full range'}
                 </Button>
               )}
-              <ConfirmAction
+              {canAlign && <ConfirmAction
                 title="Align the partners in time?"
                 description={`Shifts each partner's Δt peak against ${label(key(gate.channels[0]))} to 0. The gate's spectra start over.`}
                 confirmLabel="Align" onConfirm={align} variant="default"
-                trigger={<Button size="sm" variant="outline" className="h-7"><Crosshair className="mr-1 h-3 w-3" />Align in time</Button>} />
+                trigger={<Button size="sm" variant="outline" className="h-7"><Crosshair className="mr-1 h-3 w-3" />Align in time</Button>} />}
             </div>
           </div>
           <RootPlot fetch={() => getCoincDt(gate.id, bid, Number(chs), partner)} deps={[gate.id, channel, partner]}
@@ -709,6 +711,8 @@ export default function CoincidencesDashboard() {
   const [intervalChannel, setIntervalChannel] = useState<string>('')
   const [generation, setGeneration] = useState(0)    // bumps when gates start over
   const [savingOn, setSavingOn] = useState<boolean | null>(null)
+  // A viewer sees the gates and their spectra; changing them is an operator's.
+  const readOnly = useAccount().role === 'viewer'
 
   const load = useCallback(async () => {
     try {
@@ -755,7 +759,7 @@ export default function CoincidencesDashboard() {
       setGeneration((g) => g + 1)
       toast({ title: 'Coincidences saved', description: status?.running ? 'The gates start over.' : 'Applies from the next run.' })
     } catch (e: any) {
-      toast({ title: 'Not saved', description: e?.response?.data?.error ?? String(e), variant: 'destructive' })
+      toast({ title: 'Not saved', description: e?.response?.data?.message ?? e?.response?.data?.error ?? 'No answer from the server.', variant: 'destructive' })
     } finally {
       setSaving(false)
     }
@@ -819,7 +823,7 @@ export default function CoincidencesDashboard() {
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             {/* With no gate the empty state below offers the four kinds. */}
-            {draft.gates.length > 0 && (
+            {!readOnly && draft.gates.length > 0 && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button disabled={draft.gates.length >= 16}><Plus className="mr-1 h-4 w-4" />New gate</Button>
@@ -836,14 +840,14 @@ export default function CoincidencesDashboard() {
             )}
             {/* Two different things: emptying the live spectra (settings
                 kept) and storing the gate settings (spectra start over). */}
-            <Button variant="outline" onClick={reset} disabled={!live}
+            {!readOnly && <Button variant="outline" onClick={reset} disabled={!live}
                     title="Gate settings are kept">
               <RotateCcw className="mr-1 h-4 w-4" />Clear live spectra
-            </Button>
-            <div className="ml-auto flex gap-2">
+            </Button>}
+            {!readOnly && <div className="ml-auto flex gap-2">
               {dirty && <Button variant="ghost" onClick={() => setDraft(saved)}><Undo2 className="mr-1 h-4 w-4" />Discard</Button>}
               <Button onClick={save} disabled={!dirty || saving}><Save className="mr-1 h-4 w-4" />{saving ? 'Saving…' : 'Save gate settings'}</Button>
-            </div>
+            </div>}
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-3 text-sm">
             <FileOutput className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -857,6 +861,11 @@ export default function CoincidencesDashboard() {
               <span className="text-muted-foreground" data-reading>
                 {status.file.writing ? 'Writing' : 'Last run:'} {status.file.file ?? status.file.files?.[0]},{' '}
                 {formatCount(status.file.events)} events, {(status.file.bytes / 1e6).toFixed(1)} MB
+              </span>
+            )}
+            {mode === 'coinc' && (status?.running ? status.raw_kept : status?.raw_kept_next) && (
+              <span className="basis-full text-xs font-medium text-warning">
+                The binary is written too: {status?.running ? status.raw_kept : status?.raw_kept_next}.
               </span>
             )}
           </div>
@@ -882,10 +891,12 @@ export default function CoincidencesDashboard() {
         return (
           <Card key={gate.id} className={gate.enabled ? '' : 'opacity-70'}>
             <CardContent className="space-y-3 pt-4">
+              <fieldset disabled={readOnly} className="min-w-0">
               <GateEditor gate={gate} boards={boards} domains={domains} problems={unchanged ? problems : []}
                           warnings={unchanged ? status?.warnings?.[gate.id] ?? [] : []}
                           onChange={(g) => setGate(i, g)}
                           onDelete={() => setDraft({ ...draft, gates: draft.gates.filter((_, j) => j !== i) })} />
+              </fieldset>
               {unchanged && gate.enabled && gate.channels.length > 0 && (gate.partners.length > 0 || gate.min_partners === 0)
                 && problems.length === 0 && !gateStatus(gate.id) && (
                 // Nothing collected yet: one line, not a row of empty plots.
@@ -893,7 +904,7 @@ export default function CoincidencesDashboard() {
               )}
               {unchanged && gate.enabled && gate.channels.length > 0 && (gate.partners.length > 0 || gate.min_partners === 0)
                 && problems.length === 0 && gateStatus(gate.id) && (
-                <GateResults key={`${gate.id}-${generation}`} gate={gate} status={gateStatus(gate.id)} boards={boards}
+                <GateResults key={`${gate.id}-${generation}`} gate={gate} status={gateStatus(gate.id)} boards={boards} canAlign={!readOnly}
                              onAligned={(offsets) => {
                                // Only the offsets changed on the server: keep any unsaved edits.
                                setSaved((c) => c && { ...c, offsets_ns: { ...c.offsets_ns, ...offsets } })

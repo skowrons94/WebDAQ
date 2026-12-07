@@ -17,7 +17,6 @@ import {
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
-import { Slider } from "@/components/ui/slider"
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
@@ -69,6 +68,7 @@ import {
   getCurrentStatus,
   getStatsRunStatus,
   getCoincConfig,
+  getCoincStatus,
   putCoincConfig,
 } from '@/lib/api'
 import useRunControlStore from '@/store/run-control-store'
@@ -232,12 +232,25 @@ export function RunControlButtons({
   // (services/coincidences.py). Read at each start and stop, and when the
   // window comes back (gates are set to write on the Coincidences page).
   const [coinc, setCoinc] = useState<CoincConfig | null>(null)
+  // "Coincidences" asked for, but the binary is written too: why.
+  const [rawKept, setRawKept] = useState<string | null>(null)
+  // With the coincidence file the run's only record, what reaches the disk is
+  // that file: its size, while the run goes.
+  const [coincBytes, setCoincBytes] = useState<number | null>(null)
   useEffect(() => {
     let alive = true
-    const load = () => getCoincConfig().then((cfg) => { if (alive) setCoinc(cfg) }).catch(() => {})
+    const load = () => {
+      getCoincConfig().then((cfg) => { if (alive) setCoinc(cfg) }).catch(() => {})
+      getCoincStatus().then((st) => {
+        if (!alive) return
+        setRawKept((isRunning ? st.raw_kept : st.raw_kept_next) ?? null)
+        setCoincBytes(isRunning && st.file?.writing ? st.file.bytes : null)
+      }).catch(() => {})
+    }
     load()
     window.addEventListener('focus', load)
-    return () => { alive = false; window.removeEventListener('focus', load) }
+    const timer = isRunning ? setInterval(load, 5000) : undefined
+    return () => { alive = false; window.removeEventListener('focus', load); if (timer) clearInterval(timer) }
   }, [isRunning])
   const mode = saveMode(saveData, coinc)
   const coincidencesOnly = mode === 'coinc'
@@ -853,7 +866,7 @@ export function RunControlButtons({
   // Nothing is written with saving off, so nothing is listed then.
   const alsoWritten = !saveData ? ''
     : isRunning
-      ? [details.currentLog && 'beam current', details.statsLog && `metrics (${details.statsCount})`, waveformText].filter(Boolean).join(', ')
+      ? [details.currentLog && 'beam current', details.statsLog && (details.statsCount ? `${details.statsCount} monitored value${details.statsCount === 1 ? '' : 's'}` : 'stats.csv (no values chosen)'), waveformText].filter(Boolean).join(', ')
       : waveformText
 
   const recordingTone = {
@@ -934,6 +947,14 @@ export function RunControlButtons({
                 {(offerCoincidences || mode === 'coinc') && <SelectItem value="coinc">{SAVE_MODE_LABELS.coinc}</SelectItem>}
               </SelectContent>
             </Select>
+            {coincidencesOnly && isRunning && coincBytes !== null && !rawKept && (
+              <span className="text-sm text-muted-foreground">Coincidence file {(coincBytes / 1e6).toFixed(1)} MB</span>
+            )}
+            {coincidencesOnly && rawKept && (
+              <span className="basis-full text-xs font-medium text-warning">
+                The binary is written too: {rawKept}.
+              </span>
+            )}
             {recording.kind !== 'checking' && recording.kind !== 'will-save' && !(coincidencesOnly && recording.kind === 'writing') && (
               <span id="save-data-state" className={cn('text-sm', recordingTone)}>
                 {recording.text}
@@ -1100,8 +1121,6 @@ export function RunControlButtons({
           <div className="grid gap-2 py-2">
             <Label htmlFor="run-number-draft">Run number</Label>
             <div className="flex items-center gap-3">
-              <Slider className="flex-1" value={[runDraft]} min={runSliderMin} max={runSliderMax} step={1}
-                      aria-label="Run number" onValueChange={([v]) => applyRunDraft(v)} />
               <Input
                 id="run-number-draft"
                 type="number"

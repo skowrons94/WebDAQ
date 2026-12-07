@@ -216,6 +216,13 @@ def get_roi_history():
     return jsonify(series), 200
 
 
+@bp.route('/histograms/rebin', methods=['GET'])
+@jwt_required_custom
+def get_rebin():
+    """The display rebinning in use: {"factor": n}."""
+    return jsonify({'factor': spy_mgr.rebin_factor}), 200
+
+
 @bp.route('/histograms/rebin', methods=['POST'])
 @jwt_required_custom
 def set_rebin_factor():

@@ -20,7 +20,7 @@ import { useAccount } from '@/hooks/use-account'
 import useAuthStore from '@/store/auth-store'
 import { AllApiTokens, MyApiTokens } from '@/components/api-token-settings'
 import {
-  changeOwnPassword, createAccount, deleteAccount, listAccounts, updateAccount,
+  approveAccount, changeOwnPassword, createAccount, deleteAccount, listAccounts, updateAccount,
   type Account, type Role,
 } from '@/lib/api'
 import { formatDateTime } from '@/lib/datetime'
@@ -222,8 +222,21 @@ export function UsersSettings() {
     return <p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">{failed}</p>
   }
 
+  const waiting = (accounts ?? []).filter((a) => a.pending)
   return (
     <>
+      {waiting.length > 0 && (
+        <Card className="border-primary/40">
+          <CardContent className="space-y-3 pt-6">
+            <p className="text-sm font-medium">Waiting for approval</p>
+            <ul className="divide-y">
+              {waiting.map((account) => <PendingAccount key={account.id} account={account} busy={busy === account.id}
+                onApprove={(r) => change(account, `approved as ${ROLE_LABEL[r].toLowerCase()}`, () => approveAccount(account.id, r))}
+                onRefuse={() => change(account, 'removed', () => deleteAccount(account.id))} />)}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
       <Card>
         <CardContent className="pt-6">
           {accounts === null ? (
@@ -232,7 +245,7 @@ export function UsersSettings() {
             </p>
           ) : (
             <ul className="divide-y">
-              {accounts.map((account) => {
+              {accounts.filter((a) => !a.pending).map((account) => {
                 const self = account.id === me.id
                 return (
                   <li key={account.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
@@ -368,5 +381,29 @@ export function UsersSettings() {
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+/** A registration: who, what they wrote, the role to give, take in or remove. */
+function PendingAccount({ account, busy, onApprove, onRefuse }: {
+  account: Account; busy: boolean; onApprove: (role: Role) => void; onRefuse: () => void
+}) {
+  const [role, setRole] = useState<Role>('viewer')
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
+      <div className="min-w-0 flex-1 basis-48">
+        <p className="truncate text-sm font-medium">{account.username}{account.full_name ? ` · ${account.full_name}` : ''}</p>
+        <p className="truncate text-xs text-muted-foreground">
+          {[account.email, account.created_at ? `registered ${formatDateTime(account.created_at)}` : null].filter(Boolean).join(' · ')}
+        </p>
+        {account.request_note && <p className="mt-0.5 break-words text-xs">“{account.request_note}”</p>}
+      </div>
+      <select aria-label={`Role for ${account.username}`} className="h-9 rounded-md border bg-background px-2 text-sm"
+              value={role} onChange={(e) => setRole(e.target.value as Role)}>
+        {(['viewer', 'operator', 'admin'] as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+      </select>
+      <Button size="sm" disabled={busy} onClick={() => onApprove(role)}>Approve</Button>
+      <Button size="sm" variant="ghost" disabled={busy} onClick={onRefuse}>Remove</Button>
+    </li>
   )
 }

@@ -150,7 +150,7 @@ export function CompareChart({ sets }: { sets: { name: string; plot: Exclude<Ana
       <Button size="sm" variant="ghost" onClick={() => download('comparison.csv', csvText, 'text/csv')}>CSV</Button></div>
     {(xLabels.length > 1 || yLabels.length > 1) && <p className="text-xs text-warning">Not the same quantities: check the axes before comparing.</p>}
     <div className="h-72 w-full text-xs"><ResponsiveContainer width="100%" height="100%">
-      <ScatterChart margin={{ top: 8, right: 16, bottom: 20, left: 0 }}>
+      <ScatterChart margin={{ top: 28, right: 16, bottom: 20, left: 0 }}>
         <CartesianGrid strokeDasharray="3 3" stroke={grid} />
         <XAxis {...axis} dataKey="x" type="number" domain={['auto', 'auto']} label={{ value: xLabels[0], position: 'bottom', offset: 0 }} tickFormatter={n => Number(n).toPrecision(3)} />
         <YAxis {...axis} dataKey="y" type="number" width={48} tickFormatter={n => Number(n).toPrecision(2)} />

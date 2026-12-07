@@ -78,6 +78,43 @@ def setup():
     return _session(user, setup_guide=guide.get('status') == 'pending'), 201
 
 
+# Registrations from one address: a few, then a pause (a form filled in by a
+# script must not fill the accounts list).
+_REGISTRATIONS_PER_HOUR = 5
+_registrations: dict = {}
+
+
+@bp.route('/auth/register', methods=['POST'])
+def register():
+    """
+    A person makes their own account, from the login page, where the
+    installation allows it (Settings → Installation: registration). With
+    'approval' it waits for an administrator; with 'open' it is a viewer at
+    once and is logged in.
+    """
+    import time as _time
+    from ..services import site
+    policy = site.load().get('registration', 'approval')
+    if policy == 'off':
+        return jsonify({'message': 'This installation does not take registrations. '
+                                   'Ask an administrator for an account.', 'code': 'registration_off'}), 403
+    if accounts.setup_required():
+        return jsonify({'message': 'Create the first administrator first.'}), 409
+    now = _time.time()
+    client = _client()
+    recent = [t for t in _registrations.get(client, []) if now - t < 3600]
+    if len(recent) >= _REGISTRATIONS_PER_HOUR:
+        return jsonify({'message': 'Too many registrations from this computer. Try again in an hour.'}), 429
+    data = _body()
+    user = accounts.register(data.get('username'), data.get('password'), full_name=data.get('full_name'),
+                             email=data.get('email'), note=data.get('note'), policy=policy)
+    _registrations[client] = recent + [now]
+    if user.pending:
+        return jsonify({'status': 'pending', 'username': user.username,
+                        'message': 'Your account waits for an administrator to approve it.'}), 201
+    return _session(user), 201
+
+
 @bp.route('/login', methods=['POST'])
 def login():
     data = _body()
@@ -93,6 +130,9 @@ def login():
         return response, 429
 
     user = accounts.authenticate(username, password)
+    if user is None and accounts.pending_password_matches(username, password):
+        return jsonify({'message': 'Your account waits for an administrator to approve it. '
+                                   'You can log in once that is done.', 'code': 'pending'}), 403
     if user is None:
         login_throttle.failed(_client(), username)
         # The same answer for a wrong name, a wrong password and a deactivated
@@ -293,6 +333,17 @@ def update_user(user_id):
         raise AccountError("'email' is text.")
     accounts.update(user, role=data.get('role'), active=active,
                     password=data.get('password'), email=email)
+    return jsonify({'user': user.to_dict()}), 200
+
+
+@bp.route('/users/<int:user_id>/approve', methods=['POST'])
+@jwt_required_custom
+@installation_admin_required
+def approve_user(user_id):
+    """Take in a registration: {"role": "viewer" | "operator" | "admin"}.
+    Refusing one is removing the account (DELETE /users/<id>)."""
+    user = _user_or_404(user_id)
+    accounts.approve(user, _body().get('role') or 'viewer')
     return jsonify({'user': user.to_dict()}), 200
 
 

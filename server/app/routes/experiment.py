@@ -387,8 +387,29 @@ def _start_run():
         account = current_account()
         record_run_start(daq_mgr.get_run_number(), boards, user_id=account.id,
                          username=account.username)
+        _start_run_records(daq_mgr.get_run_number())
 
     return jsonify({'message': 'Run started successfully!'}), 200
+
+
+def _start_run_records(run_number):
+    """The beam current and stats.csv of a saved run, where the page did not
+    start them already: a run started by a script or an API token gets them
+    too. Nothing already started for this run is started again (that would
+    reset its charge), and neither can fail the run."""
+    try:
+        from . import current as current_routes
+        if not (current_routes.running and current_routes.current_accumulating_run_number == int(run_number)):
+            message, _status = current_routes.start_run_recording(run_number)
+            logger.info(f'Beam current for run {run_number}: {message}')
+    except Exception as e:
+        logger.warning(f'Beam current recording for run {run_number} not started: {e}')
+    try:
+        from .stats import stats_manager
+        if not (stats_manager.collecting and stats_manager.current_run_number == int(run_number)):
+            stats_manager.start_run(int(run_number))
+    except Exception as e:
+        logger.warning(f'stats.csv for run {run_number} not started: {e}')
 
 @bp.route("/experiment/stop_run", methods=['POST'])
 @jwt_required_custom

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 
 import { clearSnooze, getSnoozes, setSnooze } from '@/lib/api'
+import useAuthStore from '@/store/auth-store'
 
 /**
  * The warnings this person has hidden for a while ("Hide for 8 hours"): kept
@@ -12,6 +13,9 @@ type SnoozeState = {
   hidden: Record<string, number>
   now: number
   loaded: boolean
+  /** The session they were loaded for: another person logging in on this
+   *  tab must not inherit what the last one hid. */
+  loadedFor: string | null
   load: () => Promise<void>
   hide: (keys: string[], minutes: number) => Promise<void>
   show: (key: string) => Promise<void>
@@ -21,8 +25,11 @@ export const useSnoozeStore = create<SnoozeState>((set, get) => ({
   hidden: {},
   now: Date.now() / 1000,
   loaded: false,
+  loadedFor: null,
   load: async () => {
-    try { set({ hidden: (await getSnoozes()).hidden, loaded: true, now: Date.now() / 1000 }) } catch { set({ loaded: true }) }
+    const session = useAuthStore.getState().token ?? null
+    set({ hidden: {}, loaded: true, loadedFor: session })
+    try { set({ hidden: (await getSnoozes()).hidden, now: Date.now() / 1000 }) } catch { /* shown, then */ }
   },
   hide: async (keys, minutes) => {
     // At once on this page; the server's answer then stands.
@@ -42,12 +49,17 @@ export const useSnoozeStore = create<SnoozeState>((set, get) => ({
 let ticking = false
 /** Whether a key is hidden now. Starts the load and the minute tick once. */
 export function useHidden(): (key: string) => boolean {
-  const { hidden, now, loaded, load } = useSnoozeStore()
-  if (typeof window !== 'undefined' && !loaded && !ticking) {
-    ticking = true
-    void load()
-    setInterval(() => useSnoozeStore.setState({ now: Date.now() / 1000 }), 60_000)
+  const { hidden, now, loadedFor, load } = useSnoozeStore()
+  const session = useAuthStore((s) => s.token) ?? null
+  if (typeof window !== 'undefined') {
+    if (!ticking) {
+      ticking = true
+      setInterval(() => useSnoozeStore.setState({ now: Date.now() / 1000 }), 60_000)
+    }
+    // First use, or someone else logged in: load theirs, show nothing of the last.
+    if (session && session !== loadedFor) void load()
   }
+  if (session !== loadedFor) return () => false
   return (key: string) => (hidden[key] ?? 0) > now
 }
 

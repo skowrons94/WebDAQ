@@ -187,35 +187,63 @@ def _bit_value():
     return int(value) if str(value) in ('0', '1') else None
 
 
+def _refused(message, status=400):
+    """A refusal as every route words it: {"message"}; the old -1 kept beside
+    it for scripts written against the bare answer."""
+    return jsonify({'message': message, 'error': message, 'result': -1}), status
+
+
+def _channel_count(id, config) -> int:
+    """How many channels the board has: from its configuration, else from the
+    board list; 64 at most (the widest CAEN board)."""
+    try:
+        n = int((config.get('board') or {}).get('NbChannels') or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if not n:
+        info = daq_mgr.get_board_info(str(id)) or {}
+        try:
+            n = int(info.get('chan') or 0)
+        except (TypeError, ValueError):
+            n = 0
+    return min(n, 64) if n > 0 else 64
+
+
+def _set_channel_bit(id, channel, key_of, shift_of, what):
+    value = _bit_value()
+    if value is None:
+        return _refused('The value is 0 or 1.')
+    if not str(channel).isdigit():
+        return _refused(f'"{channel}" is not a channel number.')
+    config = load_board_config(id)
+    if not config or 'registers' not in config:
+        return _refused(f'No configuration for board {id}.', 404)
+    n = _channel_count(id, config)
+    ch = int(channel)
+    if ch >= n:
+        return _refused(f'Board {id} has channels 0 to {n - 1}.')
+    key = key_of(ch)
+    register = config['registers'].get(key)
+    if register is None:
+        return _refused(f'Board {id} has no {what} register for channel {ch}.', 404)
+    try:
+        previous = int(str(register['value']), 16)
+    except (KeyError, ValueError):
+        return _refused(f'The {what} register of board {id} holds no number.', 409)
+    bit = shift_of(ch)
+    register['value'] = hex((previous & ~(1 << bit)) | (value << bit))
+    if not save_board_config(id, config):
+        return _refused('Could not save the configuration.', 500)
+    return jsonify(0)
+
+
 @bp.route('/digitizer/polarity/<id>/<channel>', methods=['POST'])
 @jwt_required_custom
 @board_file_locked
 def set_polarity(id, channel):
-    """Set input polarity for a specific channel: {"value": 0 or 1}."""
-    value = _bit_value()
-    if not str(channel).isdigit() or value is None:
-        return jsonify(-1), 400
-
-    key = register_map["Invert Input"]
-    key += int(channel) * 100
-    key = f"reg_{key}"
-
-    config = load_board_config(id)
-    if not config:
-        return jsonify(-1)
-
-    try:
-        prev_value = config['registers'][key]['value']
-        prev_value = int(prev_value, 16)
-        new_value = (prev_value & 0xFFFEFFFF) | (int(value) << 16)
-        config['registers'][key]['value'] = hex(new_value)
-        
-        if save_board_config(id, config):
-            return jsonify(0)
-        else:
-            return jsonify(-1)
-    except Exception:
-        return jsonify(-1)
+    """Set input polarity for a specific channel: {"value": 0 (positive) or 1 (negative)}."""
+    return _set_channel_bit(id, channel, lambda ch: f"reg_{register_map['Invert Input'] + ch * 100}",
+                            lambda ch: 16, 'polarity')
 
 @bp.route('/digitizer/channel/<id>/<channel>', methods=['GET'])
 @jwt_required_custom
@@ -241,29 +269,8 @@ def get_channel_enable(id, channel):
 @board_file_locked
 def set_channel_enable(id, channel):
     """Switch a channel on or off: {"value": 0 or 1}."""
-    value = _bit_value()
-    if not str(channel).isdigit() or value is None:
-        return jsonify(-1), 400
-
-    key = register_map["Channel Enable Mask"]
-    key = f"reg_{key}"
-
-    config = load_board_config(id)
-    if not config:
-        return jsonify(-1)
-
-    try:
-        prev_value = config['registers'][key]['value']
-        prev_value = int(prev_value, 16)
-        new_value = (prev_value & ~(1 << int(channel))) | (int(value) << int(channel))
-        config['registers'][key]['value'] = hex(new_value)
-        
-        if save_board_config(id, config):
-            return jsonify(0)
-        else:
-            return jsonify(-1)
-    except Exception:
-        return jsonify(-1)
+    return _set_channel_bit(id, channel, lambda ch: f"reg_{register_map['Channel Enable Mask']}",
+                            lambda ch: ch, 'channel enable')
 
 @bp.route('/digitizer/<id>/<setting>', methods=['GET'])
 @jwt_required_custom
@@ -301,12 +308,21 @@ def set_setting_online(id, setting):
     if 'value' not in data:
         return jsonify({'message': 'A value is required.'}), 400
 
-    try:
-        value = int(data['value'])
-    except (TypeError, ValueError):
-        return jsonify({'message': f"'{data['value']}' is not a whole number."}), 400
-    if value < 0:
-        return jsonify({'message': 'Register values cannot be negative.'}), 400
+    raw = data['value']
+    value = None
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        value = raw
+    elif isinstance(raw, float) and raw.is_integer():
+        value = int(raw)
+    elif isinstance(raw, str):
+        try:
+            value = int(raw.strip(), 0)      # 144, 0x90
+        except ValueError:
+            value = None
+    if value is None:
+        return jsonify({'message': f"'{raw}' is not a whole number (write 144 or 0x90)."}), 400
+    if not 0 <= value <= 0xFFFFFFFF:
+        return jsonify({'message': 'A register holds 0 to 4294967295 (0xFFFFFFFF).'}), 400
 
     online = bool(data.get('online', False))
 
@@ -317,6 +333,9 @@ def set_setting_online(id, setting):
         if not config or 'registers' not in config:
             return jsonify({'message': 'No register configuration for this board.'}), 404
         if setting not in config['registers']:
+            # reg_106c and reg_106C are one register.
+            setting = next((k for k in config['registers'] if k.lower() == setting.lower()), setting)
+        if setting not in config['registers']:
             return jsonify({'message': f"Board has no register '{setting}'."}), 404
 
         register = config['registers'][setting]
@@ -324,7 +343,9 @@ def set_setting_online(id, setting):
         if not save_board_config(id, config):
             return jsonify({'message': 'Could not save the configuration.'}), 500
 
-    result = {'saved': True, 'written': False, 'reason': '', 'via': '',
+    result = {'saved': True, 'written': False,
+              'reason': '' if online else 'Saved for the next run; not written to the board (online was not asked).',
+              'via': '',
               'address': register.get('address', ''), 'value': hex(value)}
 
     if online:

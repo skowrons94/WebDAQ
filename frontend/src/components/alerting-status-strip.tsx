@@ -7,9 +7,11 @@ import { BellOff, ChevronRight, MailWarning, Wrench } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAlertingHealth } from '@/hooks/use-alerting-health'
 import { useNotificationReminderDismissal } from '@/hooks/use-notification-reminder-dismissal'
-import { getAlertEventSummary } from '@/lib/api'
+import { getAlertEventSummary, getExperimentAccess, listAccounts } from '@/lib/api'
+import { useAccount } from '@/hooks/use-account'
+import { UserPlus } from 'lucide-react'
 import { HideMenu } from '@/components/hide-menu'
-import { useHidden } from '@/store/snooze-store'
+import { useHidden, useSnoozeStore } from '@/store/snooze-store'
 
 const SUMMARY_POLL_MS = 30_000
 
@@ -39,13 +41,39 @@ export function AlertingStatusStrip() {
     const id = setInterval(poll, SUMMARY_POLL_MS)
     return () => { alive = false; clearInterval(id) }
   }, [])
+  // People waiting: registrations (installation administrators) and requests
+  // to join this experiment (its administrators). A quiet line, with the way there.
+  const { role, isInstallationAdmin } = useAccount()
+  const [waiting, setWaiting] = useState({ accounts: 0, join: 0 })
+  useEffect(() => {
+    if (role !== 'admin') return
+    let alive = true
+    const poll = async () => {
+      const [users, access] = await Promise.all([
+        isInstallationAdmin ? listAccounts().catch(() => null) : null,
+        getExperimentAccess().catch(() => null),
+      ])
+      if (alive) setWaiting({ accounts: users?.users.filter((u) => u.pending).length ?? 0, join: access?.requests?.length ?? 0 })
+    }
+    poll()
+    const id = setInterval(poll, 60_000)
+    return () => { alive = false; clearInterval(id) }
+  }, [role, isInstallationAdmin])
   const deliveryFault = destinations.length > 0 && undelivered > 0
+
   const isHidden = useHidden()
+  const showAgain = useSnoozeStore((s) => s.show)
   const shownFaults = attention.filter((a) => !isHidden(`fault:${a.name}`))
+  // What this person hid: said in one quiet line, with the way back.
+  const hiddenKeys = [
+    ...attention.filter((a) => isHidden(`fault:${a.name}`)).map((a) => `fault:${a.name}`),
+    ...(deliveryFault && isHidden('fault:delivery') ? ['fault:delivery'] : []),
+  ]
   const showFault = shownFaults.length > 0
   const showDelivery = deliveryFault && !isHidden('fault:delivery')
 
-  if (!showProblem && !showFault && !showDelivery) return null
+  const showWaiting = waiting.accounts > 0 || waiting.join > 0
+  if (!showProblem && !showFault && !showDelivery && !showWaiting && !hiddenKeys.length) return null
 
 
   const fault = 'flex min-h-11 items-center gap-2 rounded-md border border-warning/60 bg-warning/10 px-3 py-2 text-sm hover:bg-warning/15'
@@ -73,6 +101,28 @@ export function AlertingStatusStrip() {
           <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <HideMenu compact keys={['fault:delivery']} what="this warning" />
         </Link>
+      )}
+      {hiddenKeys.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-2 px-1 text-xs text-muted-foreground">
+          <span>{hiddenKeys.length === 1 ? '1 warning' : `${hiddenKeys.length} warnings`} hidden by you.</span>
+          <button type="button" className="underline underline-offset-2 hover:text-foreground"
+                  onClick={() => { for (const k of hiddenKeys) void showAgain(k) }}>Show</button>
+        </div>
+      )}
+      {showWaiting && (
+        <div className="flex flex-wrap items-center gap-x-3 px-1 text-xs text-muted-foreground">
+          <UserPlus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          {waiting.accounts > 0 && (
+            <Link href="/settings?view=users" className="underline underline-offset-2 hover:text-foreground">
+              {waiting.accounts === 1 ? '1 new account waits' : `${waiting.accounts} new accounts wait`} for approval
+            </Link>
+          )}
+          {waiting.join > 0 && (
+            <Link href="/settings?view=access" className="underline underline-offset-2 hover:text-foreground">
+              {waiting.join === 1 ? '1 person asks' : `${waiting.join} people ask`} to join this experiment
+            </Link>
+          )}
+        </div>
       )}
       {showProblem && (
         <div className="flex flex-wrap items-center gap-x-2 px-1 text-xs text-muted-foreground">

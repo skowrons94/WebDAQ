@@ -8,7 +8,9 @@ import { Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { MyAccountSettings } from '@/components/account-settings'
 import { useAccount } from '@/hooks/use-account'
-import { NOT_MEMBER_EVENT } from '@/lib/api'
+import { askToJoin, getMyJoinRequest, NOT_MEMBER_EVENT, withdrawJoinRequest, type JoinRequest } from '@/lib/api'
+import { Textarea } from '@/components/ui/textarea'
+import { formatDateTime } from '@/lib/datetime'
 import useAuthStore from '@/store/auth-store'
 
 /** "ana", "ana or ben", "ana, ben or cleo" — or "an administrator" where the list names none. */
@@ -59,6 +61,18 @@ function NotMemberScreen() {
   const router = useRouter()
   const [showAccount, setShowAccount] = useState(false)
   const name = account.experiment?.title || account.experiment?.directory
+  // Asking its administrators to be let in.
+  const [request, setRequest] = useState<JoinRequest | null | undefined>(undefined)
+  const [note, setNote] = useState('')
+  const [asking, setAsking] = useState(false)
+  const [askError, setAskError] = useState('')
+  useEffect(() => { getMyJoinRequest().then(setRequest).catch(() => setRequest(null)) }, [])
+  const ask = async () => {
+    setAsking(true); setAskError('')
+    try { setRequest(await askToJoin(note.trim())) }
+    catch (e) { setAskError((e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? 'Not sent.') }
+    finally { setAsking(false) }
+  }
 
   const logOut = () => {
     clearToken()
@@ -83,6 +97,22 @@ function NotMemberScreen() {
         </Button>
         <Button variant="outline" onClick={logOut}>Log out</Button>
       </div>
+      {request === null && (
+        <div className="grid gap-2 rounded-md border p-4">
+          <label htmlFor="join-note" className="text-sm font-medium">Ask to join</label>
+          <Textarea id="join-note" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)}
+                    placeholder="Who you are, what you will do" />
+          {askError && <p role="alert" className="text-sm text-destructive">{askError}</p>}
+          <Button className="w-fit" disabled={asking} onClick={() => void ask()}>Send to its administrators</Button>
+        </div>
+      )}
+      {request && (
+        <p role="status" className="rounded-md border bg-muted/30 p-3 text-sm">
+          You asked to join{request.at ? ` on ${formatDateTime(request.at)}` : ''}. You get in as soon as an administrator lets you in.
+          {' '}<button type="button" className="underline underline-offset-2"
+                       onClick={() => { void withdrawJoinRequest().then(() => setRequest(null)) }}>Withdraw</button>
+        </p>
+      )}
       {showAccount && <MyAccountSettings />}
     </main>
   )

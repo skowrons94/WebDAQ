@@ -227,6 +227,10 @@ def _cache_path(kind: str) -> str:
 
 @bp.route('/api/cache', methods=['GET'])
 def read_cache():
+    # Like every other route: these are the experiment's view choices, for
+    # those who may open it.
+    if _session_account() is None:
+        return jsonify({'success': False, 'error': 'Log in first.', 'message': 'Log in first.'}), 401
     kind = request.args.get('type') or ''
     if kind not in _CACHE_DEFAULTS:
         return jsonify({'success': False, 'error': 'Invalid data type'}), 400

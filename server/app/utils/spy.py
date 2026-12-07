@@ -184,9 +184,18 @@ class ReadoutUnitSpy:
                 else:
                     arr = daq.waveform(board_index, channel)
                     # The usual cause by far: waveform recording is a per-board
-                    # switch, and it is off unless somebody turned it on.
+                    # switch, and it is off unless somebody turned it on. When
+                    # it is on, the channel has simply had no event yet.
                     reason = ("No waveform. Switch waveforms on for this board on the Overview, "
                               "while stopped: they record from the next run.")
+                    try:
+                        from ..services.caen_acquisition import _waveforms_enabled
+                        board = next((b for b in acq.get_boards()
+                                      if acq.board_index(str(b.get('id'))) == board_index), None)
+                        if board is not None and _waveforms_enabled(board):
+                            reason = f"No event with a waveform on channel {channel} yet"
+                    except Exception:
+                        pass
                 return self._build(
                     name, arr,
                     nbins=(len(arr) if arr is not None and len(arr) else 1),

@@ -34,6 +34,12 @@ class User(db.Model):
     key = db.Column(db.String(32), default=lambda: secrets.token_hex(8))
     created_at = db.Column(db.DateTime, default=datetime.now)
     last_login = db.Column(db.DateTime)
+    # Registered by the person themself and not yet approved by an
+    # administrator: cannot log in until then (services/accounts.register).
+    pending = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+    full_name = db.Column(db.String(80))
+    # What they wrote when registering: who they are, which experiment.
+    request_note = db.Column(db.String(300))
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -53,6 +59,9 @@ class User(db.Model):
             'email': self.email,
             'role': self.role,
             'active': bool(self.active),
+            'pending': bool(self.pending),
+            'full_name': self.full_name,
+            'request_note': self.request_note,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'last_login': self.last_login.isoformat() if self.last_login else None,
         }

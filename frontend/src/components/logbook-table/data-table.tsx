@@ -379,7 +379,8 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
                     </Button>
                 )}
 
-                <div className="ml-auto flex items-center gap-2">
+                {/* Wraps on a phone instead of pushing the page sideways. */}
+                <div className="ml-auto flex flex-wrap items-center gap-2">
                     <span className="text-xs text-muted-foreground tabular-nums hidden sm:inline">
                         {filteredRows === totalRows
                             ? `${totalRows} run${totalRows === 1 ? "" : "s"}`

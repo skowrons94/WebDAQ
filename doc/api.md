@@ -157,6 +157,7 @@ something: they need an operator token that is not limited to reading.
 | `GET /current/accumulated` | viewer | The charge accumulated in the running run. |
 | `GET /experiment/info` | viewer | The experiment's description: title, people, identifier. |
 | `GET /logbook/run_summary` | viewer | A Markdown table of runs for an entry: `?runs=12,15-18`, the latest run without. `{"markdown", "runs", "missing"}`. Post it as the `text` of `POST /logbook/entries`. |
+| `GET /me/snoozes` | viewer | The warnings this account has hidden for a while, and until when (Unix seconds): `{"hidden": {"fault:stats": 1796629516}}`. |
 | `POST /live` | viewer | Several live reads in one request: `{"items": [{"path": "/experiment/stats"}, {"path": "/current/data"}]}`, answered in order as `{"v", "status", "data"}`. Send an answer's `v` back as `have` and, unchanged, it comes back as `{"v", "same": true}`. Only live-data paths (spectra, rates, run state, beam current). |
 | `POST /experiment/append_run_note` | operator | Add one line to a run's notes: `{"run_number", "text", "author"}`. |
 | `POST /experiment/update_run_flag` | operator | Flag a run: `{"run_number", "flag"}`. |
@@ -167,6 +168,11 @@ something: they need an operator token that is not limited to reading.
 calibrations, alerts); they work with a token in the same way, within the
 token's role. They are not listed here because they follow the pages and may
 change between versions; the ones above are kept stable.
+
+A warning is hidden for the token's account with PUT /me/snoozes/<key> and
+`{"minutes": 60}` (1 to 10080), and shown again with DELETE /me/snoozes/<key>.
+Keys: `fault:<name>` (a Troubleshoot line, `fault:stats`), `alarm:<rule id>`,
+`channel:<board>:<channel>:<kind>`.
 
 **No GET changes anything.** Reading is GET; every address that changes
 something takes POST, PUT or DELETE. A script that only reads, a link followed or

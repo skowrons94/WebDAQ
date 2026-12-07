@@ -455,8 +455,15 @@ def check_gates(cfg: Dict[str, Any], boards: List[Dict[str, Any]]) -> Dict[str, 
                 + ", ".join(involved) + ". Coincidences need one board, or CAEN boards "
                 "in a synchronised chain.")
         if g["mode"] == "coincidence" and g["partners"] and g["min_partners"] > len(g["partners"]):
+            n = len(g["partners"])
             problems.append(f"'At least {g['min_partners']}' partners, but only "
-                            f"{len(g['partners'])} are listed.")
+                            f"{n} {'is' if n == 1 else 'are'} listed.")
+        chans = {str(b["id"]): b.get("chan") for b in boards}
+        for r in refs:
+            limit = chans.get(r["board"])
+            if isinstance(limit, int) and limit > 0 and not 0 <= int(r["channel"]) < limit:
+                problems.append(f"{names.get(r['board'], 'Board ' + r['board'])} has no channel {r['channel']} "
+                                f"(channels 0 to {limit - 1}).")
         out[g["id"]] = problems
     return out
 
@@ -1064,6 +1071,9 @@ class CoincidenceBuilder:
     """Owns the configuration and, during a run, the evaluation thread."""
 
     def __init__(self, config_path: str = CONFIG_FILE):
+        # Why this run writes the raw data although coincidences only was
+        # asked for (set by caen_acquisition at the start); None otherwise.
+        self.raw_kept: Optional[str] = None
         self.config_path = config_path
         self._lock = threading.RLock()
         self._config = load_config(config_path)
@@ -1100,14 +1110,34 @@ class CoincidenceBuilder:
     def set_config(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
         clean = normalise_config(cfg)
         check_raw_setting(clean)
+        boards = self._acq.get_boards() if self._acq is not None else None
+        if boards is None:
+            try:
+                from .daq_manager import get_daq_manager
+                boards = get_daq_manager().get_boards()
+            except Exception:
+                boards = []
+        chans = {str(b["id"]): b.get("chan") for b in boards}
+        for g in clean["gates"]:
+            for r in g["channels"] + g["partners"]:
+                limit = chans.get(r["board"])
+                if isinstance(limit, int) and limit > 0 and not 0 <= int(r["channel"]) < limit:
+                    raise ValueError(f"Board {r['board']} has channels 0 to {limit - 1}, not {r['channel']}.")
         with self._lock:
+            if clean == self._config:
+                # Saved again unchanged: nothing restarts, and no new part of
+                # the coincidence file is begun.
+                return self.get_config()
             run = self._file_run or {}
             if self._acq is not None and run.get("save") and not run.get("raw", True) \
                     and not usable_writers(clean, self._acq.get_boards()):
                 # This run's only record is the coincidence file. (The raw
                 # data setting itself applies from the next run.)
+                problems = check_gates(clean, self._acq.get_boards())
+                why = next((p for g in clean["gates"] if g.get("write") and g.get("enabled")
+                            for p in problems.get(g["id"], [])), None)
                 raise ValueError("This run keeps only the coincidence file: at least one gate that "
-                                 "works must keep writing to it")
+                                 "works must keep writing to it" + (f". {why}" if why else "."))
             save_config(clean, self.config_path)
             self._config = clean
             if self._acq is not None:
@@ -1161,7 +1191,8 @@ class CoincidenceBuilder:
             table = read_calibrations(boards, keys)
             missing = [k for k in keys if tuple(table.get(k, (0.0, 1.0))) == (0.0, 1.0)]
             if missing:
-                return "energy conditions in keV need a calibration of " + ", ".join(missing)
+                return ("energy conditions in keV need an energy calibration of "
+                        + ", ".join(f"board {k.split(':')[0]} ch {k.split(':')[1]}" for k in missing))
         return None
 
     def writing(self) -> bool:
@@ -1665,6 +1696,11 @@ class CoincidenceBuilder:
                 "losses": losses,
                 "file": self.file_status(),
                 "raw_data_off": raw_data_off(self._config),
+                # Coincidences only was asked for and cannot be done: why, for
+                # the run going (raw_kept) or for the next one (raw_kept_next).
+                "raw_kept": self.raw_kept if self._acq is not None else None,
+                "raw_kept_next": (self.cannot_replace_raw(boards) if self._acq is None and raw_data_off(self._config)
+                                  else None),
                 "clock_domains": clock_domains(boards),
                 "since": self._started_at or None,
             }

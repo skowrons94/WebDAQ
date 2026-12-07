@@ -542,6 +542,7 @@ class CaenAcquisition:
         try:
             from .coincidences import get_coincidence_builder
             builder = get_coincidence_builder()
+            builder.raw_kept = None
             if not builder.raw_data_off():
                 return False
             why = builder.cannot_replace_raw(boards)
@@ -551,6 +552,8 @@ class CaenAcquisition:
         if why:
             self.logger.warning(f"Coincidences only was asked for, but {why}: the raw data files "
                                 f"are written as usual")
+            # Said on the pages too (the run panel, the Coincidences page).
+            builder.raw_kept = why
             return False
         missing = []
         if caen_boards and not (self._caendaq is not None and hasattr(self._caendaq.DAQ, "hits_stalled")):
@@ -565,6 +568,7 @@ class CaenAcquisition:
         if missing:
             self.logger.warning("Coincidences only was asked for, but it needs " + " and ".join(missing)
                                 + ": the raw data files are written as usual")
+            builder.raw_kept = "it needs " + " and ".join(missing)
             return False
         self.logger.info("Coincidences only: this run writes no raw data files")
         return True

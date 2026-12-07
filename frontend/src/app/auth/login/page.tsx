@@ -10,6 +10,7 @@ import { safeNextPath } from '@/lib/safe-redirect';
 import { useSite } from '@/store/site-store';
 import { SiteLogo } from '@/components/site-logo';
 import { ServerGate } from '@/components/server-gate';
+import { RegisterForm } from '@/components/register-form';
 
 /** What the server said, for a refusal it worded for the person at the screen. */
 const said = (error: unknown): string | undefined =>
@@ -29,6 +30,9 @@ export default function LoginPage() {
     // A new installation has no account: the page then creates the first
     // administrator instead of asking for a login nobody has.
     const [setup, setSetup] = useState<{ required: boolean; code: boolean }>({ required: false, code: false });
+    // Making one's own account, where the installation allows it.
+    const [registering, setRegistering] = useState(false);
+    const canRegister = !setup.required && site.registration !== 'off';
 
     useEffect(() => { document.title = site.name; }, [site.name]);
 
@@ -80,6 +84,7 @@ export default function LoginPage() {
                 title: !status ? 'No connection to the DAQ server'
                     : status === 429 ? 'Too many attempts'
                     : status === 401 ? 'Wrong user name or password'
+                    : (error as { response?: { data?: { code?: string } } })?.response?.data?.code === 'pending' ? 'Waiting for approval'
                     : 'Not logged in',
                 description: !status ? 'Try again once the server answers.'
                     : status === 401 ? undefined
@@ -121,7 +126,7 @@ export default function LoginPage() {
                     <p className="mb-1 text-center text-xs text-muted-foreground">{site.organisation}</p>
                 )}
                 <h1 className="mb-6 text-center text-2xl font-bold">
-                    {setup.required ? 'Create the administrator' : 'Log in'}
+                    {setup.required ? 'Create the administrator' : registering && canRegister ? 'Create an account' : 'Log in'}
                 </h1>
                 {setup.required && (
                     <p className="mb-4 rounded-md border bg-muted/30 p-3 text-sm">
@@ -135,7 +140,17 @@ export default function LoginPage() {
                 )}
                 {setup.required
                     ? <AuthForm key="setup" onSubmit={handleSetup} type="setup" askSetupCode={setup.code} />
-                    : <AuthForm key="login" onSubmit={handleLogin} type="login" />}
+                    : registering && canRegister
+                        ? <RegisterForm approval={site.registration === 'approval'} onSession={enter} onBack={() => setRegistering(false)} />
+                        : <>
+                            <AuthForm key="login" onSubmit={handleLogin} type="login" />
+                            {canRegister && (
+                                <p className="mt-4 text-center text-sm text-muted-foreground">
+                                    No account? <button type="button" className="font-medium text-primary underline underline-offset-2"
+                                                        onClick={() => setRegistering(true)}>Create one</button>
+                                </p>
+                            )}
+                          </>}
             </div>
         </main>
         </ServerGate>

@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
-  addAnalysisReportVersion, createAnalysisReport, updateAnalysisReport,
+  addAnalysisReportVersion, createAnalysisReport, getAnalysisReport, updateAnalysisReport,
   type AnalysisReport, type AnalysisReportKind, type AnalysisReportSummary,
 } from '@/lib/api'
 import { formatDateTime } from '@/lib/datetime'
@@ -73,8 +73,8 @@ export function ReportList({ reports, openId, filter, onFilter, onOpen, checked,
   </>
 }
 
-export function ReportHead({ report, canDelete, busy, onVersion, onOpenWorkflow, onChanged, onDelete, onClose }: {
-  report: AnalysisReport; canDelete: boolean; busy: boolean
+export function ReportHead({ report, canEdit = true, canDelete, busy, onVersion, onOpenWorkflow, onChanged, onDelete, onClose }: {
+  report: AnalysisReport; canEdit?: boolean; canDelete: boolean; busy: boolean
   onVersion: (v: number) => void; onOpenWorkflow: () => void
   onChanged: (r: AnalysisReport) => void; onDelete: () => void; onClose: () => void
 }) {
@@ -87,7 +87,11 @@ export function ReportHead({ report, canDelete, busy, onVersion, onOpenWorkflow,
   const v = report.version
   const save = async () => {
     setError('')
-    try { onChanged(await updateAnalysisReport(report.id, { name, kind, note })); setEditing(false) }
+    try {
+      await updateAnalysisReport(report.id, { name, kind, note })
+      // The version being looked at stays the one shown.
+      onChanged(await getAnalysisReport(report.id, report.version.version)); setEditing(false)
+    }
     catch (e) { setError((e as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Not saved.') }
   }
   return <section className="space-y-3 border-b pb-4" aria-label="Saved analysis">
@@ -97,7 +101,7 @@ export function ReportHead({ report, canDelete, busy, onVersion, onOpenWorkflow,
         <p className="text-xs text-muted-foreground">{KIND_LABELS[report.kind]} · saved by {report.author}</p>
       </div>
       <div className="flex shrink-0">
-        <Button size="icon" variant="ghost" aria-label="Edit name, kind and note" onClick={() => setEditing(true)}><Pencil size={15} /></Button>
+        {canEdit && <Button size="icon" variant="ghost" aria-label="Edit name, kind and note" onClick={() => setEditing(true)}><Pencil size={15} /></Button>}
         {canDelete && <Button size="icon" variant="ghost" aria-label="Delete report" disabled={busy} onClick={onDelete}><Trash2 size={15} /></Button>}
         <Button size="icon" variant="ghost" aria-label="Close report" onClick={onClose}><X size={15} /></Button>
       </div>
@@ -169,7 +173,7 @@ export function SaveReportDialog({ open, onOpenChange, jobId, base, defaultName,
       <label className="space-y-1 text-sm">Name<Input aria-label="Report name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="7Be(p,γ) yield, 2026 scan" /></label>
       <label className="space-y-1 text-sm">Kind<select aria-label="Report kind" className={SELECT} value={kind} onChange={(e) => setKind(e.target.value as AnalysisReportKind)}>{KINDS.map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}</select></label>
     </>}
-    <label className="space-y-1 text-sm">{asVersion && base ? 'What changed' : 'Note'}<Textarea aria-label="Report note" maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)}
+    <label className="space-y-1 text-sm">{asVersion && base ? 'What changed' : 'Note'}<Textarea aria-label="Report note" maxLength={asVersion && base ? 2000 : 5000} value={note} onChange={(e) => setNote(e.target.value)}
       placeholder={asVersion && base ? 'Runs 19–22 added' : 'Target, detector, what the numbers are for'} /></label>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <DialogFooter><Button disabled={busy || !jobId || (!(asVersion && base) && !name.trim())} onClick={() => void save()}>Save</Button></DialogFooter>
@@ -191,5 +195,8 @@ export function CompareView({ reports, onClose }: { reports: AnalysisReport[]; o
     </div>
     {sets.length ? <CompareChart sets={sets} /> : <p className="text-sm text-muted-foreground">None of these has a scan to compare (a Plot Series node).</p>}
     {without.length > 0 && sets.length > 0 && <p className="text-xs text-muted-foreground">No scan in: {without.map((r) => r.name).join(', ')}.</p>}
+    {reports.some((r) => r.version.out_of_date.length) && (
+      <p className="text-xs text-warning">Out of date: {reports.filter((r) => r.version.out_of_date.length).map((r) => r.name).join(', ')}. Open it for why.</p>
+    )}
   </section>
 }
