@@ -592,21 +592,23 @@ def is_recording_run() -> bool:
 @bp.route('/current/start/<int:run_number>', methods=['POST'])
 @jwt_required_custom
 def start_acquisition(run_number):
-    # During a run only that run's recording may be (re)started, and never
-    # from scratch: a reset here would throw away the charge integrated so
-    # far, and another number would take the run's directory and charge.
+    # During a run the server records the current itself (the Start does).
+    # Opening the log again would truncate it, and another number would take
+    # the run's directory and charge.
     if daq_mgr.is_running():
-        if int(run_number) != int(daq_mgr.get_run_number()):
-            return jsonify({"message": f"Run {daq_mgr.get_run_number()} is going: "
-                                       f"the current cannot be recorded for run {run_number}."}), 409
         if running and current_accumulating_run_number == int(run_number):
             return jsonify({"message": "Already recording this run"}), 200
+        return jsonify({"message": f"Run {daq_mgr.get_run_number()} is going: its current recording "
+                                   "is started and stopped with the run.", "code": "run_going"}), 409
     message, status = start_run_recording(run_number)
     return jsonify({"message": message}), status
 
 @bp.route('/current/stop', methods=['POST'])
 @jwt_required_custom
 def stop_acquisition():
+    if daq_mgr.is_running():
+        return jsonify({"message": "A run is going: its current recording stops with the run.",
+                        "code": "run_going"}), 409
     message, status = stop_run_recording()
     return jsonify({"message": message}), status
 
@@ -643,6 +645,9 @@ def get_setting(settings):
 @jwt_required_custom
 def reset_device():
     global running
+    if daq_mgr.is_running():
+        return jsonify({"message": "A run is going: reset the current module once it has stopped.",
+                        "code": "run_going"}), 409
     controller.set_save_data(False, "./")
     controller.reset()
     running = False

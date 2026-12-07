@@ -289,7 +289,7 @@ Two details are there because of the binary rather than the data. **The installe
 
 Starting a run is partly orchestrated by the client, and it is worth knowing which parts.
 
-The browser (`components/run-control-buttons.tsx`) pushes the acquisition settings, then starts the side channels — `/current/start/<run>` and `/stats/run/<run>/start`, only when data is being saved — then calls `/experiment/start_run`, then writes the run metadata and activates the auto-managed Grafana alerts. **The side channels may not stop the run.** They were once awaited bare, so a picoammeter that was connected but not sampling answered 4xx, threw, and the DAQ was never started at all: the operator saw "Failed to start the run" and lost beam time to a monitor. They are now caught, and the toast says which one did not start.
+The browser (`components/run-control-buttons.tsx`) pushes the acquisition settings, then starts `/stats/run/<run>/start` (only when data is being saved), then calls `/experiment/start_run`, which starts the beam-current recording itself (`/current/start`, `/current/stop` and `/current/reset` are refused during a run), then writes the run metadata and activates the auto-managed Grafana alerts. **The side channels may not stop the run.** They were once awaited bare, so a picoammeter that was connected but not sampling answered 4xx, threw, and the DAQ was never started at all: the operator saw "Failed to start the run" and lost beam time to a monitor. They are now caught, and the toast says which one did not start.
 
 `POST /experiment/start_run` then does this, in order:
 

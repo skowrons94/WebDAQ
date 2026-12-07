@@ -297,6 +297,7 @@ class Recovery(Signed):
         self.assertTrue(os.path.isfile(os.path.join('data', f'run{self.N}', f'run_{self.N}_0000.caendat')))
         self.assertEqual(len(glob.glob(os.path.join('data', f'run{self.N}.failed-start-*'))), 1)
 
+    @unittest.skipIf(os.name == 'nt', 'Windows ignores the read-only bit on folders')
     def test_r6_a_read_only_archive_run_is_not_written(self):
         from app.services import crash_recovery
         directory = os.path.join('data', f'run{self.N}')
@@ -329,6 +330,32 @@ class ChargeSettingsMidRun(Signed):
             changed = self.post('/current/module_settings', {'charge_channel': 2})
         self.assertNotEqual(answer.status_code, 409, answer.get_json())
         self.assertEqual(changed.status_code, 409)
+
+
+
+class CurrentRecordingMidRun(Signed):
+    """r11use: the API stopped, reset or restarted the run's charge recording."""
+    def test_the_recording_is_not_stopped_reset_or_restarted_during_a_run(self):
+        from app.routes import current
+        controller = mock.MagicMock()
+        with mock.patch.object(current, 'controller', controller), \
+                mock.patch.object(current, 'running', False), \
+                mock.patch.object(current.daq_mgr, 'is_running', return_value=True), \
+                mock.patch.object(current.daq_mgr, 'get_run_number', return_value=7):
+            answers = {path: self.post(path).status_code
+                       for path in ('/current/stop', '/current/reset', '/current/start/7')}
+        self.assertEqual(answers, {p: 409 for p in answers})
+        controller.set_save_data.assert_not_called()
+        controller.reset.assert_not_called()
+
+    def test_after_the_run_they_work(self):
+        from app.routes import current
+        controller = mock.MagicMock()
+        controller.is_connected.return_value = False
+        with mock.patch.object(current, 'controller', controller), \
+                mock.patch.object(current.daq_mgr, 'is_running', return_value=False):
+            self.assertEqual(self.post('/current/stop').status_code, 200)
+            self.assertEqual(self.post('/current/reset').status_code, 200)
 
 
 # 8 ── what touches the boards waits for a start or stop under way ─────────────

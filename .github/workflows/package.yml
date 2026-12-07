@@ -122,6 +122,7 @@ jobs:
           fi
           test ! -e /opt/webdaq
           (cd "served/download/$V1" && sha256sum "webdaq-$V1-linux-x86_64.tar.gz" > SHA256SUMS)
+          set -o pipefail
           sh packaging/linux/get-webdaq.sh "$V1" --port 5055 2>&1 | tee install.out
       - name: First day — the service, the first administrator, a simulated run
         run: python3 server/tests/smoke_installed.py first --port 5055 --version "$V1"
@@ -180,12 +181,14 @@ jobs:
           sudo tail -n 150 /var/lib/webdaq/experiments/first-experiment/server.log || true
           sudo cat /opt/webdaq/versions/state.json || true
           # The same as annotations, which can be read without signing in.
-          note() { [ -s "$2" ] && echo "::error title=$1::$(tail -n 40 "$2" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"; true; }
+          note() { [ -s "$2" ] && echo "::error title=$1::$(tr '\r' '\n' < "$2" | grep -v '^[ #]*[0-9.]*%\?$' | tail -n 40 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"; true; }
           note "installer output" install.out
           sudo journalctl -u webdaq --no-pager -n 40 > journal.out 2>&1 || true
           note "service journal" journal.out
           sudo tail -n 40 /var/lib/webdaq/experiments/first-experiment/server.log > server.out 2>&1 || true
           note "server.log" server.out
+          sudo systemctl status webdaq --no-pager -l > status.out 2>&1 || true
+          note "systemctl status" status.out
 
   windows:
     name: build (Windows)

@@ -78,8 +78,9 @@ class CurrentHistoryRouteTests(RouteTestCase):
         self.assertTrue(body['samples'])
         timestamp, value = body['samples'][-1]
         # A time of day, not a time since the start: recent, on any machine
-        # (a loaded one samples late — 4 s was seen — but not half a minute).
-        self.assertLess(abs(time.time() - timestamp), 30.0)
+        # (a loaded one samples late: 4 s, and 34 s on a Windows runner, were
+        # seen; a time since the start would be decades off).
+        self.assertLess(abs(time.time() - timestamp), 300.0)
         self.assertIsInstance(value, float)
 
     def test_history_rejects_an_invalid_range(self):
