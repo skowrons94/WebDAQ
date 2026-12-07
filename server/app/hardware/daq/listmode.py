@@ -206,3 +206,47 @@ def read_list_mode(path: str) -> Tuple[Dict[str, Any], np.ndarray]:
         data = f.read()
     whole = len(data) - len(data) % RECORD_DTYPE.itemsize
     return header, np.frombuffer(data[:whole], dtype=RECORD_DTYPE).copy()
+
+
+_CHUNK = 1_000_000
+
+
+def to_root(paths: List[str], output: str) -> Dict[str, Any]:
+    """Convert a run's list-mode files to a ROOT file with uproot, in the
+    layout the Analysis page reads (tree Data with Board, Channel, Timestamp
+    in ps and Energy; TimestampUnit "ps"), plus Flags. Written to output.part
+    and renamed when complete. Returns a summary."""
+    import uproot
+
+    if not paths:
+        raise ValueError('No list-mode file to convert')
+    tmp = output + '.part'
+    events = 0
+    boards = set()
+    try:
+        with uproot.recreate(tmp) as out:
+            out['TimestampUnit'] = 'ps'
+            tree = out.mktree('Data', {'Board': np.int32, 'Channel': np.int32, 'Timestamp': np.int64,
+                                       'Energy': np.uint32, 'Flags': np.uint16},
+                              title='WebDAQ list-mode events')
+            for path in sorted(paths):
+                header, records = read_list_mode(path)
+                if header.get('time_unit', 'ns') != 'ns':
+                    raise ValueError(f'{os.path.basename(path)}: time unit {header.get("time_unit")!r} is not ns')
+                board = int(header.get('board', 0) or 0)
+                boards.add(board)
+                for i in range(0, records.size, _CHUNK):
+                    r = records[i:i + _CHUNK]
+                    tree.extend({'Board': np.full(r.size, board, np.int32),
+                                 'Channel': r['channel'].astype(np.int32),
+                                 'Timestamp': (r['timestamp'].astype(np.int64) * 1000),
+                                 'Energy': r['energy'], 'Flags': r['flags']})
+                events += int(records.size)
+        os.replace(tmp, output)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    return {'events': events, 'files': len(paths), 'boards': sorted(boards)}

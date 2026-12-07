@@ -24,6 +24,15 @@ import {
   setAutoRestart,
 } from '@/lib/api'
 import { useVisualizationStore } from '@/store/visualization-settings-store'
+import { requestError } from '@/lib/request-error'
+
+/** What is wrong with a typed TetrAMM address, or null. */
+export function tetrammAddressProblem(ip: string, port: string): string | null {
+  if (!ip.trim()) return 'Give the address.'
+  if (!/^[A-Za-z0-9.\-:[\]]+$/.test(ip.trim())) return 'The address has letters, digits, dots, - and : only.'
+  if (!/^\d+$/.test(port.trim()) || Number(port) < 1 || Number(port) > 65535) return 'The port is 1 to 65535.'
+  return null
+}
 
 interface DAQStateProps {
   open: boolean
@@ -121,23 +130,31 @@ export function DAQState({
     }
   }
 
-  /**
-   * Handles TetrAMM IP address changes
-   */
-  const handleIpCurrent = async (value: string) => {
-    if (currentModuleType === 'tetramm') {
-      onIpCurrentChange(value)
-      await setIpPortCurrent(value, portCurrent)
-    }
-  }
-
-  /**
-   * Handles TetrAMM port changes
-   */
-  const handlePortCurrent = async (value: string) => {
-    if (currentModuleType === 'tetramm') {
-      onPortCurrentChange(value)
-      await setIpPortCurrent(ipCurrent, value)
+  // The TetrAMM's address: typed here, sent once with Save (not on every
+  // keystroke), checked first; not moved during a run, whose charge it reads.
+  const [ipDraft, setIpDraft] = useState(ipCurrent)
+  const [portDraft, setPortDraft] = useState(portCurrent)
+  const [savingAddress, setSavingAddress] = useState(false)
+  useEffect(() => {
+    if (open) { setIpDraft(ipCurrent); setPortDraft(portCurrent) }
+  // Only when the dialog opens: what is typed stays while it is open.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+  const addressProblem = tetrammAddressProblem(ipDraft, portDraft)
+  const addressChanged = ipDraft.trim() !== ipCurrent || portDraft.trim() !== String(portCurrent)
+  const saveAddress = async () => {
+    if (addressProblem || !addressChanged || savingAddress || isRunning) return
+    setSavingAddress(true)
+    try {
+      await setIpPortCurrent(ipDraft.trim(), portDraft.trim())
+      onIpCurrentChange(ipDraft.trim())
+      onPortCurrentChange(portDraft.trim())
+      toast({ title: 'TetrAMM address saved', description: `${ipDraft.trim()}:${portDraft.trim()}` })
+    } catch (error) {
+      toast({ title: 'TetrAMM address not saved', description: runGoingRefusal(error) ?? requestError(error),
+              variant: 'destructive' })
+    } finally {
+      setSavingAddress(false)
     }
   }
 
@@ -215,34 +232,38 @@ export function DAQState({
             {/* Current Device Configuration */}
             {currentEnabled && currentModuleType === 'tetramm' && (
               <>
-                {/* TetrAMM IP Input */}
-                <div className="flex flex-col gap-4">
-                  <Label htmlFor="ipCurrent">TetrAMM IP</Label>
-                  <Input
-                    id="ipCurrent"
-                    type="text"
-                    value={ipCurrent}
-                    onChange={(e) => handleIpCurrent(e.target.value)}
-                  />
-                </div>
-                
-                {/* TetrAMM Port Input */}
-                <div className="flex flex-col gap-4">
-                  <Label htmlFor="portCurrent">TetrAMM port</Label>
-                  <Input
-                    id="portCurrent"
-                    type="text"
-                    value={portCurrent}
-                    onChange={(e) => handlePortCurrent(e.target.value)}
-                  />
-                </div>
+                <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void saveAddress() }}>
+                  <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="ipCurrent">TetrAMM IP</Label>
+                      <Input id="ipCurrent" type="text" value={ipDraft} disabled={isRunning}
+                             aria-invalid={!!addressProblem || undefined}
+                             onChange={(e) => setIpDraft(e.target.value)} />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="portCurrent">Port</Label>
+                      <Input id="portCurrent" type="text" inputMode="numeric" value={portDraft} disabled={isRunning}
+                             aria-invalid={!!addressProblem || undefined}
+                             onChange={(e) => setPortDraft(e.target.value)} />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button type="submit" size="sm" variant="outline"
+                            disabled={isRunning || savingAddress || !addressChanged || !!addressProblem}>
+                      {savingAddress ? 'Saving…' : 'Save address'}
+                    </Button>
+                    <span className={`text-xs ${addressProblem ? 'text-destructive' : 'text-muted-foreground'}`}>
+                      {isRunning ? 'Change it once the run has stopped.' : addressProblem ?? ''}
+                    </span>
+                  </div>
+                </form>
               </>
             )}
             {currentEnabled && currentModuleType === 'rbd9103' && (
               <div className="flex flex-col gap-4">
                 <Label>Current device: RBD 9103</Label>
                 <p className="text-sm text-muted-foreground">
-                  Set it under Settings, Current module.
+                  Set it under Settings, Current monitors.
                 </p>
               </div>
             )}

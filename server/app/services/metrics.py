@@ -481,6 +481,53 @@ def listener_status() -> Dict[str, Any]:
     return state
 
 
+# A run going this long with no rate arriving is worth a word.
+NO_RATES_AFTER_S = 60.0
+
+
+def receiving_problem() -> Optional[Dict[str, Any]]:
+    """Why the built-in store is not receiving the acquisition's rates, or None.
+
+    The acquisition sends its rates to the listener (push_target), so a port
+    taken by another program (often a Graphite server) means no rate history,
+    no rate alerts and empty trends, although the store itself opens fine.
+    'severe' is True for that; a run going with nothing arriving for a minute
+    is only a warning (a run of boards that publish no rates is possible)."""
+    current = settings()
+    if current['backend'] != BUILTIN:
+        return None
+    state = listener_status()
+    if not state.get('enabled'):
+        return None
+    if not state.get('running'):
+        return None                          # not the server (a test, a command)
+    port = state.get('port')
+    if not state.get('listening'):
+        why = state.get('error') or f'port {port} is not open'
+        return {'severe': True, 'message': f'The built-in store is not receiving rates: {why[:1].lower()}{why[1:]}',
+                'hint': 'Choose another port in Settings, Monitoring, or stop the program that holds it.'}
+    try:
+        from .daq_manager import get_daq_manager
+        daq = get_daq_manager()
+        if not daq.is_running():
+            return None
+        started = daq.get_start_time()
+        from datetime import datetime
+        began = datetime.fromisoformat(str(started)).timestamp() if started else None
+    except Exception:
+        return None
+    now = time.time()
+    if began is None or now - began < NO_RATES_AFTER_S:
+        return None
+    last = state.get('last_point')
+    if last is None or now - float(last) > NO_RATES_AFTER_S:
+        quiet = int(now - max(float(last or 0), began))
+        return {'severe': False,
+                'message': f'No rates have reached the built-in store for {quiet} s while a run is going.',
+                'hint': f'Check that nothing else answers on port {port}, and the board health page.'}
+    return None
+
+
 def status() -> Dict[str, Any]:
     """What Settings → Monitoring shows about where the series are kept."""
     current = settings()

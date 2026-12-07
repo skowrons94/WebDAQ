@@ -266,6 +266,8 @@ class RoiHistory:
             files.replace(temporary, path)
         except OSError as e:
             logger.error(f"Could not write {path}: {e}")
+            from . import run_records
+            run_records.failed(self.run_number, HISTORY_FILE, e)
 
     def _append(self, row: List[Optional[float]]) -> None:
         path = self.path()
@@ -279,6 +281,8 @@ class RoiHistory:
                 f.write(self._line(row))
         except OSError as e:
             logger.error(f"Could not append to {path}: {e}")
+            from . import run_records
+            run_records.failed(self.run_number, HISTORY_FILE, e)
 
     def _load(self, run_number: int) -> None:
         """Carry on with the file of a run the server was restarted in."""

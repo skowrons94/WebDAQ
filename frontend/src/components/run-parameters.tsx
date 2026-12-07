@@ -8,10 +8,10 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { getRunFields, type RunField, type RunType } from '@/lib/api'
-import { fieldLabel } from '@/lib/run-parameters'
+import { fieldLabel, fieldProblem } from '@/lib/run-parameters'
 
 export {
-  fieldLabel, parameterInputs, parameterPayload, parameterProblem, parameterText, runTypeLabel,
+  fieldLabel, fieldProblem, parameterInputs, parameterPayload, parameterProblem, parameterText, refusedText, runTypeLabel,
 } from '@/lib/run-parameters'
 
 /** The run parameters this experiment records (Settings → Run parameters). */
@@ -62,6 +62,8 @@ export function RunParameterInputs({ fields, values, onChange, disabled = false,
                 value={value}
                 onChange={(e) => onChange(field.key, e.target.value)}
                 disabled={disabled}
+                aria-invalid={fieldProblem(field, value) ? true : undefined}
+                className={fieldProblem(field, value) ? 'border-destructive focus-visible:ring-destructive' : undefined}
               />
             )}
           </div>

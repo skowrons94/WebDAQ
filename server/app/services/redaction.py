@@ -229,7 +229,14 @@ EXPERIMENT_FILES: Dict[str, Any] = {
     'webhook_settings.json': frozenset({'enabled'}),
     # Its last entries go in as audit-experiment.jsonl, scrubbed line by line.
     'audit.jsonl': Never('included separately: its last entries, as audit-experiment.jsonl'),
+    # Settings files set aside or kept by utils/conf_files.py.
+    'set-aside.jsonl': Never('which settings files were set aside: said in the diagnostics'),
+    'elog_import_state.json': KEYS,        # how far the last ELOG import got
 }
+
+# Copies of the files above (utils/conf_files.py): the last good copy, and one
+# set aside as unreadable. The file itself is what is included.
+_COPY = re.compile(r'\.(bak|unreadable-[0-9-]+)$')
 
 # Keys that look like a secret and, in the file named, are not: the "key" of a
 # run parameter or of a logbook entry type is its identifier. Allowed by file
@@ -273,6 +280,8 @@ def policy_for(area: str, name: str) -> Any:
     if area == 'experiment':
         if name in EXPERIMENT_FILES:
             return EXPERIMENT_FILES[name]
+        if _COPY.search(name):
+            return Never('a copy of a settings file (last good copy or set aside): the file itself is included')
         if _BOARD_FILE.match(name):
             return KEYS
         if name.endswith(('.db', '.db-wal', '.db-shm', '.db-journal')):

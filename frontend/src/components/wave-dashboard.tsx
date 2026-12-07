@@ -3,6 +3,7 @@
 import { useRunStatus } from '@/hooks/use-run-status'
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { hasPage, isCaen, offersWaveforms } from '@/lib/daq-drivers'
+import { useAccount } from '@/hooks/use-account'
 import { getBoardsWithDrivers, getExperimentStats, getWaveform1, getWaveform2, getProbe1, getProbe2, getBoardSettings, setSetting, readViewCache, writeViewCache, type WaveformKind } from '@/lib/api'
 import { pickChannel } from '@/components/tuner/use-channel-rates'
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -126,6 +127,8 @@ export default function WaveformDashboard() {
   useEffect(() => { waveformConfigsRef.current = waveformConfigs }, [waveformConfigs])
   const histogramRefs = useRef<{[key: string]: HTMLDivElement | null}>({})
   const { toast } = useToast()
+  // Viewers look; the board settings (dual trace, traces, probe) are not theirs.
+  const { canOperate } = useAccount()
   const initialFetchDone = useRef(false)
   const { settings, updateBoardChannelSelection, hydrateFromServer, hydrated } = useVisualizationStore()
   const storeReady = hydrated
@@ -208,6 +211,8 @@ export default function WaveformDashboard() {
   // Persist selectedWaveform to server whenever it changes (debounced)
   useEffect(() => {
     if (!waveConfigLoadedRef.current || !userPickedRef.current) return
+    // A viewer's choice stays on this page (the shared one is not theirs).
+    if (!canOperate) return
     const text = JSON.stringify(selectedWaveform)
     if (text === waveConfigSavedRef.current) return
     if (waveConfigSaveTimeoutRef.current) clearTimeout(waveConfigSaveTimeoutRef.current)
@@ -895,6 +900,7 @@ export default function WaveformDashboard() {
                           aria-label={`Dual trace, board ${board.id}`}
                           checked={config.dualTrace}
                           onCheckedChange={(checked: boolean) => handleDualTraceToggle(board.id, checked)}
+                          disabled={!canOperate}
                         />
                         <Label className="text-sm cursor-pointer" onClick={() => handleDualTraceToggle(board.id, !config.dualTrace)}>
                           Dual trace
@@ -907,6 +913,7 @@ export default function WaveformDashboard() {
                         <Select
                           value={getCurrentTraceValue(board.id, 1).toString()}
                           onValueChange={(value: string) => handleTraceTypeChange(board.id, 1, parseInt(value))}
+                          disabled={!canOperate}
                         >
                           <SelectTrigger className="h-8 min-w-0 flex-1 text-xs sm:w-48 sm:flex-none" aria-label={`Trace 1, board ${board.id}`}>
                             <SelectValue />
@@ -926,6 +933,7 @@ export default function WaveformDashboard() {
                           <Select
                             value={getCurrentTraceValue(board.id, 2).toString()}
                             onValueChange={(value: string) => handleTraceTypeChange(board.id, 2, parseInt(value))}
+                          disabled={!canOperate}
                           >
                             <SelectTrigger className="h-8 min-w-0 flex-1 text-xs sm:w-48 sm:flex-none" aria-label={`Trace 2, board ${board.id}`}>
                               <SelectValue />
@@ -945,6 +953,7 @@ export default function WaveformDashboard() {
                         <Select
                           value={getCurrentDigitalProbeValue(board.id).toString()}
                           onValueChange={(value: string) => handleDigitalProbeChange(board.id, parseInt(value))}
+                          disabled={!canOperate}
                         >
                           <SelectTrigger className="h-8 min-w-0 flex-1 text-xs sm:w-48 sm:flex-none" aria-label={`Digital probe, board ${board.id}`}>
                             <SelectValue />

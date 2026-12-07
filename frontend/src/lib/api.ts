@@ -211,8 +211,9 @@ export const listAllTokens = () =>
 export const revokeAnyToken = (id: number) =>
     api.delete(`/tokens/${id}`);
 
-export const startRun = () => 
-    api.post('/experiment/start_run');
+/** `overwrite`: the person confirmed replacing a run that already exists. */
+export const startRun = (options?: { overwrite?: boolean }) =>
+    api.post('/experiment/start_run', options?.overwrite ? { overwrite: true } : undefined);
 
 export const stopRun = () => 
     api.post('/experiment/stop_run');

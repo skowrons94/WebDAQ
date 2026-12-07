@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDate } from '@/lib/datetime'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Check, Download, FolderOutput, Loader2, Upload } from 'lucide-react'
 
@@ -401,7 +402,7 @@ function ExportProgress({ job, busy, onStop, onDownload, onClose }: {
           <p className="flex items-center gap-2"><Check className="h-4 w-4 text-emerald-600" /> {job.outputs.length === 1 ? job.outputs[0].name : `${job.outputs.length} files`}, {formatSize(job.bytes)}</p>
           <p className="text-muted-foreground">
             In <code className="break-all">{job.directory}</code>
-            {job.expires ? `, until ${new Date(job.expires).toLocaleDateString()}.` : '.'}
+            {job.expires ? `, until ${formatDate(job.expires)}.` : '.'}
           </p>
           {!job.browser_download && job.downloadable && (
             <p className="text-muted-foreground">

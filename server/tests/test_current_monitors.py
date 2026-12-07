@@ -500,8 +500,10 @@ class SecondReview(_Setup):
     def test_the_settings_file_is_only_written_whole(self):
         import inspect
         source = inspect.getsource(self.current)
-        self.assertEqual(source.count('open("conf/current.json", "w")'), 1,
-                         'only the first default file is written directly')
+        # Every write, the first default file included, goes through the
+        # atomic writer that also keeps the last good copy (utils/conf_files).
+        self.assertEqual(source.count('open("conf/current.json", "w")'), 0)
+        self.assertIn('_conf_files.save_json("conf/current.json"', source)
 
 
 class BrowserRoundFive(_Setup):

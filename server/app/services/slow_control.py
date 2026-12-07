@@ -106,14 +106,14 @@ class Manager:
     def _load(self) -> None:
         if not os.path.exists(self.path):
             return
-        try:
-            with open(self.path, encoding='utf-8') as f:
-                stored = json.load(f)
-            devices = stored.get('devices') if isinstance(stored, dict) else None
-        except (OSError, ValueError) as e:
-            self.load_error = f'{self.path} could not be read: {e}'
-            logger.warning(self.load_error)
-            return
+        # Cut short by a crash: set aside (never overwritten by the next save),
+        # the last good copy restored, and reported (utils/conf_files.py).
+        from ..utils import conf_files
+        stored = conf_files.load_json(
+            self.path, {'devices': []}, what='the slow-control devices',
+            validate=lambda d: None if isinstance(d, dict) and isinstance(d.get('devices', []), list)
+            else 'not a list of devices')
+        devices = stored.get('devices') if isinstance(stored, dict) else None
         for raw in devices or []:
             try:
                 self.devices.append(self._clean_stored(raw))
@@ -134,15 +134,9 @@ class Manager:
                 'readings': {str(k): dict(v) for k, v in (raw.get('readings') or {}).items() if isinstance(v, dict)}}
 
     def _save(self) -> None:
-        folder = os.path.dirname(self.path)
-        if folder:
-            os.makedirs(folder, exist_ok=True)
-        temp = self.path + '.tmp'
-        with open(temp, 'w', encoding='utf-8') as f:
-            json.dump({'devices': self.devices}, f, indent=2, ensure_ascii=False)
-        # Retried on Windows, where a reader holding the file blocks the swap.
-        from ..utils.files import replace as replace_file
-        replace_file(temp, self.path)
+        # Whole or not at all, and kept as the last good copy (.bak).
+        from ..utils import conf_files
+        conf_files.save_json(self.path, {'devices': self.devices}, indent=2)
 
     # ── Running ─────────────────────────────────────────────────────────────
     def start(self) -> None:

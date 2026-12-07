@@ -158,8 +158,14 @@ class StatsManager:
 
         if os.path.exists(self.config_path):
             try:
-                with open(self.config_path, 'r') as f:
-                    config = json.load(f)
+                # Cut short by a crash: set aside, the last good copy restored
+                # (utils/conf_files.py), and reported on the System page.
+                from ..utils import conf_files
+                config = conf_files.load_json(
+                    self.config_path, None, what='the monitored values (stats.csv)',
+                    validate=lambda d: None if isinstance(d, dict) else 'not an object')
+                if config is None:
+                    raise ValueError('set aside, no good copy')
                 # Update graphite client settings if they exist in config
                 if 'graphite_host' in config:
                     self.graphite_client.host = config['graphite_host']
@@ -234,8 +240,9 @@ class StatsManager:
             os.makedirs("conf", exist_ok=True)
             # Whole or not at all: the acquisition, the current module and
             # the alert watcher read this file while it is being saved.
-            from ..utils.board_files import write_json_atomic
-            write_json_atomic(self.config_path, config, indent=2)
+            # And kept as the last good copy (.bak, utils/conf_files.py).
+            from ..utils import conf_files
+            conf_files.save_json(self.config_path, config, indent=2)
             self.logger.info("Stats config saved successfully")
             return True
         except Exception as e:
@@ -775,8 +782,13 @@ class StatsManager:
                 # A short row would put values under the wrong headings.
                 if self._current(generation) and len(fields) == len(path_entries) + 1:
                     if os.path.exists(os.path.dirname(stats_file)):
-                        with open(stats_file, 'a') as f:
-                            f.write(self._format_row(fields) + "\n")
+                        try:
+                            with open(stats_file, 'a') as f:
+                                f.write(self._format_row(fields) + "\n")
+                        except OSError as e:
+                            from . import run_records
+                            run_records.failed(self.current_run_number, 'stats.csv', e)
+                            raise
 
                 # Sleep before next collection
                 time.sleep(collection_interval)

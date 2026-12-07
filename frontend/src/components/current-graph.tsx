@@ -1,5 +1,6 @@
 "use client"
 
+import { formatTime } from '@/lib/datetime'
 import { useState, useEffect, useMemo, useRef, type ReactNode } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -71,16 +72,11 @@ const refreshDelay = (binWidthSeconds: number | null | undefined): number => {
   return Math.min(MAX_REFRESH_MS, Math.max(MIN_REFRESH_MS, binWidthSeconds * 1000))
 }
 
-const clockLabel = (timestamp: number) =>
-  new Date(timestamp).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  })
+// In the installation's time zone and format (lib/datetime), as every other time.
+const clockLabel = (timestamp: number) => formatTime(timestamp)
 
 /** Clock time without seconds, for spans long enough that they add nothing. */
-const shortClockLabel = (timestamp: number) =>
-  new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+const shortClockLabel = (timestamp: number) => formatTime(timestamp, { seconds: false })
 
 /** "7 min", "12 s" — the averaging window, for the operator's benefit. */
 const describeResolution = (seconds: number): string => {

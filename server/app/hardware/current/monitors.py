@@ -132,9 +132,11 @@ class _SimulatedMonitor:
     """A simulated reading for demo and test mode: part of the simulated beam
     (a collimator, a slit), with noise of its own."""
 
-    def __init__(self, channels: int, fraction: float):
+    def __init__(self, channels: int, fraction: float, mean: Optional[float] = None):
         self.channels = channels
         self.fraction = fraction
+        # A "Simulated beam current" monitor reads around its own setting.
+        self.mean = mean
         self.is_acquiring = False
         self._connected = False
 
@@ -159,7 +161,8 @@ class _SimulatedMonitor:
         return self._connected
 
     def get_data(self):
-        values = [self._beam() * self.fraction * (1 + random.gauss(0, 0.02)) for _ in range(self.channels)]
+        centre = self.mean if self.mean is not None else self._beam() * self.fraction
+        values = [centre * (1 + random.gauss(0, 0.02)) for _ in range(self.channels)]
         return values[0] if self.channels == 1 else {str(i): v for i, v in enumerate(values)}
 
 
@@ -167,7 +170,16 @@ def _build(module_type: str, s: Dict[str, Any], simulated: bool, index: int):
     """A controller for a monitor; never one that integrates charge."""
     if simulated or module_type == 'simulated':
         channels = 1 if registry.is_single_channel(module_type) else 4
-        return _SimulatedMonitor(channels, fraction=0.05 + 0.05 * (index % 5))
+        mean = None
+        if module_type == 'simulated':
+            try:
+                given = s.get('beam_current') if isinstance(s, dict) else None
+                if given is None:
+                    given = registry.plugin_settings(module_type, s).get('beam_current', 10.0)
+                mean = float(given)
+            except (TypeError, ValueError):
+                mean = 10.0
+        return _SimulatedMonitor(channels, fraction=0.05 + 0.05 * (index % 5), mean=mean)
     if module_type in ('tetramm', 'rbd9103', 'graphite'):
         ctrl = registry.create(module_type, s)
     else:

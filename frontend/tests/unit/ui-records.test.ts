@@ -80,10 +80,10 @@ describe('help search with task words', () => {
     const files = fs.readdirSync(dir).filter((f: string) => f.endsWith('.md'))
     const docs = files.map((f: string) => ({ id: f.slice(0, -3), group: 'Guides', title: f }))
     const index = files.flatMap((f: string) => sections(f.slice(0, -3), fs.readFileSync(path.join(dir, f), 'utf-8')))
-    for (const words of ['gain', 'Save to disk', 'dead time', 'calibration']) {
+    for (const words of ['gain', 'Save binary', 'dead time', 'calibration']) {
       expect(search(index, docs, words).length, words).toBeGreaterThan(0)
     }
     // The words as the screen says them first, not a section that merely has all three.
-    expect(search(index, docs, 'Save to disk')[0].title).toMatch(/run/i)
+    expect(search(index, docs, 'Save binary')[0].title).toMatch(/run/i)
   })
 })

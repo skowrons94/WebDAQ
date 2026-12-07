@@ -5,6 +5,7 @@
 // file. A plug-in is Python that runs inside the DAQ server, so installing
 // one is for the installation's administrators and asks for their word that
 // the file is trusted (the server refuses everyone else).
+import { formatDateTime } from '@/lib/datetime'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -179,7 +180,7 @@ export function DriverSettings() {
                           <p className="break-all font-mono text-sm font-medium">{entry.name}</p>
                           <p className="text-xs text-muted-foreground">
                             {[fileSize(entry.size),
-                              entry.modified ? `changed ${new Date(entry.modified * 1000).toLocaleString()}` : null,
+                              entry.modified ? `changed ${formatDateTime(entry.modified * 1000)}` : null,
                             ].filter(Boolean).join(' · ')}
                           </p>
                           {entry.provides.length > 0 && (
@@ -285,7 +286,7 @@ export function DriverSettings() {
                 <p className="mt-1 text-muted-foreground">
                   {installed.kind === 'daq'
                     ? <>Add a board on the <Link href="/board" className="underline underline-offset-2">Boards</Link> page.</>
-                    : <>Choose it under <Link href="/settings?view=current" className="underline underline-offset-2">Current module</Link>.</>}
+                    : <>Choose it under <Link href="/settings?view=current" className="underline underline-offset-2">Current monitors</Link>.</>}
                 </p>
               )}
             </div>

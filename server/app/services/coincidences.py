@@ -337,22 +337,22 @@ def revision(cfg: Dict[str, Any]) -> str:
 
 
 def load_config(path: str = CONFIG_FILE) -> Dict[str, Any]:
+    # Cut short by a crash: set aside, the last good copy restored
+    # (utils/conf_files.py), and reported on the System page.
+    from ..utils import conf_files
+    stored = conf_files.load_json(path, {}, what='the coincidence gates',
+                                  validate=lambda d: None if isinstance(d, dict) else 'not an object')
     try:
-        with open(path) as f:
-            return normalise_config(json.load(f))
-    except FileNotFoundError:
-        return normalise_config({})
-    except (OSError, ValueError) as e:
-        logger.error(f"Could not read {path} ({e}); starting with no coincidence gates")
+        return normalise_config(stored)
+    except Exception as e:
+        logger.error(f"Could not use {path} ({e}); starting with no coincidence gates")
         return normalise_config({})
 
 
 def save_config(cfg: Dict[str, Any], path: str = CONFIG_FILE) -> None:
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(cfg, f, indent=2)
-    replace_file(tmp, path)
+    # Whole or not at all, and kept as the last good copy (.bak).
+    from ..utils import conf_files
+    conf_files.save_json(path, cfg, indent=2)
 
 
 # ──────────────────────────────────────────────────────────── hit sources
@@ -1682,6 +1682,8 @@ class CoincidenceBuilder:
                 json.dump(summary, f, indent=2)
         except Exception as e:
             logger.warning(f"Coincidences: the file summary was not written: {e}")
+            from . import run_records
+            run_records.failed(run.get("run"), self.SUMMARY_FILE, e)
         self._last_file = summary
 
     def file_status(self) -> Optional[Dict[str, Any]]:

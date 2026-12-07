@@ -142,7 +142,7 @@ export function creatorsFromNames(names: readonly string[], existing: readonly E
 const MODULE_WORDS: Record<string, { label: string; what: string }> = {
   monitoring: {
     label: 'Monitoring over time',
-    what: 'Count rates, beam current and other values over time, with alerts. Needs a Graphite server, and Grafana for the alerts.',
+    what: 'Count rates, beam current and other values over time, with alerts. Kept by WebDAQ itself; a Graphite server and Grafana are optional.',
   },
   elog: {
     label: 'ELOG logbook',

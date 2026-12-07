@@ -1,3 +1,4 @@
+import { clockParts, formatDateTime, formatTime } from '@/lib/datetime'
 import { pressureText } from '@/lib/slow-control'
 // The rule builder's own arithmetic, and the words the alarm pages use.
 //
@@ -568,14 +569,13 @@ export function previewVerdict(preview: RulePreview | null): 'none' | 'quiet' | 
 
 export function clockTime(epoch: number | null | undefined, reference?: number | null): string {
   if (epoch === null || epoch === undefined) return ''
+  // In the installation's time zone and date format (lib/datetime).
   const when = new Date(epoch * 1000)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const time = `${pad(when.getHours())}:${pad(when.getMinutes())}`
-  const sameDay = (other: Date) => other.getFullYear() === when.getFullYear()
-    && other.getMonth() === when.getMonth() && other.getDate() === when.getDate()
+  const time = formatTime(when, { seconds: false, browser: 'iso' })
+  const day = (d: Date) => { const p = clockParts(d); return `${p.year}-${p.month}-${p.day}` }
   const base = reference === null || reference === undefined ? new Date() : new Date(reference * 1000)
-  if (sameDay(base)) return time
-  return `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${time}`
+  if (day(base) === day(when)) return time
+  return formatDateTime(when, { browser: 'iso' })
 }
 
 /** 'started 14:02, acknowledged by ana at 14:05, cleared 14:09'. */

@@ -68,6 +68,9 @@ def setup():
             return jsonify({'message': 'Too many wrong codes. Try again in a few minutes.'}), 429
         if not accounts.setup_code_matches(data.get('setup_code')):
             login_throttle.failed(_client(), '<setup>')
+            if str(data.get('setup_code') or '').strip():
+                return jsonify({'message': 'Wrong setup code. Copy it again from setup.code or the '
+                                           'server log on the DAQ computer.', 'code': 'setup_code'}), 403
             return jsonify({'message': 'From another computer the setup needs the setup code. It is '
                                        'in the DAQ server log and in the file setup.code of the '
                                        'installation directory. Or open this page on the DAQ '

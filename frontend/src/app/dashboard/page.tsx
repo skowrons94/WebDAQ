@@ -81,7 +81,7 @@ function DashboardContent() {
       <Layout>
         {/* The views are chosen from the sidebar (or the menu on a phone); the
             heading says which one this is. */}
-        <PageHeader title={TAB_TITLES[tab] ?? active?.label ?? 'Dashboard'} />
+        <PageHeader title={TAB_TITLES[tab] ?? active?.label ?? 'Overview'} />
         <Tabs value={tab} onValueChange={setTab} orientation='vertical'>
           <TabsContent value="health">
               <BoardHealth />

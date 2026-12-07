@@ -631,6 +631,16 @@ if __name__ == '__main__':
             get_daq_manager().close_run_left_open()
     except Exception as e:
         logger.error(f"A run left open by the last server could not be closed: {e}")
+    # And what else a stop or a start cut short can leave half done (a charge
+    # or a record not stored, a run directory with no record, a metadata.json
+    # cut short, a backup's temporary files): services/crash_recovery.py.
+    try:
+        from app.services import crash_recovery
+        from app.services.daq_manager import get_daq_manager
+        with app.app_context():
+            crash_recovery.repair_after_start(get_daq_manager())
+    except Exception as e:
+        logger.error(f"What the last server left half done could not be checked: {e}")
 
     # Register signal handlers for clean shutdown
     signal.signal(signal.SIGINT, cleanup_on_shutdown)   # CTRL+C

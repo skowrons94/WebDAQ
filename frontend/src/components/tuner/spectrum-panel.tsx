@@ -1,5 +1,6 @@
 'use client'
 
+import { formatTime } from '@/lib/datetime'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
@@ -335,7 +336,7 @@ export function SpectrumPanel({
   const sinceText = useMemo(() => {
     if (mode === 'whole') return 'Whole run'
     if (!since) return 'No change sent to the board yet'
-    const t = new Date(since.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    const t = formatTime(since.at)
     return `Since ${t}${since.label ? ` (${since.label})` : ''}`
   }, [mode, since])
 

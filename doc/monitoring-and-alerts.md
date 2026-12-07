@@ -249,7 +249,7 @@ browser. **Test alert-rule access** reports how many alert rules the server can 
 
 ---
 
-## 5. Alerts: Telegram and Zulip
+## 5. Alerts and where they go
 
 Settings → Notifications, in two halves: **where** a message can go, and **what**
 is worth sending one.
@@ -260,24 +260,29 @@ is worth sending one.
 |---|---|---|
 | **Telegram** | Bot token (from `@BotFather`) and chat ID. The chat ID shows up in `https://api.telegram.org/bot<token>/getUpdates` after one message to the bot. | `conf/telegram_settings.json` |
 | **Zulip** | Organisation URL, bot email, bot API key, stream and topic. Every alert lands in that one topic, so they stay together in a readable thread. | `conf/zulip_settings.json` |
+| **E-mail** | Mail server, encryption, port, user name and password if the server needs them, sender address, and the recipients for each severity. | `conf/alert_delivery.json` |
+| **Webhook** | Address, format (plain JSON or a chat service's), and a secret or header if the receiver checks one. | `conf/alert_delivery.json` |
 
 *Test message* sends one immediately, so a wrong token is found now rather than
-during the failure it was meant to report. Both secrets stay on the DAQ machine
+during the failure it was meant to report. The secrets stay on the DAQ machine
 and are never sent to the browser; anyone holding one can post as the bot, so use
-an account created for this.
+an account created for this. **Most messages per hour** caps what one night can
+send, and **Write alarms to the logbook** puts each alarm in the Logbook too.
 
 ### Alerts
 
 Each alert is a rule: what to watch, when it counts as wrong, and which
-destinations carry it. A rule can go to Telegram, to Zulip, or to both, so a board
+destinations carry it. A rule can go to any of the destinations above, so a board
 failure can wake the whole shift while a beam-current dip only reaches one group.
+**New rule** opens the rule builder (below), which can watch any value WebDAQ
+measures: rates, the beam current and the other current monitors, slow-control
+readings, stored metrics, disk space, run state.
 
-| Alert | Fires when | Settings |
+| Built-in alert | Fires when | Settings |
 |---|---|---|
 | **Board failure** | A board sets its FAIL flag during a run. | — (once per board per run) |
 | **Board stopped producing data** | A board reads no new data block for N seconds during a run, whether or not it raised the FAIL flag. | seconds |
 | **Beam current** | The current read by the current monitor stays below (or above) a threshold. | threshold, direction, how long it must hold, only during a run |
-| **Graphite metric** | A monitored value — terminal voltage, pressure, anything in Graphite — stays outside its range. Add one rule per metric. | metric path, threshold, direction, how long, how often to check |
 
 Two rules keep the messages worth reading:
 

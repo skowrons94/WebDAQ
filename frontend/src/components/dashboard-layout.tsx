@@ -280,7 +280,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                             <CommandGroup heading="Pages">
                                 <CommandItem onSelect={() => go('/dashboard')}>
                                     <BarChart3 className="mr-2 h-4 w-4" />
-                                    <span>Dashboard</span>
+                                    <span>Overview</span>
                                 </CommandItem>
                                 <CommandItem onSelect={() => go('/logbook')}>
                                     <FlaskConical className="mr-2 h-4 w-4" />
@@ -362,7 +362,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                 )}
                                 <CommandItem onSelect={() => go('/settings?view=current')}>
                                     <Gauge className="mr-2 h-4 w-4" />
-                                    <span>Current module</span>
+                                    <span>Current monitors</span>
                                 </CommandItem>
                                 <CommandItem onSelect={() => go('/settings?view=notifications')}>
                                     <BellRing className="mr-2 h-4 w-4" />

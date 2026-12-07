@@ -124,6 +124,14 @@ def _metric_client(stats):
     return stats.graphite_client, False
 
 
+def _receiving_problem() -> Optional[Dict[str, Any]]:
+    try:
+        from . import metrics
+        return metrics.receiving_problem()
+    except Exception:
+        return None
+
+
 def _graphite_state() -> Dict[str, Any]:
     try:
         from ..utils.graphite import GraphiteClient   # noqa: F401  (import check)
@@ -133,9 +141,13 @@ def _graphite_state() -> Dict[str, Any]:
     except Exception as e:
         return {'ok': False, 'detail': f'Where the rates and trends are kept could not be checked: {e}'}
     if builtin:
-        return ({'ok': True, 'detail': 'Rates and trends are kept by WebDAQ itself (the built-in store).'}
-                if reachable else
-                {'ok': False, 'detail': 'The built-in store of rates and trends (metrics.db) cannot be read.'})
+        if not reachable:
+            return {'ok': False, 'detail': 'The built-in store of rates and trends (metrics.db) cannot be read.'}
+        # Readable is not receiving: the acquisition's rates arrive on its port.
+        problem = _receiving_problem()
+        if problem:
+            return {'ok': False, 'detail': problem['message']}
+        return {'ok': True, 'detail': 'Rates and trends are kept by WebDAQ itself (the built-in store).'}
     where = f"{getattr(client, 'host', '?')}:{getattr(client, 'port', '?')}"
     return ({'ok': True, 'detail': f'Graphite at {where} is answering.'} if reachable else
             {'ok': False, 'detail': f'Graphite at {where} is not answering.'})
@@ -259,14 +271,32 @@ def _recheck_graphite() -> Dict[str, Any]:
     except Exception as e:
         return {'success': False, 'message': f'Graphite could not be checked: {e}'}
     if builtin:
-        return ({'success': True, 'message': 'The built-in store of rates and trends is working.'}
-                if reachable else
-                {'success': False, 'message': 'The built-in store of rates and trends (metrics.db) '
-                                              'cannot be read. Check the disk of the experiment directory.'})
+        if not reachable:
+            return {'success': False, 'message': 'The built-in store of rates and trends (metrics.db) '
+                                                 'cannot be read. Check the disk of the experiment directory.'}
+        problem = _receiving_problem()
+        if problem:
+            return {'success': False, 'message': f"{problem['message']} {problem['hint']}"}
+        return {'success': True, 'message': 'The built-in store of rates and trends is working.'}
     where = f"{getattr(client, 'host', '?')}:{getattr(client, 'port', '?')}"
     return ({'success': True, 'message': f'Graphite at {where} is answering again.'}
             if reachable else
             {'success': False, 'message': f'Graphite at {where} is still not answering.'})
+
+
+def _set_aside_state() -> Dict[str, Any]:
+    from ..utils import conf_files
+    found = conf_files.problems()
+    if not found:
+        return {'ok': True, 'detail': 'No settings file was set aside.',
+                'blocked': 'Nothing to mark.'}
+    return {'ok': False, 'detail': f'{len(found)} settings file(s) set aside.'}
+
+
+def _mark_set_aside_seen() -> Dict[str, Any]:
+    from ..utils import conf_files
+    moved = conf_files.acknowledge()
+    return {'success': True, 'message': f'{moved} file(s) moved to conf/set-aside/.'}
 
 
 # name -> (label, what it does, when it is offered, state probe, action)
@@ -304,6 +334,14 @@ _ACTIONS: Dict[str, Dict[str, Any]] = {
         'available_while_running': True,
         'state': _stats_state,
         'run': _restart_stats,
+    },
+    'set_aside': {
+        'label': 'Mark as seen',
+        'description': 'The settings files that could not be read at start are moved to '
+                       'conf/set-aside/ (kept, not deleted) and no longer reported.',
+        'available_while_running': True,
+        'state': _set_aside_state,
+        'run': _mark_set_aside_seen,
     },
     'graphite': {
         'label': 'Re-check Graphite',

@@ -14,7 +14,7 @@ import { TabLoading } from '@/components/ui/tab-loading'
 import { SchemaControl, SchemaFields } from '@/components/schema-fields'
 import { useRunStatus } from '@/hooks/use-run-status'
 import {
-  getDaqBoardSettings, getDaqDrivers, updateDaqBoardSettings,
+  getDaqBoardSettings, getDaqBoards, getDaqDrivers, updateDaqBoardSettings,
   type DaqBoardSettings, type DaqField,
 } from '@/lib/api'
 import { boardLabel } from '@/lib/board-label'
@@ -55,7 +55,20 @@ export function GenericBoardSettings({ boardId, context = 'daq' }: {
     setData(null)
     setRefused(null)
     setSaid(null)
-    getDaqBoardSettings(boardId)
+    // A board whose driver has its own pages (CAEN, SIS3316) is not asked
+    // here at all: it is set up under DAQ settings (asking only gets a 409).
+    Promise.all([getDaqBoards(), getDaqDrivers()])
+      .then(([list, drivers]) => {
+        const board = list.boards.find((b) => String(b.id) === String(boardId))
+        const own = board && drivers.drivers.find((d) => d.key === board.driver)?.pages?.length
+        if (own) {
+          const err = Object.assign(new Error('own pages'), {
+            response: { status: 409, data: { message: `A ${board!.driver_label} is set up under DAQ settings.` } },
+          })
+          throw err
+        }
+        return getDaqBoardSettings(boardId)
+      })
       .then((res) => { if (!cancelled) take(res) })
       .catch((error) => {
         if (cancelled) return
@@ -87,7 +100,7 @@ export function GenericBoardSettings({ boardId, context = 'daq' }: {
           <p role="alert">{refused.message}</p>
           <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
             {refused.status === 409 && (
-              <Link href="/DAQ" className="underline underline-offset-2">Open Board settings</Link>
+              <Link href="/DAQ" className="underline underline-offset-2">Open DAQ settings</Link>
             )}
             <Link href="/board" className="underline underline-offset-2">Boards</Link>
           </p>

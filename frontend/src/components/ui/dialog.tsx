@@ -14,6 +14,31 @@ const DialogPortal = DialogPrimitive.Portal
 
 const DialogClose = DialogPrimitive.Close
 
+/** Remembers what had the focus as a dialog opens (call from onOpenAutoFocus,
+ *  which runs before the focus moves into the dialog). */
+export function rememberOpener(opener: React.MutableRefObject<HTMLElement | null>) {
+  if (typeof document === 'undefined') return
+  const active = document.activeElement
+  opener.current = active instanceof HTMLElement && active !== document.body ? active : null
+}
+
+/**
+ * Focus back to what opened the dialog. Radix does this only for its own
+ * Trigger; most dialogs here open from their own state (a button, a menu
+ * item, a shortcut), and focus then fell to the page body, so a keyboard
+ * user started again from the top. A caller's own handler still wins.
+ */
+export function returnFocus(event: Event, opener: React.MutableRefObject<HTMLElement | null>,
+                            own?: (event: Event) => void) {
+  own?.(event)
+  if (event.defaultPrevented) return
+  const element = opener.current
+  if (element && element.isConnected && !element.hasAttribute('disabled')) {
+    event.preventDefault()
+    element.focus({ preventScroll: true })
+  }
+}
+
 const DialogOverlay = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Overlay>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
@@ -32,16 +57,20 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, onOpenAutoFocus, ...props }, ref) => (
+>(({ className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
+  const opener = React.useRef<HTMLElement | null>(null)
+  return (
   <DialogPortal>
     <DialogOverlay />
     <DialogPrimitive.Content
       ref={ref}
+      onCloseAutoFocus={(event) => returnFocus(event, opener, onCloseAutoFocus)}
       // On a touch screen, focusing the first text field pops the keyboard
       // up over half the dialog before anyone asked to type: the dialog itself
       // takes the focus there instead. With a keyboard and mouse the first
       // field is focused as usual.
       onOpenAutoFocus={(event) => {
+        rememberOpener(opener)
         onOpenAutoFocus?.(event)
         if (event.defaultPrevented) return
         if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) {
@@ -70,7 +99,8 @@ const DialogContent = React.forwardRef<
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
   </DialogPortal>
-))
+  )
+})
 DialogContent.displayName = DialogPrimitive.Content.displayName
 
 const DialogHeader = ({

@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDate } from '@/lib/datetime'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   CheckCircle2, Copy, Download, ExternalLink, FolderOutput, Loader2, RefreshCw, ShieldCheck, Trash2, Upload, XCircle,
@@ -153,7 +154,7 @@ export function ExportsPanel() {
                       <p className="text-xs text-muted-foreground">
                         {when(job.created)}{job.by ? ` by ${job.by}` : ''}
                         {job.status === 'done' ? ` · ${exportOutputText(job)}` : ''}
-                        {job.location ? ` · in ${job.location}` : job.expires ? ` · until ${new Date(job.expires).toLocaleDateString()}` : ''}
+                        {job.location ? ` · in ${job.location}` : job.expires ? ` · until ${formatDate(job.expires)}` : ''}
                       </p>
                     </div>
                     {canOperate && (

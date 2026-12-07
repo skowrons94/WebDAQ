@@ -23,14 +23,32 @@ export function parameterInputs(fields: RunField[], recorded: RunParameters | un
 }
 
 /** Why these entries cannot be saved, or null: a number field holds something that is not one. */
-export function parameterProblem(fields: RunField[], values: Record<string, string>): string | null {
-  for (const field of fields) {
-    const text = (values[field.key] ?? '').trim()
-    if (field.type === 'number' && text && !Number.isFinite(Number(text.replace(',', '.')))) {
-      return `${field.label} is a number.`
-    }
+// A number as the server reads it: digits with a decimal point or comma and
+// an exponent ("0x10" or "1_000" are not numbers here).
+const NUMBER = /^[-+]?(\d+([.,]\d*)?|[.,]\d+)([eE][-+]?\d+)?$/
+
+/** What is wrong with one parameter's text, or null. */
+export function fieldProblem(field: RunField, text: string | undefined): string | null {
+  const value = (text ?? '').trim()
+  if (field.type === 'number' && value && (!NUMBER.test(value) || !Number.isFinite(Number(value.replace(',', '.'))))) {
+    return `${field.label} is a number.`
   }
   return null
+}
+
+export function parameterProblem(fields: RunField[], values: Record<string, string>): string | null {
+  for (const field of fields) {
+    const problem = fieldProblem(field, values[field.key])
+    if (problem) return problem
+  }
+  return null
+}
+
+/** What the server did not save, said per parameter: "Beam current: a number is needed". */
+export function refusedText(fields: RunField[], refused: Record<string, string> | undefined | null): string | null {
+  if (!refused || !Object.keys(refused).length) return null
+  const labels = Object.fromEntries(fields.map((f) => [f.key, f.label]))
+  return Object.entries(refused).map(([key, why]) => `${labels[key] ?? key} not saved (${why.replace(/\.$/, '')})`).join('; ')
 }
 
 /** As sent to the server: a decimal comma is accepted where a number is expected. */

@@ -1,5 +1,6 @@
 'use client'
 
+import { formatTime } from '@/lib/datetime'
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, RefreshCw, ServerOff } from 'lucide-react'
 
@@ -77,7 +78,7 @@ function ServerAway() {
 
   const restarting = restartingAsAsked(link, now)
   const seconds = secondsToRetry(link, now)
-  const since = link.awaySince ? new Date(link.awaySince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''
+  const since = link.awaySince ? formatTime(link.awaySince) : ''
 
   return (
     <div

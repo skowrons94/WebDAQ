@@ -72,7 +72,7 @@ import { unpauseAlertNonBlocking } from '@/lib/grafana-api'
 import type { CoincConfig, RunParameters } from '@/lib/api'
 import { hasWritingGate, saveMode, SAVE_MODE_LABELS, type SaveMode } from '@/lib/save-mode'
 import {
-  RunParameterInputs, parameterPayload, parameterProblem, runTypeLabel, useRunFields, useRunTypes,
+  RunParameterInputs, parameterPayload, parameterProblem, refusedText, runTypeLabel, useRunFields, useRunTypes,
 } from '@/components/run-parameters'
 import { runTypeChoices } from '@/lib/run-parameters'
 import { useCurrentModuleType } from '@/hooks/use-current-module'
@@ -487,6 +487,11 @@ export function RunControlButtons({
     if (startingRef.current) return
     // Until the server has said whether a run is going, Start is not offered.
     if (checking) return
+    // A run parameter the server would refuse is fixed first (it is marked).
+    if (saveData && parametersProblem) {
+      toast({ title: 'Run not started', description: parametersProblem, variant: 'destructive' })
+      return
+    }
     if (runNumber === null) {
       toast({ title: 'Set a run number first', variant: 'destructive' })
       return
@@ -512,7 +517,7 @@ export function RunControlButtons({
     if (startingRef.current) return
     setStartBusy(true)
     try {
-      await startRunProcess()
+      await startRunProcess(runNumber, true)
     } finally {
       setStartBusy(false)
     }
@@ -593,7 +598,7 @@ export function RunControlButtons({
   /**
    * Core run start process that configures all systems and starts data acquisition
    */
-  const startRunProcess = async (n: number | null = runNumber) => {
+  const startRunProcess = async (n: number | null = runNumber, overwrite = false) => {
     if (n === null) {
       toast({ title: 'Set a run number first', variant: 'destructive' })
       return
@@ -613,8 +618,9 @@ export function RunControlButtons({
       const sideEffects: string[] = []
 
       // Start the actual DAQ run
+      let refusedNote: string | null = null
       startedHereRef.current = n
-      const started = await startRun()
+      const started = await startRun({ overwrite })
       sideEffects.push(...((started.data?.warnings as string[] | undefined) ?? []))
 
       // The run is on: say so now, and make the shared poller ignore any
@@ -640,7 +646,12 @@ export function RunControlButtons({
         },
         saveData && {
           warning: 'run name and type not saved to the Logbook',
-          run: () => addRunMetadata(n, targetName, runType, parameterPayload(runFields, parameters)),
+          run: async () => {
+            const res = await addRunMetadata(n, targetName, runType, parameterPayload(runFields, parameters))
+            // The rest was saved; a refused parameter is named, with where to fix it.
+            const said = refusedText(runFields, res?.data?.refused)
+            if (said) refusedNote = `${said}. Fix it in Logbook → Runs → Edit`
+          },
         },
         {
           // Activate (unpause) Grafana alerts selected for auto-management
@@ -648,6 +659,7 @@ export function RunControlButtons({
           run: () => autoManageUids.forEach((uid) => unpauseAlertNonBlocking(uid)),
         },
       ]))
+      if (refusedNote) sideEffects.push(refusedNote)
       // Recent runs re-reads now that the name and type are recorded: read at
       // the moment the run started, the row was still "Untitled run".
       notifyRunsChanged()
@@ -941,7 +953,9 @@ export function RunControlButtons({
             </Button>,
           ) : (
             <Button onClick={handleStartRun} variant="success" className="min-w-32"
-                    disabled={starting || checking || !!(coincidencesOnly && startRefused)}>
+                    disabled={starting || checking || !!(coincidencesOnly && startRefused)
+                      || !!(saveData && parametersProblem)}
+                    title={saveData && parametersProblem ? parametersProblem : undefined}>
               <PlayCircle className="mr-2 h-4 w-4" />
               {starting ? 'Starting…' : 'Start run'}
             </Button>
@@ -1028,7 +1042,7 @@ export function RunControlButtons({
         </div>}
         {!isRunning && !viewer && parametersProblem && (
           <p role="alert" className="text-sm text-destructive">
-            {parametersProblem} It would not be saved.
+            {parametersProblem}{saveData ? ' Fix it to start the run.' : ''}
           </p>
         )}
 

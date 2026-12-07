@@ -12,6 +12,7 @@
  * during a run is logged in that run's directory.
  */
 
+import { formatDateTime } from '@/lib/datetime'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   fitCalibPeak, getChannelCalib, getRawHistogram, getReferenceLines, saveChannelCalib, solveCalib,
@@ -178,7 +179,7 @@ export function CalibrationDialog({ open, onOpenChange, boardId, channel, label,
                 ? <span className="font-medium text-foreground">E = {fmt(current.offset)} + {fmt(current.slope)} × channel</span>
                 : 'not calibrated')
               : '…'}
-            {current?.updated && <> · from peaks on {current.updated.replace('T', ' ')}</>}
+            {current?.updated && <> · from peaks on {formatDateTime(current.updated)}</>}
           </DialogDescription>
         </DialogHeader>
 

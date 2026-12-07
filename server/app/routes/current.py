@@ -60,11 +60,13 @@ MAX_RAW_HISTORY_POINTS = 200000
 # laboratory's own is set under Settings → Current module.
 DEFAULT_TETRAMM_IP = current_modules.DEFAULT_TETRAMM_IP
 
-# Open conf/current.json if exists, create default if not
-if os.path.exists("conf/current.json"):
-    with open("conf/current.json") as f:
-        settings = json.load(f)
-else:
+# conf/current.json, or the defaults. One cut short by a crash or a power cut
+# (empty, half written) is set aside and the last good copy restored
+# (utils/conf_files.py): it used to stop the server from starting at all.
+from ..utils import conf_files as _conf_files
+settings = _conf_files.load_json("conf/current.json", None, what='the current module and monitors',
+                                 validate=lambda d: None if isinstance(d, dict) else 'not an object')
+if settings is None:
     settings = {
         # "none", "tetramm", "rbd9103", "graphite", or the key of a plug-in
         # (hardware/current/registry.py). A new experiment measures
@@ -91,9 +93,7 @@ else:
         # No Graphite address here: the samples are pushed to the Carbon port
         # of the one server in conf/stats.json (Settings → Monitoring).
     }
-    os.makedirs("conf", exist_ok=True)
-    with open("conf/current.json", "w") as f:
-        json.dump(settings, f, indent=2)
+    _conf_files.save_json("conf/current.json", settings, indent=2)
 
 # An older conf/current.json carries the beam current's own Graphite address.
 # The one in conf/stats.json wins; the old one stays in the file and is logged,
@@ -269,13 +269,9 @@ def _save_settings() -> None:
     """Write conf/current.json whole or not at all: a reader (slow control
     looking for the ports in use) never sees half a file."""
     with _settings_lock:
-        os.makedirs("conf", exist_ok=True)
-        temp = f"conf/current.json.{os.getpid()}.{threading.get_ident()}.tmp"
-        with open(temp, "w") as f:
-            json.dump(settings, f, indent=2)
-        # Retried on Windows, where a reader holding the file blocks the swap.
-        from ..utils.files import replace as replace_file
-        replace_file(temp, "conf/current.json")
+        # Whole or not at all (retried on Windows), and kept as the last good
+        # copy, conf/current.json.bak.
+        _conf_files.save_json("conf/current.json", settings, indent=2)
 
 
 def _holding_settings(view):
@@ -469,6 +465,10 @@ def set_ip_port():
     ip = inputs.text(body, 'ip', required=True, max_len=253, allow_empty=False,
                      pattern=r"[A-Za-z0-9.\-:\[\]]+", what='The address')
     port = inputs.integer(body, 'port', required=True, lo=1, hi=65535, allow_text=True)
+    # The charge of the running run is read from it: not moved mid-run.
+    if daq_mgr.is_running() and (ip, port) != (settings.get("tetramm_ip"), settings.get("tetramm_port")):
+        return jsonify({"message": "A run is going: change the TetrAMM address once it has stopped.",
+                        "code": "run_going"}), 409
     controller.set_ip(ip)
     controller.set_port(port)
     settings["tetramm_ip"] = ip

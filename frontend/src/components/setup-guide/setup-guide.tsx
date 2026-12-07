@@ -278,7 +278,7 @@ function Finished({ guide, onAgain }: { guide: Guide; onAgain: () => Promise<voi
             <div>
               <h2 className="text-lg font-semibold">Setup done</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Start runs on the Dashboard. Change these choices under Settings.
+                Start runs on the Overview. Change these choices under Settings.
               </p>
             </div>
           </div>

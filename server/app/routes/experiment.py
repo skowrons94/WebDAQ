@@ -439,6 +439,23 @@ def _start_run():
             return jsonify({'message': f'Save is "coincidences", but {why}. '
                                        f'Fix that, or set Save to "binary".', 'code': 'coincidences_only'}), 409
 
+    # A saved run under a number that already holds data or a finished record
+    # replaces them (the old files are moved aside, the record rewritten):
+    # only on purpose, from the overwrite question (body {"overwrite": true}).
+    # A number reset by a damaged settings file once let the next run replace
+    # run 0 without a word.
+    if daq_mgr.get_save_data():
+        body = request.get_json(silent=True) or {}
+        if body.get('overwrite') is not True:
+            number = int(daq_mgr.get_run_number())
+            record = RunMetadata.query.filter_by(run_number=number).first()
+            directory = f"data/run{number}"
+            has_files = os.path.isdir(directory) and bool(os.listdir(directory))
+            if has_files or (record is not None and record.end_time is not None):
+                return jsonify({'message': f'Run {number} already exists. Set the next run number above '
+                                           f'the last run, or confirm overwriting run {number}.',
+                                'code': 'run_exists', 'run': number}), 409
+
     # Prepare for run start (creates the run directory when saving)
     if not daq_mgr.prepare_run_start():
         return jsonify({'message': 'Failed to prepare run start'}), 500
@@ -520,21 +537,10 @@ def stop_run():
 
 def _daq_problem(subject: str, failure: str, run_number=None, lines=None) -> None:
     """Something left the acquisition in a state nobody chose (a stop that did
-    not stop every board, an automatic restart that did not start): an alert
-    through the board-failure rules, which notify by default, and a Problem
-    entry in the logbook. Never raises: it is called on paths already failing."""
-    try:
-        from ..services.alerting import get_alert_manager
-        get_alert_manager().board_failure('DAQ', failure, run_number=run_number, extra_lines=lines)
-    except Exception as e:
-        logger.error(f"Could not send the alert '{subject}': {e}")
-    try:
-        from ..services import logbook
-        text = failure + ('\n\n' + '\n'.join(lines) if lines else '')
-        logbook.automatic_entry(None, 'problem', 'Problem', subject, text, run_number=run_number,
-                                tags=['daq'])
-    except Exception as e:
-        logger.error(f"Could not write the logbook entry '{subject}': {e}")
+    not stop every board, an automatic restart that did not start, data that
+    stopped being written): an alert and a Problem entry in the logbook."""
+    from ..services import run_records
+    run_records.report_problem(subject, failure, run_number=run_number, lines=lines)
 
 
 def _stop_run():
@@ -556,6 +562,12 @@ def _stop_run():
         _daq_problem(f'Run {daq_mgr.get_run_number()} did not stop cleanly',
                      f'Not every board stopped: {stop_problem}. Use Reset acquisition before the next run.',
                      run_number=daq_mgr.get_run_number())
+    # The data file could not be written any more (a full disk): the run took
+    # no data from then on. Said in the answer (the board monitor raised the
+    # alarm when it happened).
+    data_stopped_at = caen_acq.writer_failure() if hasattr(caen_acq, 'writer_failure') else None
+    stopped_run = daq_mgr.get_run_number()
+    saved_run = daq_mgr.get_save_data()
     # Update run metadata in database
     if daq_mgr.get_save_data():
         run_number = daq_mgr.get_run_number()
@@ -610,9 +622,29 @@ def _stop_run():
             f"Run stopped, but board(s) {', '.join(still_closed)} did not reopen. "
             "They will show as disconnected until 'Reset acquisition' is used.")
 
+    warnings = []
     if stop_problem:
-        return jsonify({'message': 'Run stopped, but not every board stopped.',
-                        'warnings': [f'not every board stopped ({stop_problem}): use Reset acquisition']}), 200
+        warnings.append(f'not every board stopped ({stop_problem}): use Reset acquisition')
+    if data_stopped_at:
+        warnings.append('its data stopped being written at '
+                        f'{datetime.fromtimestamp(data_stopped_at).strftime("%H:%M:%S")} '
+                        '(the data file could not be written: is the disk full?)')
+    # Its record files (roi.json, roi_history.csv, stats.csv, metadata.json,
+    # the coincidence summary): any that could not be written is said.
+    if saved_run:
+        from ..services import run_records
+        missing = run_records.take(stopped_run)
+        if missing:
+            said = run_records.describe(missing)
+            warnings.append(f'these files could not be written: {said}')
+            _daq_problem(f'Run {stopped_run}: files not written',
+                         f'These files of run {stopped_run} could not be written: {said}. '
+                         f'Check that data/run{stopped_run} is writable and the disk is not full.',
+                         run_number=stopped_run)
+    if warnings:
+        message = ('Run stopped, but not every board stopped.' if stop_problem
+                   else 'Run stopped, with problems.')
+        return jsonify({'message': message, 'warnings': warnings}), 200
     return jsonify({'message': 'Run stopped successfully!'}), 200
 
 @bp.route("/experiment/add_note", methods=['POST'])
@@ -631,7 +663,7 @@ def add_note():
             db.session.commit()
             sync_run_metadata_file(run_metadata)
             return jsonify({'message': 'Note added successfully'}), 200
-    return jsonify({'message': 'Run not found'}), 404
+    return jsonify({'message': 'Run not found', 'code': 'run_not_found'}), 404
 
 # Appends are read-modify-write on one text field: serialised here so two
 # shifters adding a note at the same moment both keep theirs.
@@ -672,7 +704,7 @@ def append_run_note():
     with _note_lock:
         run_metadata = RunMetadata.query.filter_by(run_number=run_number).first()
         if run_metadata is None:
-            return jsonify({'message': 'Run not found'}), 404
+            return jsonify({'message': 'Run not found', 'code': 'run_not_found'}), 404
         existing = (run_metadata.notes or '').rstrip()
         run_metadata.notes = f"{existing}\n\n{line}\n" if existing else f"{line}\n"
         db.session.commit()
@@ -777,16 +809,26 @@ def add_run_metadata():
         db.session.expire_all()
         run_metadata = RunMetadata.query.filter_by(run_number=run_number).first()
         if not run_metadata:
-            return jsonify({'message': 'Run not found'}), 404
+            return jsonify({'message': 'Run not found', 'code': 'run_not_found'}), 404
+        # One mistyped parameter must not cost the run its name, type and the
+        # other parameters: the valid ones are saved, the refused ones named.
         try:
-            run_fields.apply(run_metadata, parameters, fields)
+            refused = run_fields.apply_valid(run_metadata, parameters, fields)
         except run_fields.RunFieldError as e:
             db.session.rollback()
             return jsonify({'message': str(e)}), 400
+        # Nothing at all saved: a plain refusal, as before.
+        if refused and not labels and len(refused) == len(parameters):
+            db.session.rollback()
+            return jsonify({'message': next(iter(refused.values())), 'refused': refused}), 400
         for key, value in labels.items():
             setattr(run_metadata, key, value)
         db.session.commit()
         sync_run_metadata_file(run_metadata)
+    if refused:
+        names = {f['key']: f['label'] for f in fields}
+        said = '; '.join(f"{names.get(k, k)}: {why}" for k, why in refused.items())
+        return jsonify({'message': f'Saved, except {said}', 'refused': refused}), 200
     return jsonify({'message': 'Run metadata added successfully'}), 200
 
 @bp.route("/experiment/get_run_metadata/<run_number>", methods=['GET'])
@@ -832,7 +874,7 @@ def get_run_metadata(run_number):
     # the next run number, which normally has none), not an error to log.
     if request.args.get('missing_ok', '').lower() in ('1', 'true', 'yes'):
         return jsonify(None), 200
-    return jsonify({'message': 'Run not found'}), 404
+    return jsonify({'message': 'Run not found', 'code': 'run_not_found'}), 404
 
 @bp.route("/experiment/get_run_metadata", methods=['GET'])
 @jwt_required_custom
@@ -1171,7 +1213,7 @@ def update_run_flag():
     
     run = RunMetadata.query.filter_by(run_number=run_number).first()
     if not run:
-        return jsonify({'message': 'Run not found'}), 404
+        return jsonify({'message': 'Run not found', 'code': 'run_not_found'}), 404
     
     run.flag = flag
     db.session.commit()
@@ -1203,7 +1245,7 @@ def update_run_notes():
     with _note_lock:
         run = RunMetadata.query.filter_by(run_number=run_number).first()
         if not run:
-            return jsonify({'message': 'Run not found'}), 404
+            return jsonify({'message': 'Run not found', 'code': 'run_not_found'}), 404
         current = run.notes or ''
         merged = False
         if base is not None and current != base:

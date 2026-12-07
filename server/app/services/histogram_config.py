@@ -180,11 +180,16 @@ class HistogramConfigStore:
 
     def _load(self) -> Dict[str, Any]:
         if os.path.exists(self.path):
+            # Cut short by a crash: set aside, the last good copy restored
+            # (utils/conf_files.py), and reported on the System page.
+            from ..utils import conf_files
+            stored = conf_files.load_json(
+                self.path, {}, what='the histograms and ROIs',
+                validate=lambda d: None if isinstance(d, dict) else 'not an object')
             try:
-                with open(self.path) as f:
-                    return self._normalise(json.load(f))
-            except (OSError, ValueError) as e:
-                logger.error(f"Could not read {self.path}, starting empty: {e}")
+                return self._normalise(stored)
+            except Exception as e:
+                logger.error(f"Could not use {self.path}, starting empty: {e}")
                 return self._normalise({})
 
         imported = _import_from_frontend_cache()
@@ -312,15 +317,10 @@ class HistogramConfigStore:
     def _write(self, config: Dict[str, Any]) -> None:
         """Atomic replace: the dashboard writes on every zoom, and a truncated
         file would cost the operator every ROI they had defined."""
-        directory = os.path.dirname(self.path) or "."
-        os.makedirs(directory, exist_ok=True)
-        temporary = f"{self.path}.tmp"
+        from ..utils import conf_files
         try:
-            with open(temporary, "w") as f:
-                json.dump(config, f, indent=2)
-                f.flush()
-                os.fsync(f.fileno())
-            replace_file(temporary, self.path)
+            # Whole or not at all, and kept as the last good copy (.bak).
+            conf_files.save_json(self.path, config, indent=2)
         except OSError as e:
             logger.error(f"Could not save {self.path}: {e}")
             try:

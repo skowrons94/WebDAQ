@@ -304,9 +304,11 @@ def sync_run_metadata_file(run_metadata) -> bool:
         from . import ro_crate
         ro_crate.write(snapshot, directory)
         return True
-    except Exception:
+    except Exception as e:
         logger.exception(
             "Could not update metadata.json for run %s", run_metadata.run_number)
+        from . import run_records
+        run_records.failed(run_metadata.run_number, METADATA_FILENAME, e)
         return False
     finally:
         if temp_path and os.path.exists(temp_path):

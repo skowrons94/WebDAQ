@@ -72,14 +72,15 @@ leaving it. Each section of **Settings** has its own.
 
 ## Your first run
 
-1. Open **Overview**. Find the card **Run setup & control**.
+1. Open **Overview**. The run card at the top shows **Next: run N**.
 2. Type a **Run name** and choose a **Run type**. Both are optional, but the
    logbook is easier to read with them.
-3. Look at the card **Run status**. It shows **Next: run N** and the switch
-   **Save to disk**. Leave the switch on unless you only want to look at spectra.
+3. Choose what **Save** keeps on disk. A new experiment starts at **off**: nothing is
+   written to disk and the run number is used again. Choose **binary** to keep
+   the raw data.
 4. Press **Start run**.
 5. Watch the spectra fill under **Histograms**, and the counting rates under
-   **Data rates**.
+   **Channel rates**.
 6. Press **Stop run**, then confirm with **Stop run N**.
 
 The run is now in the **Logbook**, with its name, type, start and end.
@@ -91,7 +92,8 @@ and what to do when a board stops.
 
 An experiment in demo mode has simulated boards. Every page then shows *Demo
 mode: simulated data, nothing is measured.* You can start runs, write
-logbook entries and try every button without touching real hardware. An
+logbook entries, convert and analyse runs, and try every button without touching
+real hardware. An
 administrator switches demo mode on and off under **Settings**, **Demo mode**.
 
 ## The very first start
@@ -103,12 +105,13 @@ the administrator.
    **Password** (at least 8 characters), and the password again.
 2. If you are not sitting at the DAQ computer, the page also asks for a **Setup
    code**. The code is on the DAQ computer: in `server.log` of the experiment
-   directory.
+   directory, and in `setup.code` in the installation directory (`server/instance/`,
+   or `WEBDAQ_HOME` when it is set).
 3. Press **Create administrator**.
 
 The **Setup guide** opens next. It has seven steps: **Names**, **Modules**,
 **Hardware**, **Run record**, **Data**, **People** and **Test**. Each step can be
-skipped with **Skip this step**, and the guide can be left with **Not now**.
+skipped with **Skip**, and the guide can be left with **Not now**.
 Everything it sets can be changed later under **Settings**. The last step,
 **Start a 10-second test run**, checks that data arrives; nothing is saved and
 no run number is used.

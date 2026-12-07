@@ -45,7 +45,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { addRunMetadata, updateRunFlag, updateRunNotes, type AlertEvent, type RunField, type RunParameters, type RunType } from "@/lib/api"
 import { runTypeChoices, runTypeLabel } from "@/lib/run-parameters"
 import {
-    RunParameterInputs, fieldLabel, parameterInputs, parameterPayload, parameterProblem,
+    RunParameterInputs, fieldLabel, parameterInputs, parameterPayload, parameterProblem, refusedText,
 } from "@/components/run-parameters"
 import { alertCount } from "@/lib/run-alerts"
 import { chargeUnitFor, formatChargeIn, type ChargeUnit } from "@/lib/format-charge"
@@ -628,7 +628,9 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
                     formData.run_type,
                     formData.parameters,
                 )
-                    .then(() => {
+                    .then((res) => {
+                        const said = refusedText(runFields, res?.data?.refused)
+                        if (said) toast({ title: `Run ${data.run_number}: partly saved`, description: said, variant: "destructive" })
                         setOpen(false)
                         onDataUpdate?.()
                     })

@@ -14,6 +14,7 @@ import {
   Card, CardContent, CardDescription, CardHeader, CardTitle,
 } from '@/components/ui/card'
 import { useToast } from '@/components/ui/use-toast'
+import { useAccount } from '@/hooks/use-account'
 import { eventIcon, relativeTime } from '@/components/notification-bell'
 import { useRunStatus } from '@/hooks/use-run-status'
 import { useDashboardTabStore } from '@/store/dashboard-tab-store'
@@ -143,6 +144,8 @@ export default function ActivityLog({ headerActions }: {
   headerActions?: React.ReactNode
 } = {}) {
   const { toast } = useToast()
+  // Viewers see the state of each part; repairing it is an operator's.
+  const { canOperate } = useAccount()
   const { isRunning, boardError, runNumber } = useRunStatus()
   const setDashboardTab = useDashboardTabStore((s) => s.setTab)
   const [events, setEvents] = useState<AlertEvent[]>([])
@@ -258,7 +261,7 @@ export default function ActivityLog({ headerActions }: {
                 <h3 className="text-xs font-semibold text-muted-foreground">{scope.title}</h3>
                 <ul className="divide-y rounded-lg border">
                   {inScope.map((action) => (
-                    <RecoveryRow key={action.name} action={action} busy={running !== null}
+                    <RecoveryRow key={action.name} action={action} busy={running !== null || !canOperate}
                                  working={running === action.name} isRunning={isRunning}
                                  onRun={() => recover(action)}
                                  onStopRun={() => setDashboardTab('overview')} />
@@ -321,7 +324,7 @@ export default function ActivityLog({ headerActions }: {
                   <Button variant="ghost" size="sm" className="text-destructive"
                           title="Delete history"
                           aria-label="Delete history"
-                          disabled={!summary?.total}>
+                          disabled={!summary?.total || !canOperate}>
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
                 }

@@ -455,7 +455,7 @@ account, or (**Appearance**) this browser only. The boards are set up under DAQ 
 
 | Group | Section | What it holds |
 |---|---|---|
-| Hardware | **Current module** | Which source the beam current comes from — TetrAMM, RBD 9103 or a monitored Graphite value — and its settings. The measured current is pushed to the Graphite server of **Monitoring**. |
+| Hardware | **Current monitors** | The beam-current instruments (TetrAMM, RBD 9103, a monitored Graphite value), each with a label, and which one the charge is integrated from. |
 | Services | **Monitoring** | The Graphite server — host, web port (where the Stats page reads metrics), Carbon port (where the DAQ rates and the beam current are written) and the metric prefix of the experiment — and the Grafana address with a service-account token. **Detect** finds both on this PC and on the hosts already named there. The DAQ server makes the requests, so the addresses have to be reachable from the server machine. |
 | Services | **External logbook (ELOG)** | The logbook URL, the shared account, default attributes, and whether WebDAQ may post at all. |
 | Alerts | **Notifications** | Telegram and Zulip credentials, and the alert rules. See [Monitoring and alerts](monitoring-and-alerts.md). |

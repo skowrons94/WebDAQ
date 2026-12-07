@@ -114,8 +114,9 @@ export function AuthForm({ onSubmit, type, askSetupCode = false }: AuthFormProps
                                     <Input placeholder="XXXX-XXXX" autoComplete="off" autoCapitalize="characters" {...field} />
                                 </FormControl>
                                 <FormDescription>
-                                    On the DAQ computer, in <code>server.log</code> and
-                                    in <code>server/instance/setup.code</code>.
+                                    On the DAQ computer: in <code>server.log</code>, and in
+                                    <code>setup.code</code> of the installation directory
+                                    (<code>server/instance</code>, or <code>WEBDAQ_HOME</code> when set).
                                 </FormDescription>
                                 <FormMessage />
                             </FormItem>

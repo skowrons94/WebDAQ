@@ -759,6 +759,20 @@ class ConversionManager:
         # .caendat next to it, the .caendat is what is converted (every hit).
         coincidences_only = not any(n.endswith(".caendat") for n in names) \
             and any(n.endswith(".wdqc") for n in names)
+        # A plug-in driver's run (the demo boards, hardware/daq): its list-mode
+        # files go to ROOT with uproot, in the same tree layout.
+        listmode_only = not any(n.endswith((".caendat", ".wdqc", ".h5")) for n in names) \
+            and any(n.endswith(".wdlm") for n in names)
+        if listmode_only:
+            with self._lock:
+                job = self._jobs.get(run_number)
+                if job and job.get("state") == "running":
+                    return False, f"Run {run_number} is already being converted."
+                self._jobs[run_number] = {"state": "running", "started_at": time.time(),
+                                          "output": None, "log": [], "returncode": None}
+            threading.Thread(target=self._convert_listmode, args=(run_number,),
+                             name=f"listmode-run{run_number}", daemon=True).start()
+            return True, f"Converting run {run_number}…"
         # A run with both files: options source="coincidences" converts the
         # coincidence file, to run<N>_coinc.root beside run<N>.root.
         if options.get("source") == "coincidences" and not coincidences_only:
@@ -949,6 +963,27 @@ class ConversionManager:
             logger.info(f"Run {run_number}: coincidence file converted")
         except Exception as e:
             self._fail(run_number, [f"Conversion of the coincidence file failed: {e}"])
+
+    def _convert_listmode(self, run_number: int) -> None:
+        """A plug-in driver's run: its list-mode files (.wdlm) to ROOT."""
+        from ..hardware.daq import listmode
+        directory = run_dir(run_number)
+        output = os.path.join(directory, f"run{run_number}.root")
+        try:
+            paths = sorted(os.path.join(directory, n) for n in os.listdir(directory) if n.endswith(".wdlm"))
+            done = listmode.to_root(paths, output)
+            with self._lock:
+                self._jobs[run_number] = {
+                    "state": "done",
+                    "started_at": self._jobs[run_number].get("started_at"),
+                    "finished_at": time.time(),
+                    "output": os.path.basename(output),
+                    "returncode": 0,
+                    "log": [f"Converted {done['files']} list-mode file(s): {done['events']} events, tree Data."],
+                }
+            logger.info(f"Run {run_number}: list-mode files converted")
+        except Exception as e:
+            self._fail(run_number, [f"Conversion of the list-mode files failed: {e}"])
 
     def _fail(self, run_number: int, log: List[str]) -> None:
         logger.error(f"Run {run_number}: {log[0] if log else 'conversion failed'}")

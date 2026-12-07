@@ -261,7 +261,7 @@ def convert_batch():
     metadata = metadata_snapshot()
     manager = run_data.get_conversion_manager()
     # Coincidence files are converted without RUReader.
-    if not manager.available() and any(analysis.run_format(r) != 'coincidences' for r in runs):
+    if not manager.available() and any(analysis.run_format(r) not in ('coincidences', 'listmode') for r in runs):
         return jsonify({'message': 'RUReader is unavailable. Install it or set RUREADER_BIN.'}), 409
     rows, options = [], {}
     for run in runs:
@@ -270,9 +270,6 @@ def convert_batch():
             raise analysis.AnalysisError(f'Run {run}: conversion requires a completed run with raw data.')
         if analysis.run_format(run) == 'hdf5':
             rows.append({'run': run, 'state': 'skipped', 'message': analysis.SIS3316_REASON})
-            continue
-        if analysis.run_format(run) == 'listmode':
-            rows.append({'run': run, 'state': 'skipped', 'message': analysis.LISTMODE_REASON})
             continue
         state = manager.status(run)['state']
         if state in ('running', 'failed'):

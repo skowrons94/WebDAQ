@@ -22,7 +22,8 @@ import {
   type ROI,
   roiKey,
 } from "@/lib/histogram-config"
-import useHistogramStore from "@/store/histogram-store"
+import useHistogramStore, { setSettingsLocalOnly } from "@/store/histogram-store"
+import { useAccount } from "@/hooks/use-account"
 import { allViewsInclude, leftOutMark, spectrumQuery, type EventChoice, type EventKey } from "@/lib/event-classes"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useToast } from "@/components/ui/use-toast"
@@ -1019,6 +1020,8 @@ export default function EnhancedHistogramDashboard() {
   }, [histograms])
 
   const { toast } = useToast()
+  const { canOperate } = useAccount()
+  useEffect(() => { setSettingsLocalOnly(!canOperate) }, [canOperate])
   // resolvedTheme, not theme: with the OS theme ("system") theme is neither
   // "light" nor "dark", and the canvases stayed white on a dark page.
   const { resolvedTheme: theme } = useTheme()
@@ -1647,6 +1650,8 @@ export default function EnhancedHistogramDashboard() {
   // treats it as a patch, so that keeps working.
   const saveDashboardSettings = useCallback(
     (settings: DashboardSettings) => {
+      // The rebinning is the server's, for everyone: not a viewer's to change.
+      if (!canOperate) settings = { ...settings, rebinFactor: dashboardSettings.rebinFactor }
       const rebinChanged = settings.rebinFactor !== dashboardSettings.rebinFactor
       useHistogramStore.getState().setSettings(settings)
 
@@ -1663,7 +1668,7 @@ export default function EnhancedHistogramDashboard() {
         })
       }
     },
-    [toast, dashboardSettings.rebinFactor],
+    [toast, dashboardSettings.rebinFactor, canOperate],
   )
 
   // API calls

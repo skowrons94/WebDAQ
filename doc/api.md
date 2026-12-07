@@ -18,13 +18,13 @@ A script should not hold a person's password. It gets an **API token**: a long
 random string that acts as the account that made it, with a role of its own,
 and that can be taken away without touching anything else.
 
-**Making one.** Settings → My account → API tokens → *New token*:
+**Making one.** Settings → My account → API tokens: fill in the form there and create it.
 
 | Field | What it means |
 |-------|---------------|
 | Name | What will use it, for example `night-shift monitor`. It is what the audit trail shows. |
 | Role | *Viewer* reads. *Operator* also acts: starts and stops runs, writes notes, changes settings. Never more than your own role, and never administrator. |
-| Only reads | An operator token that still changes nothing. |
+| Only reads | Shown once *Operator* is chosen: an operator token that still changes nothing. |
 | Expires | After a year unless you choose otherwise. *Never* has to be chosen on purpose. |
 
 The token is shown **once**. Copy it then; the server keeps only a fingerprint
@@ -126,6 +126,9 @@ curl -s -X POST -H "Authorization: Bearer $WEBDAQ_TOKEN" -H "Content-Type: appli
      "$WEBDAQ_URL/experiment/append_run_note"
 ```
 
+Put one of your own runs in place of 412: a run that does not exist answers
+404 with `Run not found` (code `run_not_found`).
+
 The note is stamped with the server's time and the author
 (`[22 Oct 02:10 slow control] Cooling water 18.2 C`); without `author` it is
 the token's account. The audit trail records the request as
@@ -159,7 +162,7 @@ something: they need an operator token that is not limited to reading.
 | `POST /live` | viewer | Several live reads in one request: `{"items": [{"path": "/experiment/stats"}, {"path": "/current/data"}]}`, answered in order as `{"v", "status", "data"}`. Send an answer's `v` back as `have` and, unchanged, it comes back as `{"v", "same": true}`. Only live-data paths (spectra, rates, run state, beam current). |
 | `POST /experiment/append_run_note` | operator | Add one line to a run's notes: `{"run_number", "text", "author"}`. |
 | `POST /experiment/update_run_flag` | operator | Flag a run: `{"run_number", "flag"}`. |
-| `POST /experiment/start_run` | operator | Start a run. |
+| `POST /experiment/start_run` | operator | Start a run. A saved run under a number that already has data or a finished record is refused (409, `code: run_exists`) unless the body is `{"overwrite": true}`. |
 | `POST /experiment/stop_run` | operator | Stop the running run. |
 
 `<n>` is a run number. The pages use many more addresses (boards, histograms,

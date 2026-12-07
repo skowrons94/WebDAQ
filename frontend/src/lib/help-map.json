@@ -36,7 +36,7 @@
     "drivers": "hardware-plugins#3-installing-a-plug-in-from-the-settings-page",
     "monitoring": "monitoring-and-alerts",
     "elog": "elog",
-    "notifications": "monitoring-and-alerts#5-alerts-telegram-and-zulip",
+    "notifications": "monitoring-and-alerts#5-alerts-and-where-they-go",
     "appearance": "usage#9-settings",
     "account": "getting-started#what-your-account-can-do",
     "users": "administration#accounts",

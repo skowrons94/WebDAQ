@@ -276,7 +276,7 @@ function MonitorDialog({ monitor, modules, onClose, onSaved }: {
         <DialogHeader>
           <DialogTitle>{monitor ? `Edit ${monitor.label}` : 'Add a current monitor'}</DialogTitle>
           <DialogDescription>
-            {labelOnly ? 'Used for the charge: its instrument is set below the list.' : 'Read alongside the charge source and sent to Graphite.'}
+            {labelOnly ? 'Used for the charge: its instrument is set below the list.' : 'Read alongside the charge source and kept with the monitored values.'}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">

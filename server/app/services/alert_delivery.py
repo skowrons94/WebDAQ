@@ -190,8 +190,12 @@ class Delivery:
         if not os.path.exists(self.path):
             return
         try:
-            with open(self.path, 'r', encoding='utf-8-sig') as f:
-                stored = json.load(f)
+            # Cut short by a crash: set aside, the last good copy restored
+            # (utils/conf_files.py), and reported on the System page.
+            from ..utils import conf_files
+            stored = conf_files.load_json(
+                self.path, {}, what='the alert routing and mute',
+                validate=lambda d: None if isinstance(d, dict) else 'not an object')
             for name, raw in (stored.get('transports') or {}).items():
                 try:
                     self.routes[str(name)] = clean_route(raw)
@@ -208,12 +212,9 @@ class Delivery:
 
     def _save(self) -> None:
         try:
-            os.makedirs(os.path.dirname(self.path) or '.', exist_ok=True)
-            temporary = f'{self.path}.tmp'
-            with open(temporary, 'w', encoding='utf-8') as f:
-                json.dump({'transports': self.routes, 'mute': self.mute, 'logbook': self.logbook,
-                           'failure_threshold': self.failure_threshold}, f, indent=4)
-            replace_file(temporary, self.path)
+            from ..utils import conf_files
+            conf_files.save_json(self.path, {'transports': self.routes, 'mute': self.mute, 'logbook': self.logbook,
+                                             'failure_threshold': self.failure_threshold}, indent=4)
         except Exception as e:
             logger.error(f'Error saving the delivery settings: {e}')
 

@@ -418,8 +418,10 @@ export default function AnalysisWorkspace() {
       <section className="flex flex-col min-w-0 rounded-xl border overflow-hidden bg-muted/20">
         <div className="flex items-center justify-between gap-2 px-4 py-3 border-b bg-card text-xs"><span className="text-muted-foreground">{nodes.length} nodes · {edges.length} connections</span><span className="text-muted-foreground">Click a node to edit</span></div>
         <div className="flex-1 min-h-0" onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' }} onDrop={e => { e.preventDefault(); addNode(e.dataTransfer.getData('application/lunadaq-node'), {x:e.clientX,y:e.clientY}) }}>
-          <ReactFlow<FlowNode> nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} isValidConnection={isValidConnection} onNodeClick={onNodeClick} onPaneClick={onPaneClick} onInit={onFlowInit} fitView panOnDrag={!phone} nodesDraggable={!phone} preventScrolling={!phone} minZoom={0.2} maxZoom={2} defaultEdgeOptions={edgeDefaults} deleteKeyCode={['Backspace', 'Delete']}>
-            <Background gap={20} size={1} /><Controls />{!phone && <MiniMap style={minimapStyle} pannable zoomable maskStrokeColor="hsl(var(--primary))" maskStrokeWidth={1} nodeColor="hsl(var(--primary) / 0.45)" maskColor="hsl(var(--muted-foreground) / 0.12)" />}
+          {/* The attribution in the theme's text colour: its default grey on
+              white was too faint to read (contrast 2.8). */}
+          <ReactFlow<FlowNode> className="[&_.react-flow\_\_attribution]:!bg-background/80 [&_.react-flow\_\_attribution_a]:!text-muted-foreground" nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} isValidConnection={isValidConnection} onNodeClick={onNodeClick} onPaneClick={onPaneClick} onInit={onFlowInit} fitView panOnDrag={!phone} nodesDraggable={!phone} preventScrolling={!phone} minZoom={0.2} maxZoom={2} defaultEdgeOptions={edgeDefaults} deleteKeyCode={['Backspace', 'Delete']}>
+            <Background gap={20} size={1} /><Controls className={phone ? '[&_button]:!h-10 [&_button]:!w-10' : undefined} />{!phone && <MiniMap style={minimapStyle} pannable zoomable maskStrokeColor="hsl(var(--primary))" maskStrokeWidth={1} nodeColor="hsl(var(--primary) / 0.45)" maskColor="hsl(var(--muted-foreground) / 0.12)" />}
           </ReactFlow>
         </div>
 

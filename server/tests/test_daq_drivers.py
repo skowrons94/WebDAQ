@@ -843,6 +843,10 @@ class DriverRoutes(unittest.TestCase):
         self.assertEqual(self.add_example_board().status_code, 200)
         self.put(f'/daq/boards/{BOARD_ID}/settings', {'board': {'replay_rate': 2000}})
         self.post('/experiment/set_save_data', {'value': True})
+        # Under a number no earlier test used: a saved start onto an existing
+        # run is refused without overwrite (crash-recovery rule).
+        free = self.get('/experiment/next_free_run').get_json()['run']
+        self.post('/experiment/set_run_number', {'value': free})
         started = self.post('/experiment/start_run')
         self.assertEqual(started.status_code, 200, started.get_json())
         run = self.get('/experiment/get_run_number').get_json()

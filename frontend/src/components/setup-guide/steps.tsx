@@ -593,7 +593,7 @@ export function TestStep({ bind, goTo }: StepProps) {
     setPicture({ bars: [], total: 0, max: 0 })
     try {
       if (await getRunStatus()) {
-        setState({ phase: 'failed', why: 'A run is going. Stop it on the Dashboard first.' })
+        setState({ phase: 'failed', why: 'A run is going. Stop it on the Overview first.' })
         return
       }
       // The test leaves no run behind: saving is switched off for it and put back after.

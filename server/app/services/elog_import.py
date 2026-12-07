@@ -21,7 +21,9 @@ import email.utils
 import html
 import logging
 import mimetypes
+import json
 import os
+import time
 import re
 import tempfile
 import threading
@@ -601,16 +603,52 @@ def import_entries(entries: List[Dict[str, Any]], attachment: Callable[..., Opti
 
 _lock = threading.Lock()
 _state: Dict[str, Any] = {'state': 'idle'}
+# How far an import got, on disk: a server stopped mid-import (a restart, a
+# crash) is then said ("interrupted at N of M") instead of a quiet "idle".
+STATE_FILE = os.path.join('conf', 'elog_import_state.json')
+_last_written = [0.0]
+
+
+def _persist(force: bool = False) -> None:
+    now = time.monotonic()
+    if not force and now - _last_written[0] < 2.0:
+        return
+    _last_written[0] = now
+    try:
+        from ..utils.files import replace as replace_file
+        os.makedirs(os.path.dirname(STATE_FILE) or '.', exist_ok=True)
+        temp = f'{STATE_FILE}.{os.getpid()}.tmp'
+        with open(temp, 'w', encoding='utf-8') as f:
+            json.dump({k: v for k, v in _state.items() if k != 'warnings'}, f)
+        replace_file(temp, STATE_FILE)
+    except (OSError, TypeError, ValueError) as e:
+        logger.debug(f'ELOG import state not written: {e}')
 
 
 def status() -> Dict[str, Any]:
     with _lock:
+        if _state.get('state') == 'idle':
+            # A fresh server: what the last one was doing, if it was importing.
+            try:
+                with open(STATE_FILE, 'r', encoding='utf-8') as f:
+                    last = json.load(f)
+            except (OSError, ValueError):
+                last = None
+            if isinstance(last, dict) and last.get('state') == 'running':
+                done, total = last.get('done') or 0, last.get('total') or 0
+                where = f' at {done} of {total}' if total else ''
+                _state.clear()
+                _state.update({'state': 'failed', 'source': last.get('source'), 'done': done, 'total': total,
+                               'message': f'The import was interrupted{where} by a server restart. '
+                                          'Import again to finish: entries already here are skipped.'})
+                _persist(force=True)
         return dict(_state)
 
 
 def _set(**values) -> None:
     with _lock:
         _state.update(values)
+        _persist(force=values.get('state') in ('done', 'failed'))
 
 
 def start(app, source: str, username: str, files: Optional[List[Tuple[str, str]]] = None,
@@ -622,6 +660,7 @@ def start(app, source: str, username: str, files: Optional[List[Tuple[str, str]]
         _state.clear()
         _state.update({'state': 'running', 'source': source, 'done': 0, 'total': 0,
                        'started_by': username, 'message': 'Reading…'})
+        _persist(force=True)
 
     def work():
         close = None

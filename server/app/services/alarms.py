@@ -115,8 +115,12 @@ class AlarmStore:
         if not os.path.exists(self.path):
             return
         try:
-            with open(self.path, 'r', encoding='utf-8') as f:
-                stored = json.load(f)
+            # Cut short by a crash: set aside, the last good copy restored
+            # (utils/conf_files.py), and reported on the System page.
+            from ..utils import conf_files
+            stored = conf_files.load_json(
+                self.path, {'alarms': []}, what='the alarms',
+                validate=lambda d: None if isinstance(d, dict) else 'not an object')
             alarms = [a for a in (stored.get('alarms') or []) if isinstance(a, dict) and a.get('id')]
             self.open = [a for a in alarms if a.get('state') in (ACTIVE, ACKNOWLEDGED)]
             self.history = [a for a in alarms if a.get('state') == CLEARED][-self.max_history:]
@@ -127,11 +131,8 @@ class AlarmStore:
 
     def _save(self) -> None:
         try:
-            os.makedirs(os.path.dirname(self.path) or '.', exist_ok=True)
-            temporary = f'{self.path}.tmp'
-            with open(temporary, 'w', encoding='utf-8') as f:
-                json.dump({'alarms': self.history + self.open}, f, indent=2)
-            replace_file(temporary, self.path)
+            from ..utils import conf_files
+            conf_files.save_json(self.path, {'alarms': self.history + self.open}, indent=2)
         except Exception as e:
             logger.error(f'Could not save the alarms: {e}')
 

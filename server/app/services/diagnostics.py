@@ -1049,8 +1049,41 @@ def check_instruments(live: bool = True) -> List[Dict[str, Any]]:
     elif stats:
         out.append(item('stats', 'acquisition', 'Run statistics', OK, stats.get('detail', ''), ''))
 
+    try:
+        from .daq_manager import get_daq_manager
+        at = getattr(get_daq_manager(), 'data_stopped_at', None)
+        if at and get_daq_manager().is_running():
+            when = time.strftime('%H:%M:%S', time.localtime(at))
+            out.append(item('data_written', 'acquisition', 'Data file', BAD,
+                            f'The data file could not be written from {when} on: the run takes no more data.',
+                            'Free space on the data disk, then stop this run and start a new one.'))
+    except Exception:
+        pass
+
     out.append(check_metrics(entries.get('graphite')))
     return out
+
+
+def check_conf_files() -> Dict[str, Any]:
+    """Settings files that could not be read at start (cut short by a crash,
+    a power cut, a full disk): set aside, never overwritten, until someone
+    marks them seen."""
+    from ..utils import conf_files
+    from . import recovery
+    found = conf_files.problems()
+    entry = {e['name']: e for e in recovery.actions()}.get('set_aside')
+    if not found:
+        return item('conf_files', 'storage', 'Settings files', OK, 'Every settings file could be read.')
+    names = ', '.join(sorted({os.path.basename(e.get('file') or '') for e in found}))
+    restored = [e for e in found if e.get('restored')]
+    summary = (f'Unreadable at start and set aside: {names}. '
+               + (f'{len(restored)} restored from the last good copy; ' if restored else '')
+               + ('the others started from their defaults.' if len(restored) < len(found) else ''))
+    return item('conf_files', 'storage', 'Settings files', BAD, summary.strip(),
+                'Check these settings (boards, devices, gates, histograms, rules) and set them again '
+                'where needed. The unreadable files are kept in conf/. Then press "Mark as seen".',
+                admin={'files': [e.get('aside') for e in found]},
+                action=_action(entry) if entry else None)
 
 
 def check_metrics(recovery_entry: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -1088,15 +1121,17 @@ def check_metrics(recovery_entry: Optional[Dict[str, Any]]) -> Dict[str, Any]:
                     f"The built-in store cannot be written: {store['error']}",
                     'Check the disk of the experiment directory (free space, permissions). Rates are not '
                     'being kept until it can.', details, admin, action=action)
+    # The acquisition's own rates arrive through the listener: a port taken by
+    # another program means no rate history at all, though the store opens.
+    problem = metrics.receiving_problem()
+    if problem:
+        return item('metrics', 'acquisition', 'Rates and trends', BAD if problem['severe'] else WARN,
+                    problem['message'], problem['hint'], details, admin, action=action)
     if not reachable:
         return item('metrics', 'acquisition', 'Rates and trends', BAD,
                     (recovery_entry or {}).get('detail') or 'The built-in store cannot be read.',
                     'Check the disk of the experiment directory, then press "Re-check Graphite".',
                     details, admin, action=action)
-    if listener.get('enabled') and listener.get('running') and not listener.get('listening'):
-        return item('metrics', 'acquisition', 'Rates and trends', WARN,
-                    listener.get('error') or 'The port for values from other programs is not open.',
-                    'Choose another port in Settings, Monitoring.', details, admin)
     return item('metrics', 'acquisition', 'Rates and trends', OK,
                 'Built-in store.' + (f' Last value {human_age(age)} ago.' if age is not None else ''),
                 '', details, admin)
@@ -1123,6 +1158,7 @@ def build(directory: str = '.', live: bool = True, browser_ms: Optional[float] =
     items += _safe(lambda: check_instruments(live), 'acquisition', 'acquisition', 'Acquisition')
     items += _safe(lambda: check_disk(directory), 'disk', 'storage', 'Disk space for the data')
     items += _safe(lambda: check_database(directory), 'database', 'storage', 'Run database')
+    items += _safe(check_conf_files, 'conf_files', 'storage', 'Settings files')
     items += _safe(lambda: check_backup(directory, live), 'backup', 'storage', 'Backups')
     items += _safe(lambda: check_version(live), 'version', 'installation', 'Version')
     items += _safe(lambda: check_modules(live), 'caendaq', 'installation', 'Acquisition modules')

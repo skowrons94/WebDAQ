@@ -748,8 +748,8 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
   // Both files saved: the coincidence file converts on its own, to run<N>_coinc.root.
   const bothFiles = detail.files.data.some((f) => f.name.endsWith(".caendat"))
     && detail.files.data.some((f) => f.name.endsWith(".wdqc"))
-  // A coincidence file is converted without RUReader when it is missing.
-  const noConverter = status && !status.binary && format?.format !== 'coincidences'
+  // A coincidence file and a driver's list-mode files are converted without RUReader.
+  const noConverter = status && !status.binary && format?.format !== 'coincidences' && format?.format !== 'listmode'
   const support = formatSupport(format)
 
   return (

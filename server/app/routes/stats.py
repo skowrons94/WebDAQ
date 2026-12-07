@@ -489,7 +489,10 @@ def get_connection_status():
         error = 'The built-in store (metrics.db in the experiment directory) cannot be read.'
     else:
         error = 'No answer from the Graphite server.'
-    return jsonify({**answer, 'reachable': bool(reachable), 'error': error}), 200
+    # Readable is not receiving: the light says so when no rate arrives.
+    problem = metrics.receiving_problem() if builtin and reachable else None
+    return jsonify({**answer, 'reachable': bool(reachable), 'error': error,
+                    'receiving_error': problem['message'] if problem else ''}), 200
 
 
 @bp.route('/stats/browse', methods=['GET'])

@@ -181,34 +181,19 @@ class DAQManager:
     
     def _load_or_create_state(self) -> Dict[str, Any]:
         """
-        Load DAQ state from file or create default state.
-        
-        Returns:
-            Dictionary containing DAQ state
+        Load the DAQ state (conf/settings.json), or make a default one.
+
+        A file cut short by a crash or a power cut is set aside, never
+        overwritten, and the last good copy (settings.json.bak, kept at every
+        save) is restored (utils/conf_files.py). Without one the boards are
+        rebuilt from their register files (conf/<model>_<id>.json). Either
+        way the next run number is never below a run that exists: a reset
+        number would let the next run replace run 0's record.
         """
+        from ..utils import conf_files
         self._ensure_directories()
-        
+
         settings_file = 'conf/settings.json'
-        if os.path.exists(settings_file):
-            try:
-                with open(settings_file, 'r') as f:
-                    state = json.load(f)
-                self.logger.info("Loaded existing DAQ state")
-                return state
-            except Exception as e:
-                # Do not overwrite it with defaults and lose the board
-                # configuration: keep the file so it can be repaired.
-                self.logger.error(f"Error loading DAQ state: {e}")
-                stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
-                try:
-                    os.replace(settings_file, f"{settings_file}.unreadable-{stamp}")
-                    self.logger.error(f"Kept the unreadable settings as "
-                                      f"{settings_file}.unreadable-{stamp}")
-                except OSError as move_error:
-                    self.logger.error(f"Could not keep the unreadable settings: "
-                                      f"{move_error}")
-        
-        # Create default state
         default_state = {
             'running': False,
             'start_time': 0,
@@ -219,15 +204,119 @@ class DAQManager:
             'boards': [],
         }
 
+        def check(data):
+            if not isinstance(data, dict):
+                return 'not an object'
+            if not isinstance(data.get('boards', []), list):
+                return 'its boards are not a list'
+            return None
+
+        existed = os.path.exists(settings_file)
+        before = len(conf_files.problems())
+        state = conf_files.load_json(settings_file, default_state, validate=check, what='the DAQ settings')
+        recovered = existed and len(conf_files.problems()) > before
+        for key, value in default_state.items():
+            state.setdefault(key, value)
+        if recovered and not state.get('boards'):
+            rebuilt = self._boards_from_register_files()
+            if rebuilt:
+                state['boards'] = rebuilt
+                self.logger.error(f"The DAQ settings were unreadable and had no good copy: "
+                                  f"{len(rebuilt)} board(s) rebuilt from their register files "
+                                  f"({', '.join(b['name'] + ' ' + str(b['id']) for b in rebuilt)}). "
+                                  "Check their connection settings on the Boards page.")
+        # Never below a run that exists on disk (the database is asked once
+        # it is there, see raise_run_number_floor).
+        floor = self._highest_run_on_disk() + 1
         try:
-            with open(settings_file, 'w') as f:
-                json.dump(default_state, f, indent=4)
-            self.logger.info("Created default DAQ state")
-        except Exception as e:
-            self.logger.error(f"Error saving default DAQ state: {e}")
-        
-        return default_state
-    
+            run = int(state.get('run') or 0)
+        except (TypeError, ValueError):
+            run = 0
+        if floor > run and (recovered or not existed):
+            self.logger.warning(f"The next run number was {run}, below the runs on disk: it is {floor} now.")
+            state['run'] = floor
+        if recovered or not existed:
+            self.daq_state = state
+            self._update_project()
+            self.logger.info("Created or restored the DAQ state")
+        else:
+            self.logger.info("Loaded existing DAQ state")
+        self.state_recovered = recovered or not existed
+        return state
+
+    @staticmethod
+    def _highest_run_on_disk() -> int:
+        """The highest N of a data/runN directory (also one set aside as
+        data/runN.overwritten-*); -1 when there is none."""
+        highest = -1
+        try:
+            names = os.listdir('data')
+        except OSError:
+            return highest
+        for name in names:
+            if not name.startswith('run'):
+                continue
+            digits = name[3:].split('.', 1)[0]
+            if digits.isdigit() and os.path.isdir(os.path.join('data', name)):
+                highest = max(highest, int(digits))
+        return highest
+
+    def raise_run_number_floor(self, highest_recorded: Optional[int]) -> Optional[int]:
+        """After a start that had to restore or recreate settings.json: the next
+        run number is above every recorded run and every run directory.
+        Answers the new number when it was raised. Never during a run."""
+        if self.daq_state.get('running') or not getattr(self, 'state_recovered', False):
+            return None
+        floor = max(self._highest_run_on_disk(), highest_recorded if highest_recorded is not None else -1) + 1
+        try:
+            run = int(self.daq_state.get('run') or 0)
+        except (TypeError, ValueError):
+            run = 0
+        if floor > run:
+            self.daq_state['run'] = floor
+            self._update_project()
+            self.logger.warning(f"The next run number was {run}, below the recorded runs: it is {floor} now.")
+            return floor
+        return None
+
+    def _boards_from_register_files(self) -> List[Dict[str, Any]]:
+        """Board entries rebuilt from conf/<model>_<id>.json, which each hold
+        what was read from the board (model, link, firmware). The VME address
+        is not in them: the Boards page says to check it."""
+        from .board_scanner import dpp_from_firmware
+        boards = []
+        link_types = {'0': 'USB', '1': 'Optical', '5': 'A4818'}
+        try:
+            names = sorted(os.listdir('conf'))
+        except OSError:
+            return boards
+        for name in names:
+            if not name.endswith('.json') or '_' not in name:
+                continue
+            stem = name[:-5]
+            model, _, board_id = stem.rpartition('_')
+            if not board_id.isdigit() or not model:
+                continue
+            try:
+                with open(os.path.join('conf', name), encoding='utf-8') as f:
+                    dump = json.load(f)
+                info = dump.get('dgtzs') or {}
+                if not isinstance(dump.get('registers'), dict) or not info:
+                    continue
+            except (OSError, ValueError, AttributeError):
+                continue
+            amc = str(info.get('AMCFirmware') or '')
+            boards.append({
+                'id': board_id, 'name': str(info.get('BoardName') or model),
+                'vme': '0', 'link_type': link_types.get(str(info.get('ConnectionType')), 'USB'),
+                'link_num': int(info.get('LinkNb') or 0) if str(info.get('LinkNb') or '0').isdigit() else 0,
+                'dpp': dpp_from_firmware(amc) or 'DPP-PHA',
+                'chan': int(info.get('NbChannels') or 16) if str(info.get('NbChannels') or '').isdigit() else 16,
+                'amc_firmware': amc, 'roc_firmware': str(info.get('Firmware') or ''),
+                'rebuilt': True,
+            })
+        return boards
+
     def _update_project(self) -> None:
         """Persist the DAQ state to conf/settings.json.
 
@@ -239,11 +328,11 @@ class DAQManager:
         """
         path = 'conf/settings.json'
         try:
+            from ..utils import conf_files
             with self._state_file_lock:
-                tmp = path + '.tmp'
-                with open(tmp, 'w') as f:
-                    json.dump(self.daq_state, f, indent=4)
-                replace_file(tmp, path)
+                # Also kept as settings.json.bak: the copy a damaged file is
+                # restored from (utils/conf_files.py).
+                conf_files.save_json(path, self.daq_state, indent=4)
             self.logger.debug("Project configuration updated")
         except Exception as e:
             self.logger.error(f"Error updating project: {e}")
@@ -1022,6 +1111,8 @@ class DAQManager:
 
         if running:
             self.board_status = {}   # reset board-failure flags at run start
+            self._data_stop_reported = False
+            self.data_stopped_at = None
             if start_time is None:
                 # Emit a timezone-aware ISO 8601 timestamp (includes the local
                 # UTC offset, e.g. 2026-05-27T14:30:00+02:00). Without the offset
@@ -1534,6 +1625,7 @@ class DAQManager:
                                 self.daq_state['run'])
                             if self.auto_restart_enabled and not self.restart_pending:
                                 self._handle_auto_restart(board_id, failures, stop)
+                    self._check_data_written(acq)
 
             except Exception as e:
                 self.logger.error(f"Error in board monitoring thread: {e}")
@@ -1542,6 +1634,36 @@ class DAQManager:
                 break
 
         self.logger.info("Board monitoring thread stopped")
+
+    def _check_data_written(self, acq) -> None:
+        """A run whose data file can no longer be written (a full disk) takes
+        no more data, though its boards look "running": said once, as a
+        board failure (alert) and a Problem in the logbook. And any record
+        file of the run (roi_history.csv, stats.csv, ...) that could not be
+        written is said as soon as it happens, not only at the Stop."""
+        from . import run_records
+        run = self.daq_state.get('run')
+        at = acq.writer_failure() if hasattr(acq, 'writer_failure') else None
+        if at and not getattr(self, '_data_stop_reported', False):
+            self._data_stop_reported = True
+            self.data_stopped_at = at
+            when = datetime.fromtimestamp(at).strftime('%H:%M:%S')
+            self.logger.error(f"Run {run}: the data file could not be written since {when}; "
+                              "the run takes no more data")
+            run_records.report_problem(
+                f'Run {run}: data stopped being written',
+                f'The data file of run {run} could not be written from {when} on (is the disk full?). '
+                'The run takes no more data although it is still going: stop it, free space, start a new run.',
+                run_number=run)
+        if self.daq_state.get('save') and run is not None:
+            new = run_records.pending(run)
+            if new:
+                said = run_records.describe(new)
+                run_records.report_problem(
+                    f'Run {run}: files not written',
+                    f'These files of run {run} could not be written: {said}. '
+                    f'Check that data/run{run} is writable and the disk is not full.',
+                    run_number=run)
 
     def _get_failure_type_string(self, failures: int) -> str:
         """

@@ -1,5 +1,6 @@
 'use client'
 
+import { formatTime } from '@/lib/datetime'
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronDown, Download, ExternalLink, Loader2, RefreshCw, RotateCw } from 'lucide-react'
 
@@ -169,7 +170,7 @@ export function SystemStatus() {
 
 function clock(iso: string): string {
   const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  return Number.isNaN(date.getTime()) ? iso : formatTime(date)
 }
 
 function Line({ item, canOperate, canSet, busy, onRecover, onChanged }: {

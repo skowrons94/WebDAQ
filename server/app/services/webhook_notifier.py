@@ -357,8 +357,16 @@ class WebhookNotifier:
         chosen = [e for e in self.endpoints if endpoint_id in (None, '', e['id'])]
         if not chosen:
             return {'success': False, 'setup': True, 'message': 'Add a webhook and save it first.'}
+        # The experiment's title, as a real alarm carries it, so the receiver
+        # can be checked against what it will get.
+        try:
+            from .alerting import _experiment_title
+            experiment = _experiment_title()
+        except Exception:
+            experiment = ''
         alert = {'kind': 'test', 'severity': 'info', 'title': 'WebDAQ test message',
-                 'lines': ['Webhook notifications are working.'], 'at': time.time()}
+                 'lines': ['Webhook notifications are working.'], 'at': time.time(),
+                 'experiment': experiment}
         failures = []
         for endpoint in chosen:
             ok, error = self.post(endpoint, alert)

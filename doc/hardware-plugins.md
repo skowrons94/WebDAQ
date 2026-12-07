@@ -119,7 +119,7 @@ Either of:
 
 Then **restart the server**. Plug-ins are looked for once, at start: the code
 that measures the beam is not exchanged under a running acquisition. The
-module now appears under Settings → Current module, with a settings card drawn
+module now appears under Settings → Current monitors, with a settings card drawn
 from its schema.
 
 A plug-in is code the server runs with all its rights. The plug-in directory is

@@ -100,6 +100,11 @@ interface HistogramStore {
 
 const byOrder = (a: HistogramConfig, b: HistogramConfig) => a.order - b.order
 
+// Set by the page from the account's role: a viewer's display settings are
+// applied in the page only (the server refuses their write).
+let settingsLocalOnly = false
+export function setSettingsLocalOnly(local: boolean) { settingsLocalOnly = local }
+
 const useHistogramStore = create<HistogramStore>()((set, get) => ({
   settings: DEFAULT_DASHBOARD_SETTINGS,
   histograms: [],
@@ -174,6 +179,8 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
     // Applied locally at once so the controls feel immediate, then written
     // behind a short debounce — a slider would otherwise be one PUT per pixel.
     set((state) => ({ settings: { ...state.settings, ...partial } }))
+    // A viewer's layout stays in this page: the shared settings are not theirs to write.
+    if (settingsLocalOnly) return
     if (settingsTimer) clearTimeout(settingsTimer)
     settingsTimer = setTimeout(() => {
       settingsTimer = null

@@ -1,5 +1,6 @@
 'use client'
 
+import { formatTime } from '@/lib/datetime'
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -122,7 +123,7 @@ export default function HistoryPanel({
     const next = entries[j]
     return { before: e.fwhmBefore, after: next ? next.fwhmBefore : (currentFwhm?.fwhm ?? null), n }
   }
-  const time = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const time = (t: number) => formatTime(t, { seconds: false })
   const cmpPreset = presets.find((p) => p.id === compare)
 
   return (

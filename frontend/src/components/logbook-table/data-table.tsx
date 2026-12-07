@@ -57,7 +57,7 @@ import { useAccount } from "@/hooks/use-account"
 // A new experiment: say what fills the table, not that a filter hides it.
 const NO_RUNS_YET = (
     <>
-        No runs yet. Start one on the <Link href="/dashboard" className="font-medium underline underline-offset-2">Dashboard</Link> with
+        No runs yet. Start one on the <Link href="/dashboard" className="font-medium underline underline-offset-2">Overview</Link> with
         saving on.
     </>
 )

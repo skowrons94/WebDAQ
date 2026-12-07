@@ -312,6 +312,9 @@ def save(fields=None, run_types=None) -> Dict[str, List[Dict[str, Any]]]:
 
 # ── Values ───────────────────────────────────────────────────────────────────
 
+DECIMAL_COMMA = re.compile(r'^\s*[-+]?\d+,\d+\s*$')
+
+
 def clean_value(field: Dict[str, Any], value):
     """A value as this parameter keeps it; None for "not given"."""
     label = field['label']
@@ -320,6 +323,9 @@ def clean_value(field: Dict[str, Any], value):
     if field['type'] == 'number':
         if isinstance(value, bool):
             raise RunFieldError(f'{label} is a number.')
+        # A decimal comma is a decimal point ("10,2" is 10.2), as the page reads it.
+        if isinstance(value, str) and DECIMAL_COMMA.match(value):
+            value = value.replace(',', '.')
         try:
             number = float(value)
         except (TypeError, ValueError, OverflowError):
@@ -408,6 +414,31 @@ def apply(run, given: Dict[str, Any], fields: Optional[List[Dict[str, Any]]] = N
         if key in LEGACY_COLUMNS:
             setattr(run, key, value)
     run.parameters = json.dumps(stored, ensure_ascii=False) if stored else None
+
+
+def apply_valid(run, given: Dict[str, Any], fields: Optional[List[Dict[str, Any]]] = None) -> Dict[str, str]:
+    """Like apply, but a refused value does not take the others with it: the
+    valid ones are set, and the refused ones are answered as {key: why}."""
+    if not isinstance(given, dict):
+        raise RunFieldError('The run parameters are an object of key and value.')
+    fields = load() if fields is None else fields
+    by_key = {f['key']: f for f in fields}
+    unknown = sorted(set(given) - set(by_key))
+    if unknown:
+        # A key the experiment does not have is a script's mistake, not a typo.
+        raise RunFieldError(f"Not a run parameter of this experiment: {', '.join(unknown)}. "
+                            f"Add it under Settings → Run parameters first.")
+    refused: Dict[str, str] = {}
+    good: Dict[str, Any] = {}
+    for key, raw in given.items():
+        try:
+            clean_value(by_key[key], raw)
+            good[key] = raw
+        except RunFieldError as e:
+            refused[key] = str(e)
+    if good:
+        apply(run, good, fields)
+    return refused
 
 
 def clear(run) -> None:

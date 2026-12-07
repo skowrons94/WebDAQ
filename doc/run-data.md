@@ -141,7 +141,7 @@ matters.
 
 How the pages *show* a time — each person's own time zone, UTC, or one zone
 for everybody, and the order of a date — is set under *Settings →
-Installation → Dates and times* and changes nothing that is stored or
+Installation → Defaults* and changes nothing that is stored or
 exported.
 
 ### Identifiers, licence and RO-Crate

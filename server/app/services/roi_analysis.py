@@ -190,6 +190,8 @@ def write_run_snapshot(run_number: int) -> Optional[str]:
         return path
     except OSError as e:
         logger.error(f"Could not write {path}: {e}")
+        from . import run_records
+        run_records.failed(run_number, ROI_FILE, e)
         return None
 
 

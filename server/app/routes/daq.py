@@ -138,8 +138,7 @@ def _generic_board(board_id):
     if info is None or info.driver is None:
         return None, None, (jsonify({'message': registry.missing_reason(board)}), 409)
     if info.driver.pages:
-        return None, None, (jsonify({'message': f'A {info.label} is set up on its own page '
-                                                f'(Board settings).'}), 409)
+        return None, None, (jsonify({'message': f'A {info.label} is set up under DAQ settings.'}), 409)
     return board, info, None
 
 

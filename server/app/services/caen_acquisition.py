@@ -24,6 +24,7 @@ from .digitizer_container import board_node
 import json
 import os
 import logging
+import time
 from typing import Any, Dict, List, Optional, Tuple
 from ..utils.files import replace as replace_file
 from ..utils import platform_hints
@@ -1087,6 +1088,23 @@ class CaenAcquisition:
             return str(self._caendaq.board_fail_meaning())
         except Exception:
             return ""
+
+    def writer_failure(self) -> Optional[float]:
+        """When the run's data file stopped being written (a full disk, a file
+        size limit, an I/O error), in seconds since the epoch; None when it did
+        not, or when this caendaq cannot say (before 1.4.3). The run then takes
+        no more data: caendaq stops every reader with the writer."""
+        daq = self.daq
+        failed = getattr(daq, 'writer_failed', None) if daq is not None else None
+        if failed is None:
+            return None
+        try:
+            if not failed():
+                return None
+            at = int(daq.writer_failed_at_ms()) if hasattr(daq, 'writer_failed_at_ms') else 0
+        except Exception:
+            return None
+        return at / 1000.0 if at else time.time()
 
     def board_health(self) -> Dict[str, Dict[str, Any]]:
         """Per-board failure status during a run, keyed by WebDAQ board id:

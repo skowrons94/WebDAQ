@@ -11,6 +11,8 @@ export type MetricBackend = 'builtin' | 'graphite'
 export interface MetricConnection {
   reachable: boolean
   error: string
+  /** The built-in store opens but receives no rates (its port is taken). */
+  receiving_error?: string
   backend?: MetricBackend
   label?: string
   host?: string | null
@@ -43,6 +45,9 @@ export function connectionLight(connection: MetricConnection | null, graphiteHos
   const builtin = connection?.backend === 'builtin'
   if (connection === null) {
     return { state: 'checking', text: 'Checking…', title: 'Checking…' }
+  }
+  if (connection.reachable && builtin && connection.receiving_error) {
+    return { state: 'down', text: 'Not receiving rates', title: connection.receiving_error }
   }
   if (connection.reachable) {
     return builtin

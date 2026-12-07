@@ -525,8 +525,7 @@ def run_format(run):
 
 
 SIS3316_REASON = 'SIS3316 runs are HDF5 files; RUReader converts .caendat only.'
-LISTMODE_REASON = ('This run holds list-mode files of a driver board (.wdlm); RUReader converts '
-                   '.caendat only. They are read directly: see "Adding your own hardware".')
+LISTMODE_REASON = 'Not converted yet: convert it to ROOT first (Convert, on its run page).'
 
 
 # A Poisson count n = 0 still says something: the 84.13 % one-sided upper

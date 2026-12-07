@@ -355,6 +355,14 @@ function StatsPageContent() {
           </p>
         )}
 
+        {/* Readable, but nothing arrives: rate history and rate alerts are empty. */}
+        {connection?.reachable && connection.receiving_error && (
+          <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
+            {connection.receiving_error}{' '}
+            <Link href="/settings?view=monitoring" className="underline underline-offset-2">Settings → Monitoring</Link>
+          </p>
+        )}
+
         {/* Metrics — the reason for the page, so they come first */}
         {/* With nothing answering there is nothing to browse: say so and
             point to where it is set. The header has the one "Add metric"

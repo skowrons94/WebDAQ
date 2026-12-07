@@ -55,7 +55,11 @@ function HelpPanel({ target, open, onOpenChange }: { target: string; open: boole
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
+      {/* The panel takes the focus, not its first link: a focused link's ring
+          was drawn over the characters around it ("(", ","), and reading is
+          what the panel is for. Tab still reaches every link. */}
+      <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 focus:outline-none sm:max-w-lg" tabIndex={-1}
+                    onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement | null)?.focus?.({ preventScroll: true }) }}>
         <div className="border-b px-5 py-4 pr-12">
           <SheetTitle className="text-base">Help</SheetTitle>
           <SheetDescription className="text-xs">

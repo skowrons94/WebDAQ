@@ -343,9 +343,12 @@ class RouteTests(InAScratchDirectory):
                                           json={'run_number': 987654321}).status_code, 404)
         self.assertEqual(self.client.post('/experiment/add_run_metadata', headers=self.auth,
                                           json={}).status_code, 400)
-        # A refused request changes nothing, not even the part that was fine.
-        self.assertEqual(self.label(target_name='kept out', parameters={'terminal_voltage': 'x'}).status_code, 400)
-        self.assertIsNone(self.record()['target_name'])
+        # One refused value does not cost the rest: the name is kept and the
+        # refused parameter is named (a run's record must not be lost to a typo).
+        partly = self.label(target_name='kept', parameters={'terminal_voltage': 'x'})
+        self.assertEqual(partly.status_code, 200)
+        self.assertIn('terminal_voltage', partly.get_json()['refused'])
+        self.assertEqual(self.record()['target_name'], 'kept')
 
     def test_a_reused_run_number_starts_without_the_old_parameters(self):
         self.label(parameters={'terminal_voltage': 380})

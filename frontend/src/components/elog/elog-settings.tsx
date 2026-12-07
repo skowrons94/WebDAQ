@@ -122,7 +122,7 @@ export function ElogSettings() {
           </span>
         </div>
         {settings && !settings.available && (
-          <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
+          <p className="min-w-0 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm [overflow-wrap:anywhere]">
             <code>py_elog</code> is not installed. {settings.install_hint ?? 'Install it and restart the server.'}
           </p>
         )}

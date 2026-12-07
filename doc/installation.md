@@ -582,7 +582,7 @@ no server name. What a laboratory sets is in three places, all in the pages.
   documents or embedded images is refused with the reason (nothing is
   "cleaned" silently), and the logo is served with a policy under which a
   browser runs nothing from it.
-- **Dates and times**: the time zone the pages show — each person's own (the
+- **Defaults**: the time zone the pages show — each person's own (the
   default), UTC, or one zone for everybody such as `Europe/Rome` — and the
   order of a date (the browser's, `2026-10-22 15:45`, `22/10/2026 15:45`, or
   `10/22/2026 3:45 PM`). This changes only what is *shown*. See
@@ -604,7 +604,7 @@ no server name. What a laboratory sets is in three places, all in the pages.
 - *Settings → Run types and parameters*: the kinds of run the experiment tells
   apart, and what it records with each run (see
   [Run data](run-data.md#run-parameters)).
-- *Settings → Current module*: a TetrAMM, an RBD 9103, a value monitored in
+- *Settings → Current monitors*: a TetrAMM, an RBD 9103, a value monitored in
   Graphite, or **None** for a set-up that measures no beam current — runs are
   then taken without a current log and the pages show no current. A new
   experiment starts with None unless the template says otherwise.

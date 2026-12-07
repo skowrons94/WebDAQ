@@ -433,7 +433,7 @@ class ActivityRouteTests(RouteTestCase):
         actions = response.get_json()['actions']
         self.assertTrue(actions)
         names = {a['name'] for a in actions}
-        self.assertEqual(names, {'boards', 'acquisition', 'current', 'stats', 'graphite'})
+        self.assertEqual(names, {'boards', 'acquisition', 'current', 'stats', 'set_aside', 'graphite'})
         for action in actions:
             for key in ('label', 'description', 'ok', 'detail', 'enabled'):
                 self.assertIn(key, action)

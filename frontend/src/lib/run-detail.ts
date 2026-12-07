@@ -61,6 +61,8 @@ export function formatSupport(format: { format: string | null; analysable: boole
   // Saved as coincidences only: RUReader (or WebDAQ itself) converts the coincidence file.
   if (format.format === 'coincidences') return { supported: true, text: 'Coincidence file (.wdqc).' }
   if (format.format === 'mixed') return { supported: true, text: `${name}. Only the .caendat files are converted.` }
+  // A plug-in driver's run (the demo boards): WebDAQ converts its files itself.
+  if (format.format === 'listmode') return { supported: true, text: `${name}.` }
   // The server's reason already names the format.
   return { supported: false, text: format.reason || `${name} cannot be converted. RUReader reads .caendat only.` }
 }

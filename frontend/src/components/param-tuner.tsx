@@ -460,7 +460,7 @@ export default function ParamTuner() {
       const restored = await restoreTunerSaveFlag()
       setIsAcquiring(false)
       if (restored === null && tunerRunRecordStarted()) {
-        toast({ title: 'Data saving not restored', description: 'Check "Save to disk" on the Dashboard before the next run.', variant: 'destructive' })
+        toast({ title: 'Data saving not restored', description: 'Check Save on the Overview before the next run.', variant: 'destructive' })
       }
       toast({ title: 'Tuning run stopped' })
     } catch (error) {
@@ -801,7 +801,7 @@ export default function ParamTuner() {
             onClick={handleStop}
             disabled={!isAcquiring}
             variant="destructive"
-            title={isRunning && !isAcquiring ? 'Started from the Dashboard. Stop it there.' : undefined}
+            title={isRunning && !isAcquiring ? 'Started from the Overview. Stop it there.' : undefined}
           >
             Stop
           </Button>
@@ -814,7 +814,7 @@ export default function ParamTuner() {
         <StatusBadge state={runBadge.state} label={runBadge.label} title={runBadge.title} />
         {isRunning && !isAcquiring && (
           <span className="text-xs text-muted-foreground">
-            Production run. Stop it from the Dashboard.
+            Production run. Stop it from the Overview.
           </span>
         )}
 
@@ -824,7 +824,7 @@ export default function ParamTuner() {
         <div className="ml-auto flex items-center gap-2 rounded-md border px-3 py-1.5">
           <Zap className={`h-4 w-4 ${online ? 'text-success' : 'text-muted-foreground'}`} />
           <Label htmlFor="tuner-online" className="text-sm font-medium">Online</Label>
-          <Switch id="tuner-online" checked={online} onCheckedChange={requestOnline} />
+          <Switch id="tuner-online" checked={online} onCheckedChange={requestOnline} disabled={!canOperate} />
           <span className="text-xs text-muted-foreground max-w-[16rem]">
             {online
               ? isRunning
