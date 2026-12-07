@@ -596,6 +596,9 @@ def main():
     print(f'\n{check.passed} passed, {len(check.failed)} failed in {time.time() - started:.0f} s')
     for failure in check.failed:
         print('  - ' + failure)
+        if os.environ.get('GITHUB_ACTIONS'):
+            # Annotations can be read without signing in; the log cannot.
+            print('::error title=browser check::' + failure[:900].replace('%', '%25').replace('\n', '%0A'))
     if check.failed or args.keep:
         print(f'Kept: {scratch} (server.log, screenshots of failures)')
     else:

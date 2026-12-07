@@ -111,13 +111,13 @@ def get_delivery():
 @experiment_admin_required
 def set_email():
     """Update the e-mail settings. An empty password keeps the stored one."""
-    before = alerts.configured_transports()
+    before, delivering = alerts.configured_transports(), alerts.delivering_transports()
     try:
         email.set_settings(_body())
     except EmailSettingsError as e:
         return _refuse(str(e))
     return jsonify({'message': 'E-mail settings updated', 'settings': email.get_settings(),
-                    'routed': alerts.route_orphans_to('email', before)})
+                    'routed': alerts.route_orphans_to('email', before, delivering)})
 
 
 @bp.route('/notifications/transports/webhook', methods=['POST'])
@@ -125,13 +125,13 @@ def set_email():
 @experiment_admin_required
 def set_webhook():
     """Update the webhooks. An empty secret keeps the stored one of that webhook."""
-    before = alerts.configured_transports()
+    before, delivering = alerts.configured_transports(), alerts.delivering_transports()
     try:
         webhook.set_settings(_body())
     except WebhookSettingsError as e:
         return _refuse(str(e))
     return jsonify({'message': 'Webhook settings updated', 'settings': webhook.get_settings(),
-                    'routed': alerts.route_orphans_to('webhook', before)})
+                    'routed': alerts.route_orphans_to('webhook', before, delivering)})
 
 
 @bp.route('/notifications/routing', methods=['POST'])
@@ -169,11 +169,11 @@ def set_telegram():
         chat_id=chat,
         clear_bot_token=inputs.boolean(data, 'clear_bot_token', default=False),
     )
-    before = alerts.configured_transports()
+    before, delivering = alerts.configured_transports(), alerts.delivering_transports()
     _telegram().set_settings(**values)
     return jsonify({'message': 'Telegram settings updated',
                     'settings': _telegram().get_settings(),
-                    'routed': alerts.route_orphans_to('telegram', before)})
+                    'routed': alerts.route_orphans_to('telegram', before, delivering)})
 
 
 @bp.route('/notifications/transports/zulip', methods=['POST'])
@@ -193,10 +193,10 @@ def set_zulip():
         topic=inputs.text(data, 'topic', max_len=100),
         clear_api_key=inputs.boolean(data, 'clear_api_key', default=False),
     )
-    before = alerts.configured_transports()
+    before, delivering = alerts.configured_transports(), alerts.delivering_transports()
     zulip.set_settings(**values)
     return jsonify({'message': 'Zulip settings updated', 'settings': zulip.get_settings(),
-                    'routed': alerts.route_orphans_to('zulip', before)})
+                    'routed': alerts.route_orphans_to('zulip', before, delivering)})
 
 
 @bp.route('/notifications/transports/<transport>/test', methods=['POST'])

@@ -277,7 +277,9 @@ class Recovery(Signed):
         self.assertEqual((row['notes'], row['accumulated_charge']), ('good run', 3.0))
         self.assertFalse(os.path.exists(overwrite_marker(self.N)))
 
-    def test_r3_a_run_that_ran_leaves_no_marker(self):
+    def test_r3_a_stop_keeps_the_marker_of_a_record_never_made(self):
+        # r12 review: removing it at stop left the earlier run's identifier,
+        # DOI and labels on the new data for good.
         from app.services.daq_manager import overwrite_marker
         self._marker('2026-03-15T08:00:00')
         with mock.patch.object(self.daq, '_update_project'), \
@@ -285,6 +287,29 @@ class Recovery(Signed):
                 mock.patch.dict(self.daq.daq_state, {'running': True}):
             self.daq._claimed_run = self.N
             self.daq.set_running_state(False)
+        self.assertTrue(os.path.exists(overwrite_marker(self.N)))
+
+    def test_r3_the_next_startup_makes_it_the_new_runs_and_keeps_its_stop(self):
+        from datetime import datetime
+        from app import db
+        from app.models.run_metadata import RunMetadata
+        from app.services import crash_recovery
+        from app.services.daq_manager import overwrite_marker
+        self._row(notes='beam tuning notes', accumulated_charge=3.0, target_name='old target')
+        with self.app.app_context():                     # its stop wrote these onto the old record
+            row = RunMetadata.query.filter_by(run_number=self.N).first()
+            old_identifier = row.identifier
+            row.end_time, row.accumulated_charge, row.stopped_by = datetime(2026, 3, 15, 9), 7.5, 'ana'
+            db.session.commit()
+        self._marker('2026-03-15T08:00:00')
+        with self.app.app_context():
+            crash_recovery.finish_overwrites()
+            row = RunMetadata.query.filter_by(run_number=self.N).first()
+            self.assertNotEqual(row.identifier, old_identifier)
+            self.assertIsNone(row.target_name)
+            self.assertNotIn('beam tuning notes', row.notes or '')
+            self.assertEqual((row.end_time, row.accumulated_charge, row.stopped_by),
+                             (datetime(2026, 3, 15, 9), 7.5, 'ana'))
         self.assertFalse(os.path.exists(overwrite_marker(self.N)))
 
     def test_r3_a_start_that_wrote_files_and_failed_puts_the_earlier_run_back(self):
@@ -356,6 +381,21 @@ class CurrentRecordingMidRun(Signed):
                 mock.patch.object(current.daq_mgr, 'is_running', return_value=False):
             self.assertEqual(self.post('/current/stop').status_code, 200)
             self.assertEqual(self.post('/current/reset').status_code, 200)
+
+
+
+class DriverClose(unittest.TestCase):
+    def test_a_close_that_fails_after_a_stop_is_no_failed_stop(self):
+        from app.services.driver_runs import DriverRuns
+        runs = DriverRuns.__new__(DriverRuns)
+        import threading
+        runs._lock, runs._running = threading.Lock(), True
+        driver = mock.Mock()
+        driver.close.side_effect = RuntimeError('handle already gone')
+        runs._groups = [(driver, [])]
+        self.assertTrue(runs.stop())
+        driver.stop.side_effect = RuntimeError('board busy')
+        self.assertFalse(runs.stop())
 
 
 # 8 ── what touches the boards waits for a start or stop under way ─────────────

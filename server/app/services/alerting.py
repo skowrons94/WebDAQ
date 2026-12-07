@@ -720,20 +720,30 @@ class AlertManager:
                 pass
         return out
 
-    def route_orphans_to(self, name: str, configured_before: Optional[set] = None) -> List[str]:
-        """A destination was set up for the first time: the enabled rules that
-        name destinations but none of them is set up at all (the built-in
-        board-failure rule on a new installation names Telegram) are sent there
-        too. Answers the names of those rules.
+    def delivering_transports(self) -> set:
+        """The transports that are set up and switched on."""
+        return {name for name, ready in self.ready_transports().items() if ready}
 
-        Not on a later save of the same destination, not for a rule with no
-        destination (page only, on purpose), and not for a rule whose
-        destination is set up but switched off for a while."""
+    def route_orphans_to(self, name: str, configured_before: Optional[set] = None,
+                         delivering_before: Optional[set] = None) -> List[str]:
+        """A destination starts delivering (set up and switched on; the page
+        saves it first and switches it on in a second request): the enabled
+        rules that name destinations, none of them set up at all (the built-in
+        board-failure rule on a new installation names Telegram), are sent
+        there too. Answers the names of those rules.
+
+        Not on a save of a destination that was already delivering, not for a
+        rule with no destination (page only, on purpose), and not for a rule
+        whose destination is set up but switched off for a while."""
         if name not in TRANSPORTS or not self.ready_transports().get(name):
             return []
+        # Without a snapshot from before the change: as if it had just started.
         before = set(configured_before) if configured_before is not None else self.configured_transports() - {name}
-        if name in before:
+        delivering = (set(delivering_before) if delivering_before is not None
+                      else self.delivering_transports() - {name})
+        if name in delivering:
             return []
+        before.discard(name)
         routed = []
         with self._lock:
             for rule in self.rules:

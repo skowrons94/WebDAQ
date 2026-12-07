@@ -1242,11 +1242,10 @@ class DAQManager:
             self.daq_state['start_time'] = start_time
         else:
             self.daq_state['start_time'] = None
-            # A run that ran is no unfinished overwrite: a marker left by a
-            # record that failed at its start must not let a later startup
-            # reset the record its stop has just written.
-            if changed and self._claimed_run is not None:
-                self.overwrite_done(self._claimed_run)
+            # A marker still here means the start did not make the record the
+            # new run's (record_run_start removes it when it does): it stays,
+            # and the next startup does it, keeping what this stop wrote
+            # (crash_recovery.finish_overwrites).
             self._claimed_run = None
 
         self._update_project()

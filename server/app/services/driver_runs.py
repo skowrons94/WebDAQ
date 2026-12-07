@@ -216,13 +216,15 @@ class DriverRuns:
 
     def stop(self) -> bool:
         """Stop and close every driver. The boards stay known (their spectra
-        can still be looked at) until the next configure()."""
+        can still be looked at) until the next configure(). False when a
+        driver did not stop; a close that fails after a stop is only logged
+        (the boards did stop)."""
         with self._lock:
             self._running = False
             ok = True
             for driver, _ in self._groups:
                 ok = self._quietly(driver.stop) and ok
-                ok = self._quietly(driver.close) and ok
+                self._quietly(driver.close)
             return ok
 
     def _release(self) -> None:

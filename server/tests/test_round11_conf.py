@@ -118,9 +118,9 @@ class FirstSetUpRouting(InItsOwnExperiment):
                                  self._rule('page only', []),             # page-only on purpose
                                  self._rule('zulip off', ['zulip'])],     # set up, switched off
                                 telegram=telegram, email=email, zulip=zulip)
-        before = manager.configured_transports()
+        before, ready = manager.configured_transports(), manager.delivering_transports()
         email.enabled = email.configured = True                          # the first set-up
-        self.assertEqual(manager.route_orphans_to('email', before), ['default'])
+        self.assertEqual(manager.route_orphans_to('email', before, ready), ['default'])
         by_name = {r['name']: r['transports'] for r in manager.rules}
         self.assertEqual(by_name, {'default': ['telegram', 'email'], 'page only': [], 'zulip off': ['zulip']})
 
@@ -128,14 +128,34 @@ class FirstSetUpRouting(InItsOwnExperiment):
         telegram, email = Transport(), Transport(enabled=True, configured=True)
         manager = self._manager([self._rule('default', ['telegram'])], telegram=telegram, email=email)
         before = manager.configured_transports()                         # email already set up
-        self.assertEqual(manager.route_orphans_to('email', before), [])
+        self.assertEqual(manager.route_orphans_to('email', before, manager.delivering_transports()), [])
         self.assertEqual(manager.rules[0]['transports'], ['telegram'])
+
+    def test_saved_first_then_switched_on_as_the_page_does(self):
+        # r12 review: the page saves a destination (off) and switches it on
+        # in a second request; by then it counts as set up.
+        telegram, email = Transport(), Transport(enabled=False, configured=False)
+        manager = self._manager([self._rule('default', ['telegram'])], telegram=telegram, email=email)
+        before, ready = manager.configured_transports(), manager.delivering_transports()
+        email.configured = True                                          # Save: set up, still off
+        self.assertEqual(manager.route_orphans_to('email', before, ready), [])
+        before, ready = manager.configured_transports(), manager.delivering_transports()
+        email.enabled = True                                             # the switch
+        self.assertEqual(manager.route_orphans_to('email', before, ready), ['default'])
+        self.assertEqual(manager.rules[0]['transports'], ['telegram', 'email'])
+
+    def test_a_save_of_a_destination_already_delivering_routes_nothing(self):
+        telegram, email = Transport(), Transport(enabled=True, configured=True)
+        manager = self._manager([self._rule('default', ['telegram'])], telegram=telegram, email=email)
+        before, ready = manager.configured_transports(), manager.delivering_transports()
+        self.assertEqual(manager.route_orphans_to('email', before, ready), [])
 
     def test_the_routes_pass_what_was_set_up_before(self):
         from app.routes import notifications
         with open(notifications.__file__, encoding='utf-8') as f:
             source = f.read()
         self.assertEqual(source.count("route_orphans_to("), source.count("configured_transports()"))
+        self.assertEqual(source.count("route_orphans_to("), source.count("delivering_transports()"))
         self.assertNotIn("route_orphans_to('email')", source)
 
 
