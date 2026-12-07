@@ -24,6 +24,7 @@ import {
 } from '@/lib/export'
 import { serverMessage } from '@/lib/logbook'
 import { DepositDialog } from './deposit-dialog'
+import { ElogImport } from '@/components/logbook/elog-import'
 import { ExportDialog, saveBlob } from './export-dialog'
 
 function when(iso: string | null | undefined): string {
@@ -338,6 +339,8 @@ export function ExportsPanel() {
           )}
         </CardContent>
       </Card>
+
+      <ElogImport />
 
       <ExportDialog open={exporting} onOpenChange={(on) => { setExporting(on); if (!on) void load() }} chooseByFilter />
       {newVersion && (

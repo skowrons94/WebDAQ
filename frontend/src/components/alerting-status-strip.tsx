@@ -29,9 +29,9 @@ export function AlertingStatusStrip() {
   const { problems, attention, destinations } = useAlertingHealth()
   const { canDismiss, dismissed, dismiss } = useNotificationReminderDismissal('overview')
   const problem = problems[0]
-  // A viewer cannot set up notifications: no reminder to.
+  // Only an administrator can set up notifications: no reminder for others.
   const { role, isInstallationAdmin } = useAccount()
-  const showProblem = problem && !(problem.isSetupReminder && (dismissed || role === 'viewer'))
+  const showProblem = problem && !(problem.isSetupReminder && (dismissed || role !== 'admin'))
 
   // Alerts that a configured destination did not deliver: a fault of its own.
   // With no destination at all, the setup line above already says why.

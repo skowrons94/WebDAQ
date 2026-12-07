@@ -236,12 +236,14 @@ export function BeamControlPanel({
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>Maintenance</DropdownMenuLabel>
-          <DropdownMenuItem onSelect={() => setConfirmReset(true)} disabled={viewer} className="text-destructive focus:text-destructive">
-            <RefreshCw className="mr-2 h-4 w-4" />
-            Reset lifetime total…
-          </DropdownMenuItem>
+          {!viewer && <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Maintenance</DropdownMenuLabel>
+            <DropdownMenuItem onSelect={() => setConfirmReset(true)} className="text-destructive focus:text-destructive">
+              <RefreshCw className="mr-2 h-4 w-4" />
+              Reset lifetime total…
+            </DropdownMenuItem>
+          </>}
         </DropdownMenuContent>
       </DropdownMenu>
       <ConfirmAction

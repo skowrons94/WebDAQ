@@ -39,9 +39,17 @@ const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps>(
     const outOfRange = draft.trim() !== "" && Number.isFinite(draftNum) && !inRange(draftNum)
     // Shown beside the field while typing, on touch too: the range when the
     // number is outside it, or what the number is stored as.
+    const range = rangeText(props.min as number | string | undefined, props.max as number | string | undefined)
+    // A number out of range is put back on leaving the field: say so for a moment.
+    const [dropped, setDropped] = React.useState<string | null>(null)
+    React.useEffect(() => {
+      if (!dropped) return
+      const id = setTimeout(() => setDropped(null), 4000)
+      return () => clearTimeout(id)
+    }, [dropped])
     const note = outOfRange
-      ? rangeText(props.min as number | string | undefined, props.max as number | string | undefined)
-      : focused && draft.trim() !== "" && Number.isFinite(draftNum) && storedAs ? storedAs(draftNum) : null
+      ? range
+      : dropped ?? (focused && draft.trim() !== "" && Number.isFinite(draftNum) && storedAs ? storedAs(draftNum) : null)
 
     // Mirror external updates only while the user isn't typing.
     React.useEffect(() => {
@@ -59,6 +67,7 @@ const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps>(
         className={outOfRange ? `${className ?? ""} border-destructive focus-visible:ring-destructive` : className}
         onFocus={(e) => {
           setFocused(true)
+          setDropped(null)
           onFocus?.(e)
         }}
         onChange={(e) => {
@@ -75,6 +84,7 @@ const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps>(
           setFocused(false)
           const n = Number(e.target.value)
           if (e.target.value.trim() === "" || !Number.isFinite(n) || !inRange(n)) {
+            if (e.target.value.trim() !== "" && Number.isFinite(n)) setDropped(`${e.target.value} not kept: ${range}`)
             setDraft(String(value))
           }
           onBlur?.(e)
@@ -87,7 +97,7 @@ const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps>(
           <Tooltip.Trigger asChild>{input}</Tooltip.Trigger>
           <Tooltip.Portal>
             <Tooltip.Content side="bottom" sideOffset={4} collisionPadding={8}
-              className={`z-[100] rounded-md border bg-popover px-2 py-1 text-xs shadow-md ${outOfRange ? "text-destructive" : "text-muted-foreground"}`}>
+              className={`z-[100] rounded-md border bg-popover px-2 py-1 text-xs shadow-md ${outOfRange || dropped ? "text-destructive" : "text-muted-foreground"}`}>
               {note}
             </Tooltip.Content>
           </Tooltip.Portal>

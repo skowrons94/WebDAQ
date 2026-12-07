@@ -683,6 +683,7 @@ SENTENCES: Dict[str, Any] = {
     # ELOG, monitoring, notifications, alert rules
     'elog.set_settings': 'Changed the ELOG settings',
     'elog.post_entry': 'Posted an entry to the ELOG',
+    'elog.start_import': 'Imported an ELOG into the logbook',
     'grafana.set_settings': 'Changed the Grafana settings',
     'grafana.update_alert_rule': 'Changed the Grafana alert rule {uid}',
     'stats.set_graphite_config': 'Changed where rates and trends are kept (Settings → Monitoring)',

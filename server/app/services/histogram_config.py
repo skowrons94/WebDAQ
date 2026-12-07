@@ -27,6 +27,7 @@ import json
 import logging
 import os
 import threading
+import time
 import uuid
 from typing import Any, Dict, List, Optional
 from ..utils.files import replace as replace_file
@@ -53,6 +54,16 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
 # The hex values ROOT's colour converter recognises. Anything else falls back to
 # red once it reaches the canvas, so it is not worth storing.
 DEFAULT_ROI_COLOR = "#ff0000"
+# A new ROI given no colour takes the first of these its histogram does not use,
+# as the dashboard does (histo-dashboard.tsx NEW_ROI_COLORS): not the spectrum's
+# blue, nor the navy close to it.
+NEW_ROI_COLORS = ("#ff0000", "#00ff00", "#ff7f00", "#7f00ff", "#ffff00", "#ff00ff",
+                  "#00ffff", "#800000", "#008000", "#7f7f00", "#007f7f", "#800080",
+                  "#7f7f7f", "#000000")
+
+
+class StaleRoi(Exception):
+    """An ROI edit made on values someone has changed since."""
 
 _SIZES = ("small", "medium", "large")
 
@@ -94,6 +105,17 @@ def _colour(value: Any) -> str:
 _COLOR = re.compile(r"^#?(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 
 
+def _same(stored: Any, seen: Any) -> bool:
+    """Whether a stored ROI value is the one a page showed (numbers to 1e-6:
+    they pass through JSON and a calibration)."""
+    if isinstance(stored, (int, float)) and isinstance(seen, (int, float)) \
+            and not isinstance(seen, bool):
+        return abs(float(stored) - float(seen)) <= 1e-6 * max(1.0, abs(float(stored)))
+    if isinstance(stored, str) and isinstance(seen, str):
+        return stored.lower() == seen.lower()
+    return stored == seen
+
+
 def _check_rois(rois: Any) -> None:
     """Raises ValueError for the first ROI in a list that cannot be kept."""
     if rois is None:
@@ -127,6 +149,10 @@ class HistogramConfigStore:
         self.path = path
         self._lock = threading.RLock()
         self._config = self._load()
+        # Goes up with every change: an open page compares it to know when to
+        # read the configuration again. Started from the clock so a page open
+        # across a server restart does not mistake a new count for its own.
+        self._revision = int(time.time() * 1000)
 
     # ────────────────────────────────────────────────────────────────── loading
 
@@ -282,13 +308,20 @@ class HistogramConfigStore:
 
     def _commit(self) -> Dict[str, Any]:
         self._write(self._config)
+        self._revision += 1
         return self._config
 
     # ────────────────────────────────────────────────────────────────── reading
 
     def get_config(self) -> Dict[str, Any]:
         with self._lock:
-            return json.loads(json.dumps(self._config))   # deep copy
+            config = json.loads(json.dumps(self._config))   # deep copy
+            config["revision"] = self._revision
+            return config
+
+    def revision(self) -> int:
+        with self._lock:
+            return self._revision
 
     def get_settings(self) -> Dict[str, Any]:
         with self._lock:
@@ -447,7 +480,11 @@ class HistogramConfigStore:
             if entry is None:
                 return None
             _check_roi(raw or {})
-            roi = self._normalise_roi(raw or {})
+            raw = dict(raw or {})
+            if raw.get("color") in (None, ""):
+                used = {str(r.get("color", "")).lower() for r in entry["rois"]}
+                raw["color"] = next((c for c in NEW_ROI_COLORS if c not in used), NEW_ROI_COLORS[0])
+            roi = self._normalise_roi(raw)
             if any(existing["id"] == roi["id"] for existing in entry["rois"]):
                 roi["id"] = f"roi_{uuid.uuid4().hex[:12]}"
             entry["rois"].append(roi)
@@ -460,11 +497,19 @@ class HistogramConfigStore:
             entry = self._find(histogram_id)
             if entry is None:
                 return None
+            partial = dict(partial or {})
+            # `base`: the values the edit was made on. A field changed both
+            # here and, since, by someone else is not overwritten.
+            base = partial.pop("base", None)
             for index, roi in enumerate(entry["rois"]):
                 if roi["id"] != roi_id:
                     continue
+                if isinstance(base, dict):
+                    for key, value in partial.items():
+                        if key in base and key in roi and not _same(roi[key], base[key]):
+                            raise StaleRoi("Changed by someone else. Reloaded.")
                 merged = dict(roi)
-                merged.update(partial or {})
+                merged.update(partial)
                 merged["id"] = roi_id
                 _check_roi(merged)
                 entry["rois"][index] = self._normalise_roi(merged)

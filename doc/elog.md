@@ -113,7 +113,28 @@ the reasons.
 
 ---
 
-## 5. When it does not work
+## 5. Moving an ELOG into the logbook
+
+An administrator can bring a whole ELOG into WebDAQ's own logbook: Logbook →
+*Export, import* → **Import from ELOG**. Give it either
+
+- the logbook's folder from the ELOG server, zipped (the `YYMMDDa.log` files and
+  the attachments beside them), or `.log` files alone (without attachments); or
+- **From the ELOG server**, which reads the logbook set under Settings → ELOG,
+  one entry at a time.
+
+Each ELOG entry becomes an entry with its date, author, subject, text and
+attachments, tagged `elog`. An answer stays in its thread. The type keeps ELOG's
+name unless it matches one of the experiment's types. A `Run` attribute links the
+entry to that run when the run is recorded here. Other attributes become lines at
+the top of the text. HTML and ELCode texts are turned into plain text with light
+Markdown.
+
+Importing again skips the entries already here, so it can be repeated after the
+ELOG has grown. Attachments over the size limit (Settings → Entry types) are left
+out and listed in the notes under the result.
+
+## 6. When it does not work
 
 | Message | Cause |
 |---------|-------|

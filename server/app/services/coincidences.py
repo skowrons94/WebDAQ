@@ -309,6 +309,19 @@ def needs_calibration(gate: Dict[str, Any]) -> Tuple[List[str], List[str]]:
     return cond, spectrum
 
 
+class StaleConfig(Exception):
+    """A change made on gates that have changed since."""
+
+
+def revision(cfg: Dict[str, Any]) -> str:
+    """What the gates are, as a short tag: two saves made on the same tag
+    know whether the other came first. What runs save (raw_data,
+    coincidence_file) is the run panel's and is left out."""
+    import hashlib
+    part = {k: v for k, v in cfg.items() if k not in ("raw_data", "coincidence_file", "revision")}
+    return hashlib.sha1(json.dumps(part, sort_keys=True).encode()).hexdigest()[:12]
+
+
 def load_config(path: str = CONFIG_FILE) -> Dict[str, Any]:
     try:
         with open(path) as f:
@@ -1104,7 +1117,10 @@ class CoincidenceBuilder:
         with self._lock:
             return json.loads(json.dumps(self._config))
 
-    def set_config(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
+    def set_config(self, cfg: Dict[str, Any], base_revision: Optional[str] = None) -> Dict[str, Any]:
+        """`base_revision`: the revision() of the gates the change was made on.
+        When the stored gates changed since, nothing is saved (StaleConfig):
+        saving would undo someone else's change."""
         clean = normalise_config(cfg)
         check_raw_setting(clean)
         boards = self._acq.get_boards() if self._acq is not None else None
@@ -1121,6 +1137,8 @@ class CoincidenceBuilder:
                 if isinstance(limit, int) and limit > 0 and not 0 <= int(r["channel"]) < limit:
                     raise ValueError(f"Board {r['board']} has channels 0 to {limit - 1}, not {r['channel']}.")
         with self._lock:
+            if base_revision is not None and str(base_revision) != revision(self._config):
+                raise StaleConfig("Changed by someone else. Reloaded.")
             if clean == self._config:
                 # Saved again unchanged: nothing restarts, and no new part of
                 # the coincidence file is begun.

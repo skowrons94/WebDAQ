@@ -66,7 +66,7 @@ export function RoiHistoryPlot({ history, columns, names, colors }: {
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart margin={CHART_MARGIN}>
             <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-            <XAxis dataKey="x" type="number" domain={[0, 'dataMax']} allowDuplicatedCategory={false}
+            <XAxis dataKey="x" type="number" domain={[0, 'auto']} allowDuplicatedCategory={false}
                    tickFormatter={formatTick} minTickGap={24} tick={{ fontSize: 11 }}
                    label={xAxisLabel(`${by === 'charge' ? 'Charge' : 'Time'} (${unit})`)} />
             <YAxis dataKey="y" type="number" domain={[0, 'auto']} tickFormatter={formatTick} width={56}

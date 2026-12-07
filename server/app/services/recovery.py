@@ -74,6 +74,8 @@ def _boards_state() -> Dict[str, Any]:
 def _current_state() -> Dict[str, Any]:
     module = _current_module()
     controller = module.controller
+    if getattr(module, 'settings', {}).get('module_type') == 'none':
+        return {'ok': True, 'detail': 'This experiment measures no beam current.'}
     if controller is None:
         return {'ok': False, 'detail': 'No beam-current monitor is configured.'}
     try:

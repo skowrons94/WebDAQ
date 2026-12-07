@@ -11,12 +11,12 @@ import json
 import mimetypes
 import os
 
-from flask import Blueprint, request, jsonify, Response
+from flask import Blueprint, request, jsonify, Response, current_app
 
 from ..models.run_metadata import RunMetadata
-from ..utils.jwt_utils import jwt_required_custom, get_current_user, current_account
+from ..utils.jwt_utils import jwt_required_custom, get_current_user, current_account, experiment_admin_required
 from ..services.elog_client import get_elog_client, ElogError
-from ..services import run_report, site
+from ..services import run_report, site, elog_import
 
 bp = Blueprint('elog', __name__)
 
@@ -250,3 +250,52 @@ def download_attachment():
     return Response(content, mimetype=content_type,
                     headers={'Content-Disposition': f'{disposition}; filename="{name}"',
                              'X-Content-Type-Options': 'nosniff'})
+
+
+# ── Importing an ELOG into the logbook (services/elog_import.py) ──────────────
+
+@bp.route('/elog/import', methods=['GET'])
+@jwt_required_custom
+def import_status():
+    """How far the import is: state idle, running, done or failed."""
+    return jsonify(elog_import.status())
+
+
+@bp.route('/elog/import', methods=['POST'])
+@jwt_required_custom
+@experiment_admin_required
+def start_import():
+    """
+    Import an ELOG into the logbook: the logbook folder as a .zip or .log
+    files (multipart, field "files"), or {"source": "server"} for the ELOG
+    server set under Settings → ELOG. Answers 202 and runs on its own.
+    """
+    uploads = request.files.getlist('files') if request.files else []
+    if uploads:
+        kept = []
+        try:
+            for upload in uploads:
+                name = os.path.basename(upload.filename or 'upload')
+                if not name.lower().endswith(('.zip', '.log')):
+                    raise elog_import.ImportError_(f'{name}: give a .zip of the logbook folder or .log files.')
+                kept.append(elog_import.keep_upload(upload.stream, name))
+            state = elog_import.start(current_app._get_current_object(), 'files', current_username(), files=kept)
+        except elog_import.ImportError_ as e:
+            for path, _ in kept:
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+            return jsonify({'message': str(e)}), 409 if 'already going' in str(e) else 400
+        return jsonify(state), 202
+    data = request.get_json(silent=True) or {}
+    if data.get('source') != 'server':
+        return jsonify({'message': 'Give the ELOG files, or source "server".'}), 400
+    if not elog_client.url:
+        return jsonify({'message': 'No ELOG server is set. Set it under Settings → ELOG, or import its files.'}), 400
+    try:
+        state = elog_import.start(current_app._get_current_object(), 'server', current_username(),
+                                  client=elog_client)
+    except elog_import.ImportError_ as e:
+        return jsonify({'message': str(e)}), 409
+    return jsonify(state), 202

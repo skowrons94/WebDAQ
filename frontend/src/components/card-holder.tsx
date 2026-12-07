@@ -716,12 +716,12 @@ export function CardHolder({
                 <h2 id="overview-boards-heading" className="text-sm font-semibold">Boards and readings</h2>
                 <div className="flex items-center gap-1">
                   {/* Discovering and adding boards lives on /board. */}
-                  <Button asChild variant="ghost" size="sm" className="-my-2 h-8 gap-1.5 px-2 text-xs">
+                  {!viewer && <Button asChild variant="ghost" size="sm" className="-my-2 h-8 gap-1.5 px-2 text-xs">
                     <Link href="/board">
                       <Plus className="h-3.5 w-3.5" />
                       Boards
                     </Link>
-                  </Button>
+                  </Button>}
                   <Button
                     type="button"
                     variant="ghost"

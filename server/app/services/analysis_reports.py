@@ -121,8 +121,21 @@ def create(body: Dict[str, Any], result: Dict[str, Any], author: str) -> Dict[st
     meta = _clean_meta(body)
     with _lock:
         directory().mkdir(parents=True, exist_ok=True)
-        if sum(1 for _ in directory().glob('*.json')) >= MAX_REPORTS:
+        paths = list(directory().glob('*.json'))
+        if len(paths) >= MAX_REPORTS:
             raise AnalysisError(f'This experiment already keeps {MAX_REPORTS} reports.')
+        # The same result under the same name is a copy nobody wants: say where it is.
+        stored = json.loads(json.dumps(result))
+        for path in paths:
+            try:
+                other = json.loads(path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                continue
+            if other.get('name') == meta.get('name') and other.get('versions') \
+                    and other['versions'][-1].get('result') == stored:
+                error = AnalysisError(f"Same as the report “{other['name']}”, version {other['versions'][-1]['version']}.")
+                error.status = 409
+                raise error
         now = _now()
         report = {'id': uuid.uuid4().hex, **meta, 'created_at': now, 'updated_at': now, 'author': author,
                   'versions': [_version(result, author, body.get('version_note') or '', 1)]}

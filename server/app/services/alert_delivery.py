@@ -29,6 +29,7 @@ line so that what was sent can be asserted on the next line.)
 """
 
 import json
+import math
 import logging
 import os
 import queue
@@ -60,6 +61,36 @@ SKIP_FLOOD = 'too many messages this hour'
 SKIP_OFF = 'switched off or not set up'
 SKIP_NOBODY = 'nobody set for this severity'
 
+
+
+def _clean_mute(raw: Any) -> Optional[Dict[str, Any]]:
+    """A stored mute as the code expects it, or None (logged) when it is not one:
+    a hand-edited file must not take every alarm page down."""
+    if raw is None:
+        return None
+    try:
+        if not isinstance(raw, dict):
+            raise ValueError('not an object')
+        until = raw.get('until')
+        if until is not None:
+            if isinstance(until, bool) or not isinstance(until, (int, float)) or not math.isfinite(until):
+                raise ValueError(f'until is {until!r}')
+            until = float(until)
+        until_run_end = raw.get('until_run_end') is True
+        if until is None and not until_run_end:
+            raise ValueError('neither until nor until_run_end')
+        run = raw.get('run_number')
+        if run is not None and (isinstance(run, bool) or not isinstance(run, int)):
+            run = None
+        at = raw.get('at')
+        return {'by': str(raw.get('by') or '')[:64],
+                'at': float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else None,
+                'until': until, 'until_run_end': until_run_end,
+                'run_number': run if until_run_end else None,
+                'reason': ' '.join(str(raw.get('reason') or '').split())[:200]}
+    except ValueError as e:
+        logger.warning(f'Ignoring the stored mute ({e})')
+        return None
 
 class DeliveryError(ValueError):
     """A setting the person has to fix. The message is shown as it is."""
@@ -164,10 +195,9 @@ class Delivery:
             for name, raw in (stored.get('transports') or {}).items():
                 try:
                     self.routes[str(name)] = clean_route(raw)
-                except DeliveryError as e:
+                except Exception as e:  # one odd route must not cost the others
                     logger.error(f'Ignoring the routing of {name}: {e}')
-            mute = stored.get('mute')
-            self.mute = mute if isinstance(mute, dict) else None
+            self.mute = _clean_mute(stored.get('mute'))
             self.logbook = stored.get('logbook', True) is not False
             try:
                 self.failure_threshold = max(1, int(stored.get('failure_threshold', DEFAULT_FAILURE_THRESHOLD)))

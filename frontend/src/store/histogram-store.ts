@@ -24,6 +24,7 @@ import {
   clearAllHistogramZoom as apiClearZoom,
   deleteHistogram as apiDeleteHistogram,
   deleteROI as apiDeleteROI,
+  getHistogramConfigRevision,
   getHistogramDashboardConfig,
   getROIIntegrals,
   reorderHistograms as apiReorder,
@@ -55,6 +56,14 @@ const ZOOM_SAVE_DELAY_MS = 400
 let settingsTimer: ReturnType<typeof setTimeout> | null = null
 const SETTINGS_SAVE_DELAY_MS = 300
 
+// This page's writes not yet answered: a reload in between would show the
+// configuration from before them for a moment.
+let writing = 0
+function tracked<T>(request: Promise<T>): Promise<T> {
+  writing++
+  return request.finally(() => { writing-- })
+}
+
 interface HistogramStore {
   settings: DashboardSettings
   histograms: HistogramConfig[]
@@ -64,8 +73,13 @@ interface HistogramStore {
   rates: Record<string, number>
   loaded: boolean
   loadError: string | null
+  /** The server's revision of what is shown. */
+  revision: number | null
 
   load: () => Promise<void>
+  /** Reads the configuration again if someone changed it since; `hold` while
+   *  this page has an edit open. */
+  pickUpChanges: (hold?: boolean) => Promise<void>
   refreshIntegrals: () => Promise<void>
 
   setSettings: (partial: Partial<DashboardSettings>) => void
@@ -76,7 +90,9 @@ interface HistogramStore {
   setZoom: (id: string, zoom: HistogramZoom | null) => void
   clearZoom: () => Promise<void>
   addRoi: (histogramId: string, roi: Partial<ROI>) => Promise<void>
-  updateRoi: (histogramId: string, roiId: string, roi: Partial<ROI>) => Promise<void>
+  /** `base`: the ROI as the edit was made on it, for a refusal instead of
+   *  overwriting someone else's change. */
+  updateRoi: (histogramId: string, roiId: string, roi: Partial<ROI>, base?: Partial<ROI>) => Promise<boolean>
   removeRoi: (histogramId: string, roiId: string) => Promise<void>
 }
 
@@ -90,11 +106,13 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
   rates: {},
   loaded: false,
   loadError: null,
+  revision: null,
 
   load: async () => {
     try {
       const config = await getHistogramDashboardConfig()
       set({
+        revision: config.revision ?? null,
         settings: { ...DEFAULT_DASHBOARD_SETTINGS, ...config.settings },
         histograms: [...(config.histograms ?? [])].sort(byOrder),
         eventClasses: config.eventClasses ?? {},
@@ -104,6 +122,17 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
     } catch (error: any) {
       console.error('Failed to load the histogram dashboard configuration:', error)
       set({ loaded: true, loadError: error?.message ?? 'Could not load the dashboard' })
+    }
+  },
+
+  pickUpChanges: async (hold = false) => {
+    if (hold || writing > 0 || settingsTimer || Object.keys(zoomTimers).length) return
+    try {
+      const revision = await getHistogramConfigRevision()
+      if (revision === get().revision || hold || writing > 0) return
+      await get().load()
+    } catch {
+      // No answer: the page says so elsewhere; try at the next refresh.
     }
   },
 
@@ -145,7 +174,8 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
     set((state) => ({ settings: { ...state.settings, ...partial } }))
     if (settingsTimer) clearTimeout(settingsTimer)
     settingsTimer = setTimeout(() => {
-      apiUpdateSettings(get().settings)
+      settingsTimer = null
+      tracked(apiUpdateSettings(get().settings))
         .then((settings) => set({ settings }))
         .catch((error) => console.error('Failed to save dashboard settings:', error))
     }, SETTINGS_SAVE_DELAY_MS)
@@ -153,7 +183,7 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
 
   addHistogram: async (histogram) => {
     try {
-      const created = await apiAddHistogram(histogram)
+      const created = await tracked(apiAddHistogram(histogram))
       set((state) => ({ histograms: [...state.histograms, created].sort(byOrder) }))
       return created
     } catch (error) {
@@ -164,7 +194,7 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
 
   updateHistogram: async (id, partial) => {
     try {
-      const updated = await apiUpdateHistogram(id, partial)
+      const updated = await tracked(apiUpdateHistogram(id, partial))
       set((state) => ({
         histograms: state.histograms.map((h) => (h.id === id ? updated : h)).sort(byOrder),
       }))
@@ -176,7 +206,7 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
 
   removeHistogram: async (id) => {
     try {
-      await apiDeleteHistogram(id)
+      await tracked(apiDeleteHistogram(id))
       set((state) => ({ histograms: state.histograms.filter((h) => h.id !== id) }))
     } catch (error) {
       console.error(`Failed to remove histogram ${id}:`, error)
@@ -193,7 +223,7 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
         .sort(byOrder),
     }))
     try {
-      const histograms = await apiReorder(ids)
+      const histograms = await tracked(apiReorder(ids))
       set({ histograms: [...histograms].sort(byOrder) })
     } catch (error) {
       console.error('Failed to save the histogram order:', error)
@@ -207,16 +237,18 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
     }))
     if (zoomTimers[id]) clearTimeout(zoomTimers[id])
     zoomTimers[id] = setTimeout(() => {
-      apiSetZoom(id, zoom).catch((error) =>
+      delete zoomTimers[id]
+      tracked(apiSetZoom(id, zoom)).catch((error) =>
         console.error(`Failed to save the zoom for ${id}:`, error))
     }, ZOOM_SAVE_DELAY_MS)
   },
 
   clearZoom: async () => {
     Object.values(zoomTimers).forEach(clearTimeout)
+    Object.keys(zoomTimers).forEach((id) => { delete zoomTimers[id] })
     set((state) => ({ histograms: state.histograms.map((h) => ({ ...h, zoom: null })) }))
     try {
-      const histograms = await apiClearZoom()
+      const histograms = await tracked(apiClearZoom())
       set({ histograms: [...histograms].sort(byOrder) })
     } catch (error) {
       console.error('Failed to clear the saved zooms:', error)
@@ -225,7 +257,7 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
 
   addRoi: async (histogramId, roi) => {
     try {
-      const created = await apiAddROI(histogramId, roi)
+      const created = await tracked(apiAddROI(histogramId, roi))
       set((state) => ({
         histograms: state.histograms.map((h) =>
           h.id === histogramId ? { ...h, rois: [...h.rois, created] } : h),
@@ -236,24 +268,31 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
     }
   },
 
-  updateRoi: async (histogramId, roiId, roi) => {
+  updateRoi: async (histogramId, roiId, roi, base) => {
     try {
-      const updated = await apiUpdateROI(histogramId, roiId, roi)
+      const updated = await tracked(apiUpdateROI(histogramId, roiId, roi, base))
       set((state) => ({
         histograms: state.histograms.map((h) =>
           h.id === histogramId
             ? { ...h, rois: h.rois.map((r) => (r.id === roiId ? updated : r)) }
             : h),
       }))
+      return true
     } catch (error) {
       console.error(`Failed to update ROI ${roiId}:`, error)
-      toast({ title: 'ROI not saved', description: serverError(error), variant: 'destructive' })
+      const status = (error as { response?: { status?: number } })?.response?.status
+      // Changed or deleted by someone else: show what is there now.
+      const description = status === 404 ? 'It was deleted elsewhere.'
+        : status === 409 ? 'Changed by someone else. Reloaded.' : serverError(error)
+      toast({ title: 'ROI not saved', description, variant: 'destructive' })
+      if (status === 404 || status === 409) void get().load()
+      return false
     }
   },
 
   removeRoi: async (histogramId, roiId) => {
     try {
-      await apiDeleteROI(histogramId, roiId)
+      await tracked(apiDeleteROI(histogramId, roiId))
       delete rateSamples[roiKey(histogramId, roiId)]
       set((state) => ({
         histograms: state.histograms.map((h) =>
@@ -263,6 +302,11 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
       }))
     } catch (error) {
       console.error(`Failed to remove ROI ${roiId}:`, error)
+      if ((error as { response?: { status?: number } })?.response?.status === 404) {
+        // Already gone: deleted elsewhere. Show the dashboard as it is.
+        void get().load()
+        return
+      }
       toast({ title: 'ROI not removed', description: serverError(error), variant: 'destructive' })
     }
   },

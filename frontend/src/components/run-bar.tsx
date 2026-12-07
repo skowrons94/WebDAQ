@@ -14,6 +14,7 @@ import { useRunStatus } from '@/hooks/use-run-status'
 import { deriveRunBadge } from '@/hooks/use-run-badge'
 import { getDataCurrent, getSaveData } from '@/lib/api'
 import { StopRunBody } from '@/components/stop-run-body'
+import { useAccount } from '@/hooks/use-account'
 import { QuickNoteButton } from '@/components/run-notes-editor'
 import { forceResetSequence, stopRunSequence, stopToast } from '@/lib/run-actions'
 import useRunControlStore from '@/store/run-control-store'
@@ -47,6 +48,8 @@ export function RunBar() {
   const pathname = usePathname()
   const setDashboardTab = useDashboardTabStore((s) => s.setTab)
   const { known, isRunning, startTime, runNumber, boardError, totalRate, unreachable, stopFailed, saving, unsavedRun, leftoverRun } = useRunStatus()
+  // A viewer gets the status only: the server refuses their Start, Stop and notes.
+  const viewer = useAccount().role === 'viewer'
   const elapsed = useElapsed(isRunning, startTime)
   const currentEnabled = useVisualizationStore((s) => s.settings.currentEnabled !== false)
   const confirmStop = useVisualizationStore((s) => s.settings.confirmStop !== false)
@@ -179,10 +182,10 @@ export function RunBar() {
         </div>
         {/* A note for the run being taken, without going to the Logbook. Not
             for a Tuner session or an unsaved run: neither has a Logbook entry. */}
-        {isRunning && !badge.tuning && saving !== false && (
+        {viewer ? null : isRunning && !badge.tuning && saving !== false && (
           <QuickNoteButton runNumber={runNumber} compact className="h-11 w-11 shrink-0" />
         )}
-        {isRunning && !confirmStop ? (
+        {viewer ? null : isRunning && !confirmStop ? (
           <Button variant="destructive" className="h-11 shrink-0" disabled={stopping} aria-label="Stop run"
                   onClick={() => { void stop() }}>
             <StopCircle className="mr-1.5 h-4 w-4" />
@@ -220,7 +223,7 @@ export function RunBar() {
         )}
       </div>
       {/* After a failed Stop: the same forced reset the dashboard offers. */}
-      {stopFailed && isRunning && (
+      {stopFailed && isRunning && !viewer && (
         <div className="mt-2 flex items-center justify-between gap-2 border-t pt-2" role="alert">
           <p className="text-xs font-semibold text-destructive">The run did not stop.</p>
           <ConfirmAction

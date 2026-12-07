@@ -708,7 +708,7 @@ class LogbookAndRunTests(ManagerCase):
         self.assertEqual(alarm['logbook_entry'], f"entry-{alarm['id']}")
         subject, text = alarm_store.logbook_text(self.logged[0])
         self.assertEqual(subject, 'Alarm: Pressure')
-        self.assertIn('Alarm: Pressure started 12:00, still active.', text)
+        self.assertIn('Started 12:00, still active.', text)
 
         self.now += 120
         self.mgr.acknowledge(alarm['id'], 'ana', 'known leak')
@@ -717,9 +717,10 @@ class LogbookAndRunTests(ManagerCase):
         # Every later write is to the same entry.
         self.assertEqual({entry['logbook_entry'] for entry in self.logged[1:]}, {alarm['logbook_entry']})
         _, text = alarm_store.logbook_text(self.logged[-1])
-        self.assertIn('Alarm: Pressure started 12:00, acknowledged by ana at 12:02, cleared 12:07.', text)
+        self.assertIn('Started 12:00, acknowledged by ana at 12:02, cleared 12:07.', text)
         self.assertIn('Comment: known leak', text)
-        self.assertIn('Severity: critical. Run 42.', text)
+        self.assertIn('Severity: critical.', text)
+        self.assertEqual(text.lower().count('run 42'), 1)
 
     def test_an_informative_alarm_is_not_worth_a_logbook_entry(self):
         self.add(severity='info')

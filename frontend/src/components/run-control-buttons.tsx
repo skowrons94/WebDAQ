@@ -88,6 +88,7 @@ import { formatElapsed } from '@/components/run-status-indicator'
 import { QuickNoteButton } from '@/components/run-notes-editor'
 import { DAQState } from '@/components/daq-state'
 import { ViewerReadOnly } from '@/components/viewer-read-only'
+import { useAccount } from '@/hooks/use-account'
 import { recordingState } from '@/lib/measurement'
 
 /** The toast for a start that failed, with the server's reason. */
@@ -255,7 +256,10 @@ export function RunControlButtons({
       const file = next !== 'raw'
       if (coinc.raw_data !== raw || coinc.coincidence_file !== file) {
         try {
-          setCoinc(await putCoincConfig({ ...coinc, raw_data: raw, coincidence_file: file }))
+          // Only the Save choice changes: the gates are read fresh, so a
+          // colleague's gate change since this page loaded is kept.
+          const fresh = await getCoincConfig()
+          setCoinc(await putCoincConfig({ ...fresh, raw_data: raw, coincidence_file: file }, fresh.revision))
         } catch (error: any) {
           toast({ title: 'Not changed', description: error?.response?.data?.error ?? String(error), variant: 'destructive' })
           return
@@ -427,8 +431,11 @@ export function RunControlButtons({
 
   // The running run's name and type (or, stopped, the last run's, to start
   // from): read again when the run state changes.
+  // The run this page started: its form already holds the name and type, and
+  // the record may not have them yet (they are written after the start).
+  const startedHereRef = useRef<number | null>(null)
   useEffect(() => {
-    if (isRunning) fetchLastRunMetadata()
+    if (isRunning && startedHereRef.current !== runNumber) fetchLastRunMetadata()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isRunning, runNumber])
 
@@ -596,6 +603,7 @@ export function RunControlButtons({
       const sideEffects: string[] = []
 
       // Start the actual DAQ run
+      startedHereRef.current = n
       const started = await startRun()
       sideEffects.push(...((started.data?.warnings as string[] | undefined) ?? []))
 
@@ -814,6 +822,9 @@ export function RunControlButtons({
       ? [details.currentLog && 'beam current', details.statsLog && (details.statsCount ? `${details.statsCount} monitored value${details.statsCount === 1 ? '' : 's'}` : 'stats.csv (no values chosen)'), waveformText].filter(Boolean).join(', ')
       : waveformText
 
+  // A viewer sees the run, not the controls the server would refuse them.
+  const viewer = useAccount().role === 'viewer'
+
   const recordingTone = {
     ok: 'text-muted-foreground', muted: 'text-muted-foreground',
     warning: 'font-semibold text-warning', danger: 'font-semibold text-destructive',
@@ -852,7 +863,7 @@ export function RunControlButtons({
           {isRunning && !checking && (
             <time className="text-sm tabular-nums text-muted-foreground" title="Run time">{formatElapsed(elapsed)}</time>
           )}
-          {isRunning && !runBadge.tuning && saveData && (
+          {isRunning && !runBadge.tuning && saveData && !viewer && (
             <QuickNoteButton runNumber={runNumber} className="ml-auto h-8 px-2 text-xs" />
           )}
         </div>
@@ -907,7 +918,7 @@ export function RunControlButtons({
               </span>
             )}
           </div>
-          {isRunning ? stopConfirm(
+          {viewer ? null : isRunning ? stopConfirm(
             <Button variant="destructive" className="min-w-32" disabled={stopping}>
               <StopCircle className="mr-2 h-4 w-4" />
               Stop run
@@ -921,7 +932,7 @@ export function RunControlButtons({
           )}
         </div>
 
-        {stopFailed && isRunning && (
+        {stopFailed && isRunning && !viewer && (
           <div className="rounded-md border border-destructive bg-destructive/10 p-3" role="alert">
             <p className="mb-2 text-sm font-semibold text-destructive">The run did not stop.</p>
             <p className="mb-3 text-xs text-muted-foreground">
@@ -957,7 +968,7 @@ export function RunControlButtons({
             the rows collapse to nothing (and back on Stop) in 200 ms; the
             negative margin takes back the card's gap so nothing is left. Kept
             mounted while folded, so inert keeps it out of the tab order. */}
-        <div
+        {!viewer && <div
           className={cn(
             'grid motion-safe:transition-[grid-template-rows,opacity,margin] motion-safe:duration-200 motion-safe:ease-out',
             isRunning ? '-mt-3 grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100',
@@ -995,8 +1006,8 @@ export function RunControlButtons({
             />
           </div>
           </div>
-        </div>
-        {!isRunning && parametersProblem && (
+        </div>}
+        {!isRunning && !viewer && parametersProblem && (
           <p role="alert" className="text-sm text-destructive">
             {parametersProblem} It would not be saved.
           </p>
@@ -1007,19 +1018,19 @@ export function RunControlButtons({
         <Collapsible open={maintenanceOpen} onOpenChange={setMaintenanceOpen}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t pt-2 text-xs text-muted-foreground">
             <span className="mr-auto min-w-0">{alsoWritten ? `Also written: ${alsoWritten}` : ''}</span>
-            {onOpenSettings && (
+            {onOpenSettings && !viewer && (
               <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={onOpenSettings}>
                 <Cog className="mr-1.5 h-3.5 w-3.5" />
                 Acquisition settings
               </Button>
             )}
-            <CollapsibleTrigger asChild>
+            {!viewer && <CollapsibleTrigger asChild>
               <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs">
                 <Wrench className="mr-1.5 h-3.5 w-3.5" />
                 Maintenance
                 <ChevronDown className={cn('ml-1 h-3.5 w-3.5 transition-transform', maintenanceOpen && 'rotate-180')} />
               </Button>
-            </CollapsibleTrigger>
+            </CollapsibleTrigger>}
           </div>
           <CollapsibleContent className="pt-2">
             <div className="grid gap-2 sm:grid-cols-2">

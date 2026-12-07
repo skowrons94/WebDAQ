@@ -2,7 +2,7 @@
 A table of runs for the logbook, in Markdown: one row per run, with what was
 recorded about it.
 
-    Run | Start | Duration | Type | Target | <the experiment's parameters> | Charge (µC, mC or C) | <ROI counts>
+    Run | Start | Duration | Type | Run name | <the experiment's parameters> | Charge (µC, mC or C) | <ROI counts>
 
 The parameters are the experiment's own (Settings → Run parameters), with
 their units, as each run recorded them. The ROI columns are the counts at the
@@ -133,7 +133,7 @@ def summary(numbers: List[int]) -> Dict[str, Any]:
             'Start': run.start_time.strftime('%Y-%m-%d %H:%M') if run.start_time else '',
             'Duration': _duration(duration),
             'Type': run_fields.run_type_label(run.run_type) if run.run_type else '',
-            'Target': run.target_name or '',
+            'Run name': run.target_name or '',
             charge_col: ('' if run.accumulated_charge is None
                          else f'{run.accumulated_charge * scale:.{digits}f}'),
             'Flag': run.flag if run.flag in ('good', 'bad') else '',
@@ -148,10 +148,10 @@ def summary(numbers: List[int]) -> Dict[str, Any]:
                 row[f'{label} (counts)'] = f'{counts[label]:.0f}'
         rows.append(row)
 
-    headers = ['Run', 'Start', 'Duration', 'Type', 'Target'] + [h for _, h in param_cols] \
+    headers = ['Run', 'Start', 'Duration', 'Type', 'Run name'] + [h for _, h in param_cols] \
         + [charge_col] + [f'{label} (counts)' for label in roi_cols] + ['Flag']
     headers = [h for h in headers if h in ('Run', 'Start', 'Duration') or any(r.get(h) for r in rows)]
-    numeric = {h for h in headers if h not in ('Start', 'Duration', 'Type', 'Target', 'Flag')
+    numeric = {h for h in headers if h not in ('Start', 'Duration', 'Type', 'Run name', 'Flag')
                and all(re.fullmatch(r'-?[\d.]+(e[-+]?\d+)?', r.get(h, '') or '0') for r in rows)}
     lines = ['| ' + ' | '.join(_cell(h) for h in headers) + ' |',
              '|' + '|'.join('---:' if h in numeric else '---' for h in headers) + '|']

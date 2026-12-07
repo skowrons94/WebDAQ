@@ -467,7 +467,7 @@ class OneAlarmFromRuleToLogbookTests(AlarmRoutesCase):
         kind, label, author, subject, text, run, tags, revisions = entries[0]
         self.assertEqual((kind, label, author, subject, run), ('alarm', 'Alarm', 'WebDAQ', 'Alarm: Pressure', None))
         self.assertEqual(tags, ['alarm', 'critical'])
-        self.assertRegex(text, r'Alarm: Pressure started \d\d:\d\d, still active\.')
+        self.assertRegex(text, r'Started \d\d:\d\d, still active\.')
 
         # ── it repeats while nobody takes it ──
         self.offset += 610
@@ -502,7 +502,7 @@ class OneAlarmFromRuleToLogbookTests(AlarmRoutesCase):
         entries = self.entries()
         self.assertEqual(len(entries), 1)
         self.assertRegex(entries[0][4],
-                         r'Alarm: Pressure started \d\d:\d\d, acknowledged by oleg at ' + CLOCK + ', cleared ' + CLOCK + r'\.')
+                         r'Started \d\d:\d\d, acknowledged by oleg at ' + CLOCK + ', cleared ' + CLOCK + r'\.')
         self.assertIn('Comment: valve V3 was open', entries[0][4])
         self.assertEqual(entries[0][7], 0)
         timeline = self.get('/logbook/timeline')
@@ -613,7 +613,7 @@ class OneAlarmFromRuleToLogbookTests(AlarmRoutesCase):
                 mock.patch.object(self.alerts.sources, 'run_number', lambda: 12):
             self.measure(9)
         self.assertEqual(self.entries()[0][5], 12)
-        self.assertIn('Severity: critical. Run 12.', self.entries()[0][4])
+        self.assertEqual(self.entries()[0][4].lower().count('run 12'), 1)
         self.assertEqual(json.loads(self.hook.requests[0]['body'])['run_number'], 12)
 
     def test_no_logbook_entries_when_they_are_switched_off(self):

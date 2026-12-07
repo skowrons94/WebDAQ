@@ -512,7 +512,7 @@ function GateResults({ gate, status, boards, onAligned, canAlign = true }: {
   gate: CoincGate
   status: CoincStatus['gates'][number] | undefined
   boards: Board[]
-  onAligned: (offsets: Record<string, number>) => void
+  onAligned: (offsets: Record<string, number>, revisions: { before?: string, after?: string }) => void
 }) {
   const { toast } = useToast()
   const [channel, setChannel] = useState<string>(key(gate.channels[0]))
@@ -542,7 +542,7 @@ function GateResults({ gate, status, boards, onAligned, canAlign = true }: {
       const res = await alignCoincGate(gate.id)
       const moved = Object.entries(res.offsets_ns).map(([k, v]) => `${label(k)}: ${v > 0 ? '+' : ''}${v.toFixed(1)} ns`)
       toast({ title: 'Channels aligned in time', description: `${moved.join(', ')}. The gate starts over.` })
-      onAligned(res.offsets_ns)
+      onAligned(res.offsets_ns, { before: res.revision_before, after: res.revision })
     } catch (e: any) {
       toast({ title: 'Could not align', description: e?.response?.data?.message ?? e?.response?.data?.error ?? 'No answer from the server.', variant: 'destructive' })
     }
@@ -744,7 +744,9 @@ export default function CoincidencesDashboard() {
     if (!intervalChannel && boards[0]) setIntervalChannel(`${boards[0].id}:0`)
   }, [boards, intervalChannel])
 
-  const dirty = useMemo(() => JSON.stringify(saved) !== JSON.stringify(draft), [saved, draft])
+  // The revision is the server's tag, not an edit.
+  const dirty = useMemo(() => JSON.stringify({ ...saved, revision: null }) !== JSON.stringify({ ...draft, revision: null }),
+                        [saved, draft])
   const domains = status?.clock_domains ?? {}
 
   const save = async () => {
@@ -753,12 +755,22 @@ export default function CoincidencesDashboard() {
     try {
       // What runs save is the run panel's: keep its latest choice.
       const latest = await getCoincConfig()
-      const cfg = await putCoincConfig({ ...draft, raw_data: latest.raw_data, coincidence_file: latest.coincidence_file })
+      const cfg = await putCoincConfig({ ...draft, raw_data: latest.raw_data, coincidence_file: latest.coincidence_file },
+                                       saved?.revision)
       setSaved(cfg)
       setDraft(cfg)
       setGeneration((g) => g + 1)
       toast({ title: 'Coincidences saved', description: status?.running ? 'The gates start over.' : 'Applies from the next run.' })
     } catch (e: any) {
+      if (e?.response?.status === 409 && e.response.data?.code === 'stale') {
+        // Someone else saved first: show theirs; this page's edits are dropped.
+        const theirs = e.response.data.config as CoincConfig
+        setSaved(theirs)
+        setDraft(theirs)
+        setGeneration((g) => g + 1)
+        toast({ title: 'Not saved', description: 'Changed by someone else. Reloaded.', variant: 'destructive' })
+        return
+      }
       toast({ title: 'Not saved', description: e?.response?.data?.message ?? e?.response?.data?.error ?? 'No answer from the server.', variant: 'destructive' })
     } finally {
       setSaving(false)
@@ -905,9 +917,13 @@ export default function CoincidencesDashboard() {
               {unchanged && gate.enabled && gate.channels.length > 0 && (gate.partners.length > 0 || gate.min_partners === 0)
                 && problems.length === 0 && gateStatus(gate.id) && (
                 <GateResults key={`${gate.id}-${generation}`} gate={gate} status={gateStatus(gate.id)} boards={boards} canAlign={!readOnly}
-                             onAligned={(offsets) => {
+                             onAligned={(offsets, revisions) => {
                                // Only the offsets changed on the server: keep any unsaved edits.
-                               setSaved((c) => c && { ...c, offsets_ns: { ...c.offsets_ns, ...offsets } })
+                               // The new revision is this page's only if it had the one before.
+                               setSaved((c) => c && {
+                                 ...c, offsets_ns: { ...c.offsets_ns, ...offsets },
+                                 revision: c.revision && c.revision === revisions.before ? revisions.after : c.revision,
+                               })
                                setDraft((c) => c && { ...c, offsets_ns: { ...c.offsets_ns, ...offsets } })
                                setGeneration((g) => g + 1)
                              }} />

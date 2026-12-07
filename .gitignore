@@ -64,3 +64,6 @@ manual/*.synctex.gz
 
 # Editable pip install metadata (server/native/sis3316daq)
 *.egg-info/
+
+# CAEN register manuals: kept locally, not redistributed from this public repository
+/doc/caen-manuals/*.pdf

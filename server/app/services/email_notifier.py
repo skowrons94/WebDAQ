@@ -118,7 +118,7 @@ class EmailNotifier:
             for severity in SEVERITIES:
                 try:
                     self.recipients[severity] = clean_addresses(stored.get(severity), 'The recipients')
-                except EmailSettingsError:
+                except Exception:  # odd stored addresses: none for that severity
                     self.recipients[severity] = []
         except Exception as e:
             logger.error(f'Error loading the e-mail settings: {e}')

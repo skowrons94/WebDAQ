@@ -64,11 +64,11 @@ class ZulipNotifier:
                 with open(_SETTINGS_FILE, 'r') as f:
                     s = json.load(f)
                 self.enabled = bool(s.get('enabled', False))
-                self.site = s.get('site', '')
-                self.bot_email = s.get('bot_email', '')
-                self.api_key = s.get('api_key', '')
-                self.stream = s.get('stream', '')
-                self.topic = s.get('topic', DEFAULT_TOPIC) or DEFAULT_TOPIC
+                self.site = str(s.get('site') or '')
+                self.bot_email = str(s.get('bot_email') or '')
+                self.api_key = str(s.get('api_key') or '')
+                self.stream = str(s.get('stream') or '')
+                self.topic = str(s.get('topic') or DEFAULT_TOPIC)
                 self.logger.info(f"Loaded Zulip settings ({self.site})")
                 return
             except Exception as e:

@@ -53,13 +53,13 @@ def text(title: Optional[str], creators: Iterable[Any] = (), year: Optional[str]
     """
     who = names(creators)
     parts = []
-    head = who or ''
-    if year:
-        head = f'{head} ({year})' if head else f'({year})'
-    if head:
-        parts.append(head + '.')
     what = (title or 'Untitled data').strip().rstrip('.')
-    parts.append(f'{what} [Data set].')
+    if who:
+        parts.append(f'{who} ({year}).' if year else f'{who}.')
+        parts.append(f'{what} [Data set].')
+    else:
+        # No authors: the title leads (APA), not an empty "(2026).".
+        parts.append(f'{what} ({year}) [Data set].' if year else f'{what} [Data set].')
     if version:
         parts.append(f'Version {version}.')
     if publisher:

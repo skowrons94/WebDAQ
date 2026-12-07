@@ -76,6 +76,8 @@ export interface DashboardSettings {
 
 export interface HistogramDashboardConfig {
   version: number
+  /** Goes up with every change: compared with getHistogramConfigRevision(). */
+  revision?: number
   settings: DashboardSettings
   histograms: HistogramConfig[]
   /** Per board id: whether its spectra can leave pile-up and saturated events out. Read only. */
@@ -141,9 +143,15 @@ export const clearAllHistogramZoom = () =>
 export const addROI = (histogramId: string, roi: Partial<ROI>) =>
   api.post(`/histograms/config/histograms/${histogramId}/rois`, roi).then(res => res.data as ROI)
 
-export const updateROI = (histogramId: string, roiId: string, roi: Partial<ROI>) =>
-  api.put(`/histograms/config/histograms/${histogramId}/rois/${roiId}`, roi)
+/** `base`: the values the edit was made on. The server refuses (409, code
+ *  'stale') when one of the changed fields was changed by someone else since. */
+export const updateROI = (histogramId: string, roiId: string, roi: Partial<ROI>, base?: Partial<ROI>) =>
+  api.put(`/histograms/config/histograms/${histogramId}/rois/${roiId}`, base ? { ...roi, base } : roi)
     .then(res => res.data as ROI)
+
+/** The configuration's revision: cheap to ask on every refresh. */
+export const getHistogramConfigRevision = () =>
+  live.get('/histograms/config/revision').then(r => (r.data as { revision: number }).revision)
 
 export const deleteROI = (histogramId: string, roiId: string) =>
   api.delete(`/histograms/config/histograms/${histogramId}/rois/${roiId}`).then(res => res.data)

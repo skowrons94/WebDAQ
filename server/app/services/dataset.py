@@ -103,7 +103,7 @@ CONTENTS: List[Dict[str, Any]] = [
     {'key': 'logbook', 'label': 'Logbook entries', 'default': True,
      'description': 'What was written in the logbook about these runs, with the attachments.'},
     {'key': 'report', 'label': 'Run report', 'default': True,
-     'description': 'A summary of each run to read: conditions, charge, rates, regions of interest.'},
+     'description': 'A summary of each run to read: conditions, charge, regions of interest.'},
 ]
 CONTENT_KEYS = tuple(item['key'] for item in CONTENTS)
 DEFAULT_CONTENTS = tuple(item['key'] for item in CONTENTS if item['default'])

@@ -70,11 +70,13 @@ export function currentUnit(maxAbsMicroAmps: number): UnitChoice {
   ])
 }
 
-/** Unit for a charge whose samples are in microcoulombs. Same bias as above. */
+/** Unit for a charge whose samples are in microcoulombs. The switch points of
+ *  formatCharge (1000 µC is 1 mC): a charge only grows, so it never flips back
+ *  and forth, and an axis then says what the run's header says. */
 export function chargeUnit(maxAbsMicroCoulombs: number): UnitChoice {
   return pick(maxAbsMicroCoulombs, [
-    { min: 1e5, scale: 1e-6, unit: "C" },
-    { min: 1e2, scale: 1e-3, unit: "mC" },
+    { min: 1e6, scale: 1e-6, unit: "C" },
+    { min: 1e3, scale: 1e-3, unit: "mC" },
     { min: 1e-1, scale: 1, unit: "µC" },
     { min: 0, scale: 1e3, unit: "nC" },
   ])

@@ -69,16 +69,17 @@ const formatBytes = (bytes: number): string => {
 
 const formatDuration = (seconds: number | null): string => {
   if (seconds === null || seconds === undefined) return "—"
-  if (seconds < 60) return `${seconds.toFixed(1)} s`
+  // Whole seconds, floored as the run clock is: 31.9 s shows as 31 s everywhere.
+  if (seconds < 60) return `${Math.floor(seconds)} s`
   const h = Math.floor(seconds / 3600)
   const m = Math.floor((seconds % 3600) / 60)
-  const s = Math.round(seconds % 60)
+  const s = Math.floor(seconds % 60)
   return h > 0 ? `${h} h ${m} min` : `${m} min ${s} s`
 }
 
 /** A run time, as the installation shows times (lib/datetime). */
 const formatTime = (iso: string | null): string =>
-  formatDateTime(iso, { seconds: true })
+  formatDateTime(iso, { seconds: true, browser: 'iso' })   // as the run lists write it
 
 const FLAG_VARIANT: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
   good: "default", bad: "destructive", unknown: "secondary",
@@ -271,7 +272,7 @@ function CurrentTab({ runNumber }: { runNumber: number }) {
             <LineChart data={chartData} margin={CHART_MARGIN}>
               <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
               <XAxis
-                dataKey="t" type="number" domain={["dataMin", "dataMax"]}
+                dataKey="t" type="number" domain={["auto", "auto"]}
                 tickFormatter={(v: number) => v.toFixed(0)}
                 minTickGap={32}
                 label={xAxisLabel("Time (s)")}
@@ -420,7 +421,7 @@ function StatsTab({ runNumber }: { runNumber: number }) {
                   <LineChart data={metric.points} margin={CHART_MARGIN}>
                     <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                     <XAxis
-                      dataKey="t" type="number" domain={["dataMin", "dataMax"]}
+                      dataKey="t" type="number" domain={["auto", "auto"]}
                       tickFormatter={(v: number) => v.toFixed(0)}
                       minTickGap={32}
                       label={xAxisLabel("Time (s)")}

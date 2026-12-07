@@ -7,6 +7,7 @@ import { formatCharge } from "@/lib/format-charge"
 import { formatDuration, localDateTime, localTime, splitRunNotes, type TimelineRun } from "@/lib/logbook"
 import { runHref } from "@/lib/run-rows"
 import { cn } from "@/lib/utils"
+import { useRunStatus } from "@/hooks/use-run-status"
 import { EntryText } from "./entry-text"
 
 const FLAG: Record<string, { label: string; cls: string }> = {
@@ -47,6 +48,7 @@ export function RunEvent({ kind, at, run, showDate = false }: {
   showDate?: boolean
 }) {
   const stop = kind === "run_stop"
+  const going = useRunStatus((s) => s.isRunning && s.runNumber === run.run_number)
   const flag = FLAG[run.flag] ?? FLAG.unknown
   const notes = stop || !run.end ? run.notes : ""
   const Icon = stop ? Square : Play
@@ -78,7 +80,7 @@ export function RunEvent({ kind, at, run, showDate = false }: {
         ) : (
           <>
             {run.username && <span>started by {run.username}</span>}
-            {!run.end && <span>· no stop recorded</span>}
+            {!run.end && <span>· {going ? "running" : "no stop recorded"}</span>}
           </>
         )}
       </p>

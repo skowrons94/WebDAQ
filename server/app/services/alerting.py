@@ -486,6 +486,12 @@ class AlertManager:
                     except AlertConfigError as e:
                         self.rejected_rules.append({'rule': raw, 'reason': str(e)})
                         self.logger.error(f"Ignoring an alert rule: {e}")
+                    except Exception as e:  # not even shaped like a rule
+                        self.rejected_rules.append({'rule': raw, 'reason': 'Not a rule.'})
+                        self.logger.error(f"Ignoring an alert rule that is not one: {e!r}")
+                # Said until someone edits the rules, not only on the start
+                # that found the problem.
+                self.load_error = str(conf.get('load_error') or '')
                 self.notify_recovery = bool(conf.get('notify_recovery', True))
                 self.logger.info(f"Loaded {len(self.rules)} alert rule(s)"
                                  + (f", {len(self.rejected_rules)} ignored"
@@ -512,13 +518,21 @@ class AlertManager:
         self.notify_recovery = True
         self._save()
 
-    def _save(self) -> None:
+    def _save(self, edited: bool = False) -> None:
+        """Write the rules. Rules that could not be read are written back as
+        they were (still ignored), so an edit of another rule does not lose
+        them; `edited`: a person changed the rules, which ends the load warning."""
+        if edited:
+            self.load_error = ''
         try:
             os.makedirs(os.path.dirname(_CONFIG_FILE), exist_ok=True)
             temporary = f"{_CONFIG_FILE}.tmp"
+            stored = {'notify_recovery': self.notify_recovery,
+                      'rules': self.rules + [r['rule'] for r in self.rejected_rules]}
+            if self.load_error:
+                stored['load_error'] = self.load_error
             with open(temporary, 'w', encoding='utf-8') as f:
-                json.dump({'notify_recovery': self.notify_recovery,
-                           'rules': self.rules}, f, indent=4)
+                json.dump(stored, f, indent=4)
             replace_file(temporary, _CONFIG_FILE)
         except Exception as e:
             self.logger.error(f"Error saving alert rules: {e}")
@@ -639,7 +653,7 @@ class AlertManager:
         prepared = self._normalise(dict(rule, id=None))
         with self._lock:
             self.rules.append(prepared)
-            self._save()
+            self._save(edited=True)
         return dict(prepared)
 
     def update_rule(self, rule_id: str, changes: Dict[str, Any]) -> Dict[str, Any]:
@@ -656,7 +670,7 @@ class AlertManager:
                 self.rules[index] = prepared
                 # The rule now watches something else; its old verdict does not apply.
                 self._forget(rule_id)
-                self._save()
+                self._save(edited=True)
                 return dict(prepared)
         raise AlertConfigError(f"No alert rule with id {rule_id!r}.")
 
@@ -667,12 +681,12 @@ class AlertManager:
             if len(self.rules) == before:
                 raise AlertConfigError(f"No alert rule with id {rule_id!r}.")
             self._forget(rule_id)
-            self._save()
+            self._save(edited=True)
 
     def set_notify_recovery(self, enabled: bool) -> None:
         with self._lock:
             self.notify_recovery = bool(enabled)
-            self._save()
+            self._save(edited=True)
 
     def _forget(self, rule_id: str) -> None:
         with self._lock:
@@ -1076,7 +1090,11 @@ class AlertManager:
                     rule['name'], rule['severity'], params, value, run, held_for))]
             else:
                 lines = alarm_rules.default_lines(params, value, held_for)
-            lines.append(self._run_line(running))
+            run_line = self._run_line(running)
+            # A message that names the run already ("… during run 7.") needs
+            # no second line saying so.
+            if run_line.lower() not in ' '.join(lines).lower():
+                lines.append(run_line)
             alert = self._fire(rule, '', rule['name'], lines, now, value)
             return [alert] if alert else []
         if verdict == alarm_rules.CLEAR:

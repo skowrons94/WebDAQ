@@ -285,11 +285,9 @@ than the tuned ones; **Binary** shows bit fields. Registers carry their CAEN
 manual description, and values are shown in the units you think in — per cent for
 the DC offset, nanoseconds for the time registers.
 
-Writes on this tab go to the board immediately and are not blocked while a run is
-in progress. That is deliberate — it is the same dashboard used to set a board up
-— but it means this is not the place to experiment during a measurement. Use the
-[Tuner](#6-tuner), which knows which registers are safe to move while the boards
-are acquiring.
+Changes saved here during a run apply from the next run; between runs they apply
+at once. To change a register while the boards acquire, use the
+[Tuner](#6-tuner), which knows which registers are safe to move then.
 
 **Synchronization** is the daisy chain: which board is master, which are slaves,
 what each board's TRG-OUT carries, and whether the start pulse can actually walk

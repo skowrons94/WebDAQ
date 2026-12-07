@@ -213,7 +213,9 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
                   {/* The spectrum of this channel, selected on arrival. */}
                   <ChannelLink view="histograms" selection={{ board: r.boardId, channel: r.channel }}
                                title={`Spectrum of ${r.detector}`} className="hover:underline">
-                    {r.detector}
+                    {/* On a phone the cell is narrow: the channel must not be what is cut. */}
+                    <span className="sm:hidden">{r.detector.includes(' · ch ') ? `${r.boardId} · ch ${r.channel}` : r.detector}</span>
+                    <span className="hidden sm:inline">{r.detector}</span>
                   </ChannelLink>
                 </td>
                 <td className="max-w-[8rem] px-2 py-1.5 sm:max-w-none">

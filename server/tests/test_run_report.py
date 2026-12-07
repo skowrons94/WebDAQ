@@ -40,8 +40,8 @@ class NumberFormattingTests(unittest.TestCase):
         self.assertEqual(run_report._number(None), '-')
 
     def test_durations_read_as_time(self):
-        self.assertEqual(run_report._duration(9739), '2h 42m 19s')
-        self.assertEqual(run_report._duration(75), '1m 15s')
+        self.assertEqual(run_report._duration(9739), '2 h 42 min')
+        self.assertEqual(run_report._duration(75), '1 min 15 s')
         self.assertEqual(run_report._duration(None), '-')
 
 

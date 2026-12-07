@@ -46,17 +46,21 @@ export function AlarmCenter() {
   const { toast } = useToast()
   const { canOperate } = useAccount()
   const [data, setData] = useState<AlarmList | null>(null)
-  const [failed, setFailed] = useState(false)
+  // Why the list could not be read: no answer at all, or an error the server gave.
+  const [failed, setFailed] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now() / 1000)
 
   const load = useCallback(async () => {
     try {
       setData(await getAlarms(100))
-      setFailed(false)
-    } catch {
+      setFailed(null)
+    } catch (error) {
       // Keep what was listed: an empty list would say "nothing is wrong".
-      setFailed(true)
+      const status = (error as { response?: { status?: number } })?.response?.status
+      setFailed(status
+        ? serverMessage(error, `The DAQ server could not list the alarms (error ${status}). See Troubleshoot.`)
+        : 'DAQ server not reachable.')
     }
     setNow(Date.now() / 1000)
   }, [])
@@ -86,7 +90,7 @@ export function AlarmCenter() {
     return (
       <Card className="mb-4">
         <CardContent className="flex items-center justify-center py-12 text-sm text-muted-foreground">
-          {failed ? 'DAQ server not reachable.'
+          {failed ? failed
             : <Loader2 className="h-5 w-5 animate-spin" aria-label="Loading" />}
         </CardContent>
       </Card>
@@ -97,7 +101,7 @@ export function AlarmCenter() {
     <div className="mb-6 space-y-4">
       {failed && (
         <p role="alert" className="rounded-md border border-warning/60 bg-warning/10 px-3 py-2 text-sm">
-          DAQ server not answering. This may be out of date.
+          {failed} This may be out of date.
         </p>
       )}
       {!data.watching && (
@@ -397,7 +401,7 @@ function HiddenOrHide({ alarm }: { alarm: Alarm }) {
   if (!isHidden(key)) return <HideMenu keys={[key]} what="this alarm" />
   return (
     <span className="flex items-center gap-2 text-xs text-muted-foreground">
-      Hidden for you until {formatTime(until * 1000)}
+      Hidden for you until {formatTime(until * 1000, { browser: 'iso', seconds: false })}
       <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => void show(key)}>Show</button>
     </span>
   )

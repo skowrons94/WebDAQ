@@ -381,14 +381,17 @@ export function QuickNoteButton({ runNumber, className, compact = false, without
   const [kind, setKind] = useState(RUN_NOTE)
   const [types, setTypes] = useState<LogbookType[]>([])
 
-  // The account is usually shared by the whole shift, so it signs nobody:
-  // a name is asked for once per browser and remembered; the account name is
-  // only the placeholder.
+  // The note is signed with the account's name; on a shared shift account a
+  // typed name, remembered in this browser, signs it (the account is kept).
   const [account, setAccount] = useState("")
   useEffect(() => {
     if (!open) return
     setAuthor(savedNoteAuthor())
-    getMe().then((me) => setAccount(me.username || "")).catch(() => {})
+    getMe().then((me) => {
+      setAccount(me.username || "")
+      // A personal account signs as itself unless a name was typed before.
+      setAuthor((a) => a || me.username || "")
+    }).catch(() => {})
     getLogbookTypes().then((s) => setTypes(s.types)).catch(() => setTypes([]))
   }, [open])
   // A run note needs a run; without one the first kind of entry is offered.
@@ -463,7 +466,7 @@ export function QuickNoteButton({ runNumber, className, compact = false, without
                      autoComplete="name" placeholder={account || "Anna"} maxLength={40}
                      aria-describedby="quick-note-author-hint" className="sm:max-w-xs" required />
               <p id="quick-note-author-hint" className="text-xs text-muted-foreground">
-                Remembered in this browser. The shared account does not say who wrote it.
+                On a shared account, type your own. The account is recorded too.
               </p>
             </div>
           </div>

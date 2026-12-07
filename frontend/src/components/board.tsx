@@ -28,6 +28,7 @@ import { boardLabel } from '@/lib/board-label'
 import { useDemo } from '@/store/demo-store'
 import { nextFreeBoardId, serverSaid } from '@/lib/setup-guide'
 import Link from 'next/link'
+import { useAccount } from '@/hooks/use-account'
 import { PageHeader } from '@/components/page-header'
 
 const formSchema = z.object({
@@ -67,6 +68,8 @@ export function Board() {
   // Removing a board mid-run would pull it out from under the acquisition.
   // Unknown (no answer yet) counts as running.
   const runActive = useRunStatus((st) => st.isRunning || !st.known || st.unreachable)
+  // A viewer sees the boards, not the buttons the server would refuse.
+  const viewer = useAccount().role === 'viewer'
   const [boards, setBoards] = useState<ConfiguredBoard[]>([])
   const [drivers, setDrivers] = useState<DaqDriver[]>(KNOWN_DRIVERS)
   // The driver whose form "add a board" shows; '' until one is picked (then the first offered).
@@ -238,7 +241,7 @@ export function Board() {
         <PageHeader
           title="Boards"
           className="mb-0"
-          actions={demo.enabled ? (
+          actions={viewer ? undefined : demo.enabled ? (
             <Button onClick={addSimulatedBoard} disabled={runActive} size="sm"
                     title={runActive ? "Stop the run first" : "Two detectors, channels 0 and 1"}>
               <Plus className="mr-1.5 h-4 w-4" />
@@ -341,7 +344,7 @@ export function Board() {
                             </Link>
                           </Button>
                         )}
-                      <ConfirmAction
+                      {!viewer && <ConfirmAction
                         trigger={
                           <Button
                             variant="ghost"
@@ -362,7 +365,7 @@ export function Board() {
                         }
                         confirmLabel={`Remove ${boardLabel(board)}`}
                         onConfirm={() => handleRemoveBoard(board.id)}
-                      />
+                      />}
                       </div>
                     </div>
                   )

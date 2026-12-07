@@ -1093,6 +1093,8 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
   const handleSettingChange = (regName: string, value: string) => {
     const numValue = Number.parseInt(value)
     if (isNaN(numValue) || numValue < 0 || numValue > 4294967295) return
+    // The same value again (50 ns typed over 48 ns, both 6 steps) is no change.
+    if (settings[regName]?.value_dec === numValue) return
     setSettings(prev => ({
       ...prev,
       [regName]: {
@@ -1130,6 +1132,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
   const handleBitFieldChange = (regName: string, startBit: number, endBit: number, fieldValue: number) => {
     const currentRegValue = settings[regName].value_dec
     const newRegValue = setFieldInRegister(currentRegValue, startBit, endBit, fieldValue)
+    if (newRegValue === currentRegValue) return
     setSettings(prev => ({
       ...prev,
       [regName]: {
@@ -1180,7 +1183,12 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
       clearModified(saved)
       const failed = names.length - saved.length
       if (failed === 0) {
-        toast({ title: `${saved.length} setting${saved.length === 1 ? "" : "s"} saved, ${board}`, description: nextRun })
+        // Which channels, when the settings are channel ones: "ch 3", "ch 0, 1".
+        const chans = Array.from(new Set(saved
+          .filter((n) => settings[n] && parseInt(settings[n].address, 16) <= 0x7000)
+          .map((n) => settings[n].channel))).sort((a, b) => a - b)
+        const where = chans.length && chans.length <= 4 ? ` ch ${chans.join(", ")}` : ""
+        toast({ title: `${saved.length} setting${saved.length === 1 ? "" : "s"} saved, ${board}${where}`, description: nextRun })
       } else {
         toast({
           title: `${failed} of ${names.length} not saved, ${board}`,

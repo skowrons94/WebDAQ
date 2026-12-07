@@ -21,8 +21,10 @@ export type LinkState = {
   misses: number
   /** Retries made since the server went away. */
   attempt: number
-  /** When it stopped answering (ms), while away. */
+  /** When it stopped answering (ms), while away: its last answer. */
   awaySince: number | null
+  /** When it last answered (ms). */
+  lastAnswerAt?: number | null
   /** When the next probe is sent (ms). */
   nextProbeAt: number
   /** What the server last called itself: changes when it is started again. */
@@ -81,6 +83,7 @@ export function answered(state: LinkState, instance: string | null, now: number)
     misses: 0,
     attempt: 0,
     awaySince: null,
+    lastAnswerAt: now,
     nextProbeAt: now + HEARTBEAT_MS,
     instance: instance ?? state.instance,
     generation: state.generation + (other ? 1 : 0),
@@ -103,7 +106,8 @@ export function missed(state: LinkState, now: number): LinkState {
   }
   const misses = state.misses + 1
   if (misses >= MISSES_BEFORE_AWAY) {
-    return { ...state, status: 'away', misses, attempt: 0, awaySince: now, nextProbeAt: now + retryDelayMs(0) }
+    // Away since its last answer, not since the third miss (up to ~18 s later).
+    return { ...state, status: 'away', misses, attempt: 0, awaySince: state.lastAnswerAt ?? now, nextProbeAt: now + retryDelayMs(0) }
   }
   // Not yet: keep showing what was shown, and ask again soon.
   return { ...state, misses, nextProbeAt: now + DOUBT_MS }

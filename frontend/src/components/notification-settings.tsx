@@ -17,7 +17,7 @@ import {
   SEVERITIES, SEVERITY_LABELS, describeRule, durationWords,
   type BuilderRule, type RuleOptions, type Severity,
 } from '@/lib/alarm-rules'
-import { getDelivery, getRuleOptions, type DeliveryInfo } from '@/lib/alarms-api'
+import { getDelivery, getRuleOptions, serverMessage, type DeliveryInfo } from '@/lib/alarms-api'
 import { transportState } from '@/lib/alarm-rules'
 
 import { Badge } from '@/components/ui/badge'
@@ -129,7 +129,10 @@ export function NotificationSettings() {
       setStatus(ruleData.status)
     } catch (error) {
       console.error('Failed to load notification settings:', error)
-      toast({ title: 'Could not load the notification settings', description: 'The DAQ server did not answer.',
+      const answered = (error as { response?: { status?: number } })?.response?.status
+      toast({ title: 'Could not load the notification settings',
+              description: answered ? serverMessage(error, `The DAQ server gave error ${answered}. See Troubleshoot.`)
+                : 'The DAQ server did not answer.',
               variant: 'destructive' })
     } finally {
       setLoading(false)
@@ -364,7 +367,7 @@ export function NotificationSettings() {
               </p>
               <ul className="mt-1 list-inside list-disc text-xs text-muted-foreground">
                 {status!.rejected_rules!.map((rejected, i) => (
-                  <li key={i}>{rejected.reason}</li>
+                  <li key={i}>{ruleLabel(rejected.rule)}: {rejected.reason}</li>
                 ))}
               </ul>
               <p className="mt-1 text-xs text-muted-foreground">
@@ -388,6 +391,7 @@ export function NotificationSettings() {
           <div className="space-y-3">
             {rules.map((rule) => (
               <RuleCard key={rule.id} rule={rule} busy={locked} options={options}
+                        typeName={types.find((t) => t.type === rule.type)?.name}
                         onEdit={() => { setEditing(rule as unknown as BuilderRule); setBuilderOpen(true) }}
                         alerting={ruleStatus(rule.id)?.alerting ?? false}
                         notReady={ruleStatus(rule.id)?.transports_not_ready ?? []}
@@ -493,11 +497,23 @@ function Result({ result }: { result?: TestResult | null }) {
   )
 }
 
-function RuleCard({ rule, alerting, notReady, unmeasured, unmeasuredFor, busy, options,
+/** What an unreadable stored rule is called: its name, else its kind, else its place. */
+function ruleLabel(raw: unknown): string {
+  if (raw && typeof raw === 'object') {
+    const r = raw as { name?: unknown; type?: unknown }
+    if (typeof r.name === 'string' && r.name.trim()) return `“${r.name.trim().slice(0, 60)}”`
+    if (typeof r.type === 'string') return r.type
+  }
+  return typeof raw === 'string' ? `“${raw.slice(0, 60)}”` : 'A rule'
+}
+
+function RuleCard({ rule, typeName, alerting, notReady, unmeasured, unmeasuredFor, busy, options,
                    onChange, onDelete, onEdit }: {
   options: RuleOptions | null
   onEdit: () => void
   rule: AlertRule
+  /** The label of its kind ("Board failure"). */
+  typeName?: string
   alerting: boolean
   notReady: string[]
   unmeasured: boolean
@@ -539,7 +555,10 @@ function RuleCard({ rule, alerting, notReady, unmeasured, unmeasuredFor, busy, o
                   onCheckedChange={(checked) => onChange({ enabled: checked })} />
           <div>
             <p className="font-medium">{rule.name}</p>
-            <p className="text-xs text-muted-foreground">{built ? 'custom rule' : rule.type}</p>
+            {/* The kind of rule, by its label; not repeated when it is the name. */}
+            {(built || (typeName && typeName !== rule.name)) && (
+              <p className="text-xs text-muted-foreground">{built ? 'custom rule' : typeName}</p>
+            )}
           </div>
           <SeverityBadge severity={severity} quiet={!rule.enabled} />
           {alerting && <Badge variant="destructive">Alerting now</Badge>}

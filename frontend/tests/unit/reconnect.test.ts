@@ -39,7 +39,7 @@ describe('whether the DAQ server answers', () => {
   it(`${MISSES_BEFORE_AWAY} misses in a row is "away", from the first page load too`, () => {
     const fromConnected = after(answered(initialLink(T0), 'a', T0), ['miss', 'miss', 'miss'])
     expect(fromConnected.status).toBe('away')
-    expect(fromConnected.awaySince).toBe(T0 + 3000)
+    expect(fromConnected.awaySince).toBe(T0)        // its last answer, not the third miss
     expect(fromConnected.attempt).toBe(0)
     const neverSeen = after(initialLink(T0), ['miss', 'miss'])
     expect(neverSeen.status).toBe('unknown')
@@ -93,9 +93,9 @@ describe('whether the DAQ server answers', () => {
     expect(secondsToRetry(away, at + 1001)).toBe(1)
     expect(secondsToRetry(away, at + 5000)).toBe(0)
     expect(secondsToRetry(retryNow(away, at + 100), at + 100)).toBe(0)
-    expect(awayFor(away, at + 40_000)).toBe('40 s')
-    expect(awayFor(away, at + 3 * 60_000)).toBe('3 min')
-    expect(awayFor(away, at + 2 * 3600_000)).toBe('2 h')
+    expect(awayFor(away, T0 + 40_000)).toBe('40 s')
+    expect(awayFor(away, T0 + 3 * 60_000)).toBe('3 min')
+    expect(awayFor(away, T0 + 2 * 3600_000)).toBe('2 h')
     expect(awayFor(answered(away, 'a', at), at)).toBe('')
   })
 

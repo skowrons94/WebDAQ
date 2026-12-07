@@ -991,7 +991,10 @@ export default function EnhancedHistogramDashboard() {
   const refreshCalibStatus = useCallback(() => {
     getCalibStatus().then(setCalibStatus).catch(() => setCalibStatus(null))
   }, [])
-  useEffect(() => { refreshCalibStatus() }, [refreshCalibStatus, boards])
+  // Again when the configuration changed elsewhere: a calibration saved on
+  // another page moves its channel's ROIs, and so the revision.
+  const configRevision = useHistogramStore((state) => state.revision)
+  useEffect(() => { refreshCalibStatus() }, [refreshCalibStatus, boards, configRevision])
   // Read when a canvas is built (the axis title), from the interval's closure.
   const calibStatusRef = useRef<CalibStatus | null>(null)
   calibStatusRef.current = calibStatus
@@ -1089,6 +1092,16 @@ export default function EnhancedHistogramDashboard() {
       }
     }
   }, [configLoaded, jsrootLoaded, boards.length, dashboardSettings.autoUpdate, dashboardSettings.updateInterval])
+
+  // ROIs, calibrations and histograms changed by someone else: read again
+  // when the server's revision moved, not while this page has an edit open.
+  const holdRef = useRef(false)
+  holdRef.current = histogramDialogOpen || roiDialogOpen || settingsDialogOpen || !!calibrating
+  useEffect(() => {
+    if (!configLoaded) return
+    const id = setInterval(() => { void useHistogramStore.getState().pickUpChanges(holdRef.current) }, 5000)
+    return () => clearInterval(id)
+  }, [configLoaded])
 
   // Rates for the stats line, at the same cadence as the spectra.
   useEffect(() => {
@@ -1756,7 +1769,18 @@ export default function EnhancedHistogramDashboard() {
     const store = useHistogramStore.getState()
     if (roi.low !== undefined && roi.high !== undefined) warnOverlap(histogramId, roi.low, roi.high, roi.id)
     if (roi.id) {
-      await store.updateRoi(histogramId, roi.id, roi)
+      // Only what was changed, with what it was: a colleague's change to the
+      // other fields is kept, and one to the same field is not overwritten.
+      const shown = histogramsRef.current.find((h) => h.id === histogramId)?.rois.find((r) => r.id === roi.id)
+      const changes: Partial<ROI> = {}
+      const base: Partial<ROI> = {}
+      for (const [key, value] of Object.entries(roi) as [keyof ROI, any][]) {
+        if (key === "id" || (shown && shown[key] === value)) continue
+        ;(changes as any)[key] = value
+        if (shown) (base as any)[key] = shown[key]
+      }
+      if (Object.keys(changes).length === 0) return
+      await store.updateRoi(histogramId, roi.id, changes, shown ? base : undefined)
     } else {
       await store.addRoi(histogramId, roi)
     }
@@ -1935,7 +1959,7 @@ export default function EnhancedHistogramDashboard() {
   }
 
   const toggleROI = async (histogramId: string, roi: ROI) => {
-    await useHistogramStore.getState().updateRoi(histogramId, roi.id, { enabled: !roi.enabled })
+    await useHistogramStore.getState().updateRoi(histogramId, roi.id, { enabled: !roi.enabled }, { enabled: roi.enabled })
     roisChanged(histogramId)
   }
 

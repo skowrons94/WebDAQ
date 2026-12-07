@@ -938,6 +938,16 @@ def _duration(seconds: Optional[float]) -> str:
     return f'{minutes} min {secs:02d} s' if minutes else f'{secs} s'
 
 
+def _charge(micro_coulombs: float) -> str:
+    """A run's charge as the pages write it (lib/format-charge.ts)."""
+    value = float(micro_coulombs)
+    if abs(value) >= 1e6:
+        return f'{value / 1e6:.3f} C'
+    if abs(value) >= 1e3:
+        return f'{value / 1e3:.3f} mC'
+    return f'{value:.2f} µC'
+
+
 def _indented(text: str) -> List[str]:
     return [('    ' + line).rstrip() for line in (text or '').splitlines()]
 
@@ -963,6 +973,7 @@ def export_text(data: Dict[str, Any]) -> str:
               f"exported); the JSON export has them in UTC.", '']
 
     events: List[Tuple[str, int, List[str]]] = []
+    subjects = {e['id']: (e.get('subject') or e.get('type_label') or '') for e in data['entries']}
     for entry in data['entries']:
         who = entry.get('signed') or entry.get('author') or 'unknown'
         if entry.get('signed') and entry.get('author') and entry['signed'] != entry['author']:
@@ -980,7 +991,10 @@ def export_text(data: Dict[str, Any]) -> str:
         if entry.get('tags'):
             about.append('tags: ' + ', '.join(entry['tags']))
         if entry.get('reply_to'):
-            about.append(f"in reply to {entry['reply_to']}")
+            # The subject it answers, as a reader knows it; the identifier when
+            # that entry is not in this export.
+            answered = subjects.get(entry['reply_to'])
+            about.append(f"in reply to “{answered}”" if answered else f"in reply to {entry['reply_to']}")
         block = [head, ' · '.join(about), f"Identifier: urn:uuid:{entry['id']}"]
         if entry.get('resolved'):
             block.append(f"Marked done {_local(entry['resolved'])} by {entry.get('resolved_by') or 'unknown'}")
@@ -1005,7 +1019,7 @@ def export_text(data: Dict[str, Any]) -> str:
         if run.get('end'):
             facts = [name, _duration(run.get('duration_s'))]
             if run.get('charge') is not None:
-                facts.append(f"{run['charge']:.4g} uC")
+                facts.append(_charge(run['charge']))
             flag = run.get('flag')
             facts.append(f"flag: {flag}" if flag and flag != 'unknown' else "not flagged")
             if run.get('stopped_by'):

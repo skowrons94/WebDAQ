@@ -193,7 +193,7 @@ class WebhookNotifier:
             for raw in stored.get('endpoints') or []:
                 try:
                     endpoints.append(self._clean_endpoint(raw, {}))
-                except WebhookSettingsError as e:
+                except Exception as e:  # one odd endpoint must not cost the others
                     logger.error(f'Ignoring a webhook in {self.path}: {e}')
             self.endpoints = endpoints[:MAX_ENDPOINTS]
         except Exception as e:

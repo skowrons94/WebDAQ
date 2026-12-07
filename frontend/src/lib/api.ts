@@ -1908,6 +1908,30 @@ export const setElogSettings = (settings: {
     default_attributes?: Record<string, string>;
 }) => api.post('/elog/settings', settings).then(res => res.data);
 
+/** An ELOG brought into the logbook (server/app/services/elog_import.py). */
+export type ElogImportState = {
+    state: 'idle' | 'running' | 'done' | 'failed';
+    source?: 'files' | 'server';
+    done?: number;
+    total?: number;
+    message?: string;
+    imported?: number;
+    skipped?: number;
+    attachments?: number;
+    warnings?: string[];
+};
+
+export const getElogImport = () =>
+    api.get('/elog/import').then(res => res.data as ElogImportState);
+
+/** The logbook folder as a .zip, or its .log files; or the ELOG server of Settings → ELOG. */
+export const startElogImport = (files: File[] | 'server') => {
+    if (files === 'server') return api.post('/elog/import', { source: 'server' }).then(res => res.data as ElogImportState);
+    const form = new FormData();
+    files.forEach((f) => form.append('files', f));
+    return api.post('/elog/import', form, { timeout: 0 }).then(res => res.data as ElogImportState);
+};
+
 export const testElogConnection = () =>
     api.post('/elog/test').then(res => res.data as { success: boolean; message: string });
 
@@ -2287,6 +2311,8 @@ export type CoincGate = {
 export type CoincEnergyWindow = { low: number | null; high: number | null; unit: 'keV' | 'ADC' };
 export type CoincConfig = {
     version: number;
+    /** What the gates are, as a tag: sent back as baseRevision with a change. */
+    revision?: string;
     latency_ms: number;
     offsets_ns: Record<string, number>;   // 'board:channel' -> ns
     raw_data: boolean;                    // false: saved runs keep the coincidence file only
@@ -2351,14 +2377,16 @@ export type CoincStatus = {
 };
 export const getCoincConfig = () =>
     api.get('/coincidences/config').then(res => res.data as CoincConfig);
-export const putCoincConfig = (cfg: CoincConfig) =>
-    api.put('/coincidences/config', cfg).then(res => res.data as CoincConfig);
+/** `baseRevision`: the revision the change was made on; the server refuses
+ *  (409, code 'stale') when the gates changed since. */
+export const putCoincConfig = (cfg: CoincConfig, baseRevision?: string) =>
+    api.put('/coincidences/config', baseRevision ? { ...cfg, baseRevision } : cfg).then(res => res.data as CoincConfig);
 export const getCoincStatus = () =>
     live.get('/coincidences/status').then(r => r.data as CoincStatus);
 export const resetCoincidences = () =>
     api.post('/coincidences/reset').then(res => res.data);
 export const alignCoincGate = (gateId: string) =>
-    api.post(`/coincidences/${gateId}/align`).then(res => res.data as { offsets_ns: Record<string, number> });
+    api.post(`/coincidences/${gateId}/align`).then(res => res.data as { offsets_ns: Record<string, number>, revision_before?: string, revision?: string });
 export const getCoincSpectrum = (gateId: string, boardId: string, channel: number) =>
     live.get(`/coincidences/${gateId}/spectrum/${boardId}/${channel}`, {}, spectrum).then(r => r.data as any);
 // partner: 'board:channel' or '*' (all partners together)

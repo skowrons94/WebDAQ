@@ -52,13 +52,17 @@ class TelegramNotifier:
             try:
                 with open(_SETTINGS_FILE, 'r') as f:
                     s = json.load(f)
-                self.enabled = s.get('enabled', False)
-                self.bot_token = s.get('bot_token', '')
-                self.chat_id = s.get('chat_id', '')
+                # A hand-edited file may hold a number: kept as text.
+                self.enabled = s.get('enabled') is True
+                self.bot_token = '' if s.get('bot_token') is None else str(s.get('bot_token')).strip()
+                self.chat_id = '' if s.get('chat_id') is None else str(s.get('chat_id')).strip()
                 self.logger.info("Loaded Telegram settings")
                 return
             except Exception as e:
+                # Not rewritten: the file may be mended by hand.
                 self.logger.error(f"Error loading Telegram settings: {e}")
+                self.enabled, self.bot_token, self.chat_id = False, '', ''
+                return
         self.enabled, self.bot_token, self.chat_id = False, '', ''
         self._save()
 
@@ -73,6 +77,7 @@ class TelegramNotifier:
 
     @staticmethod
     def _mask_token(token: str) -> str:
+        token = '' if token is None else str(token)
         if not token or len(token) < 20:
             return '*' * len(token) if token else ''
         return token[:10] + '*' * (len(token) - 15) + token[-5:]

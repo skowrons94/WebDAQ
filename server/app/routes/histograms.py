@@ -7,7 +7,7 @@ from ..services.daq_manager import get_daq_manager
 from ..services.spy_manager import get_spy_manager
 from ..utils.hist import ROOT, thin_json
 from ..services import roi_analysis, roi_history
-from ..services.histogram_config import get_histogram_config
+from ..services.histogram_config import StaleRoi, get_histogram_config
 
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
 
@@ -50,6 +50,14 @@ def get_dashboard_config():
             classes[str(board.get('id'))] = False
     config['eventClasses'] = classes
     return jsonify(config), 200
+
+
+@bp.route('/histograms/config/revision', methods=['GET'])
+@jwt_required_custom
+def get_dashboard_revision():
+    """Goes up with every change of the configuration: an open page reads the
+    whole of it again only when this moved."""
+    return jsonify({'revision': histogram_config.revision()}), 200
 
 
 @bp.route('/histograms/config', methods=['PUT'])
@@ -168,6 +176,8 @@ def update_dashboard_roi(histogram_id, roi_id):
         return jsonify({'error': 'Expected an ROI object'}), 400
     try:
         roi = histogram_config.update_roi(histogram_id, roi_id, payload)
+    except StaleRoi as e:
+        return jsonify({'error': str(e), 'message': str(e), 'code': 'stale'}), 409
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
     if roi is None:

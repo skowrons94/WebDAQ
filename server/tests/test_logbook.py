@@ -702,7 +702,7 @@ class ExportTests(LogbookCase):
         self.assertIn('    Water flow low.', text)
         self.assertIn('Run 41 started', text)
         self.assertIn('Run 41 stopped', text)
-        self.assertIn('1 h 00 min · 12.5 uC · flag: good', text)
+        self.assertIn('1 h 00 min · 12.50 µC · flag: good', text)
         self.assertIn('    [14 Mar 08:10 Oleg] Beam retuned, steerer at 3 A', text)
         # Oldest first, a heading per day.
         self.assertLess(text.index('Long ago'), text.index('Run 41 started'))

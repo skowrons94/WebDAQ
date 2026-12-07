@@ -34,7 +34,7 @@ function LogbookPageContent() {
                     <TabsList>
                         <TabsTrigger value="timeline">Timeline</TabsTrigger>
                         <TabsTrigger value="runs">Runs</TabsTrigger>
-                        <TabsTrigger value="exports">Exports</TabsTrigger>
+                        <TabsTrigger value="exports">Export, import</TabsTrigger>
                         {site.has('elog') && <TabsTrigger value="elog">ELOG</TabsTrigger>}
                     </TabsList>
                     <TabsContent value="timeline">

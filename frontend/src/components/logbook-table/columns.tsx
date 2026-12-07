@@ -45,7 +45,18 @@ import {
     RunParameterInputs, fieldLabel, parameterInputs, parameterPayload, parameterProblem,
 } from "@/components/run-parameters"
 import { alertCount } from "@/lib/run-alerts"
-import { formatCharge } from "@/lib/format-charge"
+import { chargeUnitFor, formatChargeIn, type ChargeUnit } from "@/lib/format-charge"
+
+// The unit of the Charge column, worked out once per set of rows.
+const chargeUnits = new WeakMap<object, ChargeUnit>()
+function columnChargeUnit(rows: Array<{ original: { accumulated_charge?: number | null } }>): ChargeUnit {
+    let unit = chargeUnits.get(rows)
+    if (!unit) {
+        unit = chargeUnitFor(rows.map((r) => r.original.accumulated_charge))
+        chargeUnits.set(rows, unit)
+    }
+    return unit
+}
 import { useRunStatus } from "@/hooks/use-run-status"
 import { formatElapsed, useElapsed } from "@/components/run-status-indicator"
 import { useForm } from "react-hook-form"
@@ -375,7 +386,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
         header: sortableHeader("Duration", "right"),
         accessorFn: (row) => {
             if (!row.start_time || !row.end_time) return 0
-            return Math.round(
+            return Math.floor(
                 (new Date(row.end_time).getTime() - new Date(row.start_time).getTime()) / 1000,
             )
         },
@@ -384,7 +395,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
             const end = row.original.end_time ? new Date(row.original.end_time) : null
             if (start && !end) return <LiveDuration run={row.original} />
             if (!start || !end) return <div className="text-muted-foreground text-right">—</div>
-            const seconds = Math.max(0, Math.round((end.getTime() - start.getTime()) / 1000))
+            const seconds = Math.max(0, Math.floor((end.getTime() - start.getTime()) / 1000))
             return <div className="text-right text-sm tabular-nums">{prettyDuration(seconds)}</div>
         },
     },
@@ -392,10 +403,11 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
         accessorKey: "accumulated_charge",
         meta: { label: COLUMN_LABELS.accumulated_charge },
         header: sortableHeader("Charge", "right"),
-        // The same µC / mC / C rule as the overview (lib/format-charge.ts).
-        cell: ({ row }) => (
+        // One unit for the whole column, by its largest charge (the rule of
+        // lib/format-charge.ts), so rows do not mix mC and µC.
+        cell: ({ row, table }) => (
             <div className="whitespace-nowrap text-right tabular-nums text-sm">
-                {formatCharge(row.original.accumulated_charge)}
+                {formatChargeIn(row.original.accumulated_charge, columnChargeUnit(table.getCoreRowModel().rows))}
             </div>
         ),
     },
@@ -476,6 +488,8 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
             // What happened to the last edit, said next to the note: leaving
             // the box saves it, and that used to happen without a word.
             const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "failed">("idle")
+            // A viewer reads the notes; the server would refuse their edit.
+            const viewer = useAccount().role === "viewer"
 
             useEffect(() => {
                 setNotes(row.original.notes || "")
@@ -518,7 +532,11 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
                 // Wide enough to read a line of a note, narrow enough that the
                 // flag and the other columns still fit at 1440 px.
                 <div className="min-w-[11rem] w-full">
-                    {isEditing ? (
+                    {viewer ? (
+                        <div className="p-2 min-h-12 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
+                            {notes || <span className="text-muted-foreground">—</span>}
+                        </div>
+                    ) : isEditing ? (
                         <div className="grid gap-2">
                             <Textarea
                                 value={notes}

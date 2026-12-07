@@ -85,8 +85,9 @@ export function NotificationBell() {
   const undelivered = summary?.undelivered ?? 0
   const { problems, attention } = useAlertingHealth()
   const { canDismiss, dismissed, dismiss } = useNotificationReminderDismissal('notification-center')
-  // A viewer cannot change the settings: no setup reminder, no link to them.
-  const viewer = useAccount().role === 'viewer'
+  // Only an administrator can change the settings: no setup reminder, no link
+  // to them for anyone else.
+  const viewer = useAccount().role !== 'admin'
   const visibleProblems = problems.filter((problem) => !(problem.isSetupReminder && (dismissed || viewer)))
   // Notifications are each setup's choice: their state is said in the menu,
   // but only a real problem puts a mark on the bell.
@@ -200,7 +201,8 @@ export function NotificationBell() {
           </Link>
         )}
 
-        {undelivered > 0 && (
+        {/* "No alert destination" above says it already. */}
+        {undelivered > 0 && !visibleProblems.some((p) => p.isSetupReminder) && (
           <div className="flex items-start gap-2 border-b bg-warning/10 px-3 py-2 text-xs">
             <MailWarning className="mt-0.5 h-3.5 w-3.5 text-warning" />
             <span>

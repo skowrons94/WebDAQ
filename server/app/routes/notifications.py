@@ -367,6 +367,12 @@ def get_status():
 
 # ── What happened while nobody was looking ───────────────────────────────────
 
+def _who():
+    """The account asking, for its own unread markers (None: shared ones)."""
+    account = current_account()
+    return getattr(account, 'username', None) or None
+
+
 @bp.route('/notifications/events', methods=['GET'])
 @jwt_required_custom
 def get_events():
@@ -378,8 +384,8 @@ def get_events():
     kind = request.args.get('kind', '')
     unseen_only = request.args.get('unseen') in ('1', 'true', 'yes')
     return jsonify({
-        'events': alert_log().list_events(limit=limit, kind=kind, unseen_only=unseen_only),
-        'summary': alert_log().summary(),
+        'events': alert_log().list_events(limit=limit, kind=kind, unseen_only=unseen_only, who=_who()),
+        'summary': alert_log().summary(_who()),
     })
 
 
@@ -387,7 +393,7 @@ def get_events():
 @jwt_required_custom
 def get_events_summary():
     """Just the counts — what the bell in the header polls."""
-    return jsonify(alert_log().summary())
+    return jsonify(alert_log().summary(_who()))
 
 
 @bp.route('/notifications/events/seen', methods=['POST'])
@@ -399,7 +405,8 @@ def mark_events_seen():
     if ids is not None:
         if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
             return jsonify({'error': 'ids has to be a list of event ids'}), 400
-    return jsonify({'marked': alert_log().mark_seen(ids), 'summary': alert_log().summary()})
+    # For this account only: a viewer's "Mark read" leaves the operators' bell alone.
+    return jsonify({'marked': alert_log().mark_seen(ids, _who()), 'summary': alert_log().summary(_who())})
 
 
 @bp.route('/notifications/events', methods=['DELETE'])

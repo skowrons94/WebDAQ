@@ -81,13 +81,17 @@ def logbook_text(alarm: Dict[str, Any]) -> Tuple[str, str]:
     subject = f"Alarm: {alarm.get('title') or alarm.get('rule_name') or 'alarm'}"
     lines = [str(line) for line in alarm.get('lines') or [] if line]
     lines.append('')
-    lines.append(f"{subject} {story(alarm)}.")
+    # The subject is the entry's title: the story starts without it.
+    told = story(alarm)
+    lines.append(f"{told[:1].upper()}{told[1:]}.")
     if alarm.get('comment'):
         lines.append(f"Comment: {alarm['comment']}")
     if alarm.get('action'):
         lines.append(alarm['action'])
+    run = alarm.get('run_number')
+    named = run is not None and f"run {run}" in '\n'.join(lines).lower()
     lines.append(f"Severity: {alarm.get('severity', '')}."
-                 + (f" Run {alarm['run_number']}." if alarm.get('run_number') is not None else ''))
+                 + (f" Run {run}." if run is not None and not named else ''))
     return subject, '\n'.join(lines)
 
 

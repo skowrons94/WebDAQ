@@ -49,7 +49,7 @@ class Table(LogbookCase):
         self.assertEqual(out['runs'], [41, 42])
         self.assertEqual(out['missing'], [99])
         header, rule, first, second = self.rows(out['markdown'])
-        self.assertEqual(header, ['Run', 'Start', 'Duration', 'Type', 'Target', 'Charge (µC)', 'Flag'])
+        self.assertEqual(header, ['Run', 'Start', 'Duration', 'Type', 'Run name', 'Charge (µC)', 'Flag'])
         self.assertTrue(rule[0].startswith('---'))
         self.assertEqual(first[0], '41')
         self.assertEqual(first[2], '1 h 00 min')

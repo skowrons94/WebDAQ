@@ -104,30 +104,46 @@ class AlertLog:
         return event
 
     # -------------------------------------------------------------------- reads
+    @staticmethod
+    def _seen(event: Dict[str, Any], who: Optional[str]) -> bool:
+        """Whether `who` has seen it. Each account has its own unread markers:
+        one person's "Mark read" does not clear them for the others. `seen`
+        alone is for what nobody needs to read (done by hand), and for events
+        marked before markers were per account."""
+        if event.get('seen'):
+            return True
+        return who is not None and who in (event.get('seen_by') or [])
+
+    def _as_seen_by(self, event: Dict[str, Any], who: Optional[str]) -> Dict[str, Any]:
+        shown = dict(event)
+        shown['seen'] = self._seen(event, who)
+        shown.pop('seen_by', None)
+        return shown
+
     def list_events(self, limit: int = 100, kind: str = '',
-                    unseen_only: bool = False) -> List[Dict[str, Any]]:
-        """Most recent first."""
+                    unseen_only: bool = False, who: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Most recent first, `seen` as `who` has seen them."""
         with self._lock:
             events = list(reversed(self.events))
         if kind:
             events = [e for e in events if e.get('kind') == kind]
         if unseen_only:
-            events = [e for e in events if not e.get('seen')]
-        return [dict(e) for e in events[:max(1, min(limit, self.max_events))]]
+            events = [e for e in events if not self._seen(e, who)]
+        return [self._as_seen_by(e, who) for e in events[:max(1, min(limit, self.max_events))]]
 
-    def unseen_count(self) -> int:
+    def unseen_count(self, who: Optional[str] = None) -> int:
         with self._lock:
-            return sum(1 for e in self.events if not e.get('seen'))
+            return sum(1 for e in self.events if not self._seen(e, who))
 
-    def summary(self) -> Dict[str, Any]:
-        """What the bell in the header needs: how many, and the latest."""
+    def summary(self, who: Optional[str] = None) -> Dict[str, Any]:
+        """What the bell in the header needs: how many, and the latest, for `who`."""
         with self._lock:
-            unseen = [e for e in self.events if not e.get('seen')]
+            unseen = [e for e in self.events if not self._seen(e, who)]
             latest = self.events[-1] if self.events else None
         return {
             'unseen': len(unseen),
             'total': len(self.events),
-            'latest': dict(latest) if latest else None,
+            'latest': self._as_seen_by(latest, who) if latest else None,
             # Something that has not been delivered anywhere is worth showing
             # differently from something that reached the shift's phones.
             # Only alerts are meant to reach anyone: a recovery or an action
@@ -156,7 +172,7 @@ class AlertLog:
             self.logger.error(f"Could not note the delivery of {event_id}: {e}")
         return False
 
-    def mark_seen(self, ids: Optional[List[str]] = None) -> int:
+    def mark_seen(self, ids: Optional[List[str]] = None, who: Optional[str] = None) -> int:
         """Mark these events seen, or all of them when ids is None.
 
         An empty list marks nothing: it means "none of them" to every caller, and
@@ -168,8 +184,11 @@ class AlertLog:
         changed = 0
         with self._lock:
             for event in self.events:
-                if (wanted is None or event['id'] in wanted) and not event.get('seen'):
-                    event['seen'] = True
+                if (wanted is None or event['id'] in wanted) and not self._seen(event, who):
+                    if who is None:
+                        event['seen'] = True
+                    else:
+                        event.setdefault('seen_by', []).append(who)
                     changed += 1
             if changed:
                 self._save()

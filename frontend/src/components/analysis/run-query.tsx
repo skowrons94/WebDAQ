@@ -33,7 +33,7 @@ export function RunQuery(p: Props) {
   return <section aria-label="Run query" className="rounded-lg border bg-muted/20 overflow-hidden">
     <div className="flex h-10 items-center justify-between border-b px-3"><h3 className="flex items-center gap-2 text-xs font-semibold"><SlidersHorizontal size={14} />Run filters</h3><Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={!p.active} onClick={p.onReset}>Reset</Button></div>
     <div className="space-y-3 p-3">
-      <Choice label="Target" value={p.target} options={p.targets} all="All targets" onChange={p.onTarget} />
+      <Choice label="Run name" value={p.target} options={p.targets} all="All names" onChange={p.onTarget} />
       <Choice label="Run type" value={p.runType} options={p.runTypes} all="All types" onChange={p.onType} />
       <details className="group border-t pt-3"><summary className="flex cursor-pointer list-none items-center justify-between text-xs font-medium [&::-webkit-details-marker]:hidden">Run numbers & flags {selectionCount > 0 && <span className="ml-auto mr-2 rounded bg-primary/10 px-1.5 text-primary">{selectionCount}</span>}<ChevronDown size={14} className="transition-transform group-open:rotate-180" /></summary><div className="space-y-3 pt-3">
       <Choice label="Flag" value={p.fields.flag} options={['good','bad','unknown']} all="Any flag" onChange={v => p.onField('flag',v)} />

@@ -15,6 +15,7 @@ from flask import Blueprint, jsonify, request
 
 from app.utils.jwt_utils import jwt_required_custom
 
+from ..services import coincidences
 from ..services.coincidences import MATRIX_BINS, get_coincidence_builder
 from ..services.spy_manager import get_spy_manager
 
@@ -60,15 +61,25 @@ def _empty(reason):
 @bp.route('/coincidences/config', methods=['GET'])
 @jwt_required_custom
 def get_config():
-    return jsonify(_builder().get_config()), 200
+    return jsonify(_with_revision(_builder().get_config())), 200
+
+
+def _with_revision(cfg):
+    # `revision`: sent back as `baseRevision` with a change, so a save made on
+    # gates someone has changed since is refused rather than undoing theirs.
+    return {**cfg, 'revision': coincidences.revision(cfg)}
 
 
 @bp.route('/coincidences/config', methods=['PUT'])
 @jwt_required_custom
 def put_config():
     payload = request.get_json(silent=True)
+    base = payload.pop('baseRevision', None) if isinstance(payload, dict) else None
     try:
-        return jsonify(_builder().set_config(payload)), 200
+        return jsonify(_with_revision(_builder().set_config(payload, base_revision=base))), 200
+    except coincidences.StaleConfig as e:
+        return jsonify({'error': str(e), 'message': str(e), 'code': 'stale',
+                        'config': _with_revision(_builder().get_config())}), 409
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
 
@@ -90,7 +101,12 @@ def reset():
 @jwt_required_custom
 def align(gate_id):
     try:
-        return jsonify({'offsets_ns': _builder().align(gate_id)}), 200
+        # The revisions before and after: a page whose gates were the "before"
+        # ones takes the "after" as its own; any other is out of date anyway.
+        before = coincidences.revision(_builder().get_config())
+        offsets = _builder().align(gate_id)
+        return jsonify({'offsets_ns': offsets, 'revision_before': before,
+                        'revision': coincidences.revision(_builder().get_config())}), 200
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
 

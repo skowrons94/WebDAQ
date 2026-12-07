@@ -64,7 +64,7 @@ const Plot = memo(function Plot({ plot, roiNodes, onROI, oneColour }: { plot: An
         {plot.kind === 'histogram' ? <LineChart data={data} margin={{ top: 8, right: 16, bottom: 20, left: 0 }} onMouseDown={e => updateDrag(e,true)} onMouseMove={e => updateDrag(e)} onMouseUp={finish} onMouseLeave={() => {setDragging(false);setSelection(null)}}>
           <CartesianGrid strokeDasharray="3 3" stroke={grid} />
           <XAxis {...axis} dataKey="energy" type="number" domain={['dataMin', 'dataMax']} label={{ value: 'Energy (keV)', position: 'bottom', offset: 0 }} tickFormatter={tickNumber} />
-          <YAxis {...axis} width={42} /><Tooltip {...tooltip} />{!oneColour && <Legend verticalAlign="top" />}
+          <YAxis {...axis} width={42} /><Tooltip {...tooltip} />{!oneColour && <Legend verticalAlign="top" height={28} />}
           {plot.series.map((s, i) => <Line key={s.run} dataKey={`Run ${s.run}`} type="step" stroke={colors[oneColour ? 0 : i % colors.length]} dot={false} isAnimationActive={false} />)}
           {plot.fit && <Line dataKey="fit" name="Fit" stroke="hsl(var(--foreground))" strokeDasharray="4 2" dot={false} isAnimationActive={false} />}
           {roi && <ReferenceArea x1={selection ? Math.min(...selection) : roi.min} x2={selection ? Math.max(...selection) : roi.max} fill="hsl(var(--primary))" fillOpacity={0.16} />}
@@ -119,7 +119,7 @@ const TimeChart = memo(function TimeChart({ plot, oneColour = false, ...size }: 
     <XAxis {...axis} dataKey="x" type="number" domain={['dataMin','dataMax']} label={{value:plot.x_label,position:'bottom',offset:0}} tickFormatter={tickNumber} />
     <YAxis {...axis} width={48} tickFormatter={tickNumber} />
     <Tooltip content={({active,payload,label}) => active && payload?.length ? <div className="rounded-lg border bg-popover p-2 text-popover-foreground shadow-md"><p>{plot.x_label}: {Number(label).toPrecision(6)}</p>{payload.map(p => <p key={String(p.dataKey)} style={{color:p.color}}>{p.name}: {Number(p.value).toPrecision(6)} ± {Number(p.payload[String(p.dataKey).replace('run','error')]).toPrecision(3)}</p>)}</div> : null} />
-    {!oneColour && <Legend verticalAlign="top" />}
+    {!oneColour && <Legend verticalAlign="top" height={28} />}
     {runs.map((run,i) => <Line key={run} dataKey={`run${run}`} name={`Run ${run}`} stroke={colors[oneColour ? 0 : i%colors.length]} dot={false} connectNulls isAnimationActive={false}>{errors.has(run) && <ErrorBar dataKey={`error${run}`} direction="y" width={2} />}</Line>)}
   </LineChart>
 })
@@ -135,9 +135,31 @@ const JsonPreview = memo(function JsonPreview({value}: {value: unknown}) {
   }, [value])
   return <>{preview.truncated && <p className="text-xs text-muted-foreground">Preview shortened. Export includes all data.</p>}<pre className="text-xs overflow-auto max-h-96 rounded border p-3">{preview.text}</pre></>
 })
+/** The measured values in a node's output: every {value, error?, unit?} with
+ *  where it sits ("run 7 · counts"), for a table instead of raw JSON. */
+export function measuredValues(values: unknown, path: string[] = [], out: { where: string; value: number; error?: number; unit?: string }[] = []) {
+  if (out.length >= 500 || values === null || typeof values !== 'object') return out
+  const v = values as Record<string, unknown>
+  if (typeof v.value === 'number') {
+    out.push({ where: path.join(' · ') || '—', value: v.value,
+               error: typeof v.error === 'number' ? v.error : undefined,
+               unit: typeof v.unit === 'string' ? v.unit : undefined })
+    return out
+  }
+  for (const [key, child] of Object.entries(v)) {
+    const label = Array.isArray(values) ? `${Number(key) + 1}` : /^\d+$/.test(key) ? `run ${key}` : key
+    measuredValues(child, [...path, label], out)
+  }
+  return out
+}
+const fmt = (n: number) => Math.abs(n) >= 1e6 || (n !== 0 && Math.abs(n) < 1e-3) ? n.toExponential(3) : Number(n.toPrecision(6)).toString()
+
 function NodeSummary({id,values}: {id: string; values: unknown}) {
   const [open,setOpen] = useState(false)
-  return <details className="rounded border p-3" onToggle={e => setOpen(e.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium">{id}</summary>{open && <div className="mt-2"><JsonPreview value={values} /></div>}</details>
+  const rows = useMemo(() => measuredValues(values), [values])
+  return <details className="rounded border p-3" onToggle={e => setOpen(e.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium">{id}</summary>{open && <div className="mt-2 overflow-x-auto">{rows.length ? (
+    <table className="text-sm tabular-nums"><tbody>{rows.map((r, i) => <tr key={i} className="border-t"><td className="py-1 pr-4 text-muted-foreground">{r.where}</td><td className="py-1 pr-2 text-right">{fmt(r.value)}{r.error !== undefined && <> ± {fmt(r.error)}</>}</td><td className="py-1 text-muted-foreground">{r.unit ?? ''}</td></tr>)}</tbody></table>
+  ) : <JsonPreview value={values} />}</div>}</details>
 }
 
 /** Scans of several saved reports on one chart: each report's x–y plots
@@ -156,7 +178,7 @@ export function CompareChart({ sets }: { sets: { name: string; plot: Exclude<Ana
         <XAxis {...axis} dataKey="x" type="number" domain={['auto', 'auto']} label={{ value: xLabels[0], position: 'bottom', offset: 0 }} tickFormatter={tickNumber} />
         <YAxis {...axis} dataKey="y" type="number" width={48} tickFormatter={tickNumber} />
         <Tooltip content={({ active, payload }) => { const p = payload?.[0]?.payload; return active && p ? <div className="rounded border bg-popover p-2 text-popover-foreground">{p.series}<br />Run {p.run}<br />x: {Number(p.x).toPrecision(6)}<br />y: {Number(p.y).toPrecision(6)} ± {Number(p.error).toPrecision(3)}</div> : null }} />
-        <Legend verticalAlign="top" />
+        <Legend verticalAlign="top" height={28} />
         {sets.map((s, i) => <Scatter key={s.name} name={s.name} data={s.plot.points.map(p => ({ ...p, series: s.name }))} fill={colors[i % colors.length]} line={{ stroke: colors[i % colors.length], strokeOpacity: 0.4 }} isAnimationActive={false}>
           <ErrorBar dataKey="error" direction="y" width={4} stroke={colors[i % colors.length]} />
         </Scatter>)}

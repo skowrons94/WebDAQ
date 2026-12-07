@@ -20,6 +20,7 @@ parameters (services/run_fields.py) are matched by their label or key.
 
 import csv
 import json
+import math
 import logging
 import os
 import re
@@ -77,14 +78,16 @@ _UNIT_SUFFIX = re.compile(r"\s*\((?:uA|µA)\)$")
 def _duration(seconds: Optional[float]) -> str:
     if not seconds or seconds < 0:
         return "-"
-    seconds = int(round(seconds))
+    # As the pages write it (lib/logbook.ts formatDuration): whole seconds,
+    # floored like the run clock.
+    seconds = int(seconds)
     hours, rest = divmod(seconds, 3600)
     minutes, secs = divmod(rest, 60)
     if hours:
-        return f"{hours}h {minutes:02d}m {secs:02d}s"
+        return f"{hours} h {minutes:02d} min"
     if minutes:
-        return f"{minutes}m {secs:02d}s"
-    return f"{secs}s"
+        return f"{minutes} min {secs:02d} s"
+    return f"{secs} s"
 
 
 def _stamp(value: Optional[datetime]) -> str:
@@ -117,6 +120,22 @@ def _number(value: Any, digits: int = 3) -> str:
         # Drop trailing zeros only past the decimal point, so 120.0 stays 120.
         return text.rstrip("0").rstrip(".") if "." in text else text
     return f"{value:.{digits}e}"
+
+
+def _plain(value: Any, significant: int = 4) -> str:
+    """A measured value with `significant` figures, never in e-notation
+    (0.0009921, not 9.921e-04), as the pages write it."""
+    if value is None:
+        return "-"
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    if value == 0 or not math.isfinite(value):
+        return "0" if value == 0 else str(value)
+    places = max(0, min(9, significant - 1 - int(math.floor(math.log10(abs(value))))))
+    text = f"{value:.{places}f}"
+    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
 def _table(rows: Sequence[Sequence[str]]) -> List[str]:
@@ -218,6 +237,22 @@ def _stats_pieces(run_dir: str) -> List[str]:
     return ordered
 
 
+def _roi_unit(run_number: int, board_id: Any, channel: Any) -> str:
+    """keV where the run's calibration file of that board calibrates the
+    channel (a line other than "0 1"), else ADC: the unit of its ROI edges."""
+    try:
+        names = sorted(n for n in os.listdir(run_data.run_dir(run_number))
+                       if n.endswith(f"_{board_id}.cal"))
+        if not names:
+            return "ADC"
+        with open(os.path.join(run_data.run_dir(run_number), names[0])) as f:
+            rows = [line.split() for line in f if line.strip()]
+        intercept, slope = (float(x) for x in rows[int(channel)][:2])
+        return "ADC" if (intercept, slope) == (0.0, 1.0) else "keV"
+    except (OSError, ValueError, IndexError, TypeError):
+        return "ADC"
+
+
 def read_rois(run_number: int) -> Dict[str, Any]:
     """Regions of interest defined for the run, with their counts."""
     path = os.path.join(run_data.run_dir(run_number), ROI_FILE)
@@ -233,11 +268,13 @@ def read_rois(run_number: int) -> Dict[str, Any]:
 
     for histogram in data.get("histograms", []) or []:
         label = histogram.get("label") or f"board {histogram.get('boardId')} ch {histogram.get('channel')}"
+        unit = _roi_unit(run_number, histogram.get("boardId"), histogram.get("channel"))
         for roi in histogram.get("rois", []) or []:
             if not roi.get("enabled", True):
                 continue
             out["regions"].append({
                 "detector": label,
+                "unit": unit,
                 "name": roi.get("name", ""),
                 "low": roi.get("low"),
                 "high": roi.get("high"),
@@ -290,7 +327,7 @@ def _build_text(run, facts: Dict[str, Any]) -> str:
         if run.run_type:
             summary.append(["Run type", str(run.run_type)])
         if run.target_name:
-            summary.append(["Target", str(run.target_name)])
+            summary.append(["Run name", str(run.target_name)])
         # The experiment's run parameters, each with the unit it was recorded in.
         for entry in run_fields.entries(run).values():
             summary.append([entry.get("label", ""), run_fields.describe(entry)])
@@ -304,24 +341,26 @@ def _build_text(run, facts: Dict[str, Any]) -> str:
     lines.append("")
 
     # ── beam ──────────────────────────────────────────────────────────────
+    # The run's charge is the one recorded with it (the one yields use); the
+    # integral of current.txt below can differ by the last readings.
+    if run is not None and run.accumulated_charge is not None:
+        lines.append(f"Charge  {_plain(run.accumulated_charge)} µC")
+        lines.append("")
     integration = (current or {}).get("integration") or {}
     channels = integration.get("channels") or []
     if channels:
         lines.append("Beam current")
-        rows = [["  Channel", "Mean", "Charge"]]
+        rows = [["  Channel", "Mean", "Integral"]]
         for channel in channels:
             rows.append([
                 "  " + _UNIT_SUFFIX.sub("", channel["name"]),
-                f"{_number(channel['mean_current_uA'])} uA",
-                f"{_number(channel['charge_uC'])} uC",
+                f"{_plain(channel['mean_current_uA'])} µA",
+                f"{_plain(channel['charge_uC'])} µC",
             ])
         lines += _table(rows)
         lines.append(f"  Integrated over {_duration(integration.get('duration_s'))} "
                      f"from {current.get('n_samples', 0)} samples "
                      f"({integration.get('method', 'trapezoidal')} rule)")
-        lines.append("")
-    elif run is not None and run.accumulated_charge is not None:
-        lines.append(f"Accumulated charge  {_number(run.accumulated_charge)} uC")
         lines.append("")
 
     # ── monitored values (whatever the experiment logs with a run) ────────
@@ -351,7 +390,7 @@ def _build_text(run, facts: Dict[str, Any]) -> str:
             rows.append([
                 f"  {region['detector']}",
                 region["name"],
-                f"{_number(region['low'], 1)}-{_number(region['high'], 1)}",
+                f"{_number(region['low'], 1)}-{_number(region['high'], 1)} {region.get('unit', '')}".rstrip(),
                 _number(region["gross"], 0),
                 _number(region["net"], 0),
             ])
@@ -377,8 +416,8 @@ def _build_text(run, facts: Dict[str, Any]) -> str:
         if parts:
             acquisition.append(["Software", ", ".join(parts)])
     if files.get("data"):
-        acquisition.append(["Data files",
-                            f"{len(files['data'])} ({_bytes(files.get('total_bytes', 0))} total)"])
+        data_bytes = sum(int(f.get("bytes") or 0) for f in files["data"])
+        acquisition.append(["Data files", f"{len(files['data'])} ({_bytes(data_bytes)})"])
     if acquisition:
         lines.append("Acquisition")
         lines += _table([["  " + row[0], row[1]] for row in acquisition])

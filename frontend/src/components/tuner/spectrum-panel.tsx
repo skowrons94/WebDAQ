@@ -398,7 +398,7 @@ export function SpectrumPanel({
             </div>
             <div ref={zoomRef} className="h-48 w-full rounded-lg border" data-testid="tuner-roi" />
             {grouped > 1 && (
-              <p className="-mt-2 text-xs text-muted-foreground">{grouped} spectrum bins per bin here.</p>
+              <p className="-mt-2 text-xs text-muted-foreground">Each bin here joins {grouped} spectrum bins.</p>
             )}
             {fit ? (
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm" data-testid="tuner-fit">

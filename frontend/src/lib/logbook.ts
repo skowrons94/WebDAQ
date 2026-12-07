@@ -279,7 +279,7 @@ export function groupByDay(items: TimelineItem[], dayOf: (iso: string) => string
 /** "1 h 05 min", "12 min 30 s", "45 s". */
 export function formatDuration(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return ''
-  const s = Math.round(seconds)
+  const s = Math.floor(seconds)   // as the run clock: 31.9 s ran 31 whole seconds
   const h = Math.floor(s / 3600)
   const m = Math.floor((s % 3600) / 60)
   if (h) return `${h} h ${pad(m)} min`

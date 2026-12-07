@@ -9,7 +9,7 @@ from app import db
 
 from ..models.run_metadata import RunMetadata
 from ..utils.jwt_utils import (jwt_required_custom, get_current_user, current_account,
-                               experiment_admin_required)
+                               experiment_admin_required, current_token)
 from ..services import accounts
 from ..services import run_fields
 from ..utils.times import local_iso
@@ -59,8 +59,11 @@ def _busy_running(what):
     return jsonify({'message': f'A run is going: {what} can be changed once it has stopped.'}), 409
 
 
+STOP_WAIT_S = 60
+
+
 def _busy():
-    return jsonify({'message': 'A start or stop is already in progress — wait a moment.'}), 409
+    return jsonify({'message': 'A start or stop is already in progress — wait a moment.', 'code': 'busy'}), 409
 
 
 # Initialize managers (acquisition runs in-process via caendaq)
@@ -432,7 +435,9 @@ def _start_run_records(run_number):
 @bp.route("/experiment/stop_run", methods=['POST'])
 @jwt_required_custom
 def stop_run():
-    if not _run_lock.acquire(blocking=False):
+    # A stop waits for a start or stop already going: two people pressing Stop
+    # at once then get "Run stopped" and "No run is going", not an error.
+    if not _run_lock.acquire(timeout=STOP_WAIT_S):
         return _busy()
     try:
         return _stop_run()
@@ -551,7 +556,13 @@ def append_run_note():
     run_number = _run_number(data.get('run_number'))
     if run_number is None:
         return jsonify({'message': 'run_number must be a number'}), 400
-    author = str(data.get('author') or '').strip()[:40] or current_account().username or ''
+    account = current_account().username or ''
+    author = str(data.get('author') or '').strip()[:40] or account
+    # A typed name (a shared shift account) keeps the account beside it, so
+    # who wrote the note can always be traced.
+    # (A script's API token signs as the script.)
+    if account and current_token() is None and author.casefold() != account.casefold():
+        author = f'{author}, {account}'
     # The date too: a night run's notes straddle midnight.
     line = f"[{datetime.now():%d %b %H:%M}{' ' + author if author else ''}] {text}"
     with _note_lock:
