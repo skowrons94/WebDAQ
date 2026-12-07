@@ -162,7 +162,7 @@ class SystemdUnitTests(unittest.TestCase):
 
     def test_it_keeps_the_clean_stop_and_the_restart_of_the_template(self):
         text = self.unit(user='daq')
-        for line in ('KillSignal=SIGTERM', 'KillMode=mixed', 'TimeoutStopSec=90', 'Restart=on-failure', 'RestartSec=5',
+        for line in ('KillSignal=SIGTERM', 'KillMode=mixed', 'TimeoutStopSec=150', 'Restart=on-failure', 'RestartSec=5',
                      '[Unit]', '[Service]', '[Install]'):
             self.assertIn(f'\n{line}\n', text)
         self.assertNotIn('sudo cp', text)            # the instructions for adapting it by hand are gone

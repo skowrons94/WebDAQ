@@ -110,8 +110,13 @@ def first(args) -> None:
 
     status, body = call(base, '/site/updates', token=token)
     install = body.get('install', {}) if isinstance(body, dict) else {}
-    check('the installation knows it was installed by an installer and can update itself',
-          status == 200 and install.get('kind') == 'managed' and install.get('can_install') is True
+    # On Linux the program belongs to root (the server's account must not be
+    # able to change what root runs): updates are `sudo webdaq update`, so the
+    # server itself cannot install one there. Elsewhere it can.
+    can_install = install.get('can_install') is True or sys.platform.startswith('linux')
+    check('the installation knows it was installed by an installer'
+          + ('' if sys.platform.startswith('linux') else ' and can update itself'),
+          status == 200 and install.get('kind') == 'managed' and can_install
           and install.get('current') == args.version and body.get('running') == args.version,
           str(body)[:500])
 

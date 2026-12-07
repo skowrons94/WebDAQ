@@ -788,6 +788,10 @@ def supervise_command(argv) -> int:
     # Started with --open (this directory, and remember it): every later start
     # is in the experiment that is open then, which the page may have changed.
     again = ['--default-dir' if a == '--open' else a for a in argv] if '--open' in argv else None
+    # --demo is for the first start only: a restart into whatever experiment
+    # is open then must not switch demo mode on there.
+    if '--demo' in argv:
+        again = [a for a in (again if again is not None else argv) if a != '--demo']
     return supervise(sys.executable, argv, marker=marker, watchdog=watchdog_from() if watch else None,
                      handle_signals=True, record=True, after_restart=again)
 

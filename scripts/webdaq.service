@@ -40,7 +40,7 @@ ExecStart=/opt/WebDAQ/.venv/bin/python /opt/WebDAQ/scripts/webdaq_deploy.py supe
 # signal goes to the supervisor alone, which passes it to the server and waits.
 KillSignal=SIGTERM
 KillMode=mixed
-TimeoutStopSec=90
+TimeoutStopSec=150
 Restart=on-failure
 RestartSec=5
 # Where the accounts and the session key are kept (default: server/instance/).

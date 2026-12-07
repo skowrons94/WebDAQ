@@ -666,6 +666,7 @@ class DAQManager:
             
             # Get board information
             lock = self.digitizer_container.get_connection_lock(board_id)
+            refused = False
             with lock:
                 if dgtz.get_connected():
                     board_info = dgtz.get_info()
@@ -680,19 +681,23 @@ class DAQManager:
                     if note:
                         self.logger.error(f"Board {board_id}: {note}")
                         self.last_add_error = note
-                        self.digitizer_container.remove_board(board_id)
-                        return False
+                        refused = True
                     
-                    # Read and save register configuration
-                    config_file = f"conf/{board_config['name']}_{board_config['id']}.json"
-                    if board_config["dpp"] == "DPP-PHA":
-                        dgtz.read_pha(config_file)
-                    elif board_config["dpp"] == "DPP-PSD":
-                        dgtz.read_psd(config_file)
+                    else:
+                        # Read and save register configuration
+                        config_file = f"conf/{board_config['name']}_{board_config['id']}.json"
+                        if board_config["dpp"] == "DPP-PHA":
+                            dgtz.read_pha(config_file)
+                        elif board_config["dpp"] == "DPP-PSD":
+                            dgtz.read_psd(config_file)
                 else:
                     self.logger.error(f"Board {board_id} not connected after creation")
-                    self.digitizer_container.remove_board(board_id)
-                    return False
+                    refused = True
+            # Closed after the board's lock is let go: closing takes the same
+            # (not re-entrant) lock, and inside it the request would hang for good.
+            if refused:
+                self.digitizer_container.remove_board(board_id)
+                return False
 
             # Open the file and search for reg_ef08 to set the "value" to board id
             with BOARD_FILE_LOCK:

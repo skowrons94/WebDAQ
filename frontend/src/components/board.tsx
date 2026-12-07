@@ -72,7 +72,10 @@ export function Board() {
   const viewer = !useAccount().canOperate
   const [boards, setBoards] = useState<ConfiguredBoard[]>([])
   // The node of a board picked from a scan for the form (not a form field).
-  const [pickedNode, setPickedNode] = useState<number | null>(null)
+  // The scanned board the form was filled from: its node is sent only while
+  // the form still names that board (a failed add, then another board typed
+  // in, must not inherit it).
+  const [picked, setPicked] = useState<{ node: number; link_type: string; link_num: unknown; vme: unknown } | null>(null)
   const [drivers, setDrivers] = useState<DaqDriver[]>(KNOWN_DRIVERS)
   // The driver whose form "add a board" shows; '' until one is picked (then the first offered).
   const [driverChoice, setDriverChoice] = useState('')
@@ -144,8 +147,10 @@ export function Board() {
   async function onSubmit(values: BoardData & { node?: number }) {
     try {
       // A board picked from a scan is opened at the node it was found at.
-      await addBoard(values.node === undefined && pickedNode !== null ? { ...values, node: pickedNode } : values)
-      setPickedNode(null)
+      const samePicked = picked !== null && String(values.link_type) === String(picked.link_type)
+        && String(values.link_num) === String(picked.link_num) && String(values.vme ?? '') === String(picked.vme ?? '')
+      await addBoard(values.node === undefined && samePicked ? { ...values, node: picked!.node } : values)
+      setPicked(null)
       // Reset first, so the re-read below moves the ID on to the next free one.
       form.reset()
       await fetchBoardConfiguration()
@@ -186,7 +191,8 @@ export function Board() {
   // and the DPP firmware are the operator's call (the DPP is only inferred from
   // the firmware code), and this way the settings are visible before committing.
   function handleUseDiscovered(board: DiscoveredBoard, suggestedId: string) {
-    setPickedNode(typeof board.node === 'number' ? board.node : null)
+    setPicked(typeof board.node === 'number'
+      ? { node: board.node, link_type: board.link_type, link_num: board.link_num, vme: board.vme } : null)
     form.reset({
       id: suggestedId,
       vme: board.vme,

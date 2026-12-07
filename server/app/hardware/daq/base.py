@@ -440,6 +440,9 @@ class _BoardRun:
         self.thread: Optional[threading.Thread] = None
         self.writer: Optional[listmode.ListModeWriter] = None
         self.connected = False
+        # Set when stop() gave up waiting for its reader: a read that returns
+        # after that belongs to no run and is dropped.
+        self.disowned = False
         self.failed = False
         self.failures = 0
         self.last_error = ''
@@ -606,8 +609,9 @@ class EventDriver(DaqDriver):
                 if thread is not None and thread.is_alive() and thread is not threading.current_thread():
                     thread.join(max(0.05, deadline - time.monotonic()))
                     if thread.is_alive():
-                        # Its read() is blocked. It is disowned: stopping() is
-                        # True for it, so it ends when the read returns.
+                        # Its read() is blocked. It is disowned: what that read
+                        # returns is dropped and the reader ends.
+                        state.disowned = True
                         self.logger.warning(f'The reader of board {state.id} did not stop in time; '
                                             f'it is left to end by itself')
                 state.thread = None
@@ -666,9 +670,10 @@ class EventDriver(DaqDriver):
                 self._fault(state, e)
                 retry_at = time.monotonic() + RECONNECT_EVERY_S
                 continue
-            # A read that returned after this run was stopped (a reader left to
-            # end by itself) belongs to no run: nothing is kept or counted.
-            if stop.is_set():
+            # The read in flight at a normal stop is kept (stop() waits for
+            # it, and the file is closed only after). Only a reader stop()
+            # gave up on drops what it read: that belongs to no run.
+            if state.disowned:
                 break
             if events is None:
                 continue

@@ -241,6 +241,19 @@ def configure(root: str, version: str, kind: str, home: str, experiments: str, p
                     os.chmod(path, 0o755)
                 except (OSError, LookupError) as e:
                     say('!', f'{path} could not be given back to root ({e}).')
+        # Version trees staged by that account under the old scheme, which
+        # `current` may point at, are taken back too: root runs them.
+        versions = os.path.join(root, engine.VERSIONS)
+        for top in ([os.path.join(versions, n) for n in os.listdir(versions)] if os.path.isdir(versions) else []) \
+                + [os.path.join(root, 'bin')]:
+            for here, dirs, files in os.walk(top):
+                for name in [here] + [os.path.join(here, f) for f in files] + [os.path.join(here, d) for d in dirs]:
+                    try:
+                        if not os.path.islink(name) and os.stat(name).st_uid != 0:
+                            os.chown(name, 0, 0)
+                    except OSError as e:
+                        say('!', f'{name} could not be given back to root ({e}).')
+                        break
         if user and self_update:
             say('·', 'Updates are installed by an administrator:  sudo webdaq update --from <file>  '
                      '(the server account cannot change the program).')

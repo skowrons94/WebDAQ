@@ -163,6 +163,7 @@ class TheDatabaseRepair(unittest.TestCase):
             again = db_repair.backfill(db)
             with engine.connect() as con:
                 rows = con.execute(sa.text('SELECT id, username, identifier FROM run_metadata ORDER BY id')).fetchall()
+            engine.dispose()             # Windows will not remove a file still open
         self.assertIn('1 run given the name', said)
         self.assertIn('2 runs given an identifier', said)
         self.assertEqual(again, '')
@@ -295,6 +296,33 @@ class DriverRuns(unittest.TestCase):
             release.set()
             time.sleep(0.2)
         self.assertEqual(int(state.events.sum()), 0)
+
+    def test_the_read_in_flight_at_a_normal_stop_is_kept(self):
+        from app.hardware.daq import base
+        driver = self._driver()
+        release = threading.Event()
+        calls = []
+
+        def read(board):
+            calls.append(1)
+            if len(calls) == 1:
+                release.wait(3)          # in flight when Stop is pressed
+                return [(1, 0, 100)]
+            return None
+
+        driver.read = read
+        driver.stop_timeout_s = 5
+        with tempfile.TemporaryDirectory() as out:
+            driver.open([{'id': 0}], base.RunContext(run=1, out_dir=out, write=False))
+            state = driver._runs['0']
+            driver.start()
+            time.sleep(0.05)
+            stopping = threading.Thread(target=driver.stop)
+            stopping.start()
+            time.sleep(0.1)
+            release.set()                # the read returns within the stop's wait
+            stopping.join(5)
+        self.assertEqual(int(state.events.sum()), 1)
 
 
 class EventShapes(unittest.TestCase):

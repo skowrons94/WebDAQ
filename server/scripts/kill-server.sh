@@ -17,7 +17,10 @@ PORT="${1:-${WEBDAQ_PORT:-5001}}"
 case "$PORT" in ''|*[!0-9]*) echo "Usage: kill-server.sh [port]" >&2; exit 2 ;; esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # server/
-PID_FILE="$HERE/cache/daq-server.pid"
+# The installation directory (WEBDAQ_HOME, else server/instance); the old
+# location is still looked at for a server started by an earlier version.
+PID_FILE="${WEBDAQ_HOME:-$HERE/instance}/daq-server.pid"
+[ -f "$PID_FILE" ] || PID_FILE="$HERE/cache/daq-server.pid"
 
 killed=0
 

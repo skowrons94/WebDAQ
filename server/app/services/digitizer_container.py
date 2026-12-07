@@ -26,6 +26,11 @@ def board_node(board: Dict[str, Any]) -> int:
     an optical chain or A4818 keeps that (ids 0-7); a USB board and one behind
     a VME bridge (non-zero VME address) are on node 0.
     """
+    # USB has no chain: node 0, whatever an entry says. (A VME bridge can
+    # itself sit at a node of an optical chain, so an explicit node is kept
+    # for a board behind one.)
+    if board.get('link_type') == 'USB':
+        return 0
     node = board.get('node')
     if node is not None and str(node).strip() != '':
         try:

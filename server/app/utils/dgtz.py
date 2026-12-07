@@ -17,6 +17,7 @@ Purpose: CAEN digitizer interface for LUNA experiment
 """
 
 import os
+import time
 import json
 import logging
 from ctypes import *
@@ -61,12 +62,22 @@ def _library_candidates():
     return ([found] if found else []) + [n for n in names if n != found]
 
 
+_LAST_TRY = 0.0
+_LOGGED = [False]
+
+
 def load_library():
     """Load the CAEN library (once). Answers it, or None with LIBRARY_ERROR
     saying where it was looked for."""
     global libCAENDigitizer, LIBRARY_PATH, LIBRARY_ERROR
     if libCAENDigitizer is not None or TEST_FLAG:
         return libCAENDigitizer
+    # Not found a moment ago: not looked for again (and logged) on every
+    # diagnostics poll; once a minute, in case it was installed meanwhile.
+    global _LAST_TRY
+    if LIBRARY_ERROR and time.monotonic() - _LAST_TRY < 60:
+        return None
+    _LAST_TRY = time.monotonic()
     import sys
     loader = CDLL
     if sys.platform.startswith('win'):
@@ -85,7 +96,9 @@ def load_library():
     LIBRARY_ERROR = (f"The CAEN Digitizer library (CAENDigitizer) could not be loaded; looked for "
                      f"{', '.join(tried)}{f' ({last})' if last else ''}. Install CAEN's CAENDigitizer "
                      f"library, or set {LIBRARY_ENV} to its file.")
-    logger.error(LIBRARY_ERROR)
+    if not _LOGGED[0]:
+        logger.error(LIBRARY_ERROR)
+        _LOGGED[0] = True
     return None
 
 
