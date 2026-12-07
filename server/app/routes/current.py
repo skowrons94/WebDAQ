@@ -466,7 +466,8 @@ def set_ip_port():
                      pattern=r"[A-Za-z0-9.\-:\[\]]+", what='The address')
     port = inputs.integer(body, 'port', required=True, lo=1, hi=65535, allow_text=True)
     # The charge of the running run is read from it: not moved mid-run.
-    if daq_mgr.is_running() and (ip, port) != (settings.get("tetramm_ip"), settings.get("tetramm_port")):
+    if daq_mgr.is_running() and (ip, port) != (settings.get("tetramm_ip", DEFAULT_TETRAMM_IP),
+                                                settings.get("tetramm_port", 10001)):
         return jsonify({"message": "A run is going: change the TetrAMM address once it has stopped.",
                         "code": "run_going"}), 409
     controller.set_ip(ip)
@@ -510,8 +511,8 @@ def is_connected():
 # Start acquisition thread
 def start_run_recording(run_number):
     """
-    Point the current recording at a run: reset its charge and, when data is
-    saved, write the readings into data/run<N>/. Returns (message, HTTP status).
+    Point the current recording at a run: when data is saved, write the
+    readings into data/run<N>/. Returns (message, HTTP status).
 
     Shared by /current/start and the auto-restart, which has to move the
     recording to the new run without a browser.
@@ -520,10 +521,10 @@ def start_run_recording(run_number):
     if controller is None or not controller.is_connected():
         return "The current module is not connected", 200
 
-    # Reset accumulated charge for this new run. Whether it *integrates* is not
-    # decided here — that follows the DAQ run state (see _on_run_state_changed),
-    # so charge is never counted before the run actually starts.
-    controller.reset_accumulated_charge()
+    # The charge is not reset here: the run-state listener resets it once, as
+    # the integration starts (_on_run_state_changed). A second reset here came
+    # after the acquisition was running and lost the run's first moments; from
+    # /current/start mid-run it lost the charge so far.
     current_accumulating_run_number = int(run_number)
     run = int(run_number)
 
@@ -1066,7 +1067,18 @@ def get_module_type():
 @jwt_required_custom
 def set_module_type():
     data = request.get_json(silent=True)
-    body, status = switch_module(data.get('module_type') if isinstance(data, dict) else None)
+    # The module is where the run's charge comes from: not during a run, nor
+    # while a start or stop holds the run lock (is_running() reads False then).
+    if daq_mgr.is_running():
+        return jsonify({"error": "The run's charge comes from this module: change it once the run has stopped.",
+                        "code": "run_going"}), 409
+    if not daq_mgr.run_lock.acquire(blocking=False):
+        return jsonify({"error": "A run is starting or stopping: change the module once it has.",
+                        "code": "busy"}), 409
+    try:
+        body, status = switch_module(data.get('module_type') if isinstance(data, dict) else None)
+    finally:
+        daq_mgr.run_lock.release()
     return jsonify(body), status
 
 
@@ -1332,20 +1344,23 @@ def update_module_settings():
     # instrument, channel, metric and scale. Device settings (range,
     # samples) may still change.
     if daq_mgr.is_running():
+        # Compared with what is in use: a key missing from an older
+        # current.json is its default, as the GET handler shows it.
         stored = {
-            "graphite": {"metric": ("graphite_metric", str), "scale": ("graphite_metric_scale", float)},
-            "tetramm": {"ip": ("tetramm_ip", str), "port": ("tetramm_port", int),
-                        "charge_channel": ("tetramm_charge_channel", int)},
-        }.get(module_type, {"port": ("rbd9103_port", str), "baudrate": ("rbd9103_baudrate", int)})
-        for field, (key, kind) in stored.items():
+            "graphite": {"metric": ("graphite_metric", str, ""), "scale": ("graphite_metric_scale", float, 1.0)},
+            "tetramm": {"ip": ("tetramm_ip", str, DEFAULT_TETRAMM_IP), "port": ("tetramm_port", int, 10001),
+                        "charge_channel": ("tetramm_charge_channel", int, 0)},
+        }.get(module_type, {"port": ("rbd9103_port", str, ""), "baudrate": ("rbd9103_baudrate", int, 57600)})
+        for field, (key, kind, default) in stored.items():
             if field not in data:
                 continue
+            in_use = settings.get(key, default)
             try:
-                same = kind(data[field]) == kind(settings.get(key))
+                same = kind(data[field]) == kind(in_use)
             except (TypeError, ValueError):
                 same = False
             if kind is str:
-                same = str(data[field]).strip() == str(settings.get(key, "")).strip()
+                same = str(data[field]).strip() == str(in_use or "").strip()
             if not same:
                 return jsonify({"error": f"The run's charge comes from this setting ({field}): change it once "
                                          f"the run has stopped.", "code": "run_going"}), 409

@@ -682,7 +682,10 @@ class CaenAcquisition:
                           ("SIS3316 boards", lambda: self._sis().stop() if self._sis_boards else None),
                           ("driver boards", lambda: self._drv().stop() if self._driver_boards else None)):
             try:
-                act()
+                # driver_runs.stop() says False rather than raising.
+                if act() is False:
+                    self.logger.error(f"The {what} did not all stop")
+                    failed.append(f"{what} (did not stop)")
             except Exception as e:
                 self.logger.error(f"Error stopping the {what}: {e}")
                 failed.append(f"{what} ({e})")

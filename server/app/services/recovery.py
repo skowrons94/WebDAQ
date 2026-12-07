@@ -22,6 +22,7 @@ reopening boards mid-run, no restarting statistics without a run).
 import logging
 import os
 from typing import Any, Callable, Dict, List, Optional
+from .daq_manager import BUSY_MESSAGE, outside_start_and_stop
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +156,7 @@ def _graphite_state() -> Dict[str, Any]:
 
 # ── actions: the fix ─────────────────────────────────────────────────────────
 
+@outside_start_and_stop(lambda: {'success': False, 'message': BUSY_MESSAGE})
 def _reopen_boards() -> Dict[str, Any]:
     daq = _daq()
     if daq.is_running():

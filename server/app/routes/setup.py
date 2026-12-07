@@ -17,6 +17,7 @@ from flask import Blueprint, jsonify, request
 from ..services import demo, setup_guide
 from ..utils.jwt_utils import (current_account, experiment_admin_required,
                                installation_admin_required, jwt_required_custom)
+from ..services.daq_manager import outside_start_and_stop
 
 bp = Blueprint('setup', __name__)
 
@@ -69,6 +70,7 @@ def get_demo():
 @bp.route('/experiment/demo', methods=['PUT'])
 @jwt_required_custom
 @experiment_admin_required
+@outside_start_and_stop()
 def set_demo():
     """Body: {"enabled": true|false}. Deletes nothing: the boards stay in the
     list and runs already taken stay marked as what they were."""

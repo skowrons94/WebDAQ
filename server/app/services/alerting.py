@@ -709,18 +709,37 @@ class AlertManager:
                 ready[name] = False
         return ready
 
-    def route_orphans_to(self, name: str) -> List[str]:
-        """A destination was just set up: every enabled rule that reached
-        nobody (the built-in board-failure rule on a new installation names
-        Telegram) is sent there too. Answers the names of those rules."""
+    def configured_transports(self) -> set:
+        """The transports that are set up (configured), switched on or not."""
+        out = set()
+        for name, transport in self.transports().items():
+            try:
+                if transport.is_configured():
+                    out.add(name)
+            except Exception:
+                pass
+        return out
+
+    def route_orphans_to(self, name: str, configured_before: Optional[set] = None) -> List[str]:
+        """A destination was set up for the first time: the enabled rules that
+        name destinations but none of them is set up at all (the built-in
+        board-failure rule on a new installation names Telegram) are sent there
+        too. Answers the names of those rules.
+
+        Not on a later save of the same destination, not for a rule with no
+        destination (page only, on purpose), and not for a rule whose
+        destination is set up but switched off for a while."""
         if name not in TRANSPORTS or not self.ready_transports().get(name):
             return []
-        ready = self.ready_transports()
+        before = set(configured_before) if configured_before is not None else self.configured_transports() - {name}
+        if name in before:
+            return []
         routed = []
         with self._lock:
             for rule in self.rules:
-                if rule.get('enabled') and not any(ready.get(t) for t in rule['transports']):
-                    rule['transports'] = list(dict.fromkeys(list(rule['transports']) + [name]))
+                named = list(rule.get('transports') or [])
+                if rule.get('enabled') and named and name not in named and not any(t in before for t in named):
+                    rule['transports'] = list(dict.fromkeys(named + [name]))
                     routed.append(rule['name'])
             if routed:
                 self._save(edited=False)

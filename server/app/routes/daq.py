@@ -18,6 +18,7 @@ from ..hardware.daq import registry
 from ..services import demo, driver_runs
 from ..services.daq_manager import get_daq_manager
 from ..utils.jwt_utils import jwt_required_custom
+from ..services.daq_manager import outside_start_and_stop
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,7 @@ def list_drivers():
 
 @bp.route('/daq/drivers/<key>/scan', methods=['POST'])
 @jwt_required_custom
+@outside_start_and_stop()
 def scan(key):
     """What the driver finds without being told where."""
     info, refusal = _driver_or_refusal(key)
@@ -83,6 +85,7 @@ def scan(key):
 
 @bp.route('/daq/drivers/<key>/probe', methods=['POST'])
 @jwt_required_custom
+@outside_start_and_stop()
 def probe(key):
     """Ask the driver what is at an address, without adding it."""
     info, refusal = _driver_or_refusal(key)

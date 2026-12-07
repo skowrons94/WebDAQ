@@ -22,6 +22,8 @@ export function rememberOpener(opener: React.MutableRefObject<HTMLElement | null
   opener.current = active instanceof HTMLElement && active !== document.body ? active : null
 }
 
+const FOCUS_FALLBACK = ['main h1', 'main h2', 'h1', 'main']
+
 /**
  * Focus back to what opened the dialog. Radix does this only for its own
  * Trigger; most dialogs here open from their own state (a button, a menu
@@ -33,16 +35,25 @@ export function returnFocus(event: Event, opener: React.MutableRefObject<HTMLEle
   own?.(event)
   if (event.defaultPrevented) return
   const element = opener.current
-  if (element && element.isConnected && !element.hasAttribute('disabled')) {
+  // Nothing was remembered (Safari does not focus a clicked button): Radix
+  // returns the focus to its own Trigger, where there is one.
+  if (!element) return
+  if (element.isConnected && !element.hasAttribute('disabled')) {
     event.preventDefault()
     element.focus({ preventScroll: true })
     return
   }
   // The opener is gone (the Stop button once the run stopped, a row that was
   // re-drawn): the page's own heading takes the focus, not the body, so a
-  // keyboard user goes on from where they were.
-  const fallback = typeof document === 'undefined' ? null
-    : document.querySelector<HTMLElement>('main h1, main h2, h1, main')
+  // keyboard user goes on from where they were. In this order: one
+  // querySelector with a list answers the first in the page, i.e. <main>.
+  let fallback: HTMLElement | null = null
+  if (typeof document !== 'undefined') {
+    for (const selector of FOCUS_FALLBACK) {
+      fallback = document.querySelector<HTMLElement>(selector)
+      if (fallback) break
+    }
+  }
   if (fallback) {
     event.preventDefault()
     if (!fallback.hasAttribute('tabindex')) fallback.setAttribute('tabindex', '-1')

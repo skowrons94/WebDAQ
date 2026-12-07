@@ -40,7 +40,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { useToast } from "@/components/ui/use-toast"
 import { serverMessage } from "@/lib/logbook"
-import { todayMidnight } from "@/lib/datetime"
+import { formatDate, formatTime, todayMidnight } from "@/lib/datetime"
 import { Textarea } from "@/components/ui/textarea"
 import { addRunMetadata, updateRunFlag, updateRunNotes, type AlertEvent, type RunField, type RunParameters, type RunType } from "@/lib/api"
 import { runTypeChoices, runTypeLabel } from "@/lib/run-parameters"
@@ -63,7 +63,7 @@ function columnChargeUnit(rows: Array<{ original: { accumulated_charge?: number 
 import { useRunStatus } from "@/hooks/use-run-status"
 import { formatElapsed, useElapsed } from "@/components/run-status-indicator"
 import { useForm } from "react-hook-form"
-import { formatRunDate, runRowNote, runRowState, runHref } from "@/lib/run-rows"
+import { runRowNote, runRowState, runHref } from "@/lib/run-rows"
 import { useAccount } from "@/hooks/use-account"
 
 export type RunMetadata = {
@@ -357,9 +357,10 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
         filterFn: (row, columnId, value) => startedWithin(row.getValue(columnId) as string, value as string),
         cell: ({ row }) => {
             if (!row.original.start_time) return <div className="text-muted-foreground">—</div>
-            const date = new Date(row.original.start_time)
-            // The same format as Recent runs (lib/run-rows formatRunDate).
-            const [day, time] = formatRunDate(date.toISOString()).split(" ")
+            // The installation's format, the date and the time apart: a split
+            // of the whole text at spaces dropped "PM" and cut "22.10.2026, 21:45".
+            const day = formatDate(row.original.start_time)
+            const time = formatTime(row.original.start_time, { seconds: false })
             return (
                 <div className="whitespace-nowrap text-sm tabular-nums">
                     {day}{" "}
@@ -374,9 +375,10 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
         header: sortableHeader("End"),
         cell: ({ row }) => {
             if (!row.original.end_time) return <div className="text-muted-foreground">—</div>
-            const date = new Date(row.original.end_time)
-            // The same format as Recent runs (lib/run-rows formatRunDate).
-            const [day, time] = formatRunDate(date.toISOString()).split(" ")
+            // The installation's format, the date and the time apart: a split
+            // of the whole text at spaces dropped "PM" and cut "22.10.2026, 21:45".
+            const day = formatDate(row.original.end_time)
+            const time = formatTime(row.original.end_time, { seconds: false })
             return (
                 <div className="whitespace-nowrap text-sm tabular-nums">
                     {day}{" "}

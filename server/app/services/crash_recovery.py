@@ -98,9 +98,10 @@ def finish_interrupted_runs(running_run=None) -> List[str]:
             touched = True
             done.append(f'run {number}: no roi.json, noted')
         metadata = os.path.join(directory, METADATA_FILENAME)
-        # Missing too: a run directory that could not be written at its stop
-        # gets its metadata.json once it can be again.
-        if touched or not os.path.isfile(metadata) or not _readable_json(metadata):
+        # Only runs this recovery changed, and a metadata.json cut short (a
+        # power cut while it was written). A run with none is left alone: an
+        # archive run from before metadata.json, or one kept read-only.
+        if touched or (os.path.isfile(metadata) and not _readable_json(metadata)):
             changed.append(row)
             if not touched:
                 done.append(f'run {number}: metadata.json written again')
@@ -139,6 +140,11 @@ def finish_interrupted_runs(running_run=None) -> List[str]:
     if changed:
         db.session.commit()
         for row in changed:
+            # A read-only run directory (an archive) is not written, nor
+            # reported as a failure: its record in the database is updated.
+            if not os.access(run_data.run_dir(row.run_number), os.W_OK):
+                logger.info(f'Run {row.run_number}: its directory is read-only; metadata.json not rewritten')
+                continue
             try:
                 sync_run_metadata_file(row)
             except Exception as e:
@@ -233,6 +239,7 @@ def finish_overwrites() -> List[str]:
                 info = json.load(f)
             number = int(info['run'])
             aside = str(info.get('aside') or '')
+            marked_at = datetime.fromisoformat(info['at']) if info.get('at') else None
         except (OSError, ValueError, KeyError, TypeError):
             logger.error(f'{marker} could not be read: left in place')
             continue
@@ -252,6 +259,15 @@ def finish_overwrites() -> List[str]:
                 logger.error(f'Run {number}: the earlier run could not be put back from {aside}: {e}')
             continue
         row = RunMetadata.query.filter_by(run_number=number).first()
+        if row is not None and marked_at and row.start_time and row.start_time >= marked_at:
+            # The record was made for the new run after the marker (a marker
+            # left by a failed removal): it is right, and stays.
+            try:
+                os.remove(marker)
+            except OSError:
+                pass
+            done.append(f'run {number}: an old overwrite note removed')
+            continue
         files = [os.path.join(directory, e) for e in os.listdir(directory)
                  if not run_data._COPIED_AT_START.match(e)]
         times = [os.path.getmtime(f) for f in files] or [time.time()]
@@ -259,13 +275,9 @@ def finish_overwrites() -> List[str]:
             row = RunMetadata(run_number=number, identifier=experiment_info.mint())
             db.session.add(row)
         else:
-            # Still the earlier run's record: none of it describes these data.
-            for field in ('target_name', 'run_type', 'doi', 'flag'):
-                if hasattr(row, field):
-                    setattr(row, field, None if field != 'flag' else 'unknown')
-            row.identifier = experiment_info.mint()
-            row.notes = None
-            row.accumulated_charge = None
+            # Still the earlier run's record: none of it describes these data
+            # (the same reset as at the start of an overwriting run).
+            run_data.reset_record(row)
         row.start_time = datetime.fromtimestamp(min(times))
         row.end_time = datetime.fromtimestamp(max(times))
         row.stopped_by = 'server'

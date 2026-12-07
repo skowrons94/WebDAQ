@@ -396,18 +396,23 @@ class Round10(InItsOwnExperiment):
             self.assertEqual(row.start_time, datetime.fromtimestamp(1_700_000_000))
             self.assertIsNone(RunMetadata.query.filter_by(run_number=5).first())
 
-    def test_a_missing_metadata_json_is_written_again(self):
+    def test_a_metadata_json_cut_short_is_written_again(self):
         from app import db
         from app.models.run_metadata import RunMetadata
         from app.services import crash_recovery
         os.makedirs(os.path.join('data', 'run6'))
+        os.makedirs(os.path.join('data', 'run7'))                 # an archive run: none, left so
+        with open(os.path.join('data', 'run6', 'metadata.json'), 'w') as f:
+            f.write('{"Run Num')
         with self.app.app_context():
-            db.session.add(RunMetadata(run_number=6, start_time=datetime(2026, 3, 14, 8),
-                                       end_time=datetime(2026, 3, 14, 9), accumulated_charge=1.0))
+            for number in (6, 7):
+                db.session.add(RunMetadata(run_number=number, start_time=datetime(2026, 3, 14, 8),
+                                           end_time=datetime(2026, 3, 14, 9), accumulated_charge=1.0))
             db.session.commit()
             crash_recovery.finish_interrupted_runs()
         with open(os.path.join('data', 'run6', 'metadata.json')) as f:
             self.assertEqual(json.load(f)['Run Number'], 6)
+        self.assertEqual(os.listdir(os.path.join('data', 'run7')), [])
 
     def test_leftover_settings_temporaries_go(self):
         from app.services import crash_recovery

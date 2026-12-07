@@ -336,8 +336,23 @@ def cleanup_on_shutdown(signum=None, frame=None):
         # Get manager instances if they exist
         try:
             daq_mgr = get_daq_manager()
+            # Not alongside a start or stop under way (they finish first);
+            # the shutdown goes on regardless after a while. A restart asked
+            # from the page already holds the lock (a plain Lock: taking it
+            # again would wait the whole timeout).
+            locked = False if _caller_holds_run_lock else daq_mgr.run_lock.acquire(timeout=30)
 
-            # Stop the in-process caendaq acquisition if running
+            # In the order of a Stop: the board monitor (it would take the
+            # stopping boards for failed ones and restart the run), the spy,
+            # then the acquisition.
+            try:
+                daq_mgr.stop_board_monitoring()
+            except Exception as e:
+                logger.debug(f"board monitoring stop: {e}")
+            try:
+                get_spy_manager().stop_spy()
+            except Exception as e:
+                logger.debug(f"spy stop: {e}")
             try:
                 from app.services.caen_acquisition import get_caen_acquisition
                 logger.info("Stopping acquisition...")
@@ -358,6 +373,8 @@ def cleanup_on_shutdown(signum=None, frame=None):
             # Cleanup digitizer connections
             logger.info("Cleaning up digitizer connections...")
             daq_mgr.cleanup()
+            if locked:
+                daq_mgr.run_lock.release()
 
         except Exception as e:
             logger.warning(f"Error during DAQ cleanup: {e}")
@@ -499,12 +516,16 @@ def _how_to_restart(options):
     return by_replacing_itself, None
 
 
+_caller_holds_run_lock = False   # set by the restarts below: their route holds the run lock
+
+
 def restart_here():
     """Stop as Ctrl+C would — a run in progress is closed properly — then exit
     with the code that asks the supervisor to start the server again
     ("Restart server" on the System page). Called from a thread of its own,
     and only where something will start it again (utils/supervision.py)."""
-    global _restart_after_cleanup
+    global _restart_after_cleanup, _caller_holds_run_lock
+    _caller_holds_run_lock = True
     import experiment_choice
 
     def by_exiting():
@@ -519,7 +540,8 @@ def restart_for_update():
     (app/services/update_install.py, server/update_engine.py). Unlike opening
     another experiment this needs no choice of directory, so a server tied to
     one experiment (--dir) can do it too."""
-    global _restart_after_cleanup
+    global _restart_after_cleanup, _caller_holds_run_lock
+    _caller_holds_run_lock = True
     import experiment_choice
     _restart_after_cleanup = lambda: os._exit(experiment_choice.RESTART_EXIT_CODE)
     cleanup_on_shutdown()
@@ -528,10 +550,11 @@ def restart_for_update():
 def restart_in_chosen_experiment():
     """Stop as Ctrl+C would, then start again in the experiment that
     experiment_choice says is open. Called from a thread of its own."""
-    global _restart_after_cleanup
+    global _restart_after_cleanup, _caller_holds_run_lock
     restart, _ = _how_to_restart(_options)
     if restart is None:
         raise RuntimeError('this server cannot restart itself')
+    _caller_holds_run_lock = True
     _restart_after_cleanup = restart
     cleanup_on_shutdown()
 

@@ -46,7 +46,6 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
 
@@ -202,11 +201,11 @@ class WebhookNotifier:
 
     def _save(self) -> None:
         try:
+            # The shared private writer: the address can carry a token (0600),
+            # and the .bak it keeps is what a damaged file is restored from.
+            from ..utils.board_files import write_private_json
             os.makedirs(os.path.dirname(self.path) or '.', exist_ok=True)
-            temporary = f'{self.path}.tmp'
-            with open(temporary, 'w', encoding='utf-8') as f:
-                json.dump({'enabled': self.enabled, 'endpoints': self.endpoints}, f, indent=4)
-            replace_file(temporary, self.path)
+            write_private_json(self.path, {'enabled': self.enabled, 'endpoints': self.endpoints})
         except Exception as e:
             logger.error(f'Error saving the webhook settings: {e}')
 

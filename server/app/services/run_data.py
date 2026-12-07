@@ -76,6 +76,35 @@ def holds_run_files(directory: str) -> bool:
     return any(not _COPIED_AT_START.match(name) for name in names)
 
 
+# A run's labels the next run continues with (the run parameters aside).
+CARRIED_OVER_FIELDS = ('target_name', 'run_type')
+
+
+def reset_record(row, user_id=None, username=None) -> None:
+    """A record whose number now holds other data (an overwrite): nothing
+    written about the old run (notes, flag, charge, labels, parameters, who
+    started it, provenance, identifier, DOI) may describe the new data. The
+    start and end times are the caller's. Shared by the start of an
+    overwriting run and by the crash recovery of one."""
+    from . import experiment_info, run_fields
+    row.end_time = None
+    row.stopped_by = None
+    row.notes = None
+    row.flag = 'unknown'
+    row.accumulated_charge = None
+    for field in CARRIED_OVER_FIELDS:
+        setattr(row, field, None)
+    run_fields.clear(row)
+    # Whoever cited the old run by its identifier or DOI must not be led here.
+    row.identifier = experiment_info.mint()
+    row.doi = None
+    row.user_id = user_id
+    row.username = username
+    row.set_board_info(None)
+    row.set_software_versions(None)
+    row.sync_mode = None
+
+
 def run_exists(run_number: int) -> bool:
     return os.path.isdir(run_dir(run_number))
 

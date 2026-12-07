@@ -26,6 +26,7 @@ from ..services import run_data
 from ..services import demo
 from ..services import driver_runs
 from ..hardware.daq import registry as daq_drivers
+from ..services.daq_manager import outside_start_and_stop
 
 # SQLite's INTEGER is 64 bits; nothing near it is a run number.
 MAX_RUN_NUMBER = 2**31 - 1
@@ -120,7 +121,7 @@ def set_flask_app(app):
 # Operator-entered run parameters that stay true across an automatic restart:
 # the beam, target and settings did not change because a board failed.
 # What every run has; the experiment's own parameters are in services/run_fields.py.
-CARRIED_OVER_FIELDS = ('target_name', 'run_type')
+CARRIED_OVER_FIELDS = run_data.CARRIED_OVER_FIELDS
 
 
 def record_run_start(run_number, boards, user_id=None, notes=None, carry_over=None, username=None):
@@ -160,24 +161,10 @@ def record_run_start(run_number, boards, user_id=None, notes=None, carry_over=No
             # notes stay in the server log, in case they were wanted.
             if run_metadata.notes:
                 logger.warning(f"Run {run_number} overwritten; its notes were: {run_metadata.notes!r}")
+            # Its labels too: a start from a script (or a label request that
+            # fails) must not file the new data under the old target.
+            run_data.reset_record(run_metadata, user_id=user_id, username=username)
             run_metadata.start_time = datetime.now()
-            run_metadata.end_time = None
-            run_metadata.stopped_by = None
-            run_metadata.notes = None
-            run_metadata.flag = 'unknown'
-            run_metadata.accumulated_charge = None
-            # Its labels too: the page sets the new run's right after the start,
-            # but a start from a script (or a label request that fails) must not
-            # file the new data under the old target.
-            for field in CARRIED_OVER_FIELDS:
-                setattr(run_metadata, field, None)
-            run_fields.clear(run_metadata)
-            # New data under an old number are another dataset: whoever cited
-            # the old run by its identifier or DOI must not be led to these.
-            run_metadata.identifier = experiment_info.mint()
-            run_metadata.doi = None
-            run_metadata.user_id = user_id
-            run_metadata.username = username
         carry_over = dict(carry_over or {})
         parameters = carry_over.pop('parameters', None)
         for field, value in carry_over.items():
@@ -269,6 +256,7 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
                 _daq_problem(f'Run {current_run_number} did not stop cleanly',
                              f"Not every board stopped: {getattr(caen_acq, 'last_stop_error', '') or 'unknown error'}.",
                              run_number=current_run_number)
+            data_stopped_at = caen_acq.writer_failure() if hasattr(caen_acq, 'writer_failure') else None
             daq_mgr.reacquire_digitizers()
 
             # Update run metadata with note about auto-stop
@@ -287,6 +275,7 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
                                 run_metadata.notes = auto_note
                             # Mark run as potentially bad
                             run_metadata.flag = 'bad'
+                            _note_data_stopped(run_metadata, data_stopped_at)
 
                             db.session.commit()
                             sync_run_metadata_file(run_metadata)
@@ -312,6 +301,9 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
                     db.session.rollback()
             if was_collecting_stats:
                 stats_manager.stop_run()
+            # Its record files that could not be written are reported, as at Stop.
+            if save_data:
+                _report_run_records(current_run_number)
 
             logger.info(f"Run {current_run_number} stopped. Preparing to start new run...")
 
@@ -325,17 +317,9 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
             # Prepare and start the new run via caendaq
             if not daq_mgr.prepare_run_start():
                 logger.error("Failed to prepare run start during auto-restart")
+                daq_mgr.abandon_run_start(new_run_number)
                 _no_run_after_restart(current_run_number, new_run_number, 'the next run could not be prepared')
                 return
-
-            # Point the current recording and stats.csv at the new run before the
-            # acquisition starts, in the order the Start button uses.
-            if was_recording_current:
-                message, status = current_routes.start_run_recording(new_run_number)
-                if status != 200:
-                    logger.error(f"Current recording for run {new_run_number} did not start: {message}")
-            if was_collecting_stats and not stats_manager.start_run(new_run_number):
-                logger.error(f"stats.csv for run {new_run_number} did not start")
 
             boards = daq_mgr.get_boards()
             save = daq_mgr.get_save_data()
@@ -348,14 +332,7 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
                or not caen_acq.start():
                 logger.error("Failed to start acquisition during auto-restart")
                 daq_mgr.reacquire_digitizers()
-                # No run follows: do not leave a recording open for it.
-                if was_recording_current and current_routes.is_recording_run():
-                    try:
-                        current_routes.stop_run_recording()
-                    except Exception as e:
-                        logger.error(f"Could not stop the current recording: {e}")
-                if was_collecting_stats and stats_manager.collecting:
-                    stats_manager.stop_run()
+                daq_mgr.abandon_run_start(new_run_number)
                 _no_run_after_restart(current_run_number, new_run_number, 'the acquisition did not start')
                 return
 
@@ -363,6 +340,15 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
             daq_mgr.set_running_state(True)
             spy_mgr.start_spy(daq_mgr.get_state())
             daq_mgr.start_board_monitoring()
+
+            # The current recording and stats.csv follow the new run once it is
+            # going, in the order the Start button uses (_start_run).
+            if was_recording_current:
+                message, status = current_routes.start_run_recording(new_run_number)
+                if status != 200:
+                    logger.error(f"Current recording for run {new_run_number} did not start: {message}")
+            if was_collecting_stats and not stats_manager.start_run(new_run_number):
+                logger.error(f"stats.csv for run {new_run_number} did not start")
 
             # Add new run to database, continuing the failed run's parameters
             if save:
@@ -376,6 +362,8 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
         except Exception as e:
             logger.error(f"Error during auto-restart: {e}", exc_info=True)
             if old_stopped and not daq_mgr.is_running():
+                if new_run_number is not None:
+                    daq_mgr.abandon_run_start(new_run_number)
                 _no_run_after_restart(current_run_number, new_run_number, f'an error: {e}')
 
 
@@ -462,17 +450,16 @@ def _start_run():
         body = request.get_json(silent=True) or {}
         if body.get('overwrite') is not True:
             number = int(daq_mgr.get_run_number())
-            record = RunMetadata.query.filter_by(run_number=number).first()
-            directory = f"data/run{number}"
-            # Only the settings a failed start copied there: not a run.
-            has_files = os.path.isdir(directory) and run_data.holds_run_files(directory)
-            if has_files or (record is not None and record.end_time is not None):
+            if daq_mgr.run_exists(number):
                 return jsonify({'message': f'Run {number} already exists. Set the next run number above '
                                            f'the last run, or confirm overwriting run {number}.',
                                 'code': 'run_exists', 'run': number}), 409
 
     # Prepare for run start (creates the run directory when saving)
     if not daq_mgr.prepare_run_start():
+        # The directory may already be claimed (and an earlier run set aside):
+        # given back, as after a failed configure or start.
+        daq_mgr.abandon_run_start(daq_mgr.get_run_number())
         return jsonify({'message': 'Failed to prepare run start'}), 500
 
     run = daq_mgr.get_run_number()
@@ -513,7 +500,7 @@ def _start_run():
 
 def _start_run_records(run_number):
     """The beam current and stats.csv of a saved run. Nothing already started
-    for this run is started again (that would reset its charge), and neither
+    for this run is started again (its log would be opened twice), and neither
     can fail the run. Returns what did not start, in words."""
     warnings = []
     try:
@@ -538,6 +525,48 @@ def _start_run_records(run_number):
         logger.warning(f'stats.csv for run {run_number} not started: {e}')
         warnings.append('metrics are not recorded')
     return warnings
+
+
+def _note_data_stopped(run_metadata, data_stopped_at) -> None:
+    """A run whose data file stopped being written (a full disk) says when, in
+    its notes: the charge covers the whole run, the data do not."""
+    if not data_stopped_at:
+        return
+    note = (f'[Its data stopped being written at '
+            f'{datetime.fromtimestamp(data_stopped_at).strftime("%Y-%m-%d %H:%M:%S")} '
+            f'(the data file could not be written: a full disk?). The charge is that of '
+            f'the whole run, also the time with no data.]')
+    run_metadata.notes = (f"{run_metadata.notes.rstrip()}\n\n{note}\n"
+                          if run_metadata.notes else f"{note}\n")
+
+
+def _report_run_records(stopped_run) -> str:
+    """The record files of a saved run that just ended (roi.json, stats.csv,
+    metadata.json, ...) that could not be written: metadata.json is tried once
+    more, what the board monitor has not reported yet is alerted once, and the
+    list is returned in words ('' when all were written). The same for every
+    way a run ends."""
+    from ..services import run_records
+    unreported = run_records.pending(stopped_run)
+    missing = run_records.take(stopped_run)
+    if 'metadata.json' in missing:
+        # The directory may be writable again: tried once more.
+        try:
+            row = RunMetadata.query.filter_by(run_number=stopped_run).first()
+            if row is not None:
+                sync_run_metadata_file(row)
+                if os.path.isfile(os.path.join('data', f'run{stopped_run}', 'metadata.json')):
+                    missing.pop('metadata.json', None)
+                    unreported.pop('metadata.json', None)
+        except Exception as e:
+            logger.error(f'Run {stopped_run}: metadata.json still not written: {e}')
+    if unreported:
+        said = run_records.describe(unreported)
+        _daq_problem(f'Run {stopped_run}: files not written',
+                     f'These files of run {stopped_run} could not be written: {said}. '
+                     f'Check that data/run{stopped_run} is writable and the disk is not full.',
+                     run_number=stopped_run)
+    return run_records.describe(missing) if missing else ''
 
 @bp.route("/experiment/stop_run", methods=['POST'])
 @jwt_required_custom
@@ -594,14 +623,7 @@ def _stop_run():
                 run_metadata.end_time = datetime.now()
                 account = current_account()
                 run_metadata.stopped_by = account.username if account is not None else 'server'
-                if data_stopped_at:
-                    # The charge covers the whole run; the data do not.
-                    note = (f'[Its data stopped being written at '
-                            f'{datetime.fromtimestamp(data_stopped_at).strftime("%Y-%m-%d %H:%M:%S")} '
-                            f'(the data file could not be written: a full disk?). The charge is that of '
-                            f'the whole run, also the time with no data.]')
-                    run_metadata.notes = (f"{run_metadata.notes.rstrip()}\n\n{note}\n"
-                                          if run_metadata.notes else f"{note}\n")
+                _note_data_stopped(run_metadata, data_stopped_at)
                 db.session.commit()
                 sync_run_metadata_file(run_metadata)
         except Exception as e:
@@ -657,31 +679,9 @@ def _stop_run():
     # Its record files (roi.json, roi_history.csv, stats.csv, metadata.json,
     # the coincidence summary): any that could not be written is said.
     if saved_run:
-        from ..services import run_records
-        # Alerted once: only what the board monitor has not reported yet;
-        # Stop's answer lists them all.
-        unreported = run_records.pending(stopped_run)
-        missing = run_records.take(stopped_run)
-        if 'metadata.json' in missing:
-            # The directory may be writable again: tried once more.
-            try:
-                row = RunMetadata.query.filter_by(run_number=stopped_run).first()
-                if row is not None:
-                    sync_run_metadata_file(row)
-                    if os.path.isfile(os.path.join('data', f'run{stopped_run}', 'metadata.json')):
-                        missing.pop('metadata.json', None)
-                        unreported.pop('metadata.json', None)
-            except Exception as e:
-                logger.error(f'Run {stopped_run}: metadata.json still not written: {e}')
-        if missing:
-            said = run_records.describe(missing)
+        said = _report_run_records(stopped_run)
+        if said:
             warnings.append(f'these files could not be written: {said}')
-        if unreported:
-            said = run_records.describe(unreported)
-            _daq_problem(f'Run {stopped_run}: files not written',
-                         f'These files of run {stopped_run} could not be written: {said}. '
-                         f'Check that data/run{stopped_run} is writable and the disk is not full.',
-                         run_number=stopped_run)
     if warnings:
         message = ('Run stopped, but not every board stopped.' if stop_problem
                    else 'Run stopped, with problems.')
@@ -1140,7 +1140,8 @@ def set_run_number():
 def next_free_run():
     """
     The first run number above every recorded run and every data/run<N>/
-    directory: what Start offers instead of overwriting an earlier run.
+    directory (also one set aside, data/run<N>.overwritten-*): what Start
+    offers instead of overwriting an earlier run.
     """
     highest = int(daq_mgr.get_run_number()) - 1
     try:
@@ -1149,12 +1150,8 @@ def next_free_run():
                 highest = max(highest, int(row[0]))
     except Exception as e:
         logger.error(f"Could not read the recorded run numbers: {e}")
-    try:
-        for name in os.listdir(run_data.DATA_DIR):
-            if name.startswith("run") and name[3:].isdigit() and os.path.isdir(os.path.join(run_data.DATA_DIR, name)):
-                highest = max(highest, int(name[3:]))
-    except OSError:
-        pass
+    # The directories as the startup counts them, runs set aside included.
+    highest = max(highest, daq_mgr._highest_run_on_disk())
     return jsonify({'run': highest + 1})
 
 
@@ -1319,6 +1316,7 @@ def get_board_status():
 # Route to refresh all board connections
 @bp.route("/experiment/refresh_board_connections", methods=['POST'])
 @jwt_required_custom
+@outside_start_and_stop()
 def refresh_board_connections():
     """
     Refresh all persistent digitizer connections.
@@ -1464,6 +1462,7 @@ def test_telegram():
 
 @bp.route("/experiment/confirm_boards", methods=['POST'])
 @jwt_required_custom
+@outside_start_and_stop()
 def confirm_boards():
     """The boards rebuilt from their register files (after a damaged settings
     file) were checked on the Boards page: runs may start again."""

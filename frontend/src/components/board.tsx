@@ -72,8 +72,9 @@ export function Board() {
   // Removing a board mid-run would pull it out from under the acquisition.
   // Unknown (no answer yet) counts as running.
   const runActive = useRunStatus((st) => st.isRunning || !st.known || st.unreachable)
-  // A viewer sees the boards, not the buttons the server would refuse.
-  const viewer = useAccount().role === 'viewer'
+  // A viewer sees the boards, not the buttons the server would refuse; nor
+  // does anyone while the role is still loading (it may be a viewer).
+  const viewer = !useAccount().canOperate
   const [boards, setBoards] = useState<ConfiguredBoard[]>([])
   // The node of a board picked from a scan for the form (not a form field).
   // The scanned board the form was filled from: its node is sent only while

@@ -550,7 +550,7 @@ export default function GrafanaAlertManager() {
         {autoManageUids.length > 0 && (
           <span className="flex items-center gap-1.5 font-medium text-primary">
             <Zap className="h-3.5 w-3.5" />
-            {autoManageUids.length} alert(s) follow the run
+            {autoManageUids.length} alert(s) follow Start/Stop in this browser
           </span>
         )}
       </div>}

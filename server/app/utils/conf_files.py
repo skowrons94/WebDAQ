@@ -40,8 +40,15 @@ class Unreadable(ValueError):
 
 def _read(path: str, validate: Optional[Callable[[Any], Any]]) -> Any:
     # utf-8-sig: a file saved with a byte-order mark (Windows Notepad) is valid.
-    with open(path, 'r', encoding='utf-8-sig') as f:
-        text = f.read()
+    # Bytes that are not UTF-8 (a file saved as Latin-1, "µA" as 0xB5) are
+    # damage like any other: set aside and restored, never an exception that
+    # stops the server or a page.
+    with open(path, 'rb') as f:
+        raw = f.read()
+    try:
+        text = raw.decode('utf-8-sig')
+    except UnicodeDecodeError as e:
+        raise Unreadable(f'not UTF-8 text ({e})')
     if not text.strip():
         raise Unreadable('the file is empty')
     try:
@@ -143,12 +150,30 @@ def _read_bak(path: str, validate: Optional[Callable[[Any], Any]]) -> Any:
         return None
 
 
+# One repair at a time: two requests reading a damaged file at once must not
+# both set it aside (the second would take the copy the first just restored).
+_repair_lock = threading.RLock()
+
+
 def load_json(path: str, default: Any = None, validate: Optional[Callable[[Any], Any]] = None,
               what: str = '') -> Any:
     """The file's content; `default` (a copy) when neither it nor its last good
     copy exists. An unreadable file is set aside and the last good copy
     restored, else the default is used. `validate(data)` returns a problem
     (str) or None."""
+    # The common case, a readable file, without the lock.
+    try:
+        return _read(path, validate)
+    except (Unreadable, OSError):
+        pass
+    with _repair_lock:
+        # Read again inside: another request may have repaired it meanwhile.
+        return _load_json(path, default, validate, what)
+
+
+def _load_json(path: str, default: Any = None, validate: Optional[Callable[[Any], Any]] = None,
+               what: str = '') -> Any:
+    # Called with _repair_lock held.
     if not os.path.exists(path):
         # Gone (set aside by an earlier start whose restore could not be
         # written, or removed): the last good copy comes back rather than the

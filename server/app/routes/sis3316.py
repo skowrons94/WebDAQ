@@ -18,6 +18,7 @@ from ..services.daq_manager import get_daq_manager
 from ..services.sis3316_acquisition import (DEFAULT_HOST, VENDOR, get_sis3316_acquisition,
                                             is_sis3316)
 from ..services.spy_manager import get_spy_manager
+from ..services.daq_manager import outside_start_and_stop
 
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
 
@@ -47,6 +48,7 @@ def _root_json(name, arr, empty_reason):
 
 @bp.route('/sis3316/probe', methods=['POST'])
 @jwt_required_custom
+@outside_start_and_stop()
 def probe():
     """Identify the SIS3316 at an address without adding it."""
     host = str((request.get_json(silent=True) or {}).get('host') or DEFAULT_HOST).strip()
