@@ -35,7 +35,7 @@ export function SlowControlPage() {
         <EmptyState icon={Gauge} title="No devices yet"
           action={admin ? <Button onClick={() => setAdding(true)}><Plus className="mr-1.5 h-4 w-4" />Find devices</Button> : undefined} />
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
           {(devices ?? []).map((d) => (
             <DeviceCard key={d.id} device={d} canAct={canAct} canConfigure={admin} onChanged={() => void reload()} />
           ))}

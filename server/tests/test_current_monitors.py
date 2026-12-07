@@ -19,7 +19,7 @@ from app import create_app                      # noqa: E402
 from app.utils.jwt_utils import generate_token  # noqa: E402
 
 
-class CurrentMonitors(unittest.TestCase):
+class _Setup(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = create_app()
@@ -56,6 +56,8 @@ class CurrentMonitors(unittest.TestCase):
         return self.post('/current/monitors', {'label': label, 'module_type': 'rbd9103',
                                                'settings': {'rbd9103_port': port}})
 
+
+class CurrentMonitors(_Setup):
     def test_two_rbds_and_a_tetramm_with_labels(self):
         self.assertEqual(self.rbd('Collimator left', '/dev/ttyUSB1').status_code, 201)
         self.assertEqual(self.rbd('Collimator right', '/dev/ttyUSB2').status_code, 201)
@@ -120,6 +122,271 @@ class CurrentMonitors(unittest.TestCase):
         self.assertEqual(lines[2], '# Time(s)\tCh0(uA)')
         self.assertGreater(len(lines), 4)
 
+    def _poll_until_read(self):
+        for _ in range(40):
+            self.current.monitors.poll()
+            if all(r.at is not None for r in self.current.monitors._runtimes.values()):
+                return
+            time.sleep(0.05)
+
+    def test_a_monitor_is_an_alert_source(self):
+        from app.services import alarm_rules, alarm_sources
+        self.rbd('Collimator left', '/dev/ttyUSB1')
+        made = self.post('/current/monitors', {'label': 'Slits', 'module_type': 'tetramm',
+                                               'settings': {'tetramm_ip': '10.0.0.7'}})
+        slits = made.get_json()['monitor']['id']
+        left = self.current.monitors.configs[0]['id']
+        self._poll_until_read()
+        # Checked: a monitor is named; a channel is a small whole number or none.
+        with self.assertRaises(alarm_rules.RuleError):
+            alarm_rules.clean_params({'source': 'current_monitor'})
+        with self.assertRaises(alarm_rules.RuleError):
+            alarm_rules.clean_params({'source': 'current_monitor', 'monitor': slits, 'channel': 1.5})
+        p = alarm_rules.clean_params({'source': 'current_monitor', 'monitor': slits, 'channel': 2,
+                                      'condition': 'above', 'threshold': 1})
+        self.assertEqual((p['monitor'], p['channel']), (slits, 2))
+        self.assertEqual(alarm_rules.source_label(p), 'Slits channel 2')
+        self.assertEqual(alarm_rules.unit_of(p), 'µA')
+        # Read live: one channel, or the sum of them; one value for an RBD.
+        one = alarm_sources.read(p, time.time(), None)
+        total = alarm_sources.read({**p, 'channel': None}, time.time(), None)
+        self.assertIsNotNone(one.value)
+        self.assertGreaterEqual(total.value, one.value)
+        rbd = alarm_sources.read({'source': 'current_monitor', 'monitor': left, 'channel': None}, time.time(), None)
+        self.assertIsNotNone(rbd.value)
+        # A monitor that has not answered lately is "do not know".
+        self.current.monitors._runtimes[left].at = time.time() - 60
+        self.assertIsNone(alarm_sources.read({'source': 'current_monitor', 'monitor': left,
+                                              'channel': None}, time.time(), None))
+        self.assertIsNone(alarm_sources.read({'source': 'current_monitor', 'monitor': 'nope',
+                                              'channel': None}, time.time(), None))
+        # Other sources keep no monitor.
+        self.assertEqual(alarm_rules.clean_params({'source': 'beam_current', 'monitor': 'x'})['monitor'], '')
+
+    def test_stats_follow_the_monitors(self):
+        from app.routes.stats import stats_manager
+        paths = lambda: {p['path'] if isinstance(p, dict) else p for p in stats_manager.get_paths()}
+        self.rbd('Collimator left', '/dev/ttyUSB1')
+        mid = self.current.monitors.configs[0]['id']
+        on = self.client.put(f'/current/monitors/{mid}', headers=self.auth, json={'stats': True})
+        self.assertTrue(on.get_json()['monitor']['stats'])
+        self.assertIn('current.collimator_left', paths())
+        # Renamed: the path follows; removed: it goes.
+        self.client.put(f'/current/monitors/{mid}', headers=self.auth, json={'label': 'Slit A'})
+        self.assertIn('current.slit_a', paths())
+        self.assertNotIn('current.collimator_left', paths())
+        self.client.delete(f'/current/monitors/{mid}', headers=self.auth)
+        self.assertNotIn('current.slit_a', paths())
+
+    def test_the_run_page_lists_the_monitor_logs(self):
+        from app.services import run_data
+        self.rbd('Collimator left', '/dev/ttyUSB1')
+        folder = run_data.run_dir(77)
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, 'current.txt'), 'w') as f:
+            f.write('### Start time: 2026-12-07 10:00:00.000000 ###\n# Time(s)\tCh0(uA)\n0\t1.0\n1\t1.0\n')
+        self.current.monitors.start_run(folder)
+        for _ in range(20):
+            self.current.monitors.poll()
+            time.sleep(0.02)
+        self.current.monitors.stop_run()
+        plain = run_data.read_current(77)
+        self.assertNotIn('monitors', plain)
+        page = self.client.get('/data/runs/77/current', headers=self.auth).get_json()
+        self.assertTrue(page['available'])
+        self.assertEqual([m['label'] for m in page['monitors']], ['Collimator left'])
+        self.assertEqual(page['monitors'][0]['columns'], ['Time(s)', 'Ch0(uA)'])
+        self.assertGreater(page['monitors'][0]['n_samples'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ReviewFindings(_Setup):
+    """What the code review found, kept found."""
+
+    def test_a_monitor_stopped_while_connecting_is_closed(self):
+        from app.hardware.current import monitors as module
+        opened, closed = [], []
+        gate = __import__('threading').Event()
+
+        class Slow:
+            is_acquiring = False
+
+            def initialize(self):
+                opened.append(self)
+                gate.wait(2)
+
+            def disconnect(self):
+                closed.append(self)
+
+            def is_connected(self):
+                return True
+
+            def get_data(self):
+                return 1.0
+
+        with mock.patch.object(module, '_build', return_value=Slow()):
+            config = {'id': 'mx', 'label': 'Slow', 'module_type': 'rbd9103', 'settings': {}, 'enabled': True}
+            self.current.monitors._start(config)
+            time.sleep(0.05)
+            gate.set()
+            self.current.monitors.stop('mx')
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(closed, opened, 'the connection made after the stop is closed')
+
+    def test_an_rbd_monitor_never_pushes_to_the_charge_series(self):
+        from app.hardware.current import monitors as module
+        ctrl = module._build('rbd9103', {'rbd9103_port': '/dev/ttyUSB9'}, simulated=False, index=0)
+        sent = []
+        ctrl._carbon.send = lambda host, port, metrics, ts: sent.append(host)
+        ctrl._push_metrics([('rbd9103.current', 1.0)], time.time())
+        self.assertEqual(sent, [''], 'an empty host: the pusher drops it')
+
+    def test_a_failed_swap_puts_everything_back(self):
+        self.assertEqual(self.rbd('Collimator left', '/dev/ttyUSB1').status_code, 201)
+        monitor_id = next(m['id'] for m in self.listed()['monitors'] if m['label'] == 'Collimator left')
+        source_before = self.listed()['charge_source']
+        module_before = self.current.settings.get('module_type')
+        real = self.current.switch_module
+
+        def failing(module, force=False):
+            if module == 'rbd9103':
+                return {'error': 'no answer on /dev/ttyUSB1'}, 500
+            return real(module, force=force)
+
+        with mock.patch.object(self.current, 'switch_module', side_effect=failing):
+            response = self.post('/current/charge_source', {'id': monitor_id})
+        self.assertEqual(response.status_code, 500)
+        self.assertIn('could not be used for the charge', response.get_json()['message'])
+        listed = self.listed()
+        self.assertEqual(listed['charge_source'], source_before)
+        self.assertEqual(self.current.settings.get('module_type'), module_before)
+        self.assertIn(monitor_id, [m['id'] for m in listed['monitors'] if not m['is_charge_source']])
+
+    def test_no_swap_while_a_run_starts(self):
+        self.assertEqual(self.rbd('Collimator left', '/dev/ttyUSB1').status_code, 201)
+        monitor_id = next(m['id'] for m in self.listed()['monitors'] if m['label'] == 'Collimator left')
+        busy = mock.Mock(acquire=mock.Mock(return_value=False))
+        with mock.patch.object(self.current.daq_mgr, 'run_lock', busy):
+            response = self.post('/current/charge_source', {'id': monitor_id})
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('starting or stopping', response.get_json()['message'])
+
+    def test_a_monitor_added_during_a_run_logs_with_a_header(self):
+        import tempfile
+        folder = tempfile.mkdtemp()
+        monitors = self.current.monitors
+        monitors.start_run(folder)
+        try:
+            self.assertEqual(self.rbd('Late', '/dev/ttyUSB4').status_code, 201)
+            for _ in range(40):
+                monitors.poll()
+                path = os.path.join(folder, 'current_late.txt')
+                if os.path.exists(path) and len(open(path).read().splitlines()) > 3:
+                    break
+                time.sleep(0.05)
+        finally:
+            monitors.stop_run()
+        lines = open(os.path.join(folder, 'current_late.txt')).read().splitlines()
+        self.assertTrue(lines[0].startswith('### Start time:'), lines[:3])
+        self.assertEqual(lines[2], '# Time(s)\tCh0(uA)')
+
+    def test_a_relabel_during_a_run_keeps_one_file(self):
+        import tempfile
+        folder = tempfile.mkdtemp()
+        monitors = self.current.monitors
+        self.assertEqual(self.rbd('Left', '/dev/ttyUSB5').status_code, 201)
+        monitor_id = next(m['id'] for m in self.listed()['monitors'] if m['label'] == 'Left')
+        monitors.start_run(folder)
+        try:
+            self.client.put(f'/current/monitors/{monitor_id}', headers=self.auth, json={'label': 'Left jaw'})
+            for _ in range(20):
+                monitors.poll()
+                time.sleep(0.02)
+        finally:
+            monitors.stop_run()
+        self.assertEqual(sorted(n for n in os.listdir(folder) if n.endswith('.txt')), ['current_left.txt'])
+
+    def test_a_rule_on_a_monitor_keeps_working_once_it_gives_the_charge(self):
+        self.assertEqual(self.rbd('Collimator left', '/dev/ttyUSB1').status_code, 201)
+        monitor_id = next(m['id'] for m in self.listed()['monitors'] if m['label'] == 'Collimator left')
+        response = self.post('/current/charge_source', {'id': monitor_id})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        value = None
+        for _ in range(40):
+            value = self.current.monitors.latest(monitor_id)
+            if value is not None:
+                break
+            time.sleep(0.05)
+        self.assertIsNotNone(value, 'the charge source answers for its old monitor id')
+
+    def test_ports_in_use(self):
+        from app.hardware.current.monitors import ports_in_use
+        self.assertEqual(self.rbd('Collimator left', '/dev/ttyUSB7').status_code, 201)
+        self.assertIn('/dev/ttyUSB7', ports_in_use())
+
+
+class BrowserFindings(_Setup):
+    """What the browser testers found, kept found."""
+
+    def _id(self, label):
+        return next(m['id'] for m in self.listed()['monitors'] if m['label'] == label)
+
+    def test_no_rename_during_a_run(self):
+        self.assertEqual(self.rbd('Left', '/dev/ttyUSB1').status_code, 201)
+        with mock.patch.object(self.current.daq_mgr, 'is_running', return_value=True):
+            response = self.client.put(f"/current/monitors/{self._id('Left')}", headers=self.auth,
+                                       json={'label': 'Left jaw'})
+            self.assertEqual(response.status_code, 409)
+            self.assertIn('once the run has stopped', response.get_json()['message'])
+            # The stats switch is not a rename.
+            same = self.client.put(f"/current/monitors/{self._id('Left')}", headers=self.auth,
+                                   json={'label': 'Left', 'stats': False})
+            self.assertEqual(same.status_code, 200, same.get_json())
+
+    def test_a_watched_monitor_is_removed_only_when_asked_again(self):
+        self.assertEqual(self.rbd('Left', '/dev/ttyUSB1').status_code, 201)
+        monitor_id = self._id('Left')
+        rules = [{'id': 'r1', 'name': 'Left too high', 'params': {'source': 'current_monitor', 'monitor': monitor_id}}]
+        manager = mock.Mock(rules=rules)
+        with mock.patch('app.services.alerting.get_alert_manager', return_value=manager):
+            refused = self.client.delete(f'/current/monitors/{monitor_id}', headers=self.auth)
+            self.assertEqual(refused.status_code, 409)
+            self.assertEqual(refused.get_json()['code'], 'used_by_rules')
+            self.assertIn('"Left too high"', refused.get_json()['message'])
+            forced = self.client.delete(f'/current/monitors/{monitor_id}?force=1', headers=self.auth)
+            self.assertEqual(forced.status_code, 200)
+
+    def test_tetramm_stats_columns_in_channel_order(self):
+        from app.hardware.current import monitors as module
+        added = []
+        stats = mock.Mock(add_path=lambda path, **kw: added.append(path), remove_path=lambda path: None)
+        with mock.patch('app.routes.stats.stats_manager', stats):
+            module.sync_stats([], module.Monitors.stats_paths(
+                {'label': 'Slits', 'module_type': 'tetramm', 'stats': True}))
+        self.assertEqual(added, [f'current.slits.ch{i}' for i in range(4)])
+
+    def test_the_run_names_its_charge_source(self):
+        import tempfile
+        from app.services import run_data
+        folder = tempfile.mkdtemp()
+        self.current.monitors.start_run(folder)
+        self.current.monitors.stop_run()
+        with open(os.path.join(folder, 'current_source.json')) as f:
+            import json
+            self.assertEqual(json.load(f)['label'], self.current._main_label())
+        with open(os.path.join(folder, 'current.txt'), 'w') as f:
+            f.write('### Start time: 2026-12-07 10:00:00.000000 ###\n# Time(s)\tCurrent(uA)\n0\t1\n1\t1\n')
+        with mock.patch.object(run_data, 'run_dir', return_value=folder):
+            self.assertEqual(run_data.read_current(1)['label'], self.current._main_label())
+
+    def test_a_refusal_starts_with_a_capital(self):
+        from app.hardware.current import monitors as module
+        with mock.patch.object(module.registry, 'get', return_value=None), \
+                mock.patch.object(module.registry, 'why_unavailable',
+                                  return_value='it is only offered in demo mode (Settings, Demo mode).'):
+            with self.assertRaises(module.MonitorError) as caught:
+                self.current.monitors.check('X', 'demo_thing', {}, [])
+        self.assertTrue(str(caught.exception).startswith('It is only offered'))

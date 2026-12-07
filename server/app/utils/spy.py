@@ -207,8 +207,9 @@ class ReadoutUnitSpy:
                     # The usual cause by far: waveform recording is a per-board
                     # switch, and it is off unless somebody turned it on. When
                     # it is on, the channel has simply had no event yet.
-                    reason = ("No waveform. Switch waveforms on for this board on the Overview, "
-                              "while stopped: they record from the next run.")
+                    # Not "on the Overview": the Tuner and Waveforms pages have the switch too.
+                    reason = ("No waveform. Switch waveforms on for this board while stopped: "
+                              "they record from the next run.")
                     try:
                         from ..services.caen_acquisition import _waveforms_enabled
                         board = next((b for b in acq.get_boards()

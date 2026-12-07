@@ -156,7 +156,7 @@ def run_current(run_number):
         max_points = max(100, min(20000, int(request.args.get('max_points', 2000))))
     except (TypeError, ValueError):
         max_points = 2000
-    return jsonify(run_data.read_current(run_number, max_points=max_points))
+    return jsonify(run_data.read_current(run_number, max_points=max_points, with_monitors=True))
 
 
 @bp.route('/data/runs/<int:run_number>/stats', methods=['GET'])

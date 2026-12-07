@@ -128,11 +128,20 @@ class HiPace(Driver):
             out['state'] = value('stopping' if speed else 'stopped', 'ok' if speed else 'off')
         return out
 
+    # What a refusal of a switch means, in words (the pump only says "_LOGIC").
+    _WHY = {'_LOGIC': 'not possible now (is the backing pump running and the fore line pumped down?)',
+            '_RANGE': 'value out of range', 'NO_DEF': 'not known to this pump'}
+
     def act(self, action: str, params: Dict[str, Any]) -> str:
-        if action in ('start', 'stop'):
-            self._set(10, '111111' if action == 'start' else '000000')
-            return 'Start sent.' if action == 'start' else 'Stop sent.'
-        if action in ('standby_on', 'standby_off'):
-            self._set(2, '111111' if action == 'standby_on' else '000000')
-            return 'Standby on.' if action == 'standby_on' else 'Standby off.'
-        raise DeviceRefused(f'No action "{action}" on the turbo.')
+        what = {'start': (10, '111111', 'start', 'Start sent.'), 'stop': (10, '000000', 'stop', 'Stop sent.'),
+                'standby_on': (2, '111111', 'go to standby', 'Standby on.'),
+                'standby_off': (2, '000000', 'leave standby', 'Standby off.')}.get(action)
+        if what is None:
+            raise DeviceRefused(f'No action "{action}" on the turbo.')
+        parameter, data, verb, done = what
+        try:
+            self._set(parameter, data)
+        except DeviceRefused as e:
+            code = next((k for k in self._WHY if REFUSALS[k] in str(e)), None)
+            raise DeviceRefused(f'it would not {verb}: {self._WHY[code]}' if code else str(e))
+        return done

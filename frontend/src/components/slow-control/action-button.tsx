@@ -14,13 +14,15 @@ import { serverMessage } from '@/lib/logbook'
 
 /**
  * One command of a device. Every command asks first: a plain confirmation,
- * or, for a dangerous one (stopping a turbo, venting), the device's label
+ * or, for a dangerous one (stopping a turbo, regenerating a cryopump), the device's label
  * typed in. The server's refusal is shown as it said it.
  */
-export function ActionButton({ device, action, onDone }: {
+export function ActionButton({ device, action, onDone, blocked }: {
   device: SlowDevice
   action: SlowAction
   onDone: () => void
+  /** Why commands cannot be sent now (no answer, reading off); null when they can. */
+  blocked?: string | null
 }) {
   const { toast } = useToast()
   const [open, setOpen] = useState(false)
@@ -33,14 +35,20 @@ export function ActionButton({ device, action, onDone }: {
   const ready = !danger || typed.trim() === device.label.trim()
 
   const run = async () => {
+    if (busy) return
     setBusy(true)
     try {
-      const res = await slowDeviceAction(device.id, action.id, action.params?.length ? params : undefined)
+      const res = await slowDeviceAction(device.id, action.id, action.params?.length ? params : undefined,
+                                         danger ? typed.trim() : undefined)
       toast({ title: `${action.label}: ${device.label}`, description: res?.message || undefined })
       setOpen(false)
       onDone()
     } catch (error) {
-      toast({ title: `${action.label} refused`, description: serverMessage(error, 'The server did not answer.'), variant: 'destructive' })
+      // 502: sent, but the device refused or did not answer; else refused here.
+      const status = (error as { response?: { status?: number } })?.response?.status
+      toast({ title: status === 502 ? `${action.label} failed: ${device.label}` : `${action.label} refused`,
+              description: serverMessage(error, 'The server did not answer.'), variant: 'destructive' })
+      if (status === 502) { setOpen(false); onDone() }
     } finally {
       setBusy(false)
     }
@@ -48,10 +56,13 @@ export function ActionButton({ device, action, onDone }: {
 
   return (
     <>
-      <Button size="sm" variant={danger ? 'destructiveOutline' : 'outline'} className="h-8"
-              onClick={() => { setTyped(''); setOpen(true) }} disabled={device.state === 'off'}>
-        {action.label}
-      </Button>
+      {/* The reason on a wrapper: a disabled button gets no hover. */}
+      <span className="inline-flex" title={blocked ?? undefined}>
+        <Button size="sm" variant={danger ? 'destructiveOutline' : 'outline'} className="h-8"
+                onClick={() => { setTyped(''); setOpen(true) }} disabled={!!blocked}>
+          {action.label}
+        </Button>
+      </span>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

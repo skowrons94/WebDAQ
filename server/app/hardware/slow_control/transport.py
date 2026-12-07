@@ -64,7 +64,10 @@ def open_link(name: str, settings: SerialSettings) -> Link:
     """Open a port by name. Raises DeviceError when it cannot be opened."""
     if name.startswith(SIM_PREFIX):
         from . import simulators
-        return Link(simulators.open_port(name, settings), name)
+        try:
+            return Link(simulators.open_port(name, settings), name)
+        except OSError as e:
+            raise DeviceError(f'{name} could not be opened: {e}')
     try:
         import serial
     except ImportError:
@@ -105,3 +108,70 @@ _port_locks_lock = threading.Lock()
 def port_lock(name: str) -> threading.RLock:
     with _port_locks_lock:
         return _port_locks.setdefault(name, threading.RLock())
+
+
+# ── One open handle per port, shared ────────────────────────────────────────
+# A real port is opened exclusively: two devices on one RS-485 bus, or a
+# probe of a port a device reads, must use the handle that is already open.
+# Every user takes a reference (acquire) and gives it back (release); the
+# port is closed when the last one is given back. Call both with the port's
+# lock held.
+
+_shared: Dict[str, List[Any]] = {}          # name -> [Link, references]
+_shared_lock = threading.Lock()
+
+
+def acquire(name: str, settings: SerialSettings) -> Link:
+    """The port's open link (opened now if nobody holds it). Raises DeviceError."""
+    with _shared_lock:
+        entry = _shared.get(name)
+        if entry is not None:
+            entry[1] += 1
+            return entry[0]
+    link = open_link(name, settings)
+    with _shared_lock:
+        entry = _shared.get(name)
+        if entry is not None:            # opened meanwhile by another caller
+            entry[1] += 1
+            link.close()
+            return entry[0]
+        _shared[name] = [link, 1]
+    return link
+
+
+def release(name: str) -> None:
+    """Give back one reference; the last one closes the port."""
+    link = None
+    with _shared_lock:
+        entry = _shared.get(name)
+        if entry is None:
+            return
+        entry[1] -= 1
+        if entry[1] <= 0:
+            link = entry[0]
+            del _shared[name]
+    if link is not None:
+        link.close()
+
+
+def link_of(name: str) -> Optional[Link]:
+    """The port's open link, if someone holds it (no reference taken)."""
+    with _shared_lock:
+        entry = _shared.get(name)
+        return entry[0] if entry else None
+
+
+def references(name: str) -> int:
+    """How many users hold the port open (0: closed)."""
+    with _shared_lock:
+        entry = _shared.get(name)
+        return entry[1] if entry else 0
+
+
+def forget_all() -> None:
+    """Close every shared port (tests)."""
+    with _shared_lock:
+        links = [e[0] for e in _shared.values()]
+        _shared.clear()
+    for link in links:
+        link.close()

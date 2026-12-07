@@ -19,14 +19,16 @@ import { Textarea } from '@/components/ui/textarea'
 import {
   APPLIES_LABELS, CONDITION_LABELS, ON_CRITICAL_LABELS, RATE_LABELS, SEVERITY_HINTS, SEVERITY_LABELS,
   changeCondition, changeSource, describeRule, emptyRule, exampleMessage, fromTemplate, joinDuration,
-  previewVerdict, previewWords, ruleProblems, splitDuration, unitOf, unknownFields,
+  nameCurrentMonitors, previewVerdict, previewWords, ruleProblems, sourceNames, splitDuration, unitOf, unknownFields,
   type Applies, type BuilderRule, type Condition, type DurationUnit, type OnCritical, type RuleOptions,
   type RuleParams, type RulePreview, type Severity, type SourceKey,
 } from '@/lib/alarm-rules'
 import { previewRule, serverMessage } from '@/lib/alarms-api'
+import { getCurrentMonitors, getSlowMetrics, type CurrentMonitor, type SlowMetric } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 const ALL_BOARDS = '__all__'
+const SUM = '__sum__'
 
 type Props = {
   open: boolean
@@ -53,6 +55,9 @@ export function RuleBuilder({ open, onOpenChange, options, rule: editing, defaul
   const [preview, setPreview] = useState<RulePreview | null>(null)
   const [previewing, setPreviewing] = useState(false)
   const messageRef = useRef<HTMLTextAreaElement>(null)
+  // What the slow-control and current-monitor sources can watch.
+  const [slowMetrics, setSlowMetrics] = useState<SlowMetric[]>([])
+  const [monitors, setMonitors] = useState<CurrentMonitor[]>([])
 
   // A fresh form every time the dialog opens.
   useEffect(() => {
@@ -66,6 +71,35 @@ export function RuleBuilder({ open, onOpenChange, options, rule: editing, defaul
 
   const p = rule.params
   const spec = options.sources.find((s) => s.key === p.source)
+  // The reading the rule watches, found by its ids first: a renamed device
+  // or reading is still the one chosen.
+  const slowSelected = (p.device && p.reading
+    ? slowMetrics.find((m) => m.device === p.device && m.reading === p.reading)?.metric : undefined) ?? p.metric
+
+  useEffect(() => {
+    if (!open) return
+    if (p.source === 'slow_control') {
+      getSlowMetrics().then((list) => {
+        const all = Array.isArray(list) ? list : []
+        all.forEach((m) => {
+          sourceNames.set(`slow_control:${m.metric}`, m.label)
+          sourceNames.set(`slow_control:${m.device}:${m.reading}`, m.label)
+        })
+        setSlowMetrics(all)
+      }).catch(() => setSlowMetrics([]))
+    }
+    if (p.source === 'current_monitor') {
+      getCurrentMonitors().then((r) => {
+        // Every monitor is named (a rule keeps working when its monitor
+        // becomes the charge source); the others are offered.
+        nameCurrentMonitors(r.monitors)
+        setMonitors(r.monitors.filter((m) => !m.is_charge_source || m.id === p.monitor))
+      }).catch(() => setMonitors([]))
+    }
+  }, [open, p.source])
+  const monitor = monitors.find((m) => m.id === p.monitor)
+  const monitorChannels = monitor && monitor.reading && typeof monitor.reading === 'object'
+    ? Object.keys(monitor.reading).length : 0
   const problems = useMemo(() => ruleProblems(rule, spec), [rule, spec])
   const unit = unitOf(p, spec)
   const setParams = (changes: Partial<RuleParams>) => setRule((r) => ({ ...r, params: { ...r.params, ...changes } }))
@@ -184,6 +218,60 @@ export function RuleBuilder({ open, onOpenChange, options, rule: editing, defaul
                       <Input id="rb-unit" value={p.unit} maxLength={16} placeholder="mbar"
                              onChange={(e) => setParams({ unit: e.target.value })} />
                     </Field>
+                  </>
+                )}
+
+                {p.source === 'slow_control' && (
+                  <Field label="Reading" htmlFor="rb-slow" className="sm:col-span-2">
+                    <Select value={slowSelected || undefined}
+                            onValueChange={(value) => {
+                              const m = slowMetrics.find((x) => x.metric === value)
+                              setParams({ metric: value, device: m?.device ?? '', reading: m?.reading ?? '', unit: m?.unit ?? '' })
+                            }}>
+                      <SelectTrigger id="rb-slow">
+                        <SelectValue placeholder={slowMetrics.length ? 'Choose' : 'No gauge or pump reading'} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {slowMetrics.map((m) => (
+                          <SelectItem key={m.metric} value={m.metric}>{m.label}{m.unit ? ` (${m.unit})` : ''}</SelectItem>
+                        ))}
+                        {slowSelected && !slowMetrics.some((m) => m.metric === slowSelected) && (
+                          <SelectItem value={slowSelected}>{slowSelected} (not found)</SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+
+                {p.source === 'current_monitor' && (
+                  <>
+                    <Field label="Monitor" htmlFor="rb-monitor">
+                      <Select value={p.monitor || undefined} onValueChange={(value) => setParams({ monitor: value, channel: null })}>
+                        <SelectTrigger id="rb-monitor">
+                          <SelectValue placeholder={monitors.length ? 'Choose' : 'No other monitor'} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {monitors.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}
+                          {p.monitor && !monitors.some((m) => m.id === p.monitor) && (
+                            <SelectItem value={p.monitor}>{p.monitor} (not found)</SelectItem>
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    {monitorChannels > 0 && (
+                      <Field label="Channel" htmlFor="rb-monitor-channel">
+                        <Select value={p.channel === null || p.channel === undefined ? SUM : String(p.channel)}
+                                onValueChange={(value) => setParams({ channel: value === SUM ? null : Number(value) })}>
+                          <SelectTrigger id="rb-monitor-channel"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={SUM}>Sum of the channels</SelectItem>
+                            {Array.from({ length: monitorChannels }, (_, i) => (
+                              <SelectItem key={i} value={String(i)}>Channel {i}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    )}
                   </>
                 )}
 

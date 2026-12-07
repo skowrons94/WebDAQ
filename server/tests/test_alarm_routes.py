@@ -214,7 +214,7 @@ class RuleRouteTests(AlarmRoutesCase):
         options = self.get('/notifications/rules/options')
         self.assertEqual({source['key'] for source in options['sources']},
                          {'metric', 'board_rate', 'channel_rate', 'beam_current', 'run_state', 'run_duration',
-                          'disk_free', 'since_last_event', 'since_last_backup', 'board_link', 'slow_control'})
+                          'disk_free', 'since_last_event', 'since_last_backup', 'board_link', 'slow_control', 'current_monitor'})
         self.assertEqual(options['conditions'], ['above', 'below', 'outside', 'no_data', 'changed', 'equals'])
         self.assertEqual(options['severities'], ['info', 'warning', 'critical'])
         self.assertEqual(options['applies'], ['always', 'run', 'no_run', 'run_types'])

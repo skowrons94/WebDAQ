@@ -86,7 +86,15 @@ class _PfeifferGauge(Driver):
     def read(self) -> Dict[str, Dict[str, Any]]:
         out: Dict[str, Dict[str, Any]] = {}
         for n in range(1, self._channels() + 1):
-            status, number = parse_pressure(ask(self.link, f'PR{n}'))
+            try:
+                answer = ask(self.link, f'PR{n}')
+            except DeviceRefused:
+                # A channel this controller does not have (a TPG 361 asked
+                # for gauge 2, as when it was added without asking it): no
+                # gauge there, and the others are read all the same.
+                out[f'p{n}'] = value(None, 'no_sensor', 'no such gauge on this controller')
+                continue
+            status, number = parse_pressure(answer)
             state = STATUS.get(status, 'error')
             out[f'p{n}'] = value(number if status in (0, 1, 2) else None, state, STATUS_TEXT.get(status))
         return out

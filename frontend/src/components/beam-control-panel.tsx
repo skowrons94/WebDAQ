@@ -37,7 +37,8 @@ import {
 } from '@/lib/api'
 import { formatCharge } from '@/lib/format-charge'
 import { getCurrentMonitors, type CurrentMonitor } from '@/lib/api'
-import { formatMonitorReading } from '@/lib/current-monitors'
+import { formatMonitorReading, monitorStatus } from '@/lib/current-monitors'
+import { StatusBadge } from '@/components/ui/status-badge'
 import { signed } from '@/lib/run-rows'
 import { RUNS_CHANGED } from '@/components/recent-runs'
 import { useRunStatus } from '@/hooks/use-run-status'
@@ -229,11 +230,13 @@ export function BeamControlPanel({
       {otherMonitors.length > 0 && (
         <div>
           <p className="text-xs text-muted-foreground">Other currents</p>
-          <dl className="mt-1 grid grid-cols-[auto_auto] gap-x-3 text-sm">
+          {/* A TetrAMM's four channels wrap on a phone rather than scroll. */}
+          <dl className="mt-1 grid min-w-0 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-sm">
             {otherMonitors.map((m) => (
               <div key={m.id} className="contents">
                 <dt className="text-muted-foreground">{m.label}</dt>
-                <dd className="font-mono tabular-nums">{formatMonitorReading(m)}</dd>
+                <dd><StatusBadge size="sm" state={monitorStatus(m).state} label={monitorStatus(m).label} /></dd>
+                <dd className="min-w-0 break-words font-mono tabular-nums">{formatMonitorReading(m)}</dd>
               </div>
             ))}
           </dl>

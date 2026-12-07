@@ -39,6 +39,8 @@ export function AddDevice({ open, onOpenChange, onAdded }: {
   const [discovery, setDiscovery] = useState<SlowDiscovery | null>(null)
   const [names, setNames] = useState<Record<string, string>>({})
   const [adding, setAdding] = useState<string | null>(null)
+  // Nothing answered on the port: the server's message, and "Add anyway".
+  const [unanswered, setUnanswered] = useState<{ key: string; message: string; retry: () => void } | null>(null)
   // By hand.
   const [driver, setDriver] = useState('')
   const [port, setPort] = useState('')
@@ -77,39 +79,62 @@ export function AddDevice({ open, onOpenChange, onAdded }: {
     }
   }
 
-  const add = async (key: string, body: Parameters<typeof addSlowDevice>[0]) => {
+  const add = async (key: string, body: Parameters<typeof addSlowDevice>[0], then?: () => void): Promise<boolean> => {
     setAdding(key)
+    setUnanswered(null)
     try {
       const device = await addSlowDevice(body)
       toast({ title: `${device.label} added` })
       onAdded()
+      then?.()
       return true
     } catch (error) {
-      toast({ title: 'Not added', description: serverMessage(error, 'The server did not answer.'), variant: 'destructive' })
+      const code = (error as { response?: { data?: { code?: string } } })?.response?.data?.code
+      if (code === 'no_answer' && !body.force) {
+        setUnanswered({ key, message: serverMessage(error, 'Nothing answered.'),
+                        retry: () => { void add(key, { ...body, force: true }, then) } })
+      } else {
+        toast({ title: 'Not added', description: serverMessage(error, 'The server did not answer.'), variant: 'destructive' })
+      }
       return false
     } finally {
       setAdding(null)
     }
   }
 
+  const noAnswer = (key: string) => unanswered?.key === key && (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-warning/50 bg-warning/5 p-2 text-xs" role="alert">
+      <span className="min-w-0 flex-1">{unanswered.message}</span>
+      <Button size="sm" variant="outline" className="h-8" onClick={unanswered.retry}>Add anyway</Button>
+    </div>
+  )
+
   const addFound = async (f: SlowDiscovery['found'][number]) => {
     const key = `${f.port}|${f.driver}|${f.address ?? ''}`
     const name = (names[key] ?? '').trim() || f.model || driverLabel(f.driver)
-    if (await add(key, { label: name, driver: f.driver, port: f.port, address: f.address ?? undefined })) {
+    await add(key, { label: name, driver: f.driver, port: f.port, address: f.address ?? undefined }, () => {
       setDiscovery((d) => d && { ...d, found: d.found.filter((x) => x !== f) })
       setPorts((p) => p.map((x) => (x.port === f.port ? { ...x, in_use_by: name } : x)))
-    }
+    })
   }
 
   const addByHand = async () => {
     const serial = baud ? { baudrate: baud } : undefined
-    if (await add('hand', { label: label.trim(), driver, port, address: address ?? undefined, serial })) {
+    await add('hand', { label: label.trim(), driver, port, address: address ?? undefined, serial }, () => {
       setLabel(''); setPort('')
       onOpenChange(false)
-    }
+    })
   }
 
   const percent = discovery?.total ? Math.round(100 * (discovery.tried ?? 0) / discovery.total) : 0
+  // What was found and is not added yet: a port taken since (added here or
+  // elsewhere) drops out, also from an earlier search shown again.
+  const taken = new Set(ports.filter((p) => p.in_use_by).map((p) => p.port))
+  const found = (discovery?.found ?? []).filter((f) => !taken.has(f.port))
+  const foundMessage = discovery?.state === 'done'
+    ? (found.length ? `Found ${found.length} device${found.length === 1 ? '' : 's'}.`
+       : discovery.found?.length ? 'Everything found is added.' : discovery.message)
+    : discovery?.message
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -142,14 +167,14 @@ export function AddDevice({ open, onOpenChange, onAdded }: {
                 <p className="text-xs text-muted-foreground">{discovery?.message}</p>
               </div>
             )}
-            {!running && discovery?.message && discovery.state !== 'idle' && (
-              <p className={discovery.state === 'failed' ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
-                {discovery.message}
+            {!running && foundMessage && discovery?.state !== 'idle' && (
+              <p className={discovery?.state === 'failed' ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
+                {foundMessage}
               </p>
             )}
-            {discovery?.found?.length ? (
+            {found.length ? (
               <ul className="grid gap-2">
-                {discovery.found.map((f) => {
+                {found.map((f) => {
                   const key = `${f.port}|${f.driver}|${f.address ?? ''}`
                   return (
                     <li key={key} className="grid gap-2 rounded-md border p-2">
@@ -162,6 +187,7 @@ export function AddDevice({ open, onOpenChange, onAdded }: {
                                maxLength={60} onChange={(e) => setNames((n) => ({ ...n, [key]: e.target.value }))} />
                         <Button size="sm" className="h-9" disabled={adding === key} onClick={() => void addFound(f)}>Add</Button>
                       </div>
+                      {noAnswer(key)}
                     </li>
                   )
                 })}
@@ -212,6 +238,7 @@ export function AddDevice({ open, onOpenChange, onAdded }: {
               </div>
             </div>
             {chosen?.description && <p className="text-xs text-muted-foreground">{chosen.description}</p>}
+            {chosen?.source && <p className="text-xs text-muted-foreground">Protocol: {chosen.source}</p>}
             <div className="grid gap-1.5">
               <Label htmlFor="sc-name">Name</Label>
               <Input id="sc-name" value={label} maxLength={60} placeholder="Chamber gauges" onChange={(e) => setLabel(e.target.value)} />
@@ -220,6 +247,7 @@ export function AddDevice({ open, onOpenChange, onAdded }: {
                     onClick={() => void addByHand()}>
               Add
             </Button>
+            {noAnswer('hand')}
           </TabsContent>
         </Tabs>
       </DialogContent>

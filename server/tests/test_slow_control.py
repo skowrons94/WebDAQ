@@ -28,7 +28,13 @@ class Clock:
 
 
 def link(key):
-    return transport.open_link(f'sim:{key}:1', registry.get(key).serial)
+    # A simulated port opens once at a time, like a real one: the test's
+    # previous handle on it is closed first.
+    name = f'sim:{key}:1'
+    old = simulators._open.get(name)
+    if old is not None:
+        old.close()
+    return transport.open_link(name, registry.get(key).serial)
 
 
 class Protocols(unittest.TestCase):
@@ -36,6 +42,7 @@ class Protocols(unittest.TestCase):
         self.clock = Clock()
         simulators.reset_world(self.clock)
         simulators.forget_ports()
+        transport.forget_all()
 
     def test_the_leybold_checksum_is_the_manuals(self):
         # 300373558_002_C2 p.48: "e" -> "T", "P07S1" -> "k".
@@ -121,6 +128,7 @@ class TheManager(unittest.TestCase):
         self.clock = Clock()
         simulators.reset_world(self.clock)
         simulators.forget_ports()
+        transport.forget_all()
         self.points = []
         self.m = slow_control.Manager(path=os.path.join(self.dir.name, 'sc.json'), clock=self.clock,
                                       write_metrics=self.points.extend)
@@ -150,10 +158,12 @@ class TheManager(unittest.TestCase):
         self.add('edwards_nxds', 'Scroll')
         with self.assertRaisesRegex(SlowControlError, 'already used'):
             self.add('edwards_nxds', 'Scroll 2')
-        with self.assertRaisesRegex(SlowControlError, 'already has that name'):
+        with self.assertRaisesRegex(SlowControlError, 'is taken'):
             self.add('pfeiffer_tpg36x', 'scroll')
-        with self.assertRaisesRegex(SlowControlError, 'No .* answered'):
+        with self.assertRaisesRegex(SlowControlError, 'No .* answered') as refused:
             self.m.add({'driver': 'edwards_nxds', 'port': 'sim:pfeiffer_tpg36x:1', 'label': 'Wrong'})
+        # The page offers "Add anyway" on this code.
+        self.assertEqual((refused.exception.status, refused.exception.code), (409, 'no_answer'))
         with self.assertRaisesRegex(SlowControlError, 'serial port'):
             self.m.add({'driver': 'edwards_nxds', 'port': '; rm -rf', 'label': 'x'})
         with self.assertRaisesRegex(SlowControlError, 'address is from'):
@@ -171,10 +181,10 @@ class TheManager(unittest.TestCase):
         self.assertEqual(self.m.list()[0]['last_action']['by'], 'ana')
         self.clock.t += 3 * 2 + 2                                 # three polls missed
         with self.assertRaisesRegex(SlowControlError, 'not answered'):
-            self.m.act(pump['id'], 'stop', {})
+            self.m.act(pump['id'], 'stop', {}, confirm='Scroll')
         # Contact lost: the device is closed and read again, nothing is sent.
         self.m.poll(pump['id'])
-        simulators.open_port('sim:edwards_nxds:1', pump and registry.get('edwards_nxds').serial).silent = True
+        simulators._open['sim:edwards_nxds:1'].silent = True
         sent = []
         original = transport.Link.write
         with mock.patch.object(transport.Link, 'write', lambda s, d: (sent.append(d), original(s, d))):
@@ -243,6 +253,7 @@ class TheRoutes(InItsOwnExperiment):
         self.clock = Clock()
         simulators.reset_world(self.clock)
         simulators.forget_ports()
+        transport.forget_all()
         self.m = slow_control.reset_manager(slow_control.Manager(
             path=os.path.join('conf', 'slow_control.json'), clock=self.clock, write_metrics=lambda p: None))
         self.addCleanup(slow_control.reset_manager, None)
@@ -269,6 +280,11 @@ class TheRoutes(InItsOwnExperiment):
                                          headers=self.olek).status_code, 403)
         self.assertEqual(self.client.delete(f'/slow_control/devices/{device}', headers=self.olek).status_code, 403)
         self.assertEqual(self.client.post('/slow_control/discover', json={}, headers=self.olek).status_code, 403)
+        # A dangerous one carries the device's name, as the page asks it typed.
+        stop = f'/slow_control/devices/{device}/actions/stop'
+        bare = self.client.post(stop, json={}, headers=self.olek)
+        self.assertEqual((bare.status_code, bare.get_json()['code']), (400, 'confirm'))
+        self.assertEqual(self.client.post(stop, json={'confirm': 'Scroll'}, headers=self.olek).status_code, 200)
         # Recorded with who asked.
         entries = self.client.get('/audit', headers=self.ana).get_json()['entries']
         sent = [e for e in entries if e['summary'] == 'Sent "Start" to Scroll']
@@ -289,6 +305,175 @@ class TheRoutes(InItsOwnExperiment):
                                    headers=self.olek)
         self.assertEqual(refused.status_code, 409)
         self.assertIn('nothing was sent', refused.get_json()['message'])
+
+
+
+class WhatTheReviewFound(unittest.TestCase):
+    """Two devices on one RS-485 port, threads that stop and start, rules
+    that outlive a rename, dangerous commands named, port names checked."""
+
+    def setUp(self):
+        import tempfile
+        from app.services import slow_control
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.clock = Clock()
+        simulators.reset_world(self.clock)
+        simulators.forget_ports()
+        transport.forget_all()
+        self.m = slow_control.Manager(path=os.path.join(self.dir.name, 'sc.json'), clock=self.clock,
+                                      write_metrics=lambda points: None)
+        self.addCleanup(self.m.stop)
+
+    def wait(self, check, seconds=6.0):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if check():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def state(self, device_id):
+        return next(d for d in self.m.list() if d['id'] == device_id)['state']
+
+    def test_two_devices_on_one_rs485_port_share_it(self):
+        port = 'sim:pfeiffer_turbo:1'
+        self.m.start()
+        first = self.m.add({'driver': 'pfeiffer_turbo', 'port': port, 'label': 'Turbo A', 'address': 1,
+                            'poll_s': 1})
+        self.assertTrue(self.wait(lambda: self.state(first['id']) == 'ok'))
+        # The port is held open by the first one's thread; the second is
+        # asked through the same handle, then read through it.
+        second = self.m.add({'driver': 'pfeiffer_turbo', 'port': port, 'label': 'Turbo B', 'address': 2,
+                             'poll_s': 1})
+        self.assertEqual(second['info']['address'], 2)
+        self.assertTrue(self.wait(lambda: self.state(second['id']) == 'ok'))
+        self.assertEqual(transport.references(port), 2)
+        # Removing one gives its reference back; removing the other closes the port.
+        self.m.remove(first['id'])
+        self.assertEqual(transport.references(port), 1)
+        self.assertEqual(self.state(second['id']), 'ok')
+        self.m.remove(second['id'])
+        self.assertEqual(transport.references(port), 0)
+        self.assertFalse(simulators._open[port].is_open)
+
+    def test_switched_off_and_on_at_once_it_is_read_again(self):
+        self.m.start()
+        pump = self.m.add({'driver': 'edwards_nxds', 'port': 'sim:edwards_nxds:1', 'label': 'Scroll', 'poll_s': 1})
+        self.assertTrue(self.wait(lambda: self.state(pump['id']) == 'ok'))
+        self.m.update(pump['id'], {'enabled': False})
+        self.assertEqual(transport.references('sim:edwards_nxds:1'), 0)      # off: the port is given back
+        self.m.update(pump['id'], {'enabled': True})
+        rt = self.m.runtime[pump['id']]
+        rt.last_ok = None
+        self.assertTrue(self.wait(lambda: rt.last_ok is not None))
+        self.assertTrue(rt.thread.is_alive() and not rt.stop.is_set())
+
+    def test_one_failing_read_does_not_end_the_thread(self):
+        self.m.start()
+        original = self.m._read
+        calls = []
+
+        def flaky(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError('a bug in a driver')
+            return original(*args, **kwargs)
+
+        with mock.patch.object(self.m, '_read', side_effect=flaky):
+            pump = self.m.add({'driver': 'edwards_nxds', 'port': 'sim:edwards_nxds:1', 'label': 'Scroll',
+                               'poll_s': 1})
+            self.assertTrue(self.wait(lambda: len(calls) >= 2 and self.state(pump['id']) == 'ok'))
+        self.assertTrue(self.m.runtime[pump['id']].thread.is_alive())
+
+    def test_a_dangerous_command_names_its_device(self):
+        from app.services.slow_control import SlowControlError
+        pump = self.m.add({'driver': 'edwards_nxds', 'port': 'sim:edwards_nxds:1', 'label': 'Scroll'})
+        self.m.poll(pump['id'])
+        self.assertTrue(self.m.act(pump['id'], 'start', {})['ok'])          # not dangerous
+        for wrong in (None, '', 'Turbo'):
+            with self.assertRaisesRegex(SlowControlError, 'device name as confirmation') as refused:
+                self.m.act(pump['id'], 'stop', {}, confirm=wrong)
+            self.assertEqual(refused.exception.code, 'confirm')
+        self.assertTrue(self.m.act(pump['id'], 'stop', {}, confirm=' scroll ')['ok'])
+
+    def test_no_command_on_a_link_that_failed(self):
+        from app.services.slow_control import SlowControlError
+        pump = self.m.add({'driver': 'edwards_nxds', 'port': 'sim:edwards_nxds:1', 'label': 'Scroll'})
+        self.m.poll(pump['id'])
+        self.m.runtime[pump['id']].connected = False          # the last read failed, recently
+        with self.assertRaisesRegex(SlowControlError, 'not answered'):
+            self.m.act(pump['id'], 'start', {})
+
+    def test_a_gauge_the_controller_does_not_have_reads_as_no_gauge(self):
+        name = 'sim:pfeiffer_tpg36x:1'
+        driver = pfeiffer_gauge.TPG36x(transport.open_link(name, pfeiffer_gauge.TPG36x.serial),
+                                       info={'channels': 4})                 # a TPG 362 has two
+        read = driver.read()
+        self.assertEqual(read['p1']['status'], 'ok')
+        self.assertEqual((read['p3']['status'], read['p4']['value']), ('no_sensor', None))
+
+    def test_port_names(self):
+        from app.services.slow_control import SlowControlError, port_name_ok
+        for good in ('/dev/ttyUSB0', '/dev/ttyS1', '/dev/ttyACM0', '/dev/cu.usbserial-A10K',
+                     '/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A10KXYZ-if00-port0', 'COM3', 'sim:edwards_nxds:1'):
+            self.assertTrue(port_name_ok(good), good)
+        for bad in ('/dev/../etc/passwd', '/dev/watchdog', '/dev/sda', '/dev/tty/../../etc/shadow', '/etc/passwd',
+                    'COM', '/dev/ttyUSB0 ; rm'):
+            self.assertFalse(port_name_ok(bad), bad)
+            with self.assertRaisesRegex(SlowControlError, 'serial port'):
+                self.m.add({'driver': 'edwards_nxds', 'port': bad, 'label': 'x'})
+
+    def test_a_port_of_a_current_monitor_is_not_taken(self):
+        from app.services import slow_control
+        with mock.patch.object(slow_control, '_current_monitor_ports', return_value=['/dev/ttyUSB7']):
+            with self.assertRaisesRegex(slow_control.SlowControlError, 'current monitor') as refused:
+                self.m.add({'driver': 'edwards_nxds', 'port': '/dev/ttyUSB7', 'label': 'x'})
+        self.assertEqual(refused.exception.status, 409)
+
+    def test_what_the_browser_testers_found(self):
+        from app.services.slow_control import SlowControlError
+        # An unknown simulated port is refused like a real port that cannot be opened.
+        with self.assertRaisesRegex(SlowControlError, 'could not be opened') as refused:
+            self.m.add({'driver': 'edwards_nxds', 'port': 'sim:foo:9', 'label': 'x'})
+        self.assertEqual(refused.exception.status, 409)
+        # Numbers are numbers, and a serial setting the port cannot take is refused.
+        for poll in (True, 0.5, 'x'):
+            with self.assertRaisesRegex(SlowControlError, 'read interval'):
+                self.m.add({'driver': 'edwards_nxds', 'port': 'sim:edwards_nxds:1', 'label': 'x', 'poll_s': poll})
+        for serial in ({'baudrate': -5}, {'baudrate': 9601}, {'parity': 'X'}, {'baudrate': True}, {'speed': 1}):
+            with self.assertRaises(SlowControlError):
+                self.m.add({'driver': 'edwards_nxds', 'port': 'sim:edwards_nxds:1', 'label': 'x', 'serial': serial})
+        # Never answered: "no answer", not an error of its own.
+        pump = self.m.add({'driver': 'edwards_nxds', 'port': 'sim:edwards_nxds:1', 'label': 'Scroll',
+                           'serial': {'baudrate': 19200}})
+        self.assertEqual(self.state(pump['id']), 'stale')
+        # A port in use is named by the device's name.
+        ports = {p['port']: p for p in self.m.ports(simulated=True)}
+        self.assertEqual(ports['sim:edwards_nxds:1']['in_use_by'], 'Scroll')
+        # Switched off: the refusal says it as the switch does.
+        self.m.update(pump['id'], {'enabled': False})
+        with self.assertRaisesRegex(SlowControlError, 'Reading is off for Scroll'):
+            self.m.act(pump['id'], 'start', {})
+
+    def test_a_rule_outlives_renaming(self):
+        from app.services import alarm_rules, alarm_sources, slow_control
+        slow_control.reset_manager(self.m)
+        self.addCleanup(slow_control.reset_manager, None)
+        gauges = self.m.add({'driver': 'pfeiffer_tpg36x', 'port': 'sim:pfeiffer_tpg36x:1', 'label': 'Gauges'})
+        self.m.poll(gauges['id'])
+        # A rule written by name only takes the reading's ids.
+        params = alarm_rules.clean_params({'source': 'slow_control', 'metric': 'slowcontrol.gauges.gauge_1_pkr',
+                                           'condition': 'above', 'threshold': 1e-3})
+        self.assertEqual((params['device'], params['reading']), (gauges['id'], 'p1'))
+        self.m.update(gauges['id'], {'label': 'Chamber', 'readings': {'p1': {'label': 'Target'}}})
+        self.m.poll(gauges['id'])
+        reading = alarm_sources.read(params, self.clock.t, None)
+        self.assertIsNotNone(reading)
+        self.assertGreater(reading.value, 100)
+        self.assertEqual(alarm_rules.source_label(params), 'Chamber: Target')
+        # Cleaned again (a save, a restart), it carries the name it has now.
+        self.assertEqual(alarm_rules.clean_params(params)['metric'], 'slowcontrol.chamber.target')
 
 
 if __name__ == '__main__':

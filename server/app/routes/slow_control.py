@@ -17,7 +17,10 @@ bp = Blueprint('slow_control', __name__)
 
 
 def _refused(e: SlowControlError):
-    return jsonify({'message': str(e)}), e.status
+    body = {'message': str(e)}
+    if getattr(e, 'code', None):
+        body['code'] = e.code          # 'no_answer': the page offers "Add anyway"
+    return jsonify(body), e.status
 
 
 def _simulated() -> bool:
@@ -131,11 +134,14 @@ def device_action(device_id, action):
         spec = manager._specs(device).action(action)
         g.audit_extra = {'device': device['label'], 'action_label': spec.label if spec else action}
     account = current_account()
-    params = _body().get('params') or {}
+    body = _body()
+    params = body.get('params') or {}
     if not isinstance(params, dict):
         return jsonify({'message': 'params is an object.'}), 400
     try:
-        result = manager.act(device_id, action, params, who=account.username if account else '')
+        # A dangerous command carries the device's name, typed by the person.
+        result = manager.act(device_id, action, params, who=account.username if account else '',
+                             confirm=body.get('confirm') if isinstance(body.get('confirm'), str) else None)
     except SlowControlError as e:
         return _refused(e)
     return jsonify(result), 200 if result['ok'] else 502

@@ -1226,6 +1226,8 @@ export interface RunStatsData {
 
 export interface CurrentData {
     available: boolean
+    /** The charge source's monitor label when the run started (current.txt). */
+    label?: string
     start_time: string | null
     columns: string[]
     /** [time, ch0, ch1, ...] per row, downsampled for plotting. */
@@ -1242,6 +1244,8 @@ export interface CurrentData {
         /** Time with no reading within 10 s: left out of the charge. */
         uncovered_s?: number
     } | null
+    /** The other current monitors' logs of the run (current_<label>.txt). */
+    monitors?: (Omit<CurrentData, 'monitors'> & { label: string; file: string })[]
 }
 
 export interface ConversionStatus {
@@ -1568,6 +1572,8 @@ export interface CurrentMonitor {
     is_charge_source: boolean;
     slug: string;
     charge_channel?: number | null;
+    /** Its readings are columns of stats.csv (the charge source is logged in current.txt). */
+    stats?: boolean;
 }
 export interface CurrentMonitorList {
     monitors: CurrentMonitor[];
@@ -1578,10 +1584,11 @@ export const getCurrentMonitors = () =>
     api.get('/current/monitors').then(res => res.data as CurrentMonitorList);
 export const addCurrentMonitor = (body: { label: string; module_type: string; settings: CurrentModuleValues }) =>
     api.post('/current/monitors', body).then(res => res.data as { monitor: CurrentMonitor });
-export const updateCurrentMonitor = (id: string, body: { label?: string; settings?: CurrentModuleValues; enabled?: boolean }) =>
+export const updateCurrentMonitor = (id: string, body: { label?: string; settings?: CurrentModuleValues; enabled?: boolean; stats?: boolean }) =>
     api.put(`/current/monitors/${encodeURIComponent(id)}`, body).then(res => res.data as { monitor: CurrentMonitor });
-export const removeCurrentMonitor = (id: string) =>
-    api.delete(`/current/monitors/${encodeURIComponent(id)}`).then(res => res.data);
+/** `force`: remove it although alert rules watch it (the server first says which). */
+export const removeCurrentMonitor = (id: string, force = false) =>
+    api.delete(`/current/monitors/${encodeURIComponent(id)}${force ? '?force=1' : ''}`).then(res => res.data);
 export const setChargeSource = (id: string) =>
     api.post('/current/charge_source', { id }).then(res => res.data as { message: string });
 
@@ -2787,6 +2794,9 @@ export interface SlowReading {
     at?: number | string | null;
     graphite?: boolean;
     stats?: boolean;
+    default_label?: string;
+    /** The name it is stored under (Graphite, stats.csv, alert rules). */
+    metric?: string;
 }
 
 export interface SlowActionParam { id: string; label: string; unit?: string; min?: number; max?: number }
@@ -2816,6 +2826,10 @@ export interface SlowDevice {
     state: 'ok' | 'stale' | 'error' | 'off' | string;
     readings: SlowReading[];
     actions: SlowAction[];
+    /** What the device said when it was added: model, firmware, channels. */
+    info?: { model?: string; firmware?: string; channels?: number; [key: string]: unknown };
+    /** The last command sent: by whom, when (epoch s), and how it went. */
+    last_action?: { action: string; label: string; by: string; at: number; ok: boolean; message?: string } | null;
 }
 
 export interface SlowDriver {
@@ -2828,6 +2842,8 @@ export interface SlowDriver {
     serial_defaults?: { baudrate?: number; [key: string]: unknown };
     readings_template?: { id: string; label: string; unit: string; kind: string }[];
     actions?: SlowAction[];
+    /** Which manual the protocol comes from (or that it is still to be checked). */
+    source?: string;
 }
 
 export interface SlowPort { port: string; description?: string; hwid?: string; in_use_by?: string | null; simulated?: boolean }
@@ -2862,7 +2878,8 @@ export const getSlowDiscovery = () =>
 export const getSlowDevices = () =>
     api.get('/slow_control/devices').then(res => res.data as SlowDevice[]);
 
-export const addSlowDevice = (body: { label: string; driver: string; port: string; address?: number | null; serial?: Record<string, unknown>; poll_s?: number }) =>
+/** `force`: add it although nothing answered on the port (409 code "no_answer"). */
+export const addSlowDevice = (body: { label: string; driver: string; port: string; address?: number | null; serial?: Record<string, unknown>; poll_s?: number; force?: boolean }) =>
     api.post('/slow_control/devices', body).then(res => res.data as SlowDevice);
 
 export const updateSlowDevice = (id: string, body: SlowDeviceSettings) =>
@@ -2871,9 +2888,17 @@ export const updateSlowDevice = (id: string, body: SlowDeviceSettings) =>
 export const removeSlowDevice = (id: string) =>
     api.delete(`/slow_control/devices/${encodeURIComponent(id)}`).then(res => res.data);
 
-export const slowDeviceAction = (id: string, action: string, params?: Record<string, number>) =>
-    api.post(`/slow_control/devices/${encodeURIComponent(id)}/actions/${encodeURIComponent(action)}`, params ? { params } : {})
+/** `confirm`: the device's label as typed, which the server asks for a dangerous command. */
+export const slowDeviceAction = (id: string, action: string, params?: Record<string, number>, confirm?: string) =>
+    api.post(`/slow_control/devices/${encodeURIComponent(id)}/actions/${encodeURIComponent(action)}`,
+             { ...(params ? { params } : {}), ...(confirm !== undefined ? { confirm } : {}) })
         .then(res => res.data as { ok: boolean; message?: string });
+
+/** Every numeric slow-control reading, by the name it is stored under: for stats.csv and alert rules. */
+export interface SlowMetric { metric: string; device: string; device_label: string; reading: string; label: string; unit: string; kind: string; stored: boolean }
+
+export const getSlowMetrics = () =>
+    api.get('/slow_control/metrics').then(res => res.data as SlowMetric[]);
 
 export const getSlowHistory = (device: string, reading: string, minutes = 60) =>
     api.get('/slow_control/history', { params: { device, reading, minutes } }).then(res => res.data as { t: number; v: number }[]);

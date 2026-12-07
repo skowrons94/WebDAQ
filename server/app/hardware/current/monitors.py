@@ -32,6 +32,7 @@ from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import registry
+from ...utils.carbon import BUILTIN_HOST
 
 logger = logging.getLogger(__name__)
 
@@ -170,11 +171,36 @@ def _build(module_type: str, s: Dict[str, Any], simulated: bool, index: int):
         ctrl = registry.create(module_type, registry.plugin_settings(module_type, s))
     # Its own readings are pushed here, under its own name: the controller's
     # built-in push uses the charge source's metric names.
+    # (An empty host means "do not push": None would fall back to the
+    # controller's own graphite_host and write the charge source's series.)
     if hasattr(ctrl, 'carbon_target'):
-        ctrl.carbon_target = None
+        ctrl.carbon_target = lambda: ('', 0)
     if module_type == 'tetramm' and hasattr(ctrl, 'set_charge_channel'):
         ctrl.set_charge_channel(s.get('tetramm_charge_channel', 0))
     return ctrl
+
+
+def _source_label(source) -> str:
+    """The charge source's label, from what routes/current.py hands over."""
+    return str(source[4]) if len(source) > 4 and source[4] else module_label(source[1])
+
+
+def sync_stats(before: List[Dict[str, Any]], after: List[Dict[str, Any]]) -> None:
+    """Make the stats paths follow the monitors marked for stats.csv."""
+    old = {m['metric']: m for m in before}
+    new = {m['metric']: m for m in after}
+    if old.keys() == new.keys():
+        return
+    try:
+        from ...routes.stats import stats_manager
+    except Exception as e:
+        logger.warning(f'Current monitors: stats.csv not updated: {e}')
+        return
+    # In order (ch0 .. ch3), so stats.csv's columns are too.
+    for path in sorted(old.keys() - new.keys()):
+        stats_manager.remove_path(path)
+    for path in [m['metric'] for m in after if m['metric'] not in old]:
+        stats_manager.add_path(path, alias=new[path]['alias'], unit=new[path]['unit'])
 
 
 class _Runtime:
@@ -185,6 +211,29 @@ class _Runtime:
         self.reading: Any = None
         self.at: Optional[float] = None
         self.connected = False
+        # Set by stop(): a connection still being made is closed as soon as
+        # it is made, never left open for nobody.
+        self.cancelled = threading.Event()
+        self.thread: Optional[threading.Thread] = None
+        self._closed = False
+        self._close_lock = threading.Lock()
+        # The file this monitor logs to in the current run, fixed at its first
+        # line: a relabel during a run does not split the log.
+        self.run_file: Optional[str] = None
+
+    def close(self) -> None:
+        """Disconnect the controller, once."""
+        with self._close_lock:
+            if self._closed or self.controller is None:
+                return
+            self._closed = True
+            ctrl = self.controller
+        try:
+            if getattr(ctrl, 'is_acquiring', False):
+                ctrl.stop_acquisition()
+            ctrl.disconnect()
+        except Exception as e:
+            logger.warning(f"Stopping current monitor {self.config.get('label')}: {e}")
 
 
 class Monitors:
@@ -205,6 +254,13 @@ class Monitors:
         self._thread: Optional[threading.Thread] = None
         from ...utils.carbon import CarbonPusher
         self._carbon = CarbonPusher('current-monitors')
+        # Set by routes/current.py: () -> (id, module_type, settings, reading)
+        # of the charge source, so an alert rule on a monitor keeps working
+        # after that monitor has become the charge source, and the ports in
+        # use include the charge source's.
+        self.charge_source: Optional[Callable[[], Tuple[str, str, Dict[str, Any], Any]]] = None
+        global _instance
+        _instance = self
 
     # ── lifecycle ────────────────────────────────────────────────────────────
     def start_all(self) -> None:
@@ -218,31 +274,48 @@ class Monitors:
     def _start(self, config: Dict[str, Any]) -> None:
         runtime = _Runtime(config)
         with self._lock:
+            old = self._runtimes.get(config['id'])
             self._runtimes[config['id']] = runtime
-        index = self.configs.index(config) if config in self.configs else 0
+            index = self.configs.index(config) if config in self.configs else 0
+        if old is not None and old is not runtime:
+            runtime.run_file = old.run_file     # the run's log stays one file
+            self._finish(old)
 
         def bring_up():
             try:
                 ctrl = _build(config['module_type'], config.get('settings') or {}, self._simulated(), index)
+                if runtime.cancelled.is_set():
+                    return
                 runtime.controller = ctrl
                 ctrl.initialize()
                 runtime.error = None
             except Exception as e:
                 runtime.error = f'{type(e).__name__}: {e}'
                 logger.warning(f"Current monitor {config.get('label')}: {runtime.error}")
+            # Stopped while it was connecting: close what was just opened.
+            if runtime.cancelled.is_set():
+                runtime.close()
         # Connecting can take seconds (a TetrAMM that is off): not on the request.
-        threading.Thread(target=bring_up, name=f"monitor-{config['id']}", daemon=True).start()
+        runtime.thread = threading.Thread(target=bring_up, name=f"monitor-{config['id']}", daemon=True)
+        runtime.thread.start()
+
+    STOP_WAIT_S = 10.0
+
+    def _finish(self, runtime: _Runtime) -> None:
+        """Stop one runtime: no connection of it is left open, also one still being made."""
+        runtime.cancelled.set()
+        if runtime.thread is not None and runtime.thread is not threading.current_thread():
+            runtime.thread.join(self.STOP_WAIT_S)
+            if runtime.thread.is_alive():
+                logger.warning(f"Current monitor {runtime.config.get('label')}: still connecting after "
+                               f"{self.STOP_WAIT_S:.0f} s; it is closed when it gets there.")
+        runtime.close()
 
     def stop(self, monitor_id: str) -> None:
         with self._lock:
             runtime = self._runtimes.pop(monitor_id, None)
-        if runtime and runtime.controller is not None:
-            try:
-                if getattr(runtime.controller, 'is_acquiring', False):
-                    runtime.controller.stop_acquisition()
-                runtime.controller.disconnect()
-            except Exception as e:
-                logger.warning(f'Stopping current monitor {monitor_id}: {e}')
+        if runtime is not None:
+            self._finish(runtime)
 
     def shutdown(self) -> None:
         self._stop.set()
@@ -251,9 +324,11 @@ class Monitors:
 
     # ── configuration ────────────────────────────────────────────────────────
     def get(self, monitor_id: str) -> Optional[Dict[str, Any]]:
-        return next((c for c in self.configs if c.get('id') == monitor_id), None)
+        with self._lock:
+            return next((c for c in self.configs if c.get('id') == monitor_id), None)
 
     def _new_id(self, taken: List[str]) -> str:
+        taken = set(taken) | {c.get('id') for c in self.configs}
         n = 2
         while f'm{n}' in taken:
             n += 1
@@ -269,7 +344,10 @@ class Monitors:
         if not label:
             raise MonitorError('Give the monitor a label, e.g. "Collimator left".')
         if module_type == 'none' or registry.get(module_type) is None:
-            raise MonitorError(registry.why_unavailable(module_type) or f'There is no current module "{module_type}".')
+            reason = registry.why_unavailable(module_type)
+            # (The reason is written to follow "cannot be used: "; alone it starts a sentence.)
+            raise MonitorError(f'{reason[:1].upper()}{reason[1:]}' if reason
+                               else f'There is no current module "{module_type}".')
         mine = endpoint(module_type, s)
         for other_id, other_type, other_settings, other_label in others:
             if other_id == exclude:
@@ -281,33 +359,46 @@ class Monitors:
         return label
 
     def add(self, label: str, module_type: str, s: Dict[str, Any], taken_ids: List[str]) -> Dict[str, Any]:
-        if len(self.configs) >= MAX_MONITORS:
-            raise MonitorError(f'At most {MAX_MONITORS} monitors.')
-        config = {'id': self._new_id(taken_ids), 'label': label, 'module_type': module_type,
-                  'settings': s, 'enabled': True}
-        self.configs.append(config)
-        self._save()
+        with self._lock:
+            if len(self.configs) >= MAX_MONITORS:
+                raise MonitorError(f'At most {MAX_MONITORS} monitors.')
+            config = {'id': self._new_id(taken_ids), 'label': label, 'module_type': module_type,
+                      'settings': s, 'enabled': True}
+            self.configs.append(config)
+            self._save()
         self._start(config)
         return config
 
     def update(self, monitor_id: str, changes: Dict[str, Any]) -> Dict[str, Any]:
-        config = self.get(monitor_id)
-        if config is None:
-            raise MonitorError('No such monitor.', 404)
-        restart = False
-        if 'label' in changes:
-            config['label'] = changes['label']
-        if 'settings' in changes:
-            config['settings'] = changes['settings']
-            restart = True
-        if 'enabled' in changes:
-            config['enabled'] = bool(changes['enabled'])
-            restart = True
-        self._save()
+        with self._lock:
+            config = self.get(monitor_id)
+            if config is None:
+                raise MonitorError('No such monitor.', 404)
+            config_before = dict(config)
+            restart = False
+            if 'label' in changes:
+                config['label'] = changes['label']
+            if 'settings' in changes:
+                restart = restart or changes['settings'] != config.get('settings')
+                config['settings'] = changes['settings']
+            if 'enabled' in changes:
+                restart = restart or bool(changes['enabled']) != bool(config.get('enabled', True))
+                config['enabled'] = bool(changes['enabled'])
+            before = self.stats_paths(config_before)
+            if 'stats' in changes:
+                config['stats'] = bool(changes['stats'])
+            self._save()
+        sync_stats(before, self.stats_paths(config))
         if restart:
+            with self._lock:
+                previous = self._runtimes.get(monitor_id)
+            run_file = previous.run_file if previous else None
             self.stop(monitor_id)
             if config.get('enabled', True):
                 self._start(config)
+                with self._lock:
+                    if monitor_id in self._runtimes:
+                        self._runtimes[monitor_id].run_file = run_file
         return config
 
     def remove(self, monitor_id: str) -> Dict[str, Any]:
@@ -315,21 +406,30 @@ class Monitors:
         if config is None:
             raise MonitorError('No such monitor.', 404)
         self.stop(monitor_id)
-        self.configs.remove(config)
-        self._save()
+        with self._lock:
+            if config in self.configs:
+                self.configs.remove(config)
+            self._save()
+        sync_stats(self.stats_paths(config), [])
         return config
 
     def replace(self, old_id: str, new_config: Optional[Dict[str, Any]]) -> None:
         """Put `new_config` where `old_id` was (or just drop it): used when the
         charge source moves to a monitor and the old source becomes one."""
         config = self.get(old_id)
-        index = self.configs.index(config) if config else len(self.configs)
         if config:
             self.stop(old_id)
-            self.configs.remove(config)
-        if new_config is not None:
-            self.configs.insert(index, new_config)
-        self._save()
+        with self._lock:
+            index = self.configs.index(config) if config in self.configs else len(self.configs)
+            if config in self.configs:
+                self.configs.remove(config)
+            if new_config is not None:
+                self.configs.insert(index, new_config)
+            self._save()
+        # The charge source is in stats.csv on its own: a monitor that becomes
+        # it leaves the list; one that stops being it starts without.
+        sync_stats(self.stats_paths(config) if config else [],
+                   self.stats_paths(new_config) if new_config else [])
 
     # ── readings ─────────────────────────────────────────────────────────────
     def view(self, config: Dict[str, Any]) -> Dict[str, Any]:
@@ -343,7 +443,67 @@ class Monitors:
             'at': runtime.at if runtime else None,
             'error': runtime.error if runtime else None,
             'unit': 'µA', 'is_charge_source': False, 'slug': slug(config['label']),
+            'stats': bool(config.get('stats')),
         }
+
+    # ── stats.csv ────────────────────────────────────────────────────────────
+    @staticmethod
+    def stats_paths(config: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """The stored values a monitor marked for stats.csv puts there."""
+        if not config or not config.get('stats'):
+            return []
+        name = slug(config['label'])
+        if registry.is_single_channel(config['module_type']):
+            return [{'metric': f'current.{name}', 'alias': config['label'], 'unit': 'µA'}]
+        return [{'metric': f'current.{name}.ch{i}', 'alias': f"{config['label']} ch{i}", 'unit': 'µA'}
+                for i in range(4)]
+
+    def latest(self, monitor_id: str, channel: Optional[int] = None,
+               max_age_s: float = 10.0) -> Optional[Tuple[float, float]]:
+        """(µA, time) of a monitor's last reading, for the alert rules; None
+        while it has not answered lately (which is "do not know"). A monitor
+        with channels gives the one asked for, or their sum."""
+        runtime = self._runtimes.get(monitor_id)
+        if runtime is None:
+            # The monitor may have become the charge source since the rule
+            # was made: it keeps its id there.
+            source = self._charge_source()
+            if source is None or source[0] != monitor_id or source[3] is None:
+                return None
+            reading, at = source[3], time.time()
+        elif not runtime.connected or runtime.at is None or time.time() - runtime.at > max_age_s:
+            return None
+        else:
+            reading, at = runtime.reading, runtime.at
+        if isinstance(reading, dict):
+            if channel is None:
+                return float(sum(reading.values())), at
+            value = reading.get(str(channel))
+            return (float(value), at) if value is not None else None
+        if reading is None:
+            return None
+        return float(reading), at
+
+    def _charge_source(self):
+        try:
+            return self.charge_source() if self.charge_source else None
+        except Exception as e:
+            logger.debug(f'Charge source not read: {e}')
+            return None
+
+    def endpoints(self) -> set:
+        """Every port or address in use by a monitor or the charge source."""
+        with self._lock:
+            used = [(c['module_type'], c.get('settings') or {}) for c in self.configs]
+        source = self._charge_source()
+        if source is not None:
+            used.append((source[1], source[2] or {}))
+        out = set()
+        for module_type, s in used:
+            point = endpoint(module_type, s)
+            if point:
+                out.add(point.split(':', 1)[1])
+        return out
 
     def _read_one(self, runtime: _Runtime):
         ctrl = runtime.controller
@@ -386,21 +546,28 @@ class Monitors:
             if reading is None:
                 continue
             name = slug(runtime.config['label'])
+            # The run's file is the one the monitor started it with.
+            file_name = runtime.run_file or self.file_name(runtime.config['label'])
+            if folder:
+                runtime.run_file = file_name
             values = [reading] if not isinstance(reading, dict) else [reading[k] for k in sorted(reading, key=int)]
             if isinstance(reading, dict):
                 points += [(f'current.{name}.ch{i}', v) for i, v in enumerate(values)]
             else:
                 points.append((f'current.{name}', reading))
-            rows.append((name, values))
-        if points and not self._simulated():
+            rows.append((runtime, file_name, values))
+        if points:
             try:
                 host, port = self._carbon_target()
-                self._carbon.send(host, port, points, now)
+                # Simulated readings go to WebDAQ's own store only, never to a
+                # real Graphite server.
+                if not self._simulated() or host == BUILTIN_HOST:
+                    self._carbon.send(host, port, points, now)
             except Exception as e:
                 logger.debug(f'Current monitors not pushed: {e}')
         if folder:
-            for name, values in rows:
-                self._append(folder, name, now - self._run_t0, values)
+            for runtime, file_name, values in rows:
+                self._append(folder, file_name, now - self._run_t0, values, runtime.config['label'])
 
     # ── run files ────────────────────────────────────────────────────────────
     @staticmethod
@@ -415,25 +582,62 @@ class Monitors:
             for config in self.configs:
                 if not config.get('enabled', True):
                     continue
-                channels = 1 if registry.is_single_channel(config['module_type']) else 4
-                head = '\t'.join(f'Ch{i}(uA)' for i in range(channels))
-                try:
-                    with open(os.path.join(folder, self.file_name(config['label'])), 'w') as f:
-                        f.write(f'### Start time: {stamp} ###\n')
-                        f.write(f'# {config["label"]}\n')
-                        f.write(f'# Time(s)\t{head}\n')
-                except OSError as e:
-                    logger.error(f'Could not start the log of monitor {config["label"]}: {e}')
+                runtime = self._runtimes.get(config['id'])
+                file_name = self.file_name(config['label'])
+                if runtime is not None:
+                    runtime.run_file = file_name
+                self._write_head(os.path.join(folder, file_name), config, stamp)
             self._run_folder = folder
             self._run_t0 = time.time()
+        # Which monitor current.txt is: the run page names it so.
+        source = self._charge_source()
+        if source is not None:
+            try:
+                import json
+                with open(os.path.join(folder, 'current_source.json'), 'w') as f:
+                    json.dump({'label': _source_label(source), 'module_type': source[1]}, f)
+            except OSError as e:
+                logger.debug(f'current_source.json not written: {e}')
 
     def stop_run(self) -> None:
         with self._lock:
             self._run_folder = None
+            for runtime in self._runtimes.values():
+                runtime.run_file = None
 
-    def _append(self, folder: str, name: str, relative: float, values: List[float]) -> None:
+    @staticmethod
+    def _write_head(path: str, config: Dict[str, Any], stamp: str) -> None:
+        channels = 1 if registry.is_single_channel(config['module_type']) else 4
+        head = '\t'.join(f'Ch{i}(uA)' for i in range(channels))
         try:
-            with open(os.path.join(folder, f'current_{name}.txt'), 'a') as f:
+            with open(path, 'w') as f:
+                f.write(f'### Start time: {stamp} ###\n')
+                f.write(f'# {config["label"]}\n')
+                f.write(f'# Time(s)\t{head}\n')
+        except OSError as e:
+            logger.error(f'Could not start the log of monitor {config["label"]}: {e}')
+
+    def _append(self, folder: str, file_name: str, relative: float, values: List[float],
+                label: str = '') -> None:
+        path = os.path.join(folder, file_name)
+        # A monitor added during the run: its file starts with the same header,
+        # with the run's start time (its times count from there).
+        if not os.path.exists(path):
+            config = {'label': label or file_name, 'module_type': 'rbd9103' if len(values) == 1 else 'tetramm'}
+            stamp = datetime.fromtimestamp(self._run_t0).strftime('%Y-%m-%d %H:%M:%S.%f')
+            self._write_head(path, config, stamp)
+        try:
+            with open(path, 'a') as f:
                 f.write(f'{relative:.8e}\t' + ''.join(f'{v:.3e}\t' for v in values) + '\n')
         except OSError as e:
-            logger.debug(f'Monitor {name}: not logged ({e})')
+            logger.debug(f'Monitor {file_name}: not logged ({e})')
+
+
+# The Monitors of this server (there is one), for ports_in_use().
+_instance: Optional['Monitors'] = None
+
+
+def ports_in_use() -> set:
+    """The serial ports and network addresses ("host:port") the current
+    monitors and the charge source use, so that slow control leaves them alone."""
+    return _instance.endpoints() if _instance is not None else set()

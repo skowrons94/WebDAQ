@@ -85,6 +85,13 @@ SOURCES: Dict[str, Dict[str, Any]] = {
                        '(Slow control page). Nothing is known while the device does not answer.',
         'needs': ['metric'], 'unit': '', 'history': True, 'conditions': list(CONDITIONS),
     },
+    'current_monitor': {
+        'label': 'Another current monitor',
+        'description': 'A labelled current monitor besides the one used for the charge '
+                       '(Settings, Current monitors). Nothing is known while it does not answer.',
+        'needs': ['monitor'], 'unit': 'µA', 'history': False,
+        'conditions': list(_VALUE_CONDITIONS),
+    },
     'board_rate': {
         'label': 'Counting rate of a board',
         'description': 'The sum over the channels of one board, or of every board.',
@@ -138,7 +145,9 @@ SOURCES: Dict[str, Dict[str, Any]] = {
 
 DEFAULT_PARAMS: Dict[str, Any] = {
     'source': 'metric',
-    'metric': '', 'board': '', 'channel': None, 'rate': 'event_rate',
+    'metric': '', 'monitor': '', 'board': '', 'channel': None, 'rate': 'event_rate',
+    # A slow-control reading by its device and reading ids (kept through renames).
+    'device': '', 'reading': '',
     'measure': 'percent', 'path': '',
     'condition': 'above',
     'threshold': 0.0, 'low': 0.0, 'high': 0.0,
@@ -193,6 +202,19 @@ def clean_params(given: Any) -> Dict[str, Any]:
                         f"'{p['condition']}'. It takes: {', '.join(spec['conditions'])}.")
 
     p['metric'] = str(p.get('metric') or '').strip()
+    if source == 'slow_control':
+        p['device'] = str(p.get('device') or '').strip()[:16]
+        p['reading'] = str(p.get('reading') or '').strip()[:32]
+        # Kept by its ids: renaming the device or the reading changes the
+        # stored name, not what the rule watches. A rule written before
+        # (by name only) takes the ids of the reading that has that name.
+        found = _slow_control_found(p)
+        if found:
+            p['device'], p['reading'], p['metric'] = found['device'], found['reading'], found['metric']
+        elif p['device'] and p['reading'] and not p['metric']:
+            p['metric'] = f"slowcontrol.{p['device']}.{p['reading']}"
+    else:
+        p['device'] = p['reading'] = ''
     if source in ('metric', 'slow_control'):
         if not p['metric']:
             raise RuleError('Choose the value to watch.')
@@ -210,8 +232,18 @@ def clean_params(given: Any) -> Dict[str, Any]:
                 or not 0 <= channel < 1024:
             raise RuleError('Choose the channel (a whole number, from 0).')
         p['channel'] = int(channel)
+    elif source == 'current_monitor' and p.get('channel') is not None:
+        # One channel of a monitor that has several; none means their sum.
+        channel = p.get('channel')
+        if isinstance(channel, bool) or not isinstance(channel, (int, float)) or int(channel) != channel \
+                or not 0 <= channel < 16:
+            raise RuleError('The channel is a whole number from 0, or none for the sum.')
+        p['channel'] = int(channel)
     else:
         p['channel'] = None
+    p['monitor'] = str(p.get('monitor') or '').strip()[:32] if source == 'current_monitor' else ''
+    if source == 'current_monitor' and not p['monitor']:
+        raise RuleError('Choose the current monitor.')
     if p['rate'] not in RATE_KINDS:
         raise RuleError(f"The rate is one of: {', '.join(RATE_KINDS)}.")
     if p['measure'] not in DISK_MEASURES:
@@ -266,13 +298,36 @@ def clean_params(given: Any) -> Dict[str, Any]:
     return p
 
 
-def _slow_control_reading(metric: str) -> Optional[Dict[str, Any]]:
-    """The slow-control reading stored under this name (its label and unit), if any."""
+def _monitor_label(monitor_id: str) -> str:
+    """A current monitor's label, by its id (Settings, Current monitors)."""
+    try:
+        from ..routes import current as current_routes
+        config = current_routes.monitors.get(monitor_id)
+        if config:
+            return config.get('label') or monitor_id
+    except Exception:
+        pass
+    return f'current monitor {monitor_id}' if monitor_id else 'a current monitor'
+
+
+def _slow_control_found(params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The slow-control reading a rule watches (its label, unit and current
+    stored name): by its ids, else by the name it was stored under."""
     try:
         from .slow_control import get_manager
-        return get_manager().reading_for(metric)
+        manager = get_manager()
+        if params.get('device') and params.get('reading'):
+            found = manager.reading_by_id(params['device'], params['reading'])
+            if found:
+                return found
+        return manager.reading_for(params.get('metric') or '') if params.get('metric') else None
     except Exception:
         return None
+
+
+def _slow_control_reading(metric: str) -> Optional[Dict[str, Any]]:
+    """The slow-control reading stored under this name (its label and unit), if any."""
+    return _slow_control_found({'metric': metric})
 
 
 def unit_of(params: Dict[str, Any]) -> str:
@@ -281,7 +336,7 @@ def unit_of(params: Dict[str, Any]) -> str:
     if params.get('source') == 'disk_free':
         return '%' if params.get('measure') == 'percent' else 'GB'
     if params.get('source') == 'slow_control':
-        found = _slow_control_reading(params.get('metric') or '')
+        found = _slow_control_found(params)
         return found['unit'] if found else ''
     return SOURCES.get(params.get('source'), {}).get('unit', '')
 
@@ -292,8 +347,11 @@ def source_label(params: Dict[str, Any]) -> str:
     if source == 'metric':
         return params.get('metric') or 'a monitored value'
     if source == 'slow_control':
-        found = _slow_control_reading(params.get('metric') or '')
+        found = _slow_control_found(params)
         return found['label'] if found else (params.get('metric') or 'a slow-control reading')
+    if source == 'current_monitor':
+        channel = params.get('channel')
+        return _monitor_label(params.get('monitor') or '') + (f' channel {channel}' if channel is not None else '')
     rate = {'event_rate': 'rate', 'pileup_rate': 'pile-up rate', 'lost_rate': 'lost rate',
             'satu_rate': 'saturation rate'}.get(params.get('rate'), 'rate')
     if source == 'board_rate':

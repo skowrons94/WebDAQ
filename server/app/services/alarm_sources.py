@@ -47,12 +47,15 @@ def live_metric_reading(metric: str) -> Optional[Reading]:
     return Reading(None, None)
 
 
-def slow_control_reading(metric: str) -> Optional[Reading]:
+def slow_control_reading(metric: str, device: str = '', reading: str = '') -> Optional[Reading]:
     """A gauge or pump reading, live from the slow-control threads; None
-    while its device does not answer (which is "do not know")."""
+    while its device does not answer (which is "do not know"). By the
+    device and reading ids when the rule has them (they survive a rename)."""
     try:
         from .slow_control import get_manager
-        found = get_manager().live_value(metric)
+        manager = get_manager()
+        found = manager.live_value_by_id(device, reading) if device and reading else \
+            manager.live_value(metric)
     except Exception as e:
         logger.debug(f'alarms: slow control {metric}: {e}')
         return None
@@ -60,6 +63,18 @@ def slow_control_reading(metric: str) -> Optional[Reading]:
         return None
     value, at = found
     return Reading(value, at) if value is not None else Reading(None, None)
+
+
+def current_monitor_reading(monitor_id: str, channel: Optional[int] = None) -> Optional[Reading]:
+    """A labelled current monitor's reading (not the charge source); None
+    while it does not answer (which is "do not know")."""
+    try:
+        from ..routes import current as current_routes
+        found = current_routes.monitors.latest(monitor_id, channel)
+    except Exception as e:
+        logger.debug(f'alarms: current monitor {monitor_id}: {e}')
+        return None
+    return Reading(found[0], found[1]) if found is not None else None
 
 
 def live_rates() -> List[Dict[str, Any]]:
@@ -208,7 +223,10 @@ def read(params: Dict[str, Any], now: float, sources: Any) -> Optional[Reading]:
     if kind == 'metric':
         return sources.metric_reading(params.get('metric') or '')
     if kind == 'slow_control':
-        return slow_control_reading(params.get('metric') or '')
+        return slow_control_reading(params.get('metric') or '', params.get('device') or '',
+                                    params.get('reading') or '')
+    if kind == 'current_monitor':
+        return current_monitor_reading(params.get('monitor') or '', params.get('channel'))
     if kind == 'beam_current':
         value = sources.beam_current()
         return Reading(value, now) if value is not None else Reading(None, None)
@@ -252,10 +270,19 @@ def history(params: Dict[str, Any], start: float, end: float) -> Optional[List[L
     if kind in ('run_state', 'run_duration'):
         return None
     if kind in ('metric', 'slow_control'):
+        metric = params['metric']
+        if kind == 'slow_control' and params.get('device') and params.get('reading'):
+            # Stored under its name as it is now (a rename starts a new series).
+            try:
+                from .slow_control import get_manager
+                found = get_manager().reading_by_id(params['device'], params['reading'])
+                metric = found['metric'] if found else metric
+            except Exception:
+                pass
         try:
             from . import metrics
             backend = metrics.get_backend()
-            points = backend.get_data(params['metric'], int(start), int(end), max_data_points=6000)
+            points = backend.get_data(metric, int(start), int(end), max_data_points=6000)
         except Exception as e:
             raise NoHistory(f'The stored values could not be read ({str(e)[:200]}).')
         return [[moment.timestamp(), float(value)] for moment, value in points or [] if value is not None]

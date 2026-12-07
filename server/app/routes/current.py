@@ -1,4 +1,5 @@
 import os
+import copy
 import json
 import logging
 import numpy as np
@@ -258,15 +259,35 @@ if not isinstance(settings.get("monitors"), list):
 
 
 def _save_settings() -> None:
+    """Write conf/current.json whole or not at all: a reader (slow control
+    looking for the ports in use) never sees half a file."""
     os.makedirs("conf", exist_ok=True)
-    with open("conf/current.json", "w") as f:
+    temp = "conf/current.json.tmp"
+    with open(temp, "w") as f:
         json.dump(settings, f, indent=2)
+    os.replace(temp, "conf/current.json")
 
 
 monitors = current_monitors.Monitors(
     settings["monitors"], _save_settings,
     simulated=lambda: TEST_FLAG or demo.enabled(),
     carbon_target=monitoring.carbon_target)
+def _charge_source_for_monitors():
+    """(id, module_type, settings, reading) of the charge source, for the
+    monitors' alert source and the ports in use."""
+    module = settings.get("module_type", "none")
+    reading = None
+    try:
+        if controller is not None and controller.is_connected():
+            data = controller.get_data()
+            reading = ({str(k): float(v) for k, v in data.items()} if isinstance(data, dict)
+                       else (None if data is None else float(data)))
+    except Exception:
+        reading = None
+    return _main_id(), module, _main_settings(), reading, _main_label()
+
+
+monitors.charge_source = _charge_source_for_monitors
 monitors.start_all()
 
 
@@ -1046,8 +1067,7 @@ def switch_module(new_module_type, force: bool = False):
     # Update settings
     settings["module_type"] = new_module_type
     module_error = None
-    with open("conf/current.json", "w") as f:
-        json.dump(settings, f, indent=2)
+    _save_settings()
 
     # Initialize new controller
     try:
@@ -1683,11 +1703,17 @@ def add_monitor():
 @bp.route('/current/monitors/<monitor_id>', methods=['PUT'])
 @jwt_required_custom
 def update_monitor(monitor_id):
-    """{label?, settings?, enabled?}. The charge source's label only: its
+    """{label?, settings?, enabled?, stats?}. The charge source's label only: its
     instrument is set in its own card below the list."""
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"message": "Expected a JSON object."}), 400
+    # The run's log file and stats.csv column carry the name the run started
+    # with: a rename waits for the run to end.
+    current_label = _main_label() if monitor_id == _main_id() else (monitors.get(monitor_id) or {}).get("label")
+    if "label" in data and current_label is not None and daq_mgr.is_running() \
+            and " ".join(str(data["label"] or "").split()) != current_label:
+        return jsonify({"message": "Rename it once the run has stopped."}), 409
     try:
         if monitor_id == _main_id():
             if "label" in data:
@@ -1708,6 +1734,8 @@ def update_monitor(monitor_id):
             changes["settings"] = s
         if "enabled" in data:
             changes["enabled"] = bool(data["enabled"])
+        if "stats" in data:
+            changes["stats"] = bool(data["stats"])
         config = monitors.update(monitor_id, changes)
     except current_monitors.MonitorError as e:
         return _monitor_refusal(e)
@@ -1719,6 +1747,14 @@ def update_monitor(monitor_id):
 def remove_monitor(monitor_id):
     if monitor_id == _main_id():
         return jsonify({"message": "This monitor gives the charge. Choose another one for the charge first."}), 409
+    # An alert rule watching it would go quiet without a word: say which, and
+    # remove it only when asked again with ?force=1.
+    if request.args.get("force") not in ("1", "true"):
+        users = _rules_watching(monitor_id)
+        if users:
+            names = ", ".join(f'"{n}"' for n in users[:3]) + (" and others" if len(users) > 3 else "")
+            return jsonify({"message": f"Used by the alert rule {names}.", "code": "used_by_rules",
+                            "rules": users}), 409
     try:
         monitors.remove(monitor_id)
     except current_monitors.MonitorError as e:
@@ -1726,24 +1762,53 @@ def remove_monitor(monitor_id):
     return jsonify({"message": "Removed"})
 
 
+def _rules_watching(monitor_id: str) -> list:
+    """The names of the alert rules that watch this monitor."""
+    try:
+        from ..services.alerting import get_alert_manager
+        rules = list(get_alert_manager().rules)
+    except Exception:
+        return []
+    return [r.get("name") or r.get("id") for r in rules
+            if (r.get("params") or {}).get("source") == "current_monitor"
+            and (r.get("params") or {}).get("monitor") == monitor_id]
+
+
 def _make_charge_source(monitor_id: str):
     """Integrate the charge from this monitor: it and the charge source change
-    places. Returns (body, status)."""
-    global tetramm_ctrl, rbd9103_ctrl, graphite_ctrl
+    places. Returns (body, status). Holds the run lock, so no run starts while
+    the instruments change hands, and puts everything back if the chosen one
+    cannot be started."""
     if monitor_id == _main_id():
         return {"message": "Already used for the charge"}, 200
-    if daq_mgr.is_running():
-        return {"message": "A run is going: the charge source can be changed once it has stopped."}, 409
-    chosen = monitors.get(monitor_id)
-    if chosen is None:
-        return {"message": "No such monitor."}, 404
+    if not daq_mgr.run_lock.acquire(timeout=5):
+        return {"message": "A run is starting or stopping: try again in a moment."}, 409
+    try:
+        if daq_mgr.is_running():
+            return {"message": "A run is going: the charge source can be changed once it has stopped."}, 409
+        chosen = monitors.get(monitor_id)
+        if chosen is None:
+            return {"message": "No such monitor."}, 404
+        return _swap_charge_source(chosen)
+    finally:
+        daq_mgr.run_lock.release()
+
+
+def _swap_charge_source(chosen: dict):
+    global tetramm_ctrl, rbd9103_ctrl, graphite_ctrl
     old_type = settings.get("module_type", "none")
     old = None
     if old_type != "none":
         old = {"id": _main_id(), "label": _main_label(), "module_type": old_type,
                "settings": _main_settings(), "enabled": True}
-    # Free its port before the charge source opens it.
-    monitors.stop(monitor_id)
+    saved = {k: (copy.deepcopy(v) if k != "monitors" else v) for k, v in settings.items()}
+    try:
+        total_before = controller.get_total_accumulated_charge() if controller is not None else None
+    except Exception:
+        total_before = None
+    # Free its port before the charge source opens it (waits for a
+    # connection still being made).
+    monitors.stop(chosen["id"])
     module = chosen["module_type"]
     if module in current_monitors.MODULE_KEYS:
         for key, value in (chosen.get("settings") or {}).items():
@@ -1756,14 +1821,41 @@ def _make_charge_source(monitor_id: str):
     settings["main_id"] = chosen["id"]
     # Built again from the new settings (another address, another port).
     tetramm_ctrl = rbd9103_ctrl = graphite_ctrl = None
-    body, status = switch_module(module, force=True)
+    try:
+        body, status = switch_module(module, force=True)
+    except Exception as e:
+        body, status = {"error": f"{type(e).__name__}: {e}"}, 500
+    if status >= 400:
+        # Back as it was: the old charge source, the chosen monitor as a monitor.
+        reason = body.get("error") or body.get("message") or "it could not be started"
+        settings.clear()
+        settings.update(saved)
+        tetramm_ctrl = rbd9103_ctrl = graphite_ctrl = None
+        try:
+            back, back_status = switch_module(old_type, force=True)
+        except Exception as e:
+            back, back_status = {"error": str(e)}, 500
+        # The lifetime charge is the old source's, whatever the failed start left.
+        if total_before is not None and controller is not None:
+            try:
+                controller.set_total_accumulated_charge(total_before)
+                settings["total_accumulated"] = total_before
+            except Exception:
+                pass
+        _save_settings()
+        monitors._start(chosen)
+        message = f"{chosen['label']} could not be used for the charge: {reason}"
+        if back_status >= 400:
+            message += f" Restarting {old['label'] if old else 'the old source'} failed too: " \
+                       f"{back.get('error') or back.get('message')}"
+        else:
+            message += f" The charge stays with {old['label'] if old else 'no monitor'}."
+        return {"message": message, "error": message}, status
     # The old charge source becomes a monitor where the chosen one was.
-    monitors.replace(monitor_id, old)
+    monitors.replace(chosen["id"], old)
     if old is not None:
         monitors._start(old)
-    if status < 400:
-        body = {"message": f"The charge is now integrated from {chosen['label']}"}
-    return body, status
+    return {"message": f"The charge is now integrated from {chosen['label']}"}, status
 
 
 @bp.route('/current/charge_source', methods=['POST'])

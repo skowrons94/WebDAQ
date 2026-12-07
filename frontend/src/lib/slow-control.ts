@@ -10,7 +10,7 @@ import type { SlowDevice, SlowReading } from '@/lib/api'
 /** A device's state as the one status badge shows states. */
 export function deviceStatus(state: SlowDevice['state'] | undefined): { state: StatusState; label: string } {
   switch (state) {
-    case 'ok': return { state: 'ready', label: 'OK' }
+    case 'ok': return { state: 'ready', label: 'Reading' }
     case 'stale': return { state: 'warning', label: 'No answer' }
     case 'error': return { state: 'error', label: 'Error' }
     case 'off': return { state: 'off', label: 'Off' }
@@ -26,10 +26,15 @@ const STATUS_TEXT: Record<string, string> = {
   error: 'Error',
 }
 
-/** "3.2e-6" — pressures span decades, so always one decimal in scientific notation. */
+/** "3.2e-6" below 0.1 (pressures span decades); "5.6", "1000" above. */
 export function pressureText(value: number): string {
   if (!Number.isFinite(value)) return '—'
   if (value === 0) return '0'
+  if (Math.abs(value) >= 0.1) return String(Number(value.toPrecision(value >= 100 ? 4 : 2)))
+  return scientific(value)
+}
+
+function scientific(value: number): string {
   const [mantissa, exponent] = value.toExponential(1).split('e')
   return `${mantissa}e${Number(exponent)}`
 }
@@ -38,7 +43,7 @@ export function pressureText(value: number): string {
 export function plainNumber(value: number): string {
   if (!Number.isFinite(value)) return '—'
   const abs = Math.abs(value)
-  if (abs !== 0 && (abs < 1e-3 || abs >= 1e7)) return pressureText(value)
+  if (abs !== 0 && (abs < 1e-3 || abs >= 1e7)) return scientific(value)
   return String(Number(value.toPrecision(4)))
 }
 
@@ -67,11 +72,46 @@ export function agoText(at: number | string | null | undefined, now = Date.now()
   return `${Math.round(s / 3600)} h ago`
 }
 
-/** The readings the Overview shows for a device: every sensor of a gauge; a pump's state and speed. */
+/** A gauge channel with nothing on it ("no gauge"): not shown, nor its buttons. */
+export const isEmptyChannel = (r: Pick<SlowReading, 'status'>) => r.status === 'no_sensor'
+
+/** The readings a card shows: all but the empty gauge channels. */
+export function shownReadings(d: SlowDevice): SlowReading[] {
+  return d.readings.filter((r) => !isEmptyChannel(r))
+}
+
+/** The readings the Overview shows for a device: every sensor of a gauge; a
+ *  pump's state and speed, or its temperatures where it has no speed (a cryopump). */
 export function mainReadings(d: SlowDevice): SlowReading[] {
-  if (d.kind !== 'pump') return d.readings
-  const picked = d.readings.filter((r) => r.kind === 'state' || r.kind === 'speed')
-  return picked.length ? picked : d.readings.slice(0, 2)
+  const shown = shownReadings(d)
+  if (d.kind !== 'pump') return shown
+  const speed = shown.filter((r) => r.kind === 'speed')
+  const state = shown.filter((r) => r.kind === 'state').slice(0, 1)   // the device's own state
+  if (speed.length) return [...state, ...speed]
+  const temps = shown.filter((r) => r.kind === 'temperature')
+  // Second stage first: the one a cryopump is judged by.
+  temps.sort((a, b) => Number(/2|second/i.test(b.default_label ?? b.label)) - Number(/2|second/i.test(a.default_label ?? a.label)))
+  const picked = [...state, ...temps]
+  return picked.length ? picked : shown.slice(0, 2)
+}
+
+/** The actions a card offers: not those of an empty gauge channel, and named
+ *  after the channel as it is called here ("Target PKR on", not "Gauge 1 on"). */
+export function shownActions(d: SlowDevice): (SlowDevice['actions'][number])[] {
+  return d.actions.flatMap((a) => {
+    const m = /^gauge(\d+)_(on|off)$/.exec(a.id)
+    if (!m) return [a]
+    const r = d.readings.find((x) => x.id === `p${m[1]}`)
+    if (r && isEmptyChannel(r)) return []
+    return [r && r.label ? { ...a, label: `${r.label} ${m[2]}` } : a]
+  })
+}
+
+/** Why the commands are not offered now, or null when they are. */
+export function commandsBlocked(d: Pick<SlowDevice, 'state' | 'connected' | 'label'>): string | null {
+  if (d.state === 'off') return `Reading is off for ${d.label}. Switch it on first.`
+  if (d.state !== 'ok' || d.connected === false) return `${d.label} has not answered recently.`
+  return null
 }
 
 /** Points of a sparkline in a w×h box; pressures on a log scale. */
@@ -82,4 +122,19 @@ export function sparkPoints(values: number[], w: number, h: number, log: boolean
   const hi = Math.max(...ys)
   const span = hi - lo || 1
   return ys.map((y, i) => `${((i / (ys.length - 1)) * w).toFixed(1)},${(h - ((y - lo) / span) * (h - 2) - 1).toFixed(1)}`).join(' ')
+}
+
+/** The last command, quietly: "Start by olek 3 min ago", "Stop by olek 12 s ago: failed". */
+export function lastActionText(a: SlowDevice['last_action'], now = Date.now()): string {
+  if (!a || !a.label) return ''
+  const ago = agoText(a.at, now)
+  const who = a.by ? ` by ${a.by}` : ''
+  return `${a.label}${who}${ago ? ` ${ago}` : ''}${a.ok ? '' : ': failed'}`
+}
+
+/** What the card names the device by: its model as it answered, else the driver. */
+export function modelText(d: Pick<SlowDevice, 'info' | 'model' | 'driver_label' | 'driver'>): string {
+  const model = (typeof d.info?.model === 'string' && d.info.model) || d.model || d.driver_label || d.driver
+  const firmware = typeof d.info?.firmware === 'string' && d.info.firmware ? ` (fw ${d.info.firmware})` : ''
+  return `${model}${firmware}`
 }

@@ -155,6 +155,13 @@ function Field({ label, value, hint }: { label: string; value?: React.ReactNode;
 // Distinct hues that stay legible in both themes.
 const CHANNEL_COLOURS = ["#2563eb", "#16a34a", "#ea580c", "#9333ea", "#0891b2"]
 
+/** A log column as the page names it: "Ch2(uA)" → "ch2"; a single current by its monitor's label. */
+function channelTitle(column: string, single: boolean, label?: string | null): string {
+  if (single) return label || 'Beam current'
+  const n = /^ch(\d+)/i.exec(column)?.[1]
+  return n !== undefined ? `ch${n}` : column.replace(/\(uA\)$/i, '')
+}
+
 function CurrentTab({ runNumber }: { runNumber: number }) {
   const [data, setData] = useState<CurrentData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -211,24 +218,31 @@ function CurrentTab({ runNumber }: { runNumber: number }) {
     )
   }
 
+  const others = data?.monitors ?? []
+
   if (!data?.available) {
     return (
-      <Alert>
-        <AlertTitle>No beam current recorded</AlertTitle>
-        <AlertDescription>
-          The current is logged only for a saved run with a current module reading.
-        </AlertDescription>
-      </Alert>
+      <div className="space-y-6">
+        <Alert>
+          <AlertTitle>No beam current recorded</AlertTitle>
+          <AlertDescription>
+            The current is logged only for a saved run with a current module reading.
+          </AlertDescription>
+        </Alert>
+        {others.map((m) => <MonitorLog key={m.file} log={m} />)}
+      </div>
     )
   }
 
   const channels = data.columns.slice(1)
+  const single = channels.length === 1
+  const title = (name: string) => channelTitle(name, single, data.label)
 
   return (
     <div className="space-y-6">
       {/* Integrated charge — the headline number */}
       <div>
-        <h4 className="text-sm font-semibold mb-1">Integrated charge</h4>
+        <h4 className="text-sm font-semibold mb-1">Integrated charge{data.label ? `, ${data.label}` : ""}</h4>
         <p className="text-xs text-muted-foreground mb-3">
           Over{" "}
           {data.integration?.span === "run" ? "the whole run" : "the recorded readings"}{" "}
@@ -250,7 +264,7 @@ function CurrentTab({ runNumber }: { runNumber: number }) {
                     className="inline-block h-2.5 w-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: CHANNEL_COLOURS[i % CHANNEL_COLOURS.length] }}
                   />
-                  <span className="text-xs text-muted-foreground">{c.name}</span>
+                  <span className="text-xs text-muted-foreground">{title(c.name)}</span>
                 </div>
                 <div className="text-lg font-semibold mt-1">{formatCharge(c.charge_uC)}</div>
                 <div className="text-xs text-muted-foreground">
@@ -293,7 +307,7 @@ function CurrentTab({ runNumber }: { runNumber: number }) {
               <Legend {...LEGEND_PROPS} formatter={(value) => <span className="text-foreground">{value}</span>} />
               {channels.map((name, i) => (
                 <Line
-                  key={name} type="monotone" dataKey={name} dot={false} strokeWidth={1.5}
+                  key={name} type="monotone" dataKey={name} name={title(name)} dot={false} strokeWidth={1.5}
                   stroke={CHANNEL_COLOURS[i % CHANNEL_COLOURS.length]} isAnimationActive={false}
                 />
               ))}
@@ -302,6 +316,53 @@ function CurrentTab({ runNumber }: { runNumber: number }) {
         </div>
         <TimeBasis start={data.start_time} what="logging"
                    samples={sampleText(data.n_samples, chartData.length, data.downsampled)} />
+      </div>
+
+      {others.map((m) => <MonitorLog key={m.file} log={m} />)}
+    </div>
+  )
+}
+
+/** One of the other current monitors (a collimator, a second Faraday cup):
+ *  its charge over the run and a small plot. */
+function MonitorLog({ log }: { log: NonNullable<CurrentData['monitors']>[number] }) {
+  const { scale, unit } = useMemo(
+    () => currentUnit(maxMagnitude(log.samples.flatMap(row => row.slice(1)))), [log])
+  const channels = log.columns.slice(1)
+  const single = channels.length === 1
+  const chartData = useMemo(() => log.samples.map(row => {
+    const point: Record<string, number> = { t: row[0] }
+    channels.forEach((name, i) => { point[name] = row[i + 1] * scale })
+    return point
+  }), [log, scale, channels])
+  return (
+    <div>
+      <Separator className="mb-6" />
+      <h4 className="mb-1 text-sm font-semibold">{log.label}</h4>
+      <p className="mb-2 text-xs text-muted-foreground">
+        {(log.integration?.channels ?? []).map((c) =>
+          `${single ? '' : `${channelTitle(c.name, false)} `}${formatCharge(c.charge_uC)}, mean ${c.mean_current_uA.toFixed(4)} µA`).join(' · ')}
+      </p>
+      <div className="h-40 w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={chartData} margin={CHART_MARGIN}>
+            <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+            <XAxis dataKey="t" type="number" domain={["auto", "auto"]}
+                   tickFormatter={(v: number) => v.toFixed(0)} minTickGap={32} tick={{ fontSize: 11 }} />
+            <YAxis tickFormatter={formatTick} width={64} label={yAxisLabel(unit)} tick={{ fontSize: 11 }} />
+            <Tooltip
+              labelFormatter={(v: number) => `t = ${Number(v).toFixed(2)} s`}
+              formatter={(v: number, name: string) => [formatValue(v, unit), name]}
+              contentStyle={{ fontSize: 12, background: 'hsl(var(--popover))', color: 'hsl(var(--popover-foreground))', border: '1px solid hsl(var(--border))' }}
+              itemStyle={{ color: 'hsl(var(--popover-foreground))' }}
+            />
+            {!single && <Legend {...LEGEND_PROPS} formatter={(value) => <span className="text-foreground">{value}</span>} />}
+            {channels.map((name, i) => (
+              <Line key={name} type="monotone" dataKey={name} name={channelTitle(name, single, log.label)} dot={false} strokeWidth={1.5}
+                    stroke={CHANNEL_COLOURS[i % CHANNEL_COLOURS.length]} isAnimationActive={false} />
+            ))}
+          </LineChart>
+        </ResponsiveContainer>
       </div>
     </div>
   )

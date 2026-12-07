@@ -45,15 +45,26 @@ MAX_LABEL = 60
 DISCOVERY_TIMEOUT_S = 0.3
 # Kinds written to the metric store unless switched off: numbers worth a trend.
 TREND_KINDS = ('pressure', 'speed', 'temperature', 'power', 'current', 'voltage')
-_PORT_NAME = re.compile(r'^(/dev/[\w./+-]{1,80}|COM\d{1,3}|\\\\\.\\COM\d{1,3}|sim:[a-z0-9_]+:\d{1,2})$')
+# Serial devices only: ttyUSB0, ttyS1, ttyACM0, cu.usbserial-…, the stable
+# /dev/serial/by-id/… names, COM ports, and the simulated ones.
+_PORT_NAME = re.compile(r'^(/dev/(tty[\w.-]{1,40}|cu\.[\w.-]{1,60}|rfcomm\d{1,3}|'
+                        r'serial/by-(id|path)/[\w.:+-]{1,120})|COM\d{1,3}|\\\\\.\\COM\d{1,3}|'
+                        r'sim:[a-z0-9_]+:\d{1,2})$')
+# How long stopping a device waits for its reading thread to finish.
+JOIN_S = 5.0
+
+
+def port_name_ok(port: str) -> bool:
+    return bool(_PORT_NAME.match(port)) and '..' not in port
 
 
 class SlowControlError(ValueError):
     """A refusal with a message for the person at the screen, and its HTTP status."""
 
-    def __init__(self, message: str, status: int = 400):
+    def __init__(self, message: str, status: int = 400, code: Optional[str] = None):
         super().__init__(message)
         self.status = status
+        self.code = code
 
 
 def slug(text: str) -> str:
@@ -70,8 +81,6 @@ class _Runtime:
         self.last_ok: Optional[float] = None
         self.error: Optional[str] = None
         self.connected = False
-        self.driver = None
-        self.link = None
         self.thread: Optional[threading.Thread] = None
         self.stop = threading.Event()
         self.last_action: Optional[Dict[str, Any]] = None
@@ -143,78 +152,115 @@ class Manager:
     def stop(self) -> None:
         with self.lock:
             self.running = False
-            for d in self.devices:
-                self._stop_device(d['id'])
+            threads = [self._signal_stop(d['id']) for d in self.devices]
+        self._join(threads)
 
     def _start_device(self, device: Dict[str, Any]) -> None:
+        """A reading thread for the device, unless one is already reading it.
+        A thread told to stop may still be finishing its read: a new one is
+        started all the same; each holds (and gives back) its own handle on
+        the port, so the two never get in each other's way."""
         rt = self.runtime.setdefault(device['id'], _Runtime())
-        if rt.thread and rt.thread.is_alive():
+        if rt.thread and rt.thread.is_alive() and not rt.stop.is_set():
             return
         rt.stop = threading.Event()
-        rt.thread = threading.Thread(target=self._loop, args=(device['id'], rt.stop),
+        rt.thread = threading.Thread(target=self._loop, args=(device['id'], device['port'], rt.stop),
                                      name=f"slowcontrol-{device['id']}", daemon=True)
         rt.thread.start()
 
-    def _stop_device(self, device_id: str) -> None:
+    def _signal_stop(self, device_id: str) -> Optional[threading.Thread]:
+        """Tell the device's thread to stop (call with self.lock held); join it
+        after letting go of the lock, since the thread takes it too."""
         rt = self.runtime.get(device_id)
         if rt is None:
-            return
+            return None
         rt.stop.set()
-        self._close(device_id)
+        rt.connected = False
+        return rt.thread
 
-    def _loop(self, device_id: str, stop: threading.Event) -> None:
-        while not stop.is_set():
-            started = time.monotonic()
-            device = self.get(device_id)
-            if device is None or not device['enabled']:
-                return
-            self.poll(device_id)
-            stop.wait(max(0.05, device['poll_s'] - (time.monotonic() - started)))
+    @staticmethod
+    def _join(threads) -> None:
+        for thread in threads:
+            if thread is not None and thread is not threading.current_thread():
+                thread.join(JOIN_S)
 
-    def _close(self, device_id: str) -> None:
-        rt = self.runtime.get(device_id)
-        if rt and rt.link is not None:
-            rt.link.close()
-        if rt:
-            rt.link, rt.driver, rt.connected = None, None, False
+    def _loop(self, device_id: str, port: str, stop: threading.Event) -> None:
+        """Read the device until told to stop. The thread owns its handle on
+        the port and gives it back on the way out, whatever happened."""
+        held = [False]
+        try:
+            while not stop.is_set():
+                started = time.monotonic()
+                device = self.get(device_id)
+                if device is None or not device['enabled']:
+                    return
+                try:
+                    self._read(device, held, stop)
+                except Exception:       # never let one bad read end the thread
+                    logger.exception(f"slow control: {device.get('label')}: reading failed")
+                stop.wait(max(0.05, device['poll_s'] - (time.monotonic() - started)))
+        finally:
+            if held[0]:
+                with transport.port_lock(port):
+                    transport.release(port)
 
     def _settings(self, device: Dict[str, Any]) -> SerialSettings:
         return registry.get(device['driver']).serial.merged(device.get('serial'))
 
-    def _driver(self, device: Dict[str, Any], rt: _Runtime):
-        """The device's driver on an open port (opened here if it was closed)."""
-        if rt.driver is None:
-            rt.link = transport.open_link(device['port'], self._settings(device))
-            rt.driver = registry.get(device['driver'])(rt.link, device.get('address'), device.get('info'))
-        return rt.driver
+    def _driver_on(self, device: Dict[str, Any], link):
+        return registry.get(device['driver'])(link, device.get('address'), device.get('info'))
 
     def poll(self, device_id: str) -> None:
-        """Read one device once (the thread's work; tests call it directly)."""
+        """Read one device once, not keeping the port open (tests call it)."""
         device = self.get(device_id)
-        rt = self.runtime.get(device_id)
-        if device is None or rt is None:
+        if device is None or device_id not in self.runtime:
             return
+        held = [False]
+        try:
+            self._read(device, held, None)
+        finally:
+            if held[0]:
+                with transport.port_lock(device['port']):
+                    transport.release(device['port'])
+
+    def _read(self, device: Dict[str, Any], held: List[bool], stop: Optional[threading.Event]) -> None:
+        """One read. `held[0]`: whether the caller holds a reference on the
+        port; it takes one when it has none, and gives it back on any error,
+        so a port that misbehaves is opened afresh at the next read."""
+        rt = self.runtime.get(device['id'])
+        if rt is None:
+            return
+        port = device['port']
         points: List[Tuple[str, float, float]] = []
-        with transport.port_lock(device['port']):
+        with transport.port_lock(port):
+            if stop is not None and stop.is_set():
+                return                  # told to stop while waiting: do not open again
             try:
-                read = self._driver(device, rt).read()
-            except (DeviceError, DeviceRefused, OSError) as e:
-                if rt.connected or rt.error != str(e):
+                link = transport.link_of(port) if held[0] else None
+                if link is None:
+                    link = transport.acquire(port, self._settings(device))
+                    held[0] = True
+                driver = self._driver_on(device, link)
+                read = driver.read()
+            except Exception as e:
+                expected = isinstance(e, (DeviceError, DeviceRefused, OSError))
+                if not expected:
+                    logger.exception(f"slow control: {device['label']}: unexpected error")
+                elif rt.connected or rt.error != str(e):
                     logger.warning(f"slow control: {device['label']}: {e}")
-                rt.error, rt.connected = str(e)[:300], False
-                # Closed, and opened again at the next poll: nothing is sent meanwhile.
-                if rt.link is not None:
-                    rt.link.close()
-                rt.link, rt.driver = None, None
-                return
-            except Exception as e:     # a driver bug must not end the thread
-                logger.exception(f"slow control: {device['label']}: unexpected error")
-                rt.error, rt.connected = f'Unexpected error: {e}'[:300], False
+                rt.error = (str(e) if expected else f'Unexpected error: {e}')[:300]
+                rt.connected = False
+                # Given back: opened again at the next read. Nothing is sent meanwhile.
+                if held[0]:
+                    transport.release(port)
+                    held[0] = False
                 return
         now = self.clock()
         with self.lock:
+            if stop is not None and stop.is_set() and self.get(device['id']) is None:
+                return
             rt.last_ok, rt.error, rt.connected = now, None, True
-            specs = {r.id: r for r in rt.driver.readings()} if rt.driver else {}
+            specs = {r.id: r for r in driver.readings()}
             for rid, v in read.items():
                 v = dict(v, at=now)
                 rt.values[rid] = v
@@ -276,7 +322,7 @@ class Manager:
         if not device['enabled']:
             return 'off'
         if rt is None or rt.last_ok is None:
-            return 'error' if rt and rt.error else 'stale'
+            return 'stale'                  # never answered: "No answer", not a fault of its own
         if rt.error:
             return 'error'
         return 'ok' if not self._stale(device) else 'stale'
@@ -328,8 +374,12 @@ class Manager:
         out = []
         with self.lock:
             for d in self.devices:
+                values = self.runtime[d['id']].values if d['id'] in self.runtime else {}
                 for spec in self._specs(d).readings():
                     if spec.kind == 'state':
+                        continue
+                    # A gauge channel with nothing on it is not offered.
+                    if (values.get(spec.id) or {}).get('status') == 'no_sensor':
                         continue
                     out.append({'metric': self.metric_path(d, spec.id, spec.label), 'device': d['id'],
                                 'device_label': d['label'], 'reading': spec.id,
@@ -361,20 +411,43 @@ class Manager:
                 return m
         return None
 
+    def reading_by_id(self, device_id: str, reading_id: str) -> Optional[Dict[str, Any]]:
+        """A reading by its device and reading ids: what an alert rule keeps,
+        so that renaming the device or the reading does not lose it."""
+        for m in self.metrics_offered():
+            if m['device'] == device_id and m['reading'] == reading_id:
+                return m
+        return None
+
+    def live_value_by_id(self, device_id: str, reading_id: str) -> Optional[Tuple[Optional[float], Optional[float]]]:
+        """As live_value, by ids."""
+        with self.lock:
+            d = self.get(device_id)
+            if d is None:
+                return None
+            if not any(spec.id == reading_id for spec in self._specs(d).readings()):
+                return None
+            if not d['enabled'] or self._stale(d):
+                return None
+            v = self.runtime[d['id']].values.get(reading_id) or {}
+            number = v.get('value')
+            if isinstance(number, (int, float)) and not isinstance(number, bool):
+                return float(number), v.get('at')
+            return None, None
+
     # ── Changes (administrators) ────────────────────────────────────────────
     def add(self, data: Dict[str, Any], probe: bool = True) -> Dict[str, Any]:
         cls = registry.get(str(data.get('driver') or ''))
         if cls is None:
             raise SlowControlError(f"Choose the kind of device: {', '.join(registry.DRIVERS)}.")
         port = str(data.get('port') or '').strip()
-        if not _PORT_NAME.match(port):
-            raise SlowControlError('Give the serial port, e.g. /dev/ttyUSB0 or COM3.')
+        if not port_name_ok(port):
+            raise SlowControlError('Give the serial port, e.g. /dev/ttyUSB0, /dev/serial/by-id/… or COM3.')
+        if port in _current_monitor_ports():
+            raise SlowControlError(f'{port} is used by a current monitor (Settings, Current monitors).', 409)
         label = ' '.join(str(data.get('label') or cls.label).split())[:MAX_LABEL]
         address = self._address(cls, data.get('address'))
-        try:
-            serial = cls.serial.merged(data.get('serial')).as_dict()
-        except (TypeError, ValueError):
-            raise SlowControlError('The serial settings are numbers: baud rate, data bits, parity, stop bits.')
+        serial = _serial_settings(cls, data.get('serial'))
         with self.lock:
             if len(self.devices) >= MAX_DEVICES:
                 raise SlowControlError(f'At most {MAX_DEVICES} devices.')
@@ -393,7 +466,7 @@ class Manager:
             if info is None:
                 if not data.get('force'):
                     raise SlowControlError(f'No {cls.label} answered on {port}. Check the cable and the '
-                                           f'serial settings, or add it anyway.', 409)
+                                           f'serial settings, or add it anyway.', 409, 'no_answer')
                 info = {}
         device = {'id': uuid.uuid4().hex[:8], 'label': label, 'driver': cls.key, 'port': port,
                   'address': address, 'serial': {k: v for k, v in serial.items()
@@ -409,15 +482,20 @@ class Manager:
             return self.describe(device)
 
     def _probe(self, cls, port: str, settings: SerialSettings, address) -> Optional[Dict[str, Any]]:
+        # Through the shared handle: another device on the same RS-485 bus
+        # may already hold the port open.
         with transport.port_lock(port):
             try:
-                link = transport.open_link(port, settings)
+                link = transport.acquire(port, settings)
             except DeviceError as e:
                 raise SlowControlError(str(e), 409)
             try:
                 return cls.probe(link, address)
+            except Exception as e:
+                logger.debug(f'slow control: probe on {port}: {e}')
+                return None
             finally:
-                link.close()
+                transport.release(port)
 
     @staticmethod
     def _address(cls, raw) -> Optional[int]:
@@ -438,7 +516,7 @@ class Manager:
             raise SlowControlError('Give the device a name.')
         for d in self.devices:
             if d['id'] != own and slug(d['label']) == slug(label):
-                raise SlowControlError(f'"{d["label"]}" already has that name.', 409)
+                raise SlowControlError(f'The name "{d["label"]}" is taken.', 409)
 
     def update(self, device_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
         with self.lock:
@@ -478,16 +556,21 @@ class Manager:
                 labels = [slug(self.reading_label(changed, s.id, s.label)) for s in known.values()]
                 if len(set(labels)) != len(labels):
                     raise SlowControlError('Two readings of this device would have the same name.')
-            device.clear()
-            device.update(changed)
+            # A new dict, swapped in at once: a reading thread sees the old
+            # settings or the new ones, never half of each.
+            self.devices = [changed if d['id'] == device_id else d for d in self.devices]
+            device = changed
             self._save()
             self._sync_stats(before, {m['metric']: m for m in self._stats_paths(device)})
+            stopping = None
             if self.running:
                 if device['enabled']:
                     self._start_device(device)
                 else:
-                    self._stop_device(device_id)
-            return self.describe(device)
+                    stopping = self._signal_stop(device_id)
+            described = self.describe(device)
+        self._join([stopping])          # the port is given back when this returns
+        return described
 
     def remove(self, device_id: str) -> Dict[str, Any]:
         with self.lock:
@@ -495,12 +578,13 @@ class Manager:
             if device is None:
                 raise SlowControlError('No such device.', 404)
             before = {m['metric']: m for m in self._stats_paths(device)}
-            self._stop_device(device_id)
+            stopping = self._signal_stop(device_id)
             self.devices = [d for d in self.devices if d['id'] != device_id]
             self.runtime.pop(device_id, None)
             self._save()
             self._sync_stats(before, {})
-            return {'id': device_id, 'label': device['label']}
+        self._join([stopping])          # its port is closed (or given back) when this returns
+        return {'id': device_id, 'label': device['label']}
 
     def _stats_paths(self, device: Dict[str, Any]) -> List[Dict[str, Any]]:
         out = []
@@ -526,7 +610,8 @@ class Manager:
             stats_manager.add_path(path, alias=after[path]['alias'], unit=after[path]['unit'])
 
     # ── Commands (operators) ────────────────────────────────────────────────
-    def act(self, device_id: str, action: str, params: Dict[str, Any], who: str = '') -> Dict[str, Any]:
+    def act(self, device_id: str, action: str, params: Dict[str, Any], who: str = '',
+            confirm: Optional[str] = None) -> Dict[str, Any]:
         device = self.get(device_id)
         if device is None:
             raise SlowControlError('No such device.', 404)
@@ -538,33 +623,56 @@ class Manager:
             values = check_params(spec, params or {})
         except DeviceRefused as e:
             raise SlowControlError(str(e))
+        # A dangerous command names the device it is for, as the page asks the
+        # person to type it: a script or a stale page cannot send it by mistake.
+        if spec.danger and ' '.join(str(confirm or '').split()).casefold() != \
+                ' '.join(device['label'].split()).casefold():
+            raise SlowControlError(f'{spec.label} needs the device name as confirmation: send '
+                                   f'"confirm": "{device["label"]}".', 400, 'confirm')
         if not device['enabled']:
-            raise SlowControlError(f'{device["label"]} is switched off here. Switch it on first.', 409)
-        if self._stale(device) or rt is None or rt.driver is None:
-            raise SlowControlError(f'{device["label"]} has not answered recently: nothing was sent.', 409)
-        with transport.port_lock(device['port']):
+            raise SlowControlError(f'Reading is off for {device["label"]}. Switch it on first.', 409)
+        port = device['port']
+        with transport.port_lock(port):
+            # Checked here, with the port held: the last read is the one that counts.
+            if rt is None or not rt.connected or self._stale(device):
+                raise SlowControlError(f'{device["label"]} has not answered recently: nothing was sent.', 409)
             try:
-                said = rt.driver.act(action, values)
+                link = transport.acquire(port, self._settings(device))
+            except DeviceError as e:
+                raise SlowControlError(f'{device["label"]}: {e}. Nothing was sent.', 409)
+            try:
+                said = self._driver_on(device, link).act(action, values)
             except DeviceRefused as e:
                 result = {'ok': False, 'message': f'{device["label"]} refused: {e}'}
-            except (DeviceError, OSError) as e:
+            except Exception as e:
                 # Not retried: whether it arrived is unknown, and a second
-                # start or stop is not what was asked.
+                # start or stop is not what was asked. What may be left on the
+                # line is thrown away, and no command goes until a read succeeds.
+                if not isinstance(e, (DeviceError, OSError)):
+                    logger.exception(f"slow control: {device['label']}: {action} failed")
+                link.discard_input()
+                rt.connected = False
                 result = {'ok': False, 'message': f'{device["label"]} did not answer the command ({e}). '
                                                   'Check its state before trying again.'}
             else:
                 result = {'ok': True, 'message': said}
+            finally:
+                transport.release(port)
         rt.last_action = {'action': action, 'label': spec.label, 'by': who, 'at': self.clock(), **result}
         return result
 
     # ── Finding devices ─────────────────────────────────────────────────────
     def ports(self, simulated: bool) -> List[Dict[str, Any]]:
         used = self._ports_in_use()
+        with self.lock:
+            labels = {d['id']: d['label'] for d in self.devices}
         out = []
         for p in transport.list_ports(simulated):
             p = dict(p)
             if p['port'] in used:
-                p['in_use_by'] = used[p['port']]
+                owner = used[p['port']]
+                # By name, as the page shows it.
+                p['in_use_by'] = labels.get(owner) or ('a current monitor' if owner == 'current' else owner)
             out.append(p)
         return out
 
@@ -581,7 +689,7 @@ class Manager:
                 raise SlowControlError('Already looking.', 409)
             used = self._ports_in_use()
             names = [p['port'] for p in transport.list_ports(simulated)] if not ports else \
-                [str(p) for p in ports if _PORT_NAME.match(str(p))]
+                [str(p) for p in ports if port_name_ok(str(p))]
             names = [n for n in names if n not in used]
             keys = [k for k in (drivers or list(registry.DRIVERS)) if registry.get(k)]
             self.discovery = {'state': 'running', 'found': [], 'tried': 0, 'total': len(names),
@@ -597,8 +705,10 @@ class Manager:
                 cls = registry.get(key)
                 settings = cls.serial.merged({'timeout': DISCOVERY_TIMEOUT_S})
                 with transport.port_lock(name):
+                    if name in self._ports_in_use():
+                        break                   # added meanwhile: not probed
                     try:
-                        link = transport.open_link(name, settings)
+                        link = transport.acquire(name, settings)
                     except DeviceError:
                         break                   # the port itself cannot be opened
                     try:
@@ -607,7 +717,7 @@ class Manager:
                         logger.debug(f'slow control: probe {key} on {name}: {e}')
                         info = None
                     finally:
-                        link.close()
+                        transport.release(name)
                 if info:
                     found.append({'port': name, 'driver': key, 'driver_label': cls.label,
                                   'model': info.get('model', ''), 'channels': info.get('channels'),
@@ -627,7 +737,35 @@ class Manager:
             return dict(self.discovery, found=list(self.discovery.get('found') or []))
 
 
+def _serial_settings(cls, given) -> Dict[str, Any]:
+    """The device's serial settings with what was given, each one checked:
+    a value the port cannot take is refused, not quietly left out."""
+    if given is None:
+        given = {}
+    if not isinstance(given, dict):
+        raise SlowControlError('serial is an object: baudrate, bytesize, parity, stopbits.')
+    allowed = {'baudrate': (1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200), 'bytesize': (7, 8),
+               'parity': ('N', 'E', 'O'), 'stopbits': (1, 2)}
+    for key, v in given.items():
+        if key not in allowed:
+            raise SlowControlError(f'No serial setting "{str(key)[:20]}": baudrate, bytesize, parity, stopbits.')
+        if isinstance(v, bool):
+            raise SlowControlError(f'{key} is one of {", ".join(map(str, allowed[key]))}.')
+        candidate = str(v).upper() if key == 'parity' else v
+        if key != 'parity':
+            try:
+                number = float(v)
+            except (TypeError, ValueError):
+                number = None
+            candidate = int(number) if number is not None and number == int(number) else None
+        if candidate not in allowed[key]:
+            raise SlowControlError(f'{key} is one of {", ".join(map(str, allowed[key]))}.')
+    return cls.serial.merged(given).as_dict()
+
+
 def _poll(raw) -> float:
+    if isinstance(raw, bool):
+        raise SlowControlError('The read interval is a number of seconds.')
     try:
         number = float(raw)
     except (TypeError, ValueError):
@@ -652,7 +790,7 @@ def _current_monitor_ports() -> List[str]:
             return
         if isinstance(value, dict):
             for k, v in value.items():
-                if isinstance(v, str) and 'port' in str(k).lower() and _PORT_NAME.match(v):
+                if isinstance(v, str) and 'port' in str(k).lower() and port_name_ok(v):
                     found.append(v)
                 else:
                     walk(v, depth + 1)

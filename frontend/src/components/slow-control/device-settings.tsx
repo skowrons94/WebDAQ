@@ -84,7 +84,7 @@ export function DeviceSettings({ device, open, onOpenChange, onChanged }: {
           <div className="flex flex-wrap items-end gap-4">
             <div className="grid gap-1.5">
               <Label htmlFor="sc-poll">Read every (s)</Label>
-              <NumericInput id="sc-poll" className="w-24" min={0.5} max={3600} step={0.5} value={pollS} onValueChange={setPollS} />
+              <NumericInput id="sc-poll" className="w-24" min={1} max={3600} step={1} value={pollS} onValueChange={setPollS} />
             </div>
             <label className="flex items-center gap-2 pb-2 text-sm">
               <Switch checked={enabled} onCheckedChange={setEnabled} />

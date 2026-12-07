@@ -13,12 +13,19 @@ export type OnCritical = 'none' | 'mark_run' | 'stop_run'
 export type SourceKey =
   | 'metric' | 'board_rate' | 'channel_rate' | 'beam_current' | 'run_state' | 'run_duration'
   | 'disk_free' | 'since_last_event' | 'since_last_backup' | 'board_link'
+  | 'slow_control' | 'current_monitor'
 
 export const SEVERITIES: Severity[] = ['info', 'warning', 'critical']
 
 export interface RuleParams {
   source: SourceKey
   metric: string
+  /** The current monitor watched (source current_monitor), by id. */
+  monitor?: string
+  /** The slow-control reading watched (source slow_control), by device and
+   *  reading id: kept through a rename. `metric` is its stored name now. */
+  device?: string
+  reading?: string
   board: string
   channel: number | null
   rate: string
@@ -256,11 +263,35 @@ export function unitOf(params: RuleParams, spec?: SourceSpec): string {
   return spec?.unit ?? ''
 }
 
+/**
+ * What the pickers of the builder know a value by ("Chamber gauges: Target",
+ * "Collimator left"), so a rule reads back in those words.
+ * Keyed "slow_control:<device>:<reading>", "slow_control:<metric>" and "current_monitor:<id>".
+ */
+export const sourceNames = new Map<string, string>()
+/** The sources whose whole list has been read into sourceNames: a name
+ *  missing from one of these is something that was removed. */
+export const sourcesListed = new Set<string>()
+
+/** Read every current monitor's name (the charge source too) into sourceNames. */
+export function nameCurrentMonitors(monitors: { id: string; label: string }[]) {
+  monitors.forEach((m) => sourceNames.set(`current_monitor:${m.id}`, m.label))
+  sourcesListed.add('current_monitor')
+}
+
 export function sourceWords(params: RuleParams, spec?: SourceSpec): string {
   const rate = (RATE_LABELS[params.rate] ?? 'Events').toLowerCase()
   switch (params.source) {
     case 'metric':
       return params.metric || 'a monitored value'
+    case 'slow_control':
+      return (params.device && params.reading ? sourceNames.get(`slow_control:${params.device}:${params.reading}`) : undefined)
+        ?? sourceNames.get(`slow_control:${params.metric}`) ?? (params.metric || 'a slow-control reading')
+    case 'current_monitor': {
+      const name = sourceNames.get(`current_monitor:${params.monitor ?? ''}`)
+        ?? (sourcesListed.has('current_monitor') ? 'a removed current monitor' : 'a current monitor')
+      return params.channel !== null && params.channel !== undefined ? `${name} channel ${params.channel}` : name
+    }
     case 'board_rate':
       return params.board ? `the rate of ${rate} of board ${params.board}` : `the total rate of ${rate}`
     case 'channel_rate':
@@ -383,6 +414,7 @@ export function changeSource(params: RuleParams, spec: SourceSpec): RuleParams {
   const next: RuleParams = {
     ...params, source: spec.key, condition, unit: '',
     metric: spec.key === 'metric' ? params.metric : '',
+    monitor: spec.key === 'current_monitor' ? (params.monitor ?? '') : '',
     board: spec.needs.includes('board') ? params.board : '',
     channel: spec.key === 'channel_rate' ? (params.channel ?? 0) : null,
     path: spec.key === 'disk_free' ? params.path : '',
@@ -414,6 +446,8 @@ export function ruleProblems(rule: BuilderRule, spec?: SourceSpec): string[] {
   if (!spec.conditions.includes(p.condition)) problems.push('Choose a condition.')
   if (p.source === 'metric' && !p.metric.trim()) problems.push('Choose the value to watch.')
   if (p.source === 'metric' && /\s/.test(p.metric.trim())) problems.push('The value name cannot contain spaces.')
+  if (p.source === 'slow_control' && !p.metric.trim()) problems.push('Choose the reading.')
+  if (p.source === 'current_monitor' && !(p.monitor ?? '').trim()) problems.push('Choose the monitor.')
   if (p.source === 'channel_rate' && !p.board) problems.push('Choose the board of the channel.')
   if (p.source === 'channel_rate' && !(Number.isInteger(p.channel) && (p.channel as number) >= 0)) {
     problems.push('Choose the channel.')

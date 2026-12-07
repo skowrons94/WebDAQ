@@ -18,7 +18,8 @@ import {
   type BuilderRule, type RuleOptions, type Severity,
 } from '@/lib/alarm-rules'
 import { getDelivery, getRuleOptions, serverMessage, type DeliveryInfo } from '@/lib/alarms-api'
-import { transportState } from '@/lib/alarm-rules'
+import { nameCurrentMonitors, transportState } from '@/lib/alarm-rules'
+import { getCurrentMonitors } from '@/lib/api'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -114,6 +115,8 @@ export function NotificationSettings() {
       ])
       setOptions(ruleOptions)
       getDelivery().then(setDelivery).catch(() => setDelivery(null))
+      // The rules name their current monitor; one removed since says so.
+      getCurrentMonitors().then((r) => { nameCurrentMonitors(r.monitors); setRules((x) => [...x]) }).catch(() => {})
       setTelegram(transports.telegram)
       setZulip(transports.zulip)
       setChatId(transports.telegram.chat_id ?? '')

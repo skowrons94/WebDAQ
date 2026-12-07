@@ -17,6 +17,7 @@ acquisition path is untouched.
 """
 
 import logging
+import json
 import os
 import shutil
 import subprocess
@@ -139,7 +140,12 @@ def _parse_header(line: str) -> List[str]:
     return [c.strip() for c in line.lstrip("#").strip().split("\t") if c.strip()]
 
 
-def read_current(run_number: int, max_points: int = 2000) -> Dict[str, Any]:
+# Written at run start next to current.txt: {label, module_type} of the
+# charge source (hardware/current/monitors.py).
+CURRENT_SOURCE_FILE = 'current_source.json'
+
+
+def read_current(run_number: int, max_points: int = 2000, with_monitors: bool = False) -> Dict[str, Any]:
     """
     The beam current logged during a run, ready to plot.
 
@@ -151,8 +157,42 @@ def read_current(run_number: int, max_points: int = 2000) -> Dict[str, Any]:
     Long runs are downsampled to ``max_points`` by striding, since a plot cannot
     show more than a few thousand points anyway. ``integration`` is always
     computed on the FULL series, never the downsampled one.
+
+    With ``with_monitors``, ``monitors`` lists the other current monitors' logs of the run
+    (``current_<label>.txt``, hardware/current/monitors.py), each read the same
+    way and named by the label in its header.
     """
-    path = os.path.join(run_dir(run_number), CURRENT_FILE)
+    folder = run_dir(run_number)
+    result = _read_current_file(os.path.join(folder, CURRENT_FILE), run_number, max_points)
+    result.pop("title", None)
+    # Which monitor current.txt came from, as the run started with it.
+    try:
+        with open(os.path.join(folder, CURRENT_SOURCE_FILE)) as f:
+            label = json.load(f).get("label")
+        if isinstance(label, str) and label.strip():
+            result["label"] = label.strip()
+    except (OSError, ValueError, AttributeError):
+        pass
+    if not with_monitors:
+        return result
+    monitors: List[Dict[str, Any]] = []
+    try:
+        names = sorted(n for n in os.listdir(folder)
+                       if n.startswith('current_') and n.endswith('.txt'))
+    except OSError:
+        names = []
+    for name in names[:16]:
+        log = _read_current_file(os.path.join(folder, name), run_number, max_points)
+        if log["available"]:
+            log["file"] = name
+            log["label"] = log.pop("title", None) or name[len('current_'):-len('.txt')]
+            monitors.append(log)
+    result["monitors"] = monitors
+    return result
+
+
+def _read_current_file(path: str, run_number: int, max_points: int) -> Dict[str, Any]:
+    """One current log (current.txt or a monitor's), as read_current gives it."""
     result: Dict[str, Any] = {
         "available": False, "start_time": None, "columns": [], "samples": [],
         "n_samples": 0, "downsampled": False, "integration": None,
@@ -176,6 +216,11 @@ def read_current(run_number: int, max_points: int = 2000) -> Dict[str, Any]:
                         result["start_time"] = line.split("Start time:")[1].strip(" #").strip()
                     continue
                 if line.startswith("#"):
+                    # A monitor's log names itself on a line of its own
+                    # ('# Collimator left') before the column header.
+                    if "Time" not in line and "title" not in result:
+                        result["title"] = line.lstrip("#").strip()
+                        continue
                     columns = _parse_header(line)
                     continue
                 parts = line.split()

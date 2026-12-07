@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agoText, deviceStatus, mainReadings, plainNumber, pressureText, readingText, sparkPoints } from '@/lib/slow-control'
+import { agoText, commandsBlocked, deviceStatus, mainReadings, plainNumber, pressureText, readingText, shownActions, sparkPoints } from '@/lib/slow-control'
 import type { SlowDevice, SlowReading } from '@/lib/api'
 
 const reading = (r: Partial<SlowReading>): SlowReading =>
@@ -8,7 +8,10 @@ const reading = (r: Partial<SlowReading>): SlowReading =>
 describe('slow control display', () => {
   it('writes pressures in scientific notation with one decimal', () => {
     expect(pressureText(3.21e-6)).toBe('3.2e-6')
-    expect(pressureText(1013)).toBe('1.0e3')
+    expect(pressureText(1013)).toBe('1013')
+    expect(pressureText(5.63)).toBe('5.6')
+    expect(pressureText(0.1)).toBe('0.1')
+    expect(pressureText(0.0456)).toBe('4.6e-2')
     expect(pressureText(0)).toBe('0')
     expect(readingText(reading({ value: 2.5e-8 }))).toBe('2.5e-8 mbar')
   })
@@ -53,5 +56,32 @@ describe('slow control display', () => {
     expect(Number(pts[1].split(',')[1])).toBeCloseTo(10, 0)   // the middle decade sits in the middle
     expect(agoText(Date.now() - 5000)).toBe('5 s ago')
     expect(agoText(null)).toBe('')
+  })
+})
+
+describe('what a card offers', () => {
+  const r = (id: string, label: string, kind: string, status = 'ok', default_label = label) =>
+    ({ id, label, default_label, unit: '', kind, value: 1, status, at: 0 }) as any
+  const gauge = {
+    id: 'g', label: 'Gauges', kind: 'gauge', state: 'ok', connected: true,
+    readings: [r('p1', 'Target PKR', 'pressure'), r('p5', 'Gauge 5', 'pressure', 'no_sensor')],
+    actions: [{ id: 'gauge1_on', label: 'Gauge 1 on' }, { id: 'gauge5_on', label: 'Gauge 5 on' }],
+  } as any
+
+  it('hides empty gauge channels and names buttons after the channel', () => {
+    expect(shownActions(gauge).map((a) => a.label)).toEqual(['Target PKR on'])
+    expect(mainReadings(gauge).map((x) => x.id)).toEqual(['p1'])
+  })
+
+  it('shows a cryopump by its stage temperatures', () => {
+    const cryo = { ...gauge, kind: 'pump', readings: [r('state', 'State', 'state'), r('t1', 'First stage', 'temperature'),
+      r('t2', 'Second stage', 'temperature'), r('p', 'Pressure', 'pressure')] }
+    expect(mainReadings(cryo).map((x) => x.id)).toEqual(['state', 't2', 't1'])
+  })
+
+  it('blocks commands while the device is silent or off', () => {
+    expect(commandsBlocked(gauge)).toBeNull()
+    expect(commandsBlocked({ ...gauge, state: 'stale' })).toMatch('has not answered')
+    expect(commandsBlocked({ ...gauge, state: 'off' })).toBe('Reading is off for Gauges. Switch it on first.')
   })
 })

@@ -1,5 +1,6 @@
 'use client'
 
+import { Switch } from '@/components/ui/switch'
 import { useCallback, useEffect, useState } from 'react'
 import { Plus, Pencil, Trash2 } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -9,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { StatusBadge } from '@/components/ui/status-badge'
+import { monitorStatus } from '@/lib/current-monitors'
 import { ConfirmAction } from '@/components/ui/confirm-action'
 import { useToast } from '@/components/ui/use-toast'
 import { SchemaFields } from '@/components/schema-fields'
@@ -33,6 +35,8 @@ export function CurrentMonitors({ onChanged }: { onChanged?: () => void }) {
   const [modules, setModules] = useState<CurrentModuleInfo[]>(BUILTIN_MODULES)
   const [editing, setEditing] = useState<CurrentMonitor | 'new' | null>(null)
   const [busy, setBusy] = useState(false)
+  // A monitor alert rules watch: removed only once more asked.
+  const [watched, setWatched] = useState<{ monitor: CurrentMonitor; message: string } | null>(null)
 
   const load = useCallback(() => {
     getCurrentMonitors().then((r) => { setList(r.monitors); setRunning(r.running) }).catch(() => {})
@@ -58,40 +62,56 @@ export function CurrentMonitors({ onChanged }: { onChanged?: () => void }) {
     }
   }
 
-  const remove = async (m: CurrentMonitor) => {
+  const setStats = async (m: CurrentMonitor, on: boolean) => {
     try {
-      await removeCurrentMonitor(m.id)
+      await updateCurrentMonitor(m.id, { stats: on })
+      load()
+    } catch (e) {
+      toast({ title: 'Not changed', description: serverMessage(e, 'The server refused.'), variant: 'destructive' })
+    }
+  }
+
+  const remove = async (m: CurrentMonitor, force = false) => {
+    try {
+      await removeCurrentMonitor(m.id, force)
       toast({ title: `${m.label} removed` })
       load()
     } catch (e) {
+      const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
+      if (code === 'used_by_rules' && !force) {
+        setWatched({ monitor: m, message: serverMessage(e, 'Alert rules watch it.') })
+        return
+      }
       toast({ title: 'Not removed', description: serverMessage(e, 'The server refused.'), variant: 'destructive' })
     }
   }
 
   return (
-    <Card>
+    <Card className="min-w-0">
       <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
-        <div>
+        <div className="min-w-0">
           <CardTitle>Current monitors</CardTitle>
           <CardDescription>The run&apos;s charge is integrated from one of them.</CardDescription>
         </div>
-        <Button size="sm" variant="outline" onClick={() => setEditing('new')}>
+        <Button size="sm" variant="outline" className="shrink-0" onClick={() => setEditing('new')}>
           <Plus className="mr-1.5 h-4 w-4" />Add
         </Button>
       </CardHeader>
-      <CardContent>
+      <CardContent className="min-w-0">
         {list.length === 0 ? (
           <p className="text-sm text-muted-foreground">No current is read. Add a monitor.</p>
         ) : (
-          <div className="overflow-x-auto">
+          // The table scrolls inside the card on a phone, not the page.
+          <div className="max-w-full overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-left text-xs text-muted-foreground">
                 <tr>
                   <th className="py-1 pr-3 font-medium">Charge</th>
                   <th className="py-1 pr-3 font-medium">Label</th>
-                  <th className="py-1 pr-3 font-medium">Module</th>
+                  <th className="hidden py-1 pr-3 font-medium sm:table-cell">Module</th>
                   <th className="py-1 pr-3 font-medium">State</th>
                   <th className="py-1 pr-3 font-medium">Reading</th>
+                  <th className="py-1 pr-3 font-medium" title="A column of stats.csv in every saved run">Stats</th>
                   <th className="py-1" />
                 </tr>
               </thead>
@@ -105,13 +125,19 @@ export function CurrentMonitors({ onChanged }: { onChanged?: () => void }) {
                              onChange={() => void choose(m)} className="h-4 w-4 accent-primary" />
                     </td>
                     <td className="py-1.5 pr-3 font-medium">{m.label}</td>
-                    <td className="whitespace-nowrap py-1.5 pr-3 text-muted-foreground">{m.module_label}</td>
+                    <td className="hidden whitespace-nowrap py-1.5 pr-3 text-muted-foreground sm:table-cell">{m.module_label}</td>
                     <td className="py-1.5 pr-3">
-                      <StatusBadge state={m.connected ? 'ready' : m.error ? 'error' : 'warning'}
-                                   label={m.connected ? 'Reading' : m.error ? 'Error' : 'Not connected'}
+                      <StatusBadge state={monitorStatus(m).state}
+                                   label={monitorStatus(m).label}
                                    title={m.error ?? undefined} />
                     </td>
-                    <td className="whitespace-nowrap py-1.5 pr-3 font-mono tabular-nums">{formatMonitorReading(m)}</td>
+                    <td className="py-1.5 pr-3 font-mono tabular-nums">{formatMonitorReading(m)}</td>
+                    <td className="py-1.5 pr-3">
+                      {m.is_charge_source
+                        ? <span className="text-xs text-muted-foreground" title="Every saved run logs it in current.txt">current.txt</span>
+                        : <Switch checked={!!m.stats} aria-label={`${m.label} in stats.csv`}
+                                  onCheckedChange={(on) => void setStats(m, on)} />}
+                    </td>
                     <td className="whitespace-nowrap py-1.5 text-right">
                       <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Edit ${m.label}`}
                               onClick={() => setEditing(m)}>
@@ -136,6 +162,15 @@ export function CurrentMonitors({ onChanged }: { onChanged?: () => void }) {
               </tbody>
             </table>
           </div>
+        )}
+        {watched && (
+          <ConfirmAction
+            open onOpenChange={(open) => { if (!open) setWatched(null) }}
+            title={`Remove ${watched.monitor.label}?`}
+            description={<p>{watched.message} The rule will have nothing to watch.</p>}
+            confirmLabel="Remove anyway"
+            onConfirm={() => { const m = watched.monitor; setWatched(null); return remove(m, true) }}
+          />
         )}
         {running && list.length > 1 && (
           <p className="mt-2 text-xs text-muted-foreground">The charge source can be changed once the run has stopped.</p>

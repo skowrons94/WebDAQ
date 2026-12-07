@@ -11,7 +11,10 @@ describe('current monitors', () => {
   })
   it('offers the serial ports found, and never "none"', () => {
     const rbd = monitorFields('rbd9103', BUILTIN_MODULES, ['/dev/ttyUSB0', '/dev/ttyUSB1'])
-    expect(rbd[0]).toMatchObject({ key: 'rbd9103_port', type: 'choice', choices: ['/dev/ttyUSB0', '/dev/ttyUSB1'] })
+    // Typed (a port not listed can be given), the found ones suggested.
+    expect(rbd[0]).toMatchObject({ key: 'rbd9103_port', type: 'text', default: '/dev/ttyUSB0' })
+    expect(rbd[0].help).toContain('/dev/ttyUSB1')
+    expect(rbd.map((f) => f.key)).toContain('rbd9103_high_speed')
     expect(monitorFields('rbd9103', BUILTIN_MODULES)[0].type).toBe('text')
     expect(monitorModules(BUILTIN_MODULES).map((m) => m.key)).toEqual(['tetramm', 'rbd9103', 'graphite'])
   })

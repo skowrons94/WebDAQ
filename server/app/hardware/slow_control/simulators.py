@@ -287,17 +287,21 @@ class EdwardsSim(SimulatedPort):
 # ── Pfeiffer HiPace ──────────────────────────────────────────────────────────
 
 class HiPaceSim(SimulatedPort):
+    """Two pumps on one RS-485 bus, addresses 1 and 2 (they share the simulated
+    turbo's state: enough to try two devices on one port)."""
+
     def __init__(self, name, settings, address: int = 1):
         super().__init__(name, settings)
         self.address = address
+        self.addresses = {address, address + 1}
 
     def answer(self, message: bytes) -> Optional[bytes]:
         text = message.decode('ascii', 'replace').rstrip('\r')
         if len(text) < 13 or pfeiffer_turbo.checksum(text[:-3]) != text[-3:]:
             return None
         address, action, parameter = int(text[:3]), int(text[3:5]), int(text[5:8])
-        if address != self.address:
-            return None                          # another pump on the bus
+        if address not in self.addresses:
+            return None                          # no pump with that address on the bus
         data = text[10:10 + int(text[8:10])]
         w = world()
         w.step()
@@ -391,7 +395,7 @@ class CoolDriveSim(SimulatedPort):
 PORTS = {
     'pfeiffer_tpg256': 'MaxiGauge TPG 256 (simulated)',
     'pfeiffer_tpg36x': 'TPG 362 (simulated)',
-    'pfeiffer_turbo': 'HiPace turbo, RS-485 address 1 (simulated)',
+    'pfeiffer_turbo': 'HiPace turbo, RS-485 addresses 1 and 2 (simulated)',
     'edwards_nxds': 'nXDS scroll pump (simulated)',
     'edwards_next': 'nEXT turbo (simulated)',
     'leybold_cryo': 'COOL.DRIVE cryopump, pump 1 (simulated)',
@@ -417,6 +421,9 @@ def open_port(name: str, settings: SerialSettings) -> SimulatedPort:
         if port is None:
             port = _make(key, name, settings)
             _open[name] = port
+        elif port.is_open:
+            # As a real port opened exclusively: a second open fails.
+            raise OSError(f'{name} is busy (already open)')
         port.is_open = True
         port.timeout = settings.timeout
         port.settings = settings
