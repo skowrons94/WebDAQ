@@ -273,7 +273,9 @@ def _save_settings() -> None:
         temp = f"conf/current.json.{os.getpid()}.{threading.get_ident()}.tmp"
         with open(temp, "w") as f:
             json.dump(settings, f, indent=2)
-        os.replace(temp, "conf/current.json")
+        # Retried on Windows, where a reader holding the file blocks the swap.
+        from ..utils.files import replace as replace_file
+        replace_file(temp, "conf/current.json")
 
 
 def _holding_settings(view):

@@ -140,7 +140,9 @@ class Manager:
         temp = self.path + '.tmp'
         with open(temp, 'w', encoding='utf-8') as f:
             json.dump({'devices': self.devices}, f, indent=2, ensure_ascii=False)
-        os.replace(temp, self.path)
+        # Retried on Windows, where a reader holding the file blocks the swap.
+        from ..utils.files import replace as replace_file
+        replace_file(temp, self.path)
 
     # ── Running ─────────────────────────────────────────────────────────────
     def start(self) -> None:
