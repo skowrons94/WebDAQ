@@ -216,8 +216,6 @@ def remove_backup_leftovers(directory: str = '.') -> List[str]:
 
 OVERWRITE_NOTE = ('[The server stopped while this run was being started over an earlier run {run}; '
                   'the earlier run is kept as {aside}. The end time is that of the last data.]')
-STOPPED_OVERWRITE_NOTE = ('[This run\'s record could not be made at its start over an earlier run {run}: '
-                          'the next startup made it this run\'s. The earlier run is kept as {aside}.]')
 
 
 def finish_overwrites() -> List[str]:
@@ -283,11 +281,6 @@ def finish_overwrites() -> List[str]:
         files = [os.path.join(directory, e) for e in os.listdir(directory)
                  if not run_data._COPIED_AT_START.match(e)]
         times = [os.path.getmtime(f) for f in files] or [time.time()]
-        # Stopped after the marker: the run ran to a normal stop on a record
-        # its start could not make its own. What the stop wrote is the new
-        # run's and is kept; the rest is the earlier run's and goes.
-        stop = ((row.end_time, row.stopped_by, row.accumulated_charge)
-                if row is not None and marked_at and row.end_time and row.end_time >= marked_at else None)
         if row is None:
             row = RunMetadata(run_number=number, identifier=experiment_info.mint())
             db.session.add(row)
@@ -296,17 +289,13 @@ def finish_overwrites() -> List[str]:
             # (the same reset as at the start of an overwriting run).
             run_data.reset_record(row)
         row.start_time = datetime.fromtimestamp(min(times))
-        if stop is not None:
-            row.end_time, row.stopped_by, row.accumulated_charge = stop
-        else:
-            row.end_time = datetime.fromtimestamp(max(times))
-            row.stopped_by = 'server'
-        if stop is None and os.path.isfile(os.path.join(directory, 'current.txt')):
+        row.end_time = datetime.fromtimestamp(max(times))
+        row.stopped_by = 'server'
+        if os.path.isfile(os.path.join(directory, 'current.txt')):
             charge = run_data.charge_from_current_file(number, _charge_channel())
             if charge is not None and charge > 0:
                 row.accumulated_charge = charge
-        _note(row, (STOPPED_OVERWRITE_NOTE if stop is not None else OVERWRITE_NOTE).format(
-            run=number, aside=aside or 'nowhere (not found)'))
+        _note(row, OVERWRITE_NOTE.format(run=number, aside=aside or 'nowhere (not found)'))
         db.session.commit()
         try:
             sync_run_metadata_file(row)

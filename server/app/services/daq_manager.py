@@ -580,6 +580,11 @@ class DAQManager:
                         f"board {board_id} ({len(config['registers'])} registers)")
                 elif self._read_registers_from_board(board, config_file):
                     self.logger.info(f"Re-read register configuration for board {board_id} from the board")
+                    # Written by the board's library: its last good copy follows.
+                    data = conf_files.load_json(config_file, None)
+                    if data:
+                        with BOARD_FILE_LOCK:
+                            write_json_atomic(config_file + '.bak', data)
                 else:
                     self.logger.error(
                         f"Board {board_id} is configured but its registers could not be read — "
@@ -1088,6 +1093,39 @@ class DAQManager:
             os.remove(overwrite_marker(run_number))
         except OSError:
             pass
+
+    def adopt_overwritten_record(self, row) -> bool:
+        """At the stop of an overwriting run whose start could not make the
+        record its own (record_run_start failed, its marker is still here):
+        the record is made this run's now, before the stop writes its end,
+        charge and notes, so that nothing of the earlier run describes these
+        data and nothing written for this run is erased later. The earlier
+        run's notes go to the log. The caller commits, then calls
+        overwrite_done(). True when it did something."""
+        number = int(row.run_number)
+        try:
+            with open(overwrite_marker(number), encoding='utf-8') as f:
+                info = json.load(f)
+            marked_at = datetime.fromisoformat(info['at']) if info.get('at') else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+        if marked_at is not None and row.start_time is not None and row.start_time >= marked_at:
+            return False                     # already this run's (the marker's removal failed)
+        from . import run_data
+        if row.notes:
+            self.logger.warning(f"Run {number}: its record was still the earlier run's; "
+                                f"its notes were: {row.notes!r}")
+        run_data.reset_record(row)
+        started = None
+        try:
+            started = datetime.fromisoformat(self.daq_state.get('start_time')).astimezone().replace(tzinfo=None)
+        except (TypeError, ValueError):
+            pass
+        row.start_time = started or marked_at or datetime.now()
+        aside = str(info.get('aside') or 'nowhere (not found)')
+        row.notes = (f"[This run's record could not be made at its start over an earlier run {number}: "
+                     f"its stop made it this run's. The earlier run is kept as {aside}.]\n")
+        return True
 
     def abandon_run_start(self, run_number: int) -> None:
         """A start that failed before acquiring: its claim on data/run<N> ends,
@@ -1678,6 +1716,7 @@ class DAQManager:
                 from .run_metadata_snapshot import sync_run_metadata_file
                 from ..routes.experiment import _note_data_stopped
                 row = RunMetadata.query.filter_by(run_number=run_number).first()
+                adopted = row is not None and self.adopt_overwritten_record(row)
                 if row is not None and row.end_time is None:
                     row.end_time = datetime.now()
                     row.stopped_by = _requester() or 'server'
@@ -1690,6 +1729,8 @@ class DAQManager:
                     except Exception as e:
                         self.logger.debug(f"run {run_number}: writer failure not read: {e}")
                     db.session.commit()
+                    if adopted:
+                        self.overwrite_done(run_number)
                     sync_run_metadata_file(row)
             except Exception as e:
                 self.logger.error(f"reset: run {run_number} end time not recorded: {e}")

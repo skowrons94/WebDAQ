@@ -271,14 +271,16 @@ def problems() -> List[Dict[str, Any]]:
         out.append(entry)
     # Set aside by other code before this module (settings.json, alerts.json):
     # the same signal, so they are shown too.
-    listed = {e.get('aside') for e in out}
+    # Compared normalised: a path written with / is the same file as the one
+    # listdir gives with \ on Windows (board files are named with /).
+    listed = {os.path.normpath(e['aside']) for e in out if e.get('aside')}
     try:
         names = os.listdir('conf')
     except OSError:
         names = []
     for name in sorted(names):
         full = os.path.join('conf', name)
-        if '.unreadable-' in name and full not in listed and os.path.isfile(full):
+        if '.unreadable-' in name and os.path.normpath(full) not in listed and os.path.isfile(full):
             out.append({'file': os.path.join('conf', name.split('.unreadable-')[0]), 'aside': full,
                         'reason': 'unreadable', 'restored': False, 'what': '', 'at': os.path.getmtime(full)})
     return out

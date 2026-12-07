@@ -265,6 +265,7 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
                     try:
                         run_metadata = RunMetadata.query.filter_by(run_number=current_run_number).first()
                         if run_metadata:
+                            adopted = daq_mgr.adopt_overwritten_record(run_metadata)
                             run_metadata.end_time = datetime.now()
                             run_metadata.stopped_by = 'server'
                             # Append auto-restart note to existing notes
@@ -278,6 +279,8 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
                             _note_data_stopped(run_metadata, data_stopped_at)
 
                             db.session.commit()
+                            if adopted:
+                                daq_mgr.overwrite_done(current_run_number)
                             sync_run_metadata_file(run_metadata)
                             logger.info(f"Updated metadata for run {current_run_number} with auto-restart note")
                     except Exception as e:
@@ -620,11 +623,14 @@ def _stop_run():
         try:
             run_metadata = RunMetadata.query.filter_by(run_number=run_number).first()
             if run_metadata:
+                adopted = daq_mgr.adopt_overwritten_record(run_metadata)
                 run_metadata.end_time = datetime.now()
                 account = current_account()
                 run_metadata.stopped_by = account.username if account is not None else 'server'
                 _note_data_stopped(run_metadata, data_stopped_at)
                 db.session.commit()
+                if adopted:
+                    daq_mgr.overwrite_done(run_number)
                 sync_run_metadata_file(run_metadata)
         except Exception as e:
             # Never fail the stop over metadata, but do not lose the reason

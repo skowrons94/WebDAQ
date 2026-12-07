@@ -289,27 +289,33 @@ class Recovery(Signed):
             self.daq.set_running_state(False)
         self.assertTrue(os.path.exists(overwrite_marker(self.N)))
 
-    def test_r3_the_next_startup_makes_it_the_new_runs_and_keeps_its_stop(self):
+    def test_r13_its_stop_makes_the_record_the_new_runs(self):
+        # r13 review: keeping the marker until a later startup erased what
+        # was written for the new run meanwhile. The stop does it at once.
         from datetime import datetime
         from app import db
         from app.models.run_metadata import RunMetadata
-        from app.services import crash_recovery
         from app.services.daq_manager import overwrite_marker
-        self._row(notes='beam tuning notes', accumulated_charge=3.0, target_name='old target')
-        with self.app.app_context():                     # its stop wrote these onto the old record
-            row = RunMetadata.query.filter_by(run_number=self.N).first()
-            old_identifier = row.identifier
-            row.end_time, row.accumulated_charge, row.stopped_by = datetime(2026, 3, 15, 9), 7.5, 'ana'
-            db.session.commit()
-        self._marker('2026-03-15T08:00:00')
+        self._row(notes='beam tuning notes', accumulated_charge=3.0, target_name='old target', flag='good')
         with self.app.app_context():
-            crash_recovery.finish_overwrites()
+            old_identifier = RunMetadata.query.filter_by(run_number=self.N).first().identifier
+        self._marker('2026-03-15T08:00:00')
+        state = {'run': self.N, 'save': True, 'running': True, 'start_time': '2026-03-15T08:00:01+00:00'}
+        with self.app.app_context(), mock.patch.dict(self.daq.daq_state, state), \
+                mock.patch.object(self.daq, 'increment_run_number'), \
+                mock.patch.object(self.daq, 'set_running_state'), \
+                self.assertLogs(self.daq.logger, 'WARNING') as said:
+            self.daq.end_interrupted_run('a test')
             row = RunMetadata.query.filter_by(run_number=self.N).first()
             self.assertNotEqual(row.identifier, old_identifier)
             self.assertIsNone(row.target_name)
-            self.assertNotIn('beam tuning notes', row.notes or '')
-            self.assertEqual((row.end_time, row.accumulated_charge, row.stopped_by),
-                             (datetime(2026, 3, 15, 9), 7.5, 'ana'))
+            self.assertEqual(row.flag, 'unknown')
+            self.assertIsNone(row.accumulated_charge)          # the earlier run's charge is not this run's
+            self.assertNotIn('beam tuning notes', row.notes)
+            self.assertIn('[Ended by a test.]', row.notes)
+            self.assertIsNotNone(row.end_time)
+            self.assertGreater(row.start_time, datetime(2026, 3, 15))
+        self.assertIn('beam tuning notes', '\n'.join(said.output))   # kept in the log
         self.assertFalse(os.path.exists(overwrite_marker(self.N)))
 
     def test_r12_a_marker_whose_earlier_run_is_already_back_leaves_the_record(self):

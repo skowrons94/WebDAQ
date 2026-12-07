@@ -373,7 +373,7 @@ class SpyManager:
                     value &= ~(1 << 16)  # Clear bit 16
                 data['registers'][reg_key]["value"] = hex(value)
 
-                write_json_atomic(filename, data)
+                write_json_atomic(filename, data, backup=True)
 
             state = "activated" if enabled else "deactivated"
             self.logger.info(f"Waveforms {state} for board {board['id']}")

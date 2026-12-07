@@ -251,10 +251,8 @@ def ensure_recording_bits(board: Dict[str, Any], logger: logging.Logger) -> bool
             return False
         fixed = value | _MUST_BE_ONE_8000
         reg["value"] = f"0x{fixed:X}"
-        tmp = fn + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(data, f, indent=4)
-        replace_file(tmp, fn)
+        from ..utils.board_files import write_json_atomic
+        write_json_atomic(fn, data, backup=True)        # its last good copy follows
         logger.warning(
             f"Board {board['id']} ({name}): Board Configuration 0x8000 was 0x{value:X}, "
             f"with time stamp and/or energy recording (bits 18/19, which the CAEN "
