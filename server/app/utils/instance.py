@@ -22,8 +22,39 @@ def instance_dir() -> str:
     """The installation's own directory, created on first use."""
     path = os.environ.get('WEBDAQ_HOME') or os.path.join(_SERVER_DIR, 'instance')
     path = os.path.abspath(os.path.expanduser(path))
-    os.makedirs(path, exist_ok=True)
+    if not os.path.isdir(path):
+        os.makedirs(path, exist_ok=True)
+        restrict_to_owner(path)
     return path
+
+
+def restrict_to_owner(path: str) -> bool:
+    """
+    The installation directory (accounts, the session key, control tokens)
+    for its owner only. On POSIX the files are made 0600 as they are written;
+    on Windows mode bits do nothing, and a folder under a checkout or a
+    shared drive lets every user of the computer read what is in it. So the
+    inherited permissions are replaced by: this account, the system and the
+    administrators (the installer does the same for its own folder,
+    scripts/webdaq_installed.py). True when it was done or not needed.
+    """
+    if os.name != 'nt':
+        try:
+            os.chmod(path, 0o700)
+        except OSError:
+            return False
+        return True
+    import getpass
+    import subprocess
+    user = getpass.getuser()
+    domain = os.environ.get('USERDOMAIN')
+    who = f'{domain}\\{user}' if domain and user and not user.endswith('$') else user
+    command = ['icacls', path, '/inheritance:r', '/grant:r',
+               f'{who}:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F']
+    try:
+        return subprocess.run(command, capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def accounts_database_uri() -> str:

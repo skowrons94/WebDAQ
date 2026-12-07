@@ -565,20 +565,33 @@ class EventDriver(DaqDriver):
             run = self._context
             self._started_monotonic = time.monotonic()
             origin = datetime.now().astimezone().isoformat()
-            for board_id in self._order:
-                state = self._runs[board_id]
-                if run is not None and run.write and self.capabilities.list_mode_files:
-                    state.writer = listmode.ListModeWriter(run.out_dir, {
-                        'run': run.run, 'board': state.board.get('id'),
-                        'board_name': state.board.get('name'), 'driver': self.key,
-                        'driver_version': str(self.version), 'channels': state.channels,
-                        'energy_bins': int(self.energy_bins), 'time_origin': origin,
-                        'simulated': bool(self.capabilities.simulated or self.test_mode),
-                        'software': run.software,
-                    }, run.max_file_bytes)
-                state.sampled_at = time.monotonic()
-                state.thread = threading.Thread(target=self._reader, args=(state,),
-                                                name=f'daq-{self.key}-{board_id}', daemon=True)
+            try:
+                for board_id in self._order:
+                    state = self._runs[board_id]
+                    if run is not None and run.write and self.capabilities.list_mode_files:
+                        state.writer = listmode.ListModeWriter(run.out_dir, {
+                            'run': run.run, 'board': state.board.get('id'),
+                            'board_name': state.board.get('name'), 'driver': self.key,
+                            'driver_version': str(self.version), 'channels': state.channels,
+                            'energy_bins': int(self.energy_bins), 'time_origin': origin,
+                            'simulated': bool(self.capabilities.simulated or self.test_mode),
+                            'software': run.software,
+                        }, run.max_file_bytes)
+                    state.sampled_at = time.monotonic()
+                    state.thread = threading.Thread(target=self._reader, args=(state,),
+                                                    name=f'daq-{self.key}-{board_id}', daemon=True)
+            except Exception:
+                # A later board's file could not be made: the ones made for the
+                # boards before it are closed, nothing is left open or running.
+                for state in self._runs.values():
+                    if state.writer is not None:
+                        try:
+                            state.writer.close()
+                        except Exception as e:
+                            self.logger.debug(f'closing the file of board {state.id}: {e}')
+                        state.writer = None
+                    state.thread = None
+                raise
             self._running = True
             for board_id in self._order:
                 self._runs[board_id].thread.start()
@@ -653,6 +666,10 @@ class EventDriver(DaqDriver):
                 self._fault(state, e)
                 retry_at = time.monotonic() + RECONNECT_EVERY_S
                 continue
+            # A read that returned after this run was stopped (a reader left to
+            # end by itself) belongs to no run: nothing is kept or counted.
+            if stop.is_set():
+                break
             if events is None:
                 continue
             try:

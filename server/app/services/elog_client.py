@@ -132,7 +132,7 @@ class ElogClient:
     def _load(self) -> None:
         if os.path.exists(_SETTINGS_FILE):
             try:
-                with open(_SETTINGS_FILE, 'r') as f:
+                with open(_SETTINGS_FILE, 'r', encoding='utf-8') as f:
                     s = json.load(f)
                 self.enabled = s.get('enabled', False)
                 self.url = s.get('url', '')
@@ -148,11 +148,10 @@ class ElogClient:
 
     def _save(self) -> None:
         try:
-            os.makedirs(os.path.dirname(_SETTINGS_FILE), exist_ok=True)
-            with open(_SETTINGS_FILE, 'w') as f:
-                json.dump({'enabled': self.enabled, 'url': self.url, 'user': self.user,
-                           'password': self.password,
-                           'default_attributes': self.default_attributes}, f, indent=4)
+            from ..utils.board_files import write_private_json
+            write_private_json(_SETTINGS_FILE, {'enabled': self.enabled, 'url': self.url, 'user': self.user,
+                                                'password': self.password,
+                                                'default_attributes': self.default_attributes})
         except Exception as e:
             self.logger.error(f"Error saving ELOG settings: {e}")
 

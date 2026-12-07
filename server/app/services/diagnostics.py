@@ -948,11 +948,26 @@ def check_boards(recovery_entry: Optional[Dict[str, Any]]) -> List[Dict[str, Any
         return [item('boards', 'acquisition', 'Boards', UNKNOWN, f'The boards could not be asked: {e}',
                      'See the server log.', action=_action(recovery_entry) if recovery_entry else None)]
     action = _action(recovery_entry) if recovery_entry else None
+    out = []
+    # A CAEN board needs CAEN's own library: without it no board can be
+    # opened, and the server says so instead of pretending.
+    try:
+        from ..utils import dgtz as dgtz_module
+        from . import demo
+        from .sis3316_acquisition import is_sis3316
+        caen_boards = [b for b in boards if not b.get('driver') and not is_sis3316(b)]
+        library = dgtz_module.library_status()
+        if caen_boards and not library['test_mode'] and not library['loaded'] and not demo.enabled():
+            out.append(item('caen-library', 'acquisition', 'CAEN Digitizer library', BAD,
+                            library['error'] or 'The CAEN Digitizer library is not loaded.',
+                            f"Install CAEN's CAENDigitizer library, or set {dgtz_module.LIBRARY_ENV} to its "
+                            f"file, then restart the server."))
+    except Exception as e:
+        logging.getLogger(__name__).debug(f'CAEN library check: {e}')
     if not boards:
         return [item('boards', 'acquisition', 'Boards', UNKNOWN, 'No board is set up in this experiment.',
                      'Add one under Boards.')]
     running = bool(daq.is_running())
-    out = []
     for board in boards:
         board_id = str(board.get('id'))
         state = connectivity.get(board_id, {})
@@ -965,7 +980,7 @@ def check_boards(recovery_entry: Optional[Dict[str, Any]]) -> List[Dict[str, Any
         else:
             details['Last failure'] = 'none in the alert history'
         admin = {key.replace('_', ' ').capitalize(): board[key]
-                 for key in ('link_type', 'link_num', 'conet_node', 'vme_base_address', 'address', 'vendor')
+                 for key in ('link_type', 'link_num', 'node', 'conet_node', 'vme_base_address', 'address', 'vendor')
                  if board.get(key) not in (None, '')}
         if not state.get('connected'):
             out.append(item(f'board-{board_id}', 'acquisition', title, BAD,

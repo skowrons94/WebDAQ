@@ -253,6 +253,7 @@ INSTALLATION_FILES: Dict[str, Any] = {
     'setup.code': Never('the code for the first set-up'),
     'accounts.db': Never('the accounts: names, password hashes and API token hashes'),
     'audit.jsonl': Never('included separately: its last entries, as audit-installation.jsonl'),
+    'daq-server.pid': Never('only the number of the running server process'),
 }
 _INSTALLATION_PATTERNS = (
     (re.compile(r'^control-\d+\.token$'), Never('the token that stops the server from this computer')),

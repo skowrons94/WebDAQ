@@ -238,10 +238,15 @@ def restart_arguments(argv: List[str]) -> List[str]:
     """
     The command line for the server that replaces this one after a switch:
     the same, except that "--open X" — start in X and remember it — becomes
-    "--default-dir X", or the new server would go straight back to X.
+    "--default-dir X", or the new server would go straight back to X, and
+    "--demo" is dropped (it was for the first directory only).
     """
     result: List[str] = []
     for argument in argv:
+        # --demo switched demo mode on in the first directory, once: it must
+        # not follow the server into another experiment.
+        if argument == '--demo':
+            continue
         if argument == '--open':
             result.append('--default-dir')
         elif argument.startswith('--open='):

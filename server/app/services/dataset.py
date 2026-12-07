@@ -1471,6 +1471,11 @@ def build(planned: Dict[str, Any], sink, meta: Optional[Dict[str, Any]] = None, 
         prefix = f'{RUNS_DIR}/run{number}/'
         copied = []
         for item in planned_by_run[number]['files']:
+            # A conversion started after the plan was made would hand over a
+            # ROOT file still being written: left out, as at planning.
+            if item.get('category') == 'converted' and _converting(number):
+                logger.warning('Export: %s is being converted now and is left out', item['path'])
+                continue
             compress = compress_data or not item['name'].lower().endswith(_STORED_SUFFIXES)
             try:
                 result = _copy(sink, prefix + item['name'], item['path'], compress, progress)

@@ -40,7 +40,7 @@ class ShellSettingsTests(unittest.TestCase):
 
     def test_with_nothing_set_an_existing_installation_is_unchanged(self):
         self.assertEqual(self.lunadaq(), {
-            'FRONTEND_PORT': '3000', 'BACKEND_PORT': '5001', 'KILL_TIMEOUT': '10',
+            'FRONTEND_PORT': '3000', 'BACKEND_PORT': '5001', 'KILL_TIMEOUT': '120',
             'LOG_DIR': '/home/someone/.local/state/lunadaq', 'START_TIMEOUT': '60',
             'CONDA_ENV_NAME': 'webdaq'})
 

@@ -227,15 +227,23 @@ def configure(root: str, version: str, kind: str, home: str, experiments: str, p
             result = 1
     _own(home, user)
     _own(experiments, user)
-    if not WINDOWS and user and self_update and hasattr(os, 'geteuid') and os.geteuid() == 0:
-        # The account the server runs as installs updates itself: it must be
-        # able to add a version and to re-point `current`. Not the versions
-        # themselves, which stay root's.
-        for path in (root, os.path.join(root, engine.VERSIONS)):
-            try:
-                shutil.chown(path, user, user)
-            except (OSError, LookupError) as e:
-                say('!', f'{path} could not be given to {user} ({e}): updates are then installed with sudo.')
+    if not WINDOWS and hasattr(os, 'geteuid') and os.geteuid() == 0:
+        # The program stays root's: <root>, versions/, bin/ and `current`.
+        # The account the server runs as must not be able to change anything
+        # that root later runs (the `webdaq` command, the uninstaller), or
+        # whoever takes over the network-facing server becomes root at the
+        # next `sudo webdaq …`. Earlier versions gave <root> and versions/ to
+        # that account for self-updates: taken back here.
+        for path in (root, os.path.join(root, engine.VERSIONS), os.path.join(root, 'bin')):
+            if os.path.isdir(path):
+                try:
+                    shutil.chown(path, 0, 0)
+                    os.chmod(path, 0o755)
+                except (OSError, LookupError) as e:
+                    say('!', f'{path} could not be given back to root ({e}).')
+        if user and self_update:
+            say('·', 'Updates are installed by an administrator:  sudo webdaq update --from <file>  '
+                     '(the server account cannot change the program).')
 
     # 7. The firewall, on Windows only: on Linux there are several, and each
     #    laboratory has its own rules for them.

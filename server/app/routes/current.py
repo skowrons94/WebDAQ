@@ -1300,9 +1300,12 @@ def update_module_settings():
     from ..utils import inputs
     if module_type == "graphite":
         checked = {
-            "metric": inputs.text(data, "metric", max_len=300, pattern=r"[A-Za-z0-9_\-+%#@:=~.*?\[\]{},]+"),
+            # Any Graphite target, functions and tags included; only control
+            # characters are refused.
+            "metric": inputs.text(data, "metric", max_len=300, pattern=r"[^\x00-\x1f\x7f]+"),
             "scale": inputs.number(data, "scale", lo=-1e12, hi=1e12),
-            "poll_interval_s": inputs.number(data, "poll_interval_s", lo=0.2, hi=3600),
+            # Below 0.2 s is accepted and read as 0.2 s, as it always was.
+            "poll_interval_s": inputs.number(data, "poll_interval_s", lo=0.001, hi=3600),
         }
         if checked["scale"] == 0:
             raise inputs.InputError("scale cannot be 0.", "scale")

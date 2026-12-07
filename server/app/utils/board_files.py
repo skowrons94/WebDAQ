@@ -46,7 +46,50 @@ def write_json_atomic(path: str, data, indent: int = 4) -> None:
         raise
 
 
-def _umask() -> int:
-    mask = os.umask(0)
+def write_private_json(path: str, data, indent: int = 4) -> None:
+    """Write settings that hold a password, token or key: atomically, UTF-8,
+    readable by this account only (0600 where the system has modes)."""
+    directory = os.path.dirname(os.path.abspath(path)) or '.'
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix='.' + os.path.basename(path) + '.', suffix='.tmp', dir=directory)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=indent, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        replace_file(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _read_umask_once() -> int:
+    # Setting and restoring the umask is the only portable way to read it, and
+    # for that moment every file any thread creates is world-writable: so it
+    # is done once, at import, before the server's threads start.
+    mask = os.umask(0o022)
     os.umask(mask)
     return mask
+
+
+_UMASK_AT_IMPORT = _read_umask_once()
+
+
+def _umask() -> int:
+    """The process umask, read without changing it (Linux reports it in
+    /proc/self/status); elsewhere the one read at import."""
+    try:
+        with open('/proc/self/status', 'r') as f:
+            for line in f:
+                if line.startswith('Umask:'):
+                    return int(line.split()[1], 8)
+    except (OSError, ValueError, IndexError):
+        pass
+    return _UMASK_AT_IMPORT

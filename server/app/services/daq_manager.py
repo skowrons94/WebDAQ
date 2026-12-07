@@ -542,6 +542,40 @@ class DAQManager:
         # regardless of whether it arrived as "1" or 1.
         board_config['id'] = board_id
 
+        # A CAEN board's node on its optical chain is its own field (the id is
+        # WebDAQ's name for it): 0-7, 0 on USB and behind a VME bridge.
+        if not self._wants_driver(board_config) and not is_sis3316(board_config):
+            from .digitizer_container import board_node
+            raw_node = board_config.get('node')
+            if raw_node is not None and str(raw_node).strip() != '':
+                try:
+                    node = int(str(raw_node).strip())
+                except (TypeError, ValueError):
+                    raise BoardConfigError(f"The node must be a whole number from 0 to 7 (got '{raw_node}').")
+                if not 0 <= node <= 7:
+                    raise BoardConfigError(f"The node must be from 0 to 7 (got {node}).")
+                board_config['node'] = node
+            else:
+                board_config['node'] = board_node(board_config)
+            # Two entries for one board would open it twice. (Simulated boards
+            # of test and demo mode have no link to share.)
+            here = self._link_key(board_config)
+            simulated = self.test_flag or demo.enabled()
+            for other in ([] if simulated else self.daq_state['boards']):
+                if not self._wants_driver(other) and not is_sis3316(other) and self._link_key(other) == here:
+                    raise BoardConfigError(
+                        f"'{other.get('name', 'Another board')}' (ID {other.get('id')}) is already at that "
+                        f"link, node and VME address.")
+
+    @staticmethod
+    def _link_key(board: Dict[str, Any]):
+        from .digitizer_container import board_node
+        try:
+            vme = int(str(board.get('vme', '0') or '0'), 16)
+        except ValueError:
+            vme = 0
+        return (board.get('link_type', 'USB'), str(board.get('link_num', 0)), board_node(board), vme)
+
     def _insert_board_sorted(self, board_config: Dict[str, Any]) -> None:
         """Insert a board into daq_state['boards'], keeping it sorted by id."""
         board_id = int(board_config['id'])
@@ -618,6 +652,8 @@ class DAQManager:
             # Create persistent digitizer connection
             if not self.digitizer_container.add_board(board_config):
                 self.logger.error(f"Failed to create persistent connection for board {board_config['id']}")
+                # Why, for the page (no CAEN library, a CAEN error code).
+                self.last_add_error = self.digitizer_container.last_error
                 return False
             
             # Get board information from the persistent connection

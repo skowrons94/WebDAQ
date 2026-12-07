@@ -330,7 +330,10 @@ def serve(args) -> int:
           '   standalone.py service install <working directory>\n', flush=True)
     watch = '--no-watchdog' not in args.options
     first = [o for o in first if o != '--no-watchdog']
-    again = [o for o in again if o != '--no-watchdog']
+    # --demo switches demo mode on in the directory named here, once: a
+    # restart (after a crash, or into another experiment) must not switch it
+    # on again where someone switched it off, nor in another experiment.
+    again = [o for o in again if o not in ('--no-watchdog', '--demo')]
     return _serve_until_stopped(first, again, watchdog=deploy.watchdog_from() if watch else None, record=True)
 
 

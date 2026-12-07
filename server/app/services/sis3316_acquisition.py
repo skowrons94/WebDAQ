@@ -247,6 +247,13 @@ class Sis3316Acquisition:
                     self._daq.stop()
                 except Exception as e:
                     logger.error(f"SIS3316 stop failed: {e}")
+                    # Running only if the boards really still are: a stop that
+                    # disarmed them and then failed to close a file must not
+                    # leave them marked running until the next start.
+                    try:
+                        self._running = bool(self._daq.is_running())
+                    except Exception:
+                        pass
                     raise RuntimeError(f"SIS3316 boards did not stop: {e}") from e
             self._running = False
         self._note_integrity()

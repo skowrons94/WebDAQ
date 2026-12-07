@@ -20,6 +20,7 @@ plug-in) are handed to :mod:`app.services.driver_runs` in the same way, and
 reach the hardware only through the driver interface.
 """
 
+from .digitizer_container import board_node
 import json
 import os
 import logging
@@ -523,7 +524,9 @@ class CaenAcquisition:
                     name=str(board["name"]),
                     conn_type=conn,
                     link=int(board.get("link_num", 0)),
-                    node=0,
+                    # The board's node on its optical chain (0 behind a VME
+                    # bridge or on USB): the same the probe opens.
+                    node=board_node(board),
                     base=int(str(board.get("vme", "0")), 16),
                     config=config,
                     # hardware-free source: test mode, or a board of demo mode

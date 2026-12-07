@@ -190,5 +190,34 @@ def main(argv=None) -> int:
     return 0
 
 
+def _give_back_to_owner() -> None:
+    """Run as root (sudo webdaq users add …), this made the accounts
+    database as root, and the server's own account could then not open it.
+    Whatever root made in the installation directory goes to the account
+    that owns that directory, or else to whoever called sudo."""
+    if not hasattr(os, 'geteuid') or os.geteuid() != 0:
+        return
+    try:
+        import pwd
+        top = instance.instance_dir()
+        uid = os.stat(top).st_uid
+        gid = os.stat(top).st_gid
+        if uid == 0 and os.environ.get('SUDO_USER'):
+            account = pwd.getpwnam(os.environ['SUDO_USER'])
+            uid, gid = account.pw_uid, account.pw_gid
+        if uid == 0:
+            return
+        for folder, _dirs, files in os.walk(top):
+            for path in [folder] + [os.path.join(folder, f) for f in files]:
+                if os.lstat(path).st_uid == 0:
+                    os.chown(path, uid, gid, follow_symlinks=False)
+    except (ImportError, KeyError, OSError) as e:
+        print(f'Note: the installation directory could not be given back to its owner ({e}).', file=sys.stderr)
+
+
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        code = main()
+    finally:
+        _give_back_to_owner()
+    sys.exit(code)

@@ -18,6 +18,33 @@ from ..utils.dgtz import digitizer
 logger = logging.getLogger(__name__)
 
 
+def board_node(board: Dict[str, Any]) -> int:
+    """The board's node on its optical chain (CAEN's ConetNode).
+
+    New entries carry it as `node`. Older ones did not: the probe then opened
+    node = id, which is what the scanner had found the board at, so a board on
+    an optical chain or A4818 keeps that (ids 0-7); a USB board and one behind
+    a VME bridge (non-zero VME address) are on node 0.
+    """
+    node = board.get('node')
+    if node is not None and str(node).strip() != '':
+        try:
+            return max(0, min(7, int(node)))
+        except (TypeError, ValueError):
+            return 0
+    try:
+        vme = int(str(board.get('vme', '0') or '0'), 16)
+    except ValueError:
+        vme = 0
+    if board.get('link_type') in ('Optical', 'A4818') and not vme:
+        try:
+            board_id = int(board.get('id', 0))
+        except (TypeError, ValueError):
+            return 0
+        return board_id if 0 <= board_id <= 7 else 0
+    return 0
+
+
 class DigitizerContainer:
     """Manage persistent digitizer connections, keyed by board id."""
 
@@ -26,6 +53,8 @@ class DigitizerContainer:
         self.test_flag = test_flag
         self.digitizers: Dict[str, digitizer] = {}          # board_id -> digitizer
         self.connection_locks: Dict[str, threading.Lock] = {}  # board_id -> lock
+        # Why the last connection failed, for the page (e.g. no CAEN library).
+        self.last_error: Optional[str] = None
 
     def _create_digitizer(self, board_config: Dict[str, Any]) -> Optional[digitizer]:
         """Create and open a digitizer connection with retry logic."""
@@ -35,13 +64,22 @@ class DigitizerContainer:
         link_type_map = {"USB": 0, "Optical": 1, "A4818": 5}
         link_type = link_type_map.get(board_config["link_type"], 0)
 
+        # The third argument of CAEN_DGTZ_OpenDigitizer is the board's node on
+        # an optical chain (0 for USB and for boards behind a VME bridge), not
+        # WebDAQ's id for it.
         dgtz = digitizer(
             link_type,
             int(board_config["link_num"]),
-            int(board_config["id"]),
+            board_node(board_config),
             int(board_config["vme"], 16),
         )
 
+        self.last_error = None
+        from ..utils import dgtz as dgtz_module
+        if not dgtz_module.TEST_FLAG and dgtz_module.load_library() is None:
+            self.last_error = dgtz_module.LIBRARY_ERROR
+            self.logger.error(self.last_error)
+            return None
         for attempt in range(3):
             try:
                 dgtz.open()
@@ -50,6 +88,7 @@ class DigitizerContainer:
                     return dgtz
                 self.logger.warning(f"Failed to connect to board {board_config['id']} on attempt {attempt + 1}")
             except Exception as e:
+                self.last_error = str(e)
                 self.logger.error(f"Exception connecting to board {board_config['id']} attempt {attempt + 1}: {e}")
             if attempt < 2:
                 time.sleep(1.0)
@@ -60,26 +99,39 @@ class DigitizerContainer:
     def add_board(self, board_config: Dict[str, Any]) -> bool:
         """Add a board and create its persistent connection."""
         board_id = str(board_config['id'])
-        self.connection_locks[board_id] = threading.Lock()
+        # One lock object per board for good: a reader holding the old one
+        # while it is replaced would otherwise be guarding nothing.
+        lock = self.connection_locks.setdefault(board_id, threading.Lock())
         dgtz = self._create_digitizer(board_config)
         if dgtz is not None:
-            self.digitizers[board_id] = dgtz
+            with lock:
+                self.digitizers[board_id] = dgtz
             self.logger.info(f"Added persistent connection for board {board_id}")
             return True
-        self.connection_locks.pop(board_id, None)
         return False
+
+    def _close(self, board_id: str) -> None:
+        """Close a board's handle under its lock, so no register read or write
+        is inside a CAEN call on it at that moment."""
+        lock = self.connection_locks.get(board_id)
+        dgtz = self.digitizers.get(board_id)
+        if dgtz is None:
+            return
+        try:
+            if lock is not None:
+                with lock:
+                    dgtz.close()
+            else:
+                dgtz.close()
+            self.logger.info(f"Closed connection for board {board_id}")
+        except Exception as e:
+            self.logger.error(f"Error closing connection for board {board_id}: {e}")
+        self.digitizers.pop(board_id, None)
 
     def remove_board(self, board_id: str) -> None:
         """Remove a board and close its connection."""
         board_id = str(board_id)
-        if board_id in self.digitizers:
-            try:
-                self.digitizers[board_id].close()
-                self.logger.info(f"Closed connection for board {board_id}")
-            except Exception as e:
-                self.logger.error(f"Error closing connection for board {board_id}: {e}")
-            del self.digitizers[board_id]
-        self.connection_locks.pop(board_id, None)
+        self._close(board_id)
 
     def get_digitizer(self, board_id: str) -> Optional[digitizer]:
         return self.digitizers.get(str(board_id))
@@ -156,12 +208,7 @@ class DigitizerContainer:
         return list(self.digitizers.keys())
 
     def cleanup(self) -> None:
-        """Close all connections."""
-        for board_id, dgtz in self.digitizers.items():
-            try:
-                dgtz.close()
-                self.logger.info(f"Closed connection for board {board_id}")
-            except Exception as e:
-                self.logger.error(f"Error closing connection for board {board_id}: {e}")
+        """Close all connections (each under its lock; the locks are kept)."""
+        for board_id in list(self.digitizers):
+            self._close(board_id)
         self.digitizers.clear()
-        self.connection_locks.clear()

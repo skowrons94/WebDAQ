@@ -63,7 +63,7 @@ class GrafanaClient:
     def _load(self) -> None:
         if os.path.exists(_SETTINGS_FILE):
             try:
-                with open(_SETTINGS_FILE, 'r') as f:
+                with open(_SETTINGS_FILE, 'r', encoding='utf-8') as f:
                     s = json.load(f)
                 self.url = s.get('url', DEFAULT_URL) or DEFAULT_URL
                 self.api_key = s.get('api_key', '')
@@ -76,9 +76,8 @@ class GrafanaClient:
 
     def _save(self) -> None:
         try:
-            os.makedirs(os.path.dirname(_SETTINGS_FILE), exist_ok=True)
-            with open(_SETTINGS_FILE, 'w') as f:
-                json.dump({'url': self.url, 'api_key': self.api_key}, f, indent=4)
+            from ..utils.board_files import write_private_json
+            write_private_json(_SETTINGS_FILE, {'url': self.url, 'api_key': self.api_key})
         except Exception as e:
             self.logger.error(f"Error saving Grafana settings: {e}")
 

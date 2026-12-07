@@ -40,6 +40,9 @@ Each device is read on its own cadence (2 s unless set otherwise in its
 settings). A device that stops answering shows **No answer**; its last values
 stay greyed until it answers again. Pressures are written as `3.2e-6 mbar`. A
 gauge that is off, under or over range or not connected says so instead of a value.
+A gauge under or over its range is recorded (trends, stats.csv) at the end of its
+range, the bound it reports; alert rules know it is out of range and never take
+that bound for the pressure.
 
 In a device's settings (the cog, administrators), each reading can be renamed,
 kept with the monitored values (the experiment's metric store or Graphite, as

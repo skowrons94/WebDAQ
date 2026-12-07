@@ -74,7 +74,7 @@ class ApiInputs(InItsOwnExperiment):
     def test_a_stats_path_is_a_metric_name(self):
         from app.routes.stats import stats_manager
         before = [p['path'] for p in stats_manager.get_paths()]
-        for bad in (True, [1, 2], 1e308, -1, {'$gt': ''}, '', 'a b', 'x' * 400):
+        for bad in (True, [1, 2], 1e308, -1, {'$gt': ''}, '', 'a\nb', 'x' * 400):
             self.refused(self.send('POST', '/stats/paths', {'path': bad}, self.olek))
         self.refused(self.send('POST', '/stats/paths', {'path': 'lab.vacuum', 'alias': ['x']}))
         self.assertEqual([p['path'] for p in stats_manager.get_paths()], before)
@@ -85,6 +85,11 @@ class ApiInputs(InItsOwnExperiment):
         self.assertEqual(gone.status_code, 200, gone.get_json())
         self.assertNotIn('lab.vacuum', [p['path'] for p in stats_manager.get_paths()])
         self.refused(self.send('DELETE', '/stats/paths', {'index': 'x'}))
+        # Graphite functions and tagged series stay allowed.
+        for good in ('scale(lab.current, 1e6)', 'movingAverage(lab.vacuum, 10)', 'lab.temp;room=hall'):
+            made = self.send('POST', '/stats/paths', {'path': good, 'alias': good[:20]})
+            self.assertEqual(made.status_code, 201, (good, made.get_json()))
+            self.send('DELETE', '/stats/paths', {'path': good})
 
     def test_a_bad_stored_path_is_dropped_on_load(self):
         from app.routes.stats import stats_manager

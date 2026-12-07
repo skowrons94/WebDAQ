@@ -5,7 +5,7 @@ Four ways to put WebDAQ on a computer. Pick by what the computer is for.
 | Way | For | What you get |
 |---|---|---|
 | [Windows installer](#windows-the-installer) | a DAQ or office computer with Windows | a service that starts with Windows, a Start menu entry, updates from the page |
-| [Linux package](#linux-the-package) | a DAQ computer or server with Linux | a systemd service, the `webdaq` command, updates from the page |
+| [Linux package](#linux-the-package) | a DAQ computer or server with Linux | a systemd service, the `webdaq` command, updates with `sudo webdaq update` |
 | [Docker](#docker) | trying it, simulated set-ups, instruments reached over the network | one container; no CAEN boards on USB or optical link |
 | [From source](#from-source-developers) | developers, and installations with ROOT and the ELOG client | a git checkout you build and update yourself |
 
@@ -113,7 +113,9 @@ the experiment's folder.
   the group `dialout` where there is one.
 - **Upgrading:** unpack the newer release and run its `install.sh` the same
   way, with no options: it keeps the port, the folders and the `--lan` choice.
-  Or update from the page: [Updating](#updating).
+  Or `sudo webdaq update --from <file>`: [Updating](#updating). The program
+  folder belongs to root and the service account cannot change it, so the page
+  shows that command rather than installing.
 - There is no `.deb` or `.rpm`: the archive carries its own Python and binary
   packages and works the same on both families, which a package for each
   would only repeat.
@@ -234,7 +236,16 @@ a file. An update puts the new version next to the old one and re-points
 `current`; the old one stays for going back.
 
 On Windows the accounts folder can be read by the system and by administrators
-only. The experiments folder follows the folder it is in.
+only; a checkout's `server\instance` is closed the same way (to your account,
+the system and the administrators) when the server first makes it. The
+experiments folder follows the folder it is in, and an experiment's `conf`
+holds the logbook, Telegram, Zulip and e-mail passwords: put experiments where
+only the people who run the DAQ can read them (Windows does not use the
+file modes WebDAQ sets on Linux).
+
+On Linux the program folder (`/opt/webdaq`, its `versions`, `bin` and
+`current`) belongs to root, and the account `webdaq` can write only its data.
+Updates are therefore installed with `sudo webdaq update --from <file>`.
 
 ---
 
@@ -325,7 +336,8 @@ yours ([Updates](administration.md#updates)).
 
 | Installed with | Updated by |
 |---|---|
-| the Windows installer, the Linux package | **Install** on the Updates page; or the newer installer or `install.sh` over the old one; or `webdaq update --from <file>` |
+| the Windows installer | **Install** on the Updates page; or the newer installer over the old one; or `webdaq update --from <file>` |
+| the Linux package | `sudo webdaq update --from <file>`, or `install.sh` over the old one. The server's own account cannot change the program (so whoever took over the server could not become root), so the page shows the command instead of installing. |
 | Docker | the image of the new version: `docker pull …`, `docker compose up -d` |
 | a git checkout | git, then `./install.sh` or `standalone.py setup` ([From source](#from-source-developers)) |
 | the portable archive | unpacking the next one in its place |

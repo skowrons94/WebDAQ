@@ -398,7 +398,21 @@ def start_run():
         _run_lock.release()
 
 
+def _scanning():
+    """A board scan opens boards one after another: no run may start, and no
+    board be added, until it is over."""
+    from ..services import board_scanner
+    scanner = board_scanner._scanner          # made by the digitizer routes; never created here
+    if scanner is not None and scanner.is_running():
+        return jsonify({'message': 'A board scan is going: wait for it to finish, or cancel it.',
+                        'code': 'scanning'}), 409
+    return None
+
+
 def _start_run():
+    refused = _scanning()
+    if refused:
+        return refused
     # Check if DAQ is already running
     if daq_mgr.is_running():
         return jsonify({'message': 'A run is already going'}), 409
@@ -866,6 +880,9 @@ def add_caen():
     board_config = request.get_json()
     if not isinstance(board_config, dict):
         return jsonify({'message': 'The board to add is required.'}), 400
+    refused = _scanning()
+    if refused:
+        return refused
 
     try:
         added = daq_mgr.add_board(board_config)

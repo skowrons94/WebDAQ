@@ -138,7 +138,13 @@ def start_board_scan():
 
     options = request.get_json(silent=True) or {}
 
+    # Not while a run is starting or stopping either: the run lock is held then.
+    if not daq_mgr.run_lock.acquire(blocking=False):
+        return jsonify({'message': 'A run is starting or stopping: scan once it has.'}), 409
     try:
+        if daq_mgr.is_running():
+            return jsonify({'message': 'Cannot scan for boards while a run is in progress. '
+                                       'Stop the run first.'}), 409
         status = scanner.start(options, daq_mgr.get_boards())
     except ValueError as e:
         # Bad options (an impossible VME range, nothing enabled) — the message
@@ -146,6 +152,8 @@ def start_board_scan():
         return jsonify({'message': str(e)}), 400
     except RuntimeError as e:
         return jsonify({'message': str(e)}), 409
+    finally:
+        daq_mgr.run_lock.release()
 
     return jsonify(status), 202
 

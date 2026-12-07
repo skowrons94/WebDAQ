@@ -268,11 +268,12 @@ class Manager:
                 v = dict(v, at=now)
                 rt.values[rid] = v
                 number = v.get('value')
-                # A gauge below or above its range reports its range limit as
-                # the value: that is not a pressure, so it is neither kept in
-                # the history nor stored as a measurement (stats.csv, trends).
-                in_range = v.get('status') in (None, 'ok')
-                if in_range and isinstance(number, (int, float)) and not isinstance(number, bool):
+                # A gauge below or above its range reports the end of its range:
+                # that bound is kept (stats.csv then says "at most 5e-4", not 0,
+                # and "sends no data" stays quiet). Alert rules know the gauge is
+                # out of range (alarm_sources.slow_control_reading), so the bound
+                # is never taken for the pressure there.
+                if isinstance(number, (int, float)) and not isinstance(number, bool):
                     hist = rt.history.setdefault(rid, deque(maxlen=self._history_len(device)))
                     hist.append((now, float(number)))
                     spec = specs.get(rid)

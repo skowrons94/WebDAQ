@@ -288,6 +288,33 @@ def create_user():
 def make_shell_context():
     return {'db': db, 'User': User, 'RunMetadata': RunMetadata}
 
+def _stop_slow_control():
+    from app.services import slow_control
+    if slow_control._manager is not None:
+        slow_control._manager.stop()
+
+
+def _stop_current_monitors():
+    from app.routes.current import monitors
+    monitors.shutdown()
+
+
+def _stop_backups():
+    from app.services import backup
+    backup.stop_automatic()
+    # A backup being written is let finish (it writes to a temporary name and
+    # renames at the end), for a while: a stop is never held up for long.
+    thread = getattr(backup, '_thread', None)
+    if thread is not None and thread.is_alive():
+        thread.join(timeout=30)
+
+
+def _stop_update_checks():
+    from app.services import update_install, updates
+    updates.stop()
+    update_install.stop()
+
+
 def cleanup_on_shutdown(signum=None, frame=None):
     """
     Clean shutdown handler for CTRL+C (SIGINT) and SIGTERM.
@@ -349,6 +376,21 @@ def cleanup_on_shutdown(signum=None, frame=None):
             _metrics.stop()
         except Exception as e:
             logger.debug(f"metric store stop: {e}")
+
+        # The other threads that read devices or write files: slow control,
+        # the extra current monitors, the automatic backups, the update checks.
+        # Stopped here, before anything of this process is closed, so that none
+        # of them writes into a file descriptor reused by the next server (a
+        # restart into another experiment replaces this process) or into the
+        # directory it changes to.
+        for name, stop in (('slow control', _stop_slow_control),
+                           ('current monitors', _stop_current_monitors),
+                           ('automatic backups', _stop_backups),
+                           ('update checks', _stop_update_checks)):
+            try:
+                stop()
+            except Exception as e:
+                logger.debug(f"{name} stop: {e}")
 
         # Stop tetramm current acquisition and close socket
         try:

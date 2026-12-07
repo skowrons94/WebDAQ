@@ -236,14 +236,22 @@ resolve_source() {
         echo "$fallback_dir"
         return
     fi
-    git clone "https://github.com/$GITHUB_USER/$repo.git" "$fallback_dir" >&2
+    # In a command substitution `die` would only end the subshell: return
+    # non-zero, which ends the script (set -e) at the caller's assignment.
+    if ! git clone "https://github.com/$GITHUB_USER/$repo.git" "$fallback_dir" >&2; then
+        echo -e "\n${RED}✗ $repo could not be downloaded from https://github.com/$GITHUB_USER/$repo.git${RESET}" >&2
+        echo "    No network, a proxy, or GitHub unreachable. Check the connection, or run" >&2
+        echo "    git submodule update --init --recursive   in this checkout first." >&2
+        rm -rf "$fallback_dir"
+        return 1
+    fi
     echo "$fallback_dir"
 }
 
 # ── 4. RUReader (offline .caendat → ROOT converter) ────────────────────────────
 build_rureader() {
     local primary="RUReader"
-    local dir; dir="$(resolve_source "$RUREADER_DIR" "RUReader")"
+    local dir; dir="$(resolve_source "$RUREADER_DIR" "RUReader")" || exit 1
 
     step "Building RUReader → $primary"
     info "Source: $dir"
@@ -262,7 +270,7 @@ build_rureader() {
 build_caendaq() {
     step "Building the caendaq Python module"
 
-    local dir; dir="$(resolve_source "$CAENDAQ_DIR" "CaenDAQ")"
+    local dir; dir="$(resolve_source "$CAENDAQ_DIR" "CaenDAQ")" || exit 1
     info "Source: $dir"
 
     # Install into the active env with pip (scikit-build-core drives CMake).
@@ -297,7 +305,7 @@ build_caendaq() {
 # ── 5b. sis3316daq Python module (Struck SIS3316 backend) ───────────────────────
 install_sis3316daq() {
     step "Installing the sis3316daq Python module"
-    local dir; dir="$(resolve_source "$SISDAQ_DIR" "SisDAQ")"
+    local dir; dir="$(resolve_source "$SISDAQ_DIR" "SisDAQ")" || exit 1
     info "Source: $dir"
     # Editable: pure Python, so updating the submodule needs no re-install.
     pip install --no-deps -e "$dir" || die "sis3316daq install failed"

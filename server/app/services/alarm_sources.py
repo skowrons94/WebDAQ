@@ -96,6 +96,9 @@ def out_of_range_value(status: str, limit: float, params: Dict[str, Any]) -> Opt
     or above (overrange) `limit`, when that settles the rule's condition;
     None when it does not ("do not know")."""
     condition = params.get('condition')
+    # The gauge did answer: for "sends no data" that is data.
+    if condition == 'no_data':
+        return limit
     below = status == 'underrange'
     just_under, just_over = math.nextafter(limit, -math.inf), math.nextafter(limit, math.inf)
     try:
@@ -275,7 +278,15 @@ def read(params: Dict[str, Any], now: float, sources: Any) -> Optional[Reading]:
     """What the rule with these settings watches, now."""
     kind = params.get('source')
     if kind == 'metric':
-        return sources.metric_reading(params.get('metric') or '')
+        metric = params.get('metric') or ''
+        # A slow-control reading named by its stored path: read it from slow
+        # control, which knows when a gauge is out of its range (the stored
+        # number is then only the range's end).
+        if metric.startswith('slowcontrol.'):
+            live = slow_control_reading(metric, '', '', params)
+            if live is not None:
+                return live
+        return sources.metric_reading(metric)
     if kind == 'slow_control':
         return slow_control_reading(params.get('metric') or '', params.get('device') or '',
                                     params.get('reading') or '', params)

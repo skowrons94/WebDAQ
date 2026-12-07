@@ -2,8 +2,11 @@
 #
 #   git submodule update --init server/native/caendaq server/native/sis3316daq
 #   docker build -t webdaq --build-arg WEBDAQ_VERSION="$(git describe --always --tags)" .
-#   docker run -d --restart unless-stopped -p 5001:5001 \
+#   docker run -d --restart unless-stopped --stop-timeout 90 -p 5001:5001 \
 #       -v webdaq-home:/var/lib/webdaq -v webdaq-experiment:/experiment webdaq --test
+#
+# --stop-timeout 90 (docker-compose.yml: stop_grace_period): "docker stop"
+# otherwise kills the server after 10 s, before it has closed a run in progress.
 #
 # --restart unless-stopped (docker-compose.yml sets it): the container starts
 # with the computer. Inside it the server runs under its supervisor, which

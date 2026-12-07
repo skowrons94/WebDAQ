@@ -71,6 +71,8 @@ export function Board() {
   // A viewer sees the boards, not the buttons the server would refuse.
   const viewer = !useAccount().canOperate
   const [boards, setBoards] = useState<ConfiguredBoard[]>([])
+  // The node of a board picked from a scan for the form (not a form field).
+  const [pickedNode, setPickedNode] = useState<number | null>(null)
   const [drivers, setDrivers] = useState<DaqDriver[]>(KNOWN_DRIVERS)
   // The driver whose form "add a board" shows; '' until one is picked (then the first offered).
   const [driverChoice, setDriverChoice] = useState('')
@@ -139,9 +141,11 @@ export function Board() {
     }
   }
 
-  async function onSubmit(values: BoardData) {
+  async function onSubmit(values: BoardData & { node?: number }) {
     try {
-      await addBoard(values)
+      // A board picked from a scan is opened at the node it was found at.
+      await addBoard(values.node === undefined && pickedNode !== null ? { ...values, node: pickedNode } : values)
+      setPickedNode(null)
       // Reset first, so the re-read below moves the ID on to the next free one.
       form.reset()
       await fetchBoardConfiguration()
@@ -182,6 +186,7 @@ export function Board() {
   // and the DPP firmware are the operator's call (the DPP is only inferred from
   // the firmware code), and this way the settings are visible before committing.
   function handleUseDiscovered(board: DiscoveredBoard, suggestedId: string) {
+    setPickedNode(typeof board.node === 'number' ? board.node : null)
     form.reset({
       id: suggestedId,
       vme: board.vme,
@@ -207,6 +212,7 @@ export function Board() {
       link_type: board.link_type as BoardData["link_type"],
       link_num: board.link_num,
       dpp: (board.dpp ?? "DPP-PHA") as BoardData["dpp"],
+      ...(typeof board.node === 'number' ? { node: board.node } : {}),
     })
   }
 

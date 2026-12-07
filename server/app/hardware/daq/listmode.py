@@ -82,6 +82,22 @@ def events_array(timestamps: Any, channels: Any, energies: Any, flags: Any = Non
     return out
 
 
+def _columns(events: tuple) -> bool:
+    """Whether a 3- or 4-tuple is (timestamps, channels, energies[, flags])
+    columns rather than 3 or 4 event rows. Rows are tuples of numbers (or a
+    tuple of short lists of differing meaning); columns are arrays or lists,
+    all of one length."""
+    if any(np.isscalar(column) for column in events):
+        return False
+    if any(isinstance(column, tuple) for column in events):
+        return False                    # (t, ch, e) rows, as read() usually yields them
+    try:
+        lengths = {len(column) for column in events}
+    except TypeError:
+        return False
+    return len(lengths) == 1
+
+
 def as_events(events: Any) -> Optional[np.ndarray]:
     """Whatever a driver's read() returned, as a record array: such an array,
     a (timestamps, channels, energies[, flags]) tuple of columns, or a list of
@@ -91,7 +107,7 @@ def as_events(events: Any) -> Optional[np.ndarray]:
         return None
     if isinstance(events, np.ndarray) and events.dtype == RECORD_DTYPE:
         return events if len(events) else None
-    if isinstance(events, tuple) and len(events) in (3, 4) and not np.isscalar(events[0]):
+    if isinstance(events, tuple) and len(events) in (3, 4) and _columns(events):
         return events_array(*events) if len(events[0]) else None
     try:
         rows = list(events)

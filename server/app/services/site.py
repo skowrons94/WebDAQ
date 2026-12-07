@@ -93,6 +93,9 @@ TEMPLATE_FILES = (
     'elog_settings.json', 'grafana_settings.json', 'telegram_settings.json', 'zulip_settings.json',
     'alerts.json',
 )
+# Template files that can hold a password, token or API key.
+SECRET_FILES = frozenset({'elog_settings.json', 'grafana_settings.json', 'telegram_settings.json',
+                          'zulip_settings.json'})
 
 _lock = threading.Lock()
 
@@ -561,7 +564,9 @@ def apply_template(conf_dir: str = 'conf') -> List[str]:
             if os.path.exists(destination):
                 continue
             shutil.copyfile(os.path.join(template_dir(), name), destination)
-            os.chmod(destination, 0o666 & ~_umask())
+            # The ones that hold a password or token stay private, as in the
+            # template itself; the rest are ordinary settings.
+            os.chmod(destination, 0o600 if name in SECRET_FILES else 0o666 & ~_umask())
             copied.append(name)
     except Exception as e:
         # A start must not fail over a convenience.

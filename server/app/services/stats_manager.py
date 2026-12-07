@@ -74,8 +74,11 @@ def path_problem(path) -> Optional[str]:
         return 'The path cannot be empty.'
     if len(path) > MAX_PATH_LENGTH:
         return f'The path is at most {MAX_PATH_LENGTH} characters.'
-    if not _PATH.match(path):
-        return 'The path is a metric name such as lab.vacuum: letters, digits and _ - + % # @ : = ~, parts joined by dots.'
+    # Graphite functions (scale(a.b, 1e6), movingAverage(...)) and tagged
+    # series (name;tag=value) are allowed: only what would break the query or
+    # the stats.csv header is refused.
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in path):
+        return 'The path cannot hold line breaks or control characters.'
     return None
 
 

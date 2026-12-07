@@ -126,14 +126,12 @@ class EmailNotifier:
     def _save(self) -> None:
         try:
             os.makedirs(os.path.dirname(self.path) or '.', exist_ok=True)
-            temporary = f'{self.path}.tmp'
-            with open(temporary, 'w', encoding='utf-8') as f:
-                json.dump({'enabled': self.enabled, 'host': self.host, 'port': self.port,
-                           'security': self.security,
-                           'verify_certificate': self.verify_certificate,
-                           'username': self.username, 'password': self.password,
-                           'sender': self.sender, 'recipients': self.recipients}, f, indent=4)
-            replace_file(temporary, self.path)
+            from ..utils.board_files import write_private_json
+            write_private_json(self.path, {'enabled': self.enabled, 'host': self.host, 'port': self.port,
+                                           'security': self.security,
+                                           'verify_certificate': self.verify_certificate,
+                                           'username': self.username, 'password': self.password,
+                                           'sender': self.sender, 'recipients': self.recipients})
         except Exception as e:
             logger.error(f'Error saving the e-mail settings: {e}')
 

@@ -123,6 +123,13 @@ def repair_database(flask_app, migrations_dir: str) -> List[str]:
     actions: List[str] = []
     path = _sqlite_path(flask_app.config.get("SQLALCHEMY_DATABASE_URI", ""))
 
+    # The app has used the engine already (create_app): its pool can hold a
+    # connection to the file checked and maybe moved here. Closed first, so
+    # the upgrade below opens the file as it then is, not the one set aside
+    # (and Windows can move a file nobody holds open).
+    with flask_app.app_context():
+        db.engine.dispose()
+
     if path and os.path.exists(path) and os.path.getsize(path) and not _readable(path):
         aside = f"{path}.unreadable-{_stamp()}"
         os.replace(path, aside)
@@ -165,4 +172,43 @@ def repair_database(flask_app, migrations_dir: str) -> List[str]:
             stamp(directory=migrations_dir)
             if upgrade_error:
                 actions.append(f"migration revision re-stamped at the head ({upgrade_error})")
+            # A re-stamp skips the data steps of the migrations it stands in
+            # for: they are done here (both only fill what is empty).
+            filled = backfill(db)
+            if filled:
+                actions.append(filled)
     return actions
+
+
+def backfill(db) -> str:
+    """The data steps of migrations c3a9d2f6e815 (who started a run, by name,
+    from the old user table) and e2f8c5b17a40 (an identifier for every run).
+    Idempotent: only empty values are filled. Answers what was done, or ''."""
+    import uuid
+    from sqlalchemy import inspect as sa_inspect, text
+
+    inspector = sa_inspect(db.engine)
+    tables = set(inspector.get_table_names())
+    if 'run_metadata' not in tables:
+        return ''
+    columns = {c['name'] for c in inspector.get_columns('run_metadata')}
+    names = identifiers = 0
+    with db.engine.begin() as con:
+        if 'user' in tables and {'username', 'user_id'} <= columns:
+            names = con.execute(text(
+                'UPDATE run_metadata SET username = '
+                '(SELECT u.username FROM "user" AS u WHERE u.id = run_metadata.user_id) '
+                'WHERE username IS NULL AND user_id IS NOT NULL '
+                'AND EXISTS (SELECT 1 FROM "user" AS u WHERE u.id = run_metadata.user_id)')).rowcount or 0
+        if 'identifier' in columns:
+            rows = con.execute(text('SELECT id FROM run_metadata WHERE identifier IS NULL')).fetchall()
+            for (row_id,) in rows:
+                con.execute(text('UPDATE run_metadata SET identifier = :identifier WHERE id = :id'),
+                            {'identifier': str(uuid.uuid4()), 'id': row_id})
+            identifiers = len(rows)
+    done = []
+    if names:
+        done.append(f"{names} run{'s' if names != 1 else ''} given the name of who started them")
+    if identifiers:
+        done.append(f"{identifiers} run{'s' if identifiers != 1 else ''} given an identifier")
+    return '; '.join(done)

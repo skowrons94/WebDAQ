@@ -61,7 +61,7 @@ class ZulipNotifier:
     def _load(self) -> None:
         if os.path.exists(_SETTINGS_FILE):
             try:
-                with open(_SETTINGS_FILE, 'r') as f:
+                with open(_SETTINGS_FILE, 'r', encoding='utf-8') as f:
                     s = json.load(f)
                 self.enabled = bool(s.get('enabled', False))
                 self.site = str(s.get('site') or '')
@@ -78,11 +78,10 @@ class ZulipNotifier:
 
     def _save(self) -> None:
         try:
-            os.makedirs(os.path.dirname(_SETTINGS_FILE), exist_ok=True)
-            with open(_SETTINGS_FILE, 'w') as f:
-                json.dump({'enabled': self.enabled, 'site': self.site,
-                           'bot_email': self.bot_email, 'api_key': self.api_key,
-                           'stream': self.stream, 'topic': self.topic}, f, indent=4)
+            from ..utils.board_files import write_private_json
+            write_private_json(_SETTINGS_FILE, {'enabled': self.enabled, 'site': self.site,
+                                                'bot_email': self.bot_email, 'api_key': self.api_key,
+                                                'stream': self.stream, 'topic': self.topic})
         except Exception as e:
             self.logger.error(f"Error saving Zulip settings: {e}")
 

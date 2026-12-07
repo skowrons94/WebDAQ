@@ -975,6 +975,24 @@ def systemctl(action: str, system: bool, name: str = SERVICE_NAME) -> list:
     raise ValueError(action)
 
 
+def give_instance_to(user: str) -> None:
+    """The installation directory and what is in it, owned by `user`:
+    a command run with sudo creates them as root."""
+    try:
+        import pwd
+        account = pwd.getpwnam(user)
+    except (ImportError, KeyError):
+        return
+    top = instance_dir()
+    for folder, _dirs, files in os.walk(top):
+        for path in [folder] + [os.path.join(folder, f) for f in files]:
+            try:
+                if os.lstat(path).st_uid == 0:
+                    os.chown(path, account.pw_uid, account.pw_gid, follow_symlinks=False)
+            except OSError as e:
+                say('!', f'{path} could not be given to {user}: {e}')
+
+
 def _is_root() -> bool:
     return hasattr(os, 'geteuid') and os.geteuid() == 0
 
@@ -1042,6 +1060,17 @@ def _linux_install(python, directory, test, port, user, name, print_only=False, 
         # The directory named here is where it starts, until another
         # experiment is opened from the page.
         remember_experiment(directory)
+    if system and user != 'root':
+        # Run with sudo, this command made the installation directory (and its
+        # experiment list) as root: the service account must own it, or it
+        # cannot write its session key and the server fails at every start.
+        give_instance_to(user)
+    if system and os.environ.get('SUDO_USER'):
+        missing = [key for key in ('WEBDAQ_HOME', 'WEBDAQ_HOST', 'WEBDAQ_BEHIND_PROXY') if not os.environ.get(key)]
+        if missing:
+            say('!', 'sudo does not pass on WEBDAQ_* settings. If you set ' + ', '.join(missing)
+                     + ' in your shell, they are NOT in this service: run it again as  sudo --preserve-env='
+                     + ','.join(missing) + ' …  (or put them in the unit).')
     for command in commands:
         ok, output = _run(command, show=False)
         if not ok:

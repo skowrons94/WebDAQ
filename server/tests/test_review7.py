@@ -252,7 +252,10 @@ class Alerts(InItsOwnExperiment):
             self.skipTest('no alert manager here')
         rule = {'id': 'r-test', 'type': 'rule', 'name': 'Beam low', 'transports': [], 'severity': 'warning',
                 'params': {'source': 'beam_current', 'condition': 'below', 'threshold': 1, 'unit': 'µA'}}
-        fired = manager._fire(rule, '', 'Beam low', ['Beam is 0.5 µA'], time.time() + 1e6, 0.5)
+        # Not the logbook entry: its background write would still hold the
+        # test's database when the folder is removed (Windows refuses that).
+        with mock.patch.object(manager._aside, 'submit'):
+            fired = manager._fire(rule, '', 'Beam low', ['Beam is 0.5 µA'], time.time() + 1e6, 0.5)
         alarm = manager.alarms.find_open('r-test', '')
         self.assertIsNotNone(alarm)
         self.assertEqual(alarm['notifications'], 0)

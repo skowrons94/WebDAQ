@@ -1666,6 +1666,9 @@ export type DiscoveredBoard = {
     dpp: string | null;
     link_type: string;
     link_num: string;
+    /** Its node on the optical chain (0 on USB and behind a VME bridge). */
+    node?: number;
+    /** A free WebDAQ id to suggest: not the node (two boards behind one bridge are both node 0). */
     id: number;
     vme: string;
     already_configured: boolean;

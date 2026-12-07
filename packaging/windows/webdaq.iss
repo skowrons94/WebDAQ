@@ -143,9 +143,22 @@ begin
   Result := NetworkPage.Values[0];
 end;
 
+{ One argument for python.exe. Backslashes just before the closing quote are
+  doubled, as the Windows rules for command lines ask: "D:\" would otherwise
+  read as an escaped quote and swallow the options after it. }
 function Quoted(const Text: String): String;
+var
+  Tail: String;
+  I: Integer;
 begin
-  Result := '"' + Text + '"';
+  Tail := '';
+  I := Length(Text);
+  while (I > 0) and (Text[I] = '\') do
+  begin
+    Tail := Tail + '\';
+    I := I - 1;
+  end;
+  Result := '"' + Text + Tail + '"';
 end;
 
 { Before any file is copied: a WebDAQ that is running here is stopped by its

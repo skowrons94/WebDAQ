@@ -442,13 +442,18 @@ class MigrationTests(unittest.TestCase):
             self.assertEqual(self._rows(path), rows)
 
     def test_a_database_stamped_ahead_of_its_columns_still_gets_them(self):
-        # The repair adds the columns without running the migration; the runs
-        # are then named when first read (RunIdentifierTests).
+        # The repair adds the columns without running the migration, then does
+        # the migration's data step itself (db_repair.backfill): the runs
+        # already recorded get their identifiers there and then.
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, 'app.db')
             self._database(path, 'e2f8c5b17a40')
             self._ensure(path)
-            self.assertEqual(self._rows(path), [(41, 'first', None, None), (42, 'second', None, None)])
+            rows = self._rows(path)
+            self.assertEqual([(r[0], r[1], r[3]) for r in rows], [(41, 'first', None), (42, 'second', None)])
+            for row in rows:
+                self.assertRegex(row[2], UUID)
+            self.assertNotEqual(rows[0][2], rows[1][2])
 
 
 if __name__ == '__main__':

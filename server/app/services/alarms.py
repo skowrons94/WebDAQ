@@ -178,13 +178,19 @@ class AlarmStore:
             # and counts the returns, rather than a new one each time.
             recent = next((a for a in reversed(self.history)
                            if a.get('rule_id') == rule['id'] and a.get('subject') == subject), None)
+            # Only the same alarm comes back: same run (a new run's alarm must
+            # set off its own actions, e.g. stop that run) and same severity.
             if recent is not None and recent.get('cleared_at') is not None \
-                    and float(now) - float(recent['cleared_at']) <= FLAP_WINDOW_S:
+                    and float(now) - float(recent['cleared_at']) <= FLAP_WINDOW_S \
+                    and recent.get('run_number') == run_number and recent.get('severity') == severity:
                 self.history.remove(recent)
                 recent.update({'value': value, 'title': title, 'lines': list(lines),
                                'state': ACTIVE, 'cleared_at': None, 'clear_reason': '',
                                'acknowledged_at': None, 'acknowledged_by': None,
-                               'flaps': int(recent.get('flaps') or 0) + 1})
+                               'flaps': int(recent.get('flaps') or 0) + 1,
+                               # A reminder counts from this return, not from before it cleared.
+                               'last_notified_at': float(now) if notified else recent.get('last_notified_at'),
+                               'notifications': int(recent.get('notifications') or 0) + (1 if notified else 0)})
                 self.open.append(recent)
                 self._save()
                 return dict(recent, reopened=True)

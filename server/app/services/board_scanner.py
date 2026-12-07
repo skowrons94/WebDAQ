@@ -217,9 +217,10 @@ class BoardScanner:
             ValueError: the options are invalid (bad VME range, nothing to scan)
             RuntimeError: a scan is already running
         """
-        with self._lock:
-            if self._status == 'running':
-                raise RuntimeError("A scan is already running.")
+        if not self.test_flag:
+            from ..utils import dgtz as dgtz_module
+            if dgtz_module.load_library() is None:
+                raise ValueError(dgtz_module.LIBRARY_ERROR or "The CAEN Digitizer library is not loaded.")
 
         warnings: List[str] = []
         targets = self._build_targets(options or {}, warnings)
@@ -227,7 +228,10 @@ class BoardScanner:
             raise ValueError("Nothing to scan — enable at least one link type."
                              + (f" {warnings[0]}" if warnings else ""))
 
+        # Checked and claimed in one step: two requests at once start one scan.
         with self._lock:
+            if self._status == 'running':
+                raise RuntimeError("A scan is already running.")
             self._status = 'running'
             self._message = ''
             self._found = []
@@ -239,6 +243,8 @@ class BoardScanner:
         self._cancel.clear()
 
         known = self._index_configured(configured_boards)
+        self._taken_ids = {int(b.get('id', 0)) for b in configured_boards or []
+                           if str(b.get('id', '')).strip().lstrip('-').isdigit()}
         self._thread = threading.Thread(
             target=self._run, args=(targets, known), name='board-scan', daemon=True)
         self._thread.start()
@@ -297,7 +303,9 @@ class BoardScanner:
                 vme = int(str(board.get('vme', '0')), 16)
             except ValueError:
                 vme = 0
-            key = (board.get('link_type'), str(board.get('link_num')), int(board.get('id', 0)), vme)
+            # The same coordinates a probe uses: link, NODE (not the id), VME.
+            from .digitizer_container import board_node
+            key = (board.get('link_type'), str(board.get('link_num')), board_node(board), vme)
             known[key] = board
         return known
 
@@ -387,6 +395,9 @@ class BoardScanner:
             'note': firmware_note(amc),
             'link_type': target['link_type'],
             'link_num': str(target['link_num']),
+            'node': target['node'],
+            # A free id to suggest (filled in by _record): two boards behind
+            # one VME bridge are both on node 0.
             'id': target['node'],
             # daq_manager parses this with int(vme, 16), so keep it bare hex.
             'vme': f"{target['vme']:X}",
@@ -407,7 +418,8 @@ class BoardScanner:
             'family': caen_families.family(str(board.get('name', ''))),
             'link_type': target['link_type'],
             'link_num': str(target['link_num']),
-            'id': target['node'],
+            'node': target['node'],
+            'id': board.get('id', target['node']),
             'vme': f"{target['vme']:X}",
             'already_configured': True,
         }
@@ -436,6 +448,12 @@ class BoardScanner:
 
     def _record(self, record: Dict[str, Any]) -> None:
         with self._lock:
+            if not record.get('already_configured'):
+                taken = set(getattr(self, '_taken_ids', set()))
+                taken |= {int(r['id']) for r in self._found if str(r.get('id', '')).isdigit()}
+                if int(record.get('id', 0)) in taken:
+                    record['id'] = next(i for i in range(32) if i not in taken) \
+                        if len(taken) < 32 else record['id']
             self._found.append(record)
 
     def _finish(self, status: str, message: str) -> None:

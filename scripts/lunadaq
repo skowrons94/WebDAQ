@@ -51,7 +51,10 @@ set -uo pipefail
 # older name and keeps working.
 FRONTEND_PORT="${WEBDAQ_FRONTEND_PORT:-${LUNADAQ_FRONTEND_PORT:-3000}}"
 BACKEND_PORT="${WEBDAQ_BACKEND_PORT:-${LUNADAQ_BACKEND_PORT:-${WEBDAQ_PORT:-5001}}}"
-KILL_TIMEOUT="${WEBDAQ_KILL_TIMEOUT:-${LUNADAQ_KILL_TIMEOUT:-10}}"   # seconds to wait for a clean exit
+# Seconds to wait for a clean exit. A server stopping in the middle of a run
+# closes it first (stops the boards, writes the run's record and files), which
+# can take a minute on a VME crate: killed sooner, the run is left open.
+KILL_TIMEOUT="${WEBDAQ_KILL_TIMEOUT:-${LUNADAQ_KILL_TIMEOUT:-120}}"
 
 LOG_DIR="${WEBDAQ_LOG_DIR:-${LUNADAQ_LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/lunadaq}}"
 FRONTEND_LOG="$LOG_DIR/frontend.log"
@@ -65,6 +68,21 @@ if [ -z "${WEBDAQ_BACKEND_PORT:-}${LUNADAQ_BACKEND_PORT:-}${WEBDAQ_PORT:-}" ] &&
     remembered="$(tr -cd '0-9' < "$PORT_FILE" 2>/dev/null | head -c 5)"
     [ -n "$remembered" ] && BACKEND_PORT="$remembered"
 fi
+# The same for the address it listens on ('serve --host A'): a server that
+# does not listen on 127.0.0.1 is asked where it is, not taken for dead.
+HOST_FILE="$LOG_DIR/server.host"
+BACKEND_HOST="${WEBDAQ_HOST:-}"
+if [ -z "$BACKEND_HOST" ] && [ -r "$HOST_FILE" ]; then
+    BACKEND_HOST="$(tr -cd '0-9A-Za-z.:-' < "$HOST_FILE" 2>/dev/null | head -c 255)"
+fi
+# Where to ask it: a server listening on every address answers on 127.0.0.1.
+check_host() {
+    case "${BACKEND_HOST:-}" in
+        ''|0.0.0.0|'::') echo 127.0.0.1 ;;
+        *:*) echo "[$BACKEND_HOST]" ;;
+        *) echo "$BACKEND_HOST" ;;
+    esac
+}
 
 # The conda environment install.sh built into. One variable for all of WebDAQ
 # (install.sh reads it too): 'webdaq', or 'luna' for an older installation
@@ -221,7 +239,7 @@ activate_env() {
 # does not answer: busy, or stuck — possibly in the middle of a run).
 run_state() {
     local answer pid
-    answer="$(curl -s -m 5 "http://127.0.0.1:${BACKEND_PORT}/experiment/run_active" 2>/dev/null)"
+    answer="$(curl -s -m 5 "http://$(check_host):${BACKEND_PORT}/experiment/run_active" 2>/dev/null)"
     if [[ "$answer" == *'"running":true'* ]]; then return 0; fi
     if [[ "$answer" == *'"running":false'* ]]; then return 1; fi
     for pid in $(port_pids "$BACKEND_PORT"); do
@@ -335,6 +353,14 @@ launch_backend() {
     done
     mkdir -p "$LOG_DIR"
     echo "$BACKEND_PORT" > "$PORT_FILE" 2>/dev/null || true
+    # The address too, if one is given (--host A in the options of main.py).
+    local i
+    BACKEND_HOST=""
+    for ((i = 0; i < ${#server_args[@]}; i++)); do
+        [ "${server_args[$i]}" = "--host" ] && BACKEND_HOST="${server_args[$((i + 1))]:-}"
+    done
+    if [ -n "$BACKEND_HOST" ]; then echo "$BACKEND_HOST" > "$HOST_FILE" 2>/dev/null || true
+    else rm -f "$HOST_FILE" 2>/dev/null || true; fi
     local out="$LOG_DIR/server.out"
     local command=(python "$REPO_ROOT/scripts/webdaq_deploy.py" supervise --as background ${watch[@]+"${watch[@]}"}
                    -X utf8 "$SERVER_DIR/main.py" "$where" "$dir" --port "$BACKEND_PORT" ${server_args[@]+"${server_args[@]}"})
@@ -346,7 +372,7 @@ launch_backend() {
         nohup "${command[@]}" >> "$out" 2>&1 < /dev/null &
     fi
     local waited=0
-    until curl -s -m 2 -o /dev/null "http://127.0.0.1:${BACKEND_PORT}/healthz"; do
+    until curl -s -m 2 -o /dev/null "http://$(check_host):${BACKEND_PORT}/healthz"; do
         if [ "$waited" -ge "$START_TIMEOUT" ]; then
             err "The DAQ server did not come up within ${START_TIMEOUT}s. Its output: $out"
             tail -n 15 "$out" >&2
@@ -443,17 +469,21 @@ cmd_logs() {
     exec tail -n 50 -F "$FRONTEND_LOG"
 }
 
-# The folder (and test mode) of the running backend, to start it again there.
+# The folder, test mode, pinning and address of the running backend, to start
+# it again the same way: dir|test|pin|host.
 backend_session() {
     local pid
     pid="$(port_pids "$BACKEND_PORT" | head -1)"
     [ -n "$pid" ] && is_ours backend "$(cmdline "$pid")" || return 1
-    local dir test=false
+    local dir test=false pin=false host="" line
     dir="$(readlink "/proc/$pid/cwd" 2>/dev/null || lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')"
     [ -n "$dir" ] || return 1
     tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qiE '^TEST_FLAG=(1|true|yes|on)$' && test=true   # as the server reads it
-    [[ " $(cmdline "$pid") " == *" --test "* ]] && test=true
-    echo "$dir|$test"
+    line=" $(cmdline "$pid") "
+    [[ "$line" == *" --test "* ]] && test=true
+    [[ "$line" == *" --dir "* ]] && pin=true
+    if [[ "$line" =~ \ --host\ ([^ ]+) ]]; then host="${BASH_REMATCH[1]}"; fi
+    echo "$dir|$test|$pin|$host"
 }
 
 cmd_restart() {
@@ -464,9 +494,12 @@ cmd_restart() {
     cmd_stop || true
     if [ -n "$session" ]; then
         activate_env
-        local args=()
-        [ "${session#*|}" = true ] && args=(--test)
-        launch_backend --default-dir "${session%|*}" ${args[@]+"${args[@]}"} || return 1
+        local args=() dir test pin host where=--default-dir
+        IFS='|' read -r dir test pin host <<< "$session"
+        [ "$test" = true ] && args+=(--test)
+        [ -n "$host" ] && args+=(--host "$host")
+        [ "$pin" = true ] && where=--dir          # pinned stays pinned
+        launch_backend "$where" "$dir" ${args[@]+"${args[@]}"} || return 1
     else
         echo "  The DAQ server was not running: start it with 'lunadaq serve <working directory>'."
     fi

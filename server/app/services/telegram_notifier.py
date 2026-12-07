@@ -50,7 +50,7 @@ class TelegramNotifier:
     def _load(self) -> None:
         if os.path.exists(_SETTINGS_FILE):
             try:
-                with open(_SETTINGS_FILE, 'r') as f:
+                with open(_SETTINGS_FILE, 'r', encoding='utf-8') as f:
                     s = json.load(f)
                 # A hand-edited file may hold a number: kept as text.
                 self.enabled = s.get('enabled') is True
@@ -68,10 +68,9 @@ class TelegramNotifier:
 
     def _save(self) -> None:
         try:
-            os.makedirs(os.path.dirname(_SETTINGS_FILE), exist_ok=True)
-            with open(_SETTINGS_FILE, 'w') as f:
-                json.dump({'enabled': self.enabled, 'bot_token': self.bot_token,
-                           'chat_id': self.chat_id}, f, indent=4)
+            from ..utils.board_files import write_private_json
+            write_private_json(_SETTINGS_FILE, {'enabled': self.enabled, 'bot_token': self.bot_token,
+                                                'chat_id': self.chat_id})
         except Exception as e:
             self.logger.error(f"Error saving Telegram settings: {e}")
 

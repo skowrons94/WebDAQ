@@ -201,10 +201,18 @@ class Sis3316RouteTests(unittest.TestCase):
             self.skipTest('no SIS3316 DAQ object outside a run')
         sis._running = True
         try:
-            with mock.patch.object(sis._daq, 'stop', side_effect=RuntimeError('link lost')):
+            # Still acquiring after the failure: still running.
+            with mock.patch.object(sis._daq, 'stop', side_effect=RuntimeError('link lost')), \
+                    mock.patch.object(sis._daq, 'is_running', return_value=True):
                 with self.assertRaises(RuntimeError):
                     sis.stop()
             self.assertTrue(sis.is_running())
+            # Disarmed, but a file did not close: not marked running.
+            with mock.patch.object(sis._daq, 'stop', side_effect=OSError('disk full')), \
+                    mock.patch.object(sis._daq, 'is_running', return_value=False):
+                with self.assertRaises(RuntimeError):
+                    sis.stop()
+            self.assertFalse(sis.is_running())
         finally:
             sis._running = False
 

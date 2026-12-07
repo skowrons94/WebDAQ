@@ -121,8 +121,12 @@ def post_entry():
     reply_to = data.get('reply_to') or None
     if reply_to is not None:
         reply_to = inputs.index(reply_to, 'reply_to', lo=1)
-    if data.get('encoding') not in (None, 'plain', 'HTML', 'ELCode'):
-        return jsonify({'message': 'encoding is plain, HTML or ELCode.'}), 400
+    # Any case, as the ELOG client takes it.
+    encodings = {'plain': 'plain', 'html': 'HTML', 'elcode': 'ELCode'}
+    if data.get('encoding') is not None:
+        if not isinstance(data['encoding'], str) or data['encoding'].lower() not in encodings:
+            return jsonify({'message': 'encoding is plain, HTML or ELCode.'}), 400
+        data['encoding'] = encodings[data['encoding'].lower()]
     # Arrives as the string 'true' when the form is multipart.
     suppress = str(data.get('suppress_email', '')).lower() in ('1', 'true', 'yes')
 

@@ -27,17 +27,87 @@ from . import caen_families, register_maps
 # Configure logging
 logger = logging.getLogger(__name__)
 
-# Check if running in test mode (no hardware)
+# Test mode (no hardware) is the server's own choice (TEST_FLAG), never a
+# consequence of a missing library: a real server that cannot load the CAEN
+# library must say so, not quietly pretend boards are there.
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
 
-# Load CAEN digitizer library if not in test mode
+LIBRARY_ENV = 'WEBDAQ_CAEN_DIGITIZER_LIB'
+libCAENDigitizer = None
+LIBRARY_PATH: Optional[str] = None
+LIBRARY_ERROR: Optional[str] = None
+
+
+def _library_candidates():
+    """Where the CAENDigitizer library is looked for, in order."""
+    import sys
+    import ctypes.util
+    chosen = os.getenv(LIBRARY_ENV, '').strip()
+    if chosen:
+        return [chosen]
+    found = ctypes.util.find_library('CAENDigitizer')
+    if sys.platform.startswith('win'):
+        names = ['CAENDigitizer.dll']
+        for base in (os.getenv('ProgramFiles', r'C:\Program Files'),
+                     os.getenv('ProgramFiles(x86)', r'C:\Program Files (x86)')):
+            names.append(os.path.join(base, 'CAEN', 'Digitizers', 'CAENDigitizer', 'lib', 'x86_64',
+                                      'CAENDigitizer.dll'))
+    elif sys.platform == 'darwin':
+        names = ['libCAENDigitizer.dylib', '/usr/local/lib/libCAENDigitizer.dylib']
+    else:
+        names = [f'/usr/lib/libCAENDigitizer.so', '/usr/lib64/libCAENDigitizer.so',
+                 '/usr/local/lib/libCAENDigitizer.so', '/usr/lib/x86_64-linux-gnu/libCAENDigitizer.so',
+                 'libCAENDigitizer.so']
+    return ([found] if found else []) + [n for n in names if n != found]
+
+
+def load_library():
+    """Load the CAEN library (once). Answers it, or None with LIBRARY_ERROR
+    saying where it was looked for."""
+    global libCAENDigitizer, LIBRARY_PATH, LIBRARY_ERROR
+    if libCAENDigitizer is not None or TEST_FLAG:
+        return libCAENDigitizer
+    import sys
+    loader = CDLL
+    if sys.platform.startswith('win'):
+        import ctypes
+        loader = getattr(ctypes, 'WinDLL', CDLL)
+    tried, last = [], None
+    for candidate in _library_candidates():
+        tried.append(candidate)
+        try:
+            libCAENDigitizer = loader(candidate)
+            LIBRARY_PATH, LIBRARY_ERROR = candidate, None
+            logger.info(f"CAEN Digitizer library loaded from {candidate}")
+            return libCAENDigitizer
+        except OSError as e:
+            last = e
+    LIBRARY_ERROR = (f"The CAEN Digitizer library (CAENDigitizer) could not be loaded; looked for "
+                     f"{', '.join(tried)}{f' ({last})' if last else ''}. Install CAEN's CAENDigitizer "
+                     f"library, or set {LIBRARY_ENV} to its file.")
+    logger.error(LIBRARY_ERROR)
+    return None
+
+
+def library_status() -> Dict[str, Any]:
+    """For the Boards page and the diagnostics."""
+    if TEST_FLAG:
+        return {'loaded': False, 'test_mode': True, 'path': None, 'error': None}
+    load_library()
+    return {'loaded': libCAENDigitizer is not None, 'test_mode': False,
+            'path': LIBRARY_PATH, 'error': LIBRARY_ERROR}
+
+
+def _library():
+    """The library, or a clear error when it is missing (never test mode)."""
+    lib = load_library()
+    if lib is None:
+        raise RuntimeError(LIBRARY_ERROR or 'The CAEN Digitizer library is not loaded.')
+    return lib
+
+
 if not TEST_FLAG:
-    try:
-        libCAENDigitizer = CDLL('/usr/lib/libCAENDigitizer.so')
-        logger.info("CAEN Digitizer library loaded successfully")
-    except OSError as e:
-        logger.error(f"Failed to load CAEN Digitizer library: {e}")
-        TEST_FLAG = True
+    load_library()
 
 
 def check_error_code(code: int) -> None:
@@ -146,7 +216,7 @@ class Digitizer:
         
         if not self._connected:
             try:
-                code = libCAENDigitizer.CAEN_DGTZ_OpenDigitizer(
+                code = _library().CAEN_DGTZ_OpenDigitizer(
                     c_long(self._link_type),
                     c_int(self._link_num),
                     c_int(self._board_id),
@@ -172,7 +242,7 @@ class Digitizer:
         
         if self._connected:
             try:
-                code = libCAENDigitizer.CAEN_DGTZ_CloseDigitizer(self.__handle)
+                code = _library().CAEN_DGTZ_CloseDigitizer(self.__handle)
                 check_error_code(code)
                 self._connected = False
                 self.logger.info("Digitizer disconnected successfully")
@@ -222,7 +292,7 @@ class Digitizer:
         
         try:
             info = BoardInfo()
-            code = libCAENDigitizer.CAEN_DGTZ_GetInfo(self.get_handle(), byref(info))
+            code = _library().CAEN_DGTZ_GetInfo(self.get_handle(), byref(info))
             check_error_code(code)
             
             # Convert structure to dictionary and decode strings
@@ -253,7 +323,7 @@ class Digitizer:
             return
         
         try:
-            code = libCAENDigitizer.CAEN_DGTZ_WriteRegister(
+            code = _library().CAEN_DGTZ_WriteRegister(
                 self.get_handle(),
                 c_uint32(address),
                 c_uint32(data)
@@ -283,7 +353,7 @@ class Digitizer:
         
         try:
             data = c_uint32()
-            code = libCAENDigitizer.CAEN_DGTZ_ReadRegister(
+            code = _library().CAEN_DGTZ_ReadRegister(
                 self.get_handle(),
                 c_uint32(address),
                 byref(data)

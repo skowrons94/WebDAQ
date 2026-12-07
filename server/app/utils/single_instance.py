@@ -43,11 +43,29 @@ from . import platform_hints, processes
 
 logger = logging.getLogger(__name__)
 
-# Written next to the code, not the working directory: one machine drives one
-# set of digitizers, so "is a backend already running here" is a question about
-# the installation, not about which experiment directory it was started from.
-PID_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__)))), 'cache', 'daq-server.pid')
+# Kept in the installation's own directory (utils/instance.py), not the working
+# directory: one machine drives one set of digitizers, so "is a backend already
+# running here" is a question about the installation, not about which experiment
+# directory it was started from. Not next to the code either: a packaged
+# installation's code directory belongs to root and cannot be written.
+# PID_FILE stands for "the installation's pid file", resolved when used, so
+# WEBDAQ_HOME set after this module is imported is still honoured.
+PID_FILE = '<installation pid file>'
+
+
+def default_pid_file() -> str:
+    from .instance import instance_dir
+    return os.path.join(instance_dir(), 'daq-server.pid')
+
+
+def _pid_path(pid_file: Optional[str]) -> Optional[str]:
+    return default_pid_file() if pid_file == PID_FILE else pid_file
+
+# The options of server/main.py: a "main.py" with one of these is a WebDAQ
+# backend even when its path cannot be checked (started as `python main.py`
+# from server/, after which it changed into the experiment directory).
+_MAIN_OPTIONS = ('--dir', '--open', '--default-dir', '--port', '--test', '--demo', '--pin',
+                 '--host', '--log', '--force', '--simulated')
 
 DEFAULT_PORT = 5001
 
@@ -62,22 +80,46 @@ SETTINGS_FILE = os.path.join('conf', 'settings.json')
 STOP_TIMEOUT = 15.0
 
 
+def _looks_like_webdaq(cmdline: str, cwd: Optional[str] = None) -> bool:
+    """
+    Whether a command line runs WebDAQ's server/main.py.
+
+    Not just "main.py" anywhere in it: another program's `python main.py` is
+    not ours to stop. A main.py counts when its path leads to a WebDAQ server
+    directory (one with app/__init__.py beside it), or, where the path cannot
+    be checked, when it is given one of main.py's own options.
+    """
+    tokens = cmdline.split()
+    mains = [t for t in tokens if os.path.basename(t) == 'main.py']
+    if not mains:
+        return False
+    for token in mains:
+        path = token if os.path.isabs(token) else (os.path.join(cwd, token) if cwd else None)
+        if path and os.path.isfile(os.path.join(os.path.dirname(path), 'app', '__init__.py')):
+            return True
+    return any(t.split('=', 1)[0] in _MAIN_OPTIONS for t in tokens)
+
+
 def _is_webdaq_process(pid: int) -> bool:
     """
-    Whether a pid really is a WebDAQ backend.
+    Whether a pid is a WebDAQ backend we may stop.
 
     PIDs are recycled, and a stale pid file that happens to name some unrelated
-    process would otherwise lock the operator out of starting the server at all.
-    Checked against the command line; where it cannot be read we cannot tell,
-    and answer True so that the safe outcome (refuse, and say why) wins over
-    silently starting a second server on the same digitizers.
+    process must not lock the operator out, nor get that process killed. Where
+    the command line cannot be read the answer is False here; _identify()
+    reports that case as "unknown", which refuses rather than kills.
     """
     cmdline = processes.command_line(pid)
-    if cmdline is None:
-        return True           # cannot inspect: assume the worst
-    if cmdline == '':
-        return False          # this pid does not exist: gone
-    return 'main.py' in cmdline
+    if not cmdline:
+        return False          # unreadable (see _identify) or gone
+    return _looks_like_webdaq(cmdline, processes.working_directory(pid))
+
+
+def _identify(pid: int) -> str:
+    """'ours', 'foreign' or 'unknown' (its command line cannot be read)."""
+    if processes.command_line(pid) is None:
+        return 'unknown'
+    return 'ours' if _is_webdaq_process(pid) else 'foreign'
 
 
 def running_server_pid(pid_file: str = PID_FILE) -> Optional[int]:
@@ -87,6 +129,9 @@ def running_server_pid(pid_file: str = PID_FILE) -> Optional[int]:
     None covers every "no obstacle" case: no file, unreadable, garbage, our own
     pid, a dead process, or a live process that is something else entirely.
     """
+    pid_file = _pid_path(pid_file)
+    if not pid_file:
+        return None
     try:
         with open(pid_file) as f:
             pid = int(f.read().strip())
@@ -100,7 +145,10 @@ def running_server_pid(pid_file: str = PID_FILE) -> Optional[int]:
     if not processes.process_alive(pid):
         return None                     # stale file, process is gone
 
-    return pid if _is_webdaq_process(pid) else None
+    # A process we cannot inspect is reported: refusing is safe, starting a
+    # second server on the same digitizers is not. Whoever acts on it must not
+    # kill it on this evidence alone (ensure_sole_instance asks _identify).
+    return pid if _identify(pid) != 'foreign' else None
 
 
 def port_in_use(port: int = DEFAULT_PORT) -> bool:
@@ -283,8 +331,11 @@ def _wait_for_free_port(port: int, timeout: float = 5.0) -> bool:
         time.sleep(0.25)
 
 
-def _clear_pid_file(pid_file: str, pids: List[int]) -> None:
+def _clear_pid_file(pid_file: Optional[str], pids: List[int]) -> None:
     """Drop a pid file that names a process we have just stopped."""
+    pid_file = _pid_path(pid_file)
+    if not pid_file:
+        return                  # a simulated server keeps none
     try:
         with open(pid_file) as f:
             owner = int(f.read().strip())
@@ -318,17 +369,28 @@ def ensure_sole_instance(port: int = DEFAULT_PORT,
     """
     blockers: List[int] = []
     foreign: List[int] = []
+    unknown: List[int] = []
     for holder in pids_listening_on(port):
         if holder == os.getpid():
             continue
-        (blockers if _is_webdaq_process(holder) else foreign).append(holder)
+        {'ours': blockers, 'foreign': foreign, 'unknown': unknown}[_identify(holder)].append(holder)
 
     # pid_file None: a server with simulated hardware. It shares no digitizer
     # with anyone, so another server elsewhere on this computer is not in its
     # way — only whatever holds its own port is.
     recorded = running_server_pid(pid_file) if pid_file else None
-    if recorded is not None and recorded not in blockers and recorded not in foreign:
-        blockers.append(recorded)
+    if recorded is not None and recorded not in blockers + foreign + unknown:
+        (unknown if _identify(recorded) == 'unknown' else blockers).append(recorded)
+
+    if unknown:
+        # Its command line cannot be read (another user's process, or Windows
+        # refusing to say), so it cannot be told apart from some other program:
+        # never stopped on a guess.
+        return (
+            f"{'Port ' + str(port) + ' is held by' if pids_listening_on(port) else 'The pid file names'} "
+            f"a process WebDAQ cannot inspect: pid {', '.join(str(p) for p in unknown)}.\n"
+            f"It was left alone. If it is an old WebDAQ server, stop it with "
+            f"{platform_hints.stop_server_hint(unknown[0])} and start again.")
 
     if foreign:
         return (
@@ -417,11 +479,12 @@ def write_pid_file(pid_file: str = PID_FILE) -> None:
     Record our pid so kill-server.sh and the guard above can find us.
 
     A failure here is not fatal — the port scan finds a running server without
-    it — but it is worth saying out loud rather than swallowing: the file lives
-    under the source tree, so tidying that directory while the server runs
-    leaves it untracked, which is exactly how a live backend comes to look like
-    an unidentifiable process holding the port.
+    it — but it is worth saying out loud rather than swallowing: without it a
+    second server started on another port would not see this one.
     """
+    pid_file = _pid_path(pid_file)
+    if not pid_file:
+        return
     try:
         os.makedirs(os.path.dirname(pid_file), exist_ok=True)
         with open(pid_file, 'w') as f:
@@ -438,6 +501,9 @@ def remove_pid_file(pid_file: str = PID_FILE) -> None:
     mistaken second launch shutting down would leave the real server with no
     pid file at all.
     """
+    pid_file = _pid_path(pid_file)
+    if not pid_file:
+        return
     try:
         with open(pid_file) as f:
             owner = int(f.read().strip())
