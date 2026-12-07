@@ -22,7 +22,10 @@ def identity(name) -> str:
     com = _COM.match(text)
     if com:
         return com.group(1).upper()
-    if text.startswith('/'):
+    # Links are resolved on POSIX only: there /dev/serial/by-id/… points at
+    # /dev/ttyUSB0. On Windows realpath would make "/dev/ttyUSB0" into
+    # "C:\\dev\\ttyUSB0" and two names of one port would no longer agree.
+    if text.startswith('/') and os.name == 'posix':
         try:
             return os.path.realpath(text)
         except (OSError, ValueError):

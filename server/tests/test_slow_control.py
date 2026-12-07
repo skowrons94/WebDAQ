@@ -497,6 +497,7 @@ class SecondReview(unittest.TestCase):
                                       write_metrics=lambda points: None)
         self.addCleanup(self.m.stop)
 
+    @unittest.skipIf(os.name != 'posix', 'serial port links are a POSIX thing')
     def test_a_port_is_the_same_under_another_name(self):
         from app.utils.serial_ports import identity
         real = os.path.join(self.dir.name, 'ttyUSB7')
@@ -508,6 +509,7 @@ class SecondReview(unittest.TestCase):
         self.assertEqual(identity('\\\\.\\COM12'), 'COM12')
         self.assertEqual(identity('sim:edwards_nxds:1'), 'sim:edwards_nxds:1')
 
+    @unittest.skipIf(os.name != 'posix', 'serial port links are a POSIX thing')
     def test_a_current_monitor_port_under_another_name_is_refused(self):
         from app.services import slow_control
         from app.utils.serial_ports import identity
