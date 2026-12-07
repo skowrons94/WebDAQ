@@ -65,3 +65,19 @@ export function signed(value: number, decimals: number, plus = true): string {
 /** The address of one run's page. */
 export const runHref = (runNumber: number | string): string =>
   `/logbook/run?n=${encodeURIComponent(String(runNumber))}`
+
+const started = (row: RunRowLike): number => {
+  const t = row.start_time ? Date.parse(row.start_time) : NaN
+  return Number.isFinite(t) ? t : -Infinity
+}
+
+/** The most recently started first: a run number set back (run 4 after run
+ *  50) is still the latest run. Same start, or none: the higher number first. */
+export function latestFirst<T extends RunRowLike>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => (started(b) - started(a)) || (b.run_number - a.run_number))
+}
+
+/** The latest finished run (a run in progress has no end time yet), or null. */
+export function lastFinishedRun<T extends RunRowLike>(rows: T[]): T | null {
+  return latestFirst(rows.filter((run) => run.start_time && run.end_time))[0] ?? null
+}

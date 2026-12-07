@@ -312,6 +312,22 @@ class Recovery(Signed):
                              (datetime(2026, 3, 15, 9), 7.5, 'ana'))
         self.assertFalse(os.path.exists(overwrite_marker(self.N)))
 
+    def test_r12_a_marker_whose_earlier_run_is_already_back_leaves_the_record(self):
+        # r12crash: a power cut after the earlier run was renamed back but
+        # before the marker was removed; or before it was moved aside at all.
+        import shutil
+        from app.services import crash_recovery
+        from app.services.daq_manager import overwrite_marker
+        self._row(notes='shifter note', flag='good', accumulated_charge=3.0)
+        aside = self._marker('2026-03-15T08:00:00')
+        shutil.rmtree(os.path.join('data', f'run{self.N}'))
+        os.rename(aside, os.path.join('data', f'run{self.N}'))          # the earlier run is back
+        with self.app.app_context():
+            crash_recovery.finish_overwrites()
+        row = self._read()
+        self.assertEqual((row['notes'], row['accumulated_charge']), ('shifter note', 3.0))
+        self.assertFalse(os.path.exists(overwrite_marker(self.N)))
+
     def test_r3_a_start_that_wrote_files_and_failed_puts_the_earlier_run_back(self):
         import glob
         from app.services.daq_manager import overwrite_marker
@@ -396,6 +412,76 @@ class DriverClose(unittest.TestCase):
         self.assertTrue(runs.stop())
         driver.stop.side_effect = RuntimeError('board busy')
         self.assertFalse(runs.stop())
+
+
+
+class DamagedBoardFile(Signed):
+    """r12crash: a damaged register file was replaced by defaults, no copy kept."""
+    BOARD = {'id': '0', 'name': 'V1730', 'link_type': 'USB', 'dpp': 'DPP-PSD', 'chan': 16}
+
+    def _repair(self, damaged: bytes, good=None):
+        import glob, json
+        from app.utils import conf_files
+        path = os.path.join('conf', 'V1730_0.json')
+        for leftover in glob.glob(path + '*'):
+            os.remove(leftover)
+        self.addCleanup(lambda: [os.remove(p) for p in glob.glob(path + '*')])
+        if good is not None:
+            with open(path + '.bak', 'w') as f:
+                json.dump(good, f)
+        with open(path, 'wb') as f:
+            f.write(damaged)
+        before = len(conf_files.problems())
+        with mock.patch.dict(self.daq.daq_state, {'boards': [dict(self.BOARD)]}), \
+                mock.patch.object(self.daq, 'test_flag', True):
+            self.daq._repair_board_configs()
+        with open(path) as f:
+            now = json.load(f)
+        return now, glob.glob(path + '.unreadable-*'), len(conf_files.problems()) - before
+
+    def test_its_last_good_copy_comes_back_and_the_damaged_one_is_kept(self):
+        good = {'registers': {'reg_1020': {'value': '0x3E8'}}}
+        now, kept, listed = self._repair('{"registers": {"reg_1020": "\xb5s'.encode('latin-1'), good)
+        self.assertEqual(now, good)
+        self.assertEqual((len(kept), listed), (1, 1))
+
+    def test_without_one_the_defaults_and_the_damaged_one_is_kept(self):
+        now, kept, listed = self._repair(b'{"registers": {"reg_10')
+        self.assertTrue(now['registers'])
+        self.assertEqual((len(kept), listed), (1, 1))
+
+    def test_a_save_keeps_a_last_good_copy(self):
+        from app.utils.board_files import write_json_atomic
+        import json
+        path = os.path.join('conf', 'V1730_9.json')
+        self.addCleanup(lambda: [os.remove(p) for p in (path, path + '.bak') if os.path.exists(p)])
+        write_json_atomic(path, {'registers': {'a': 1}}, backup=True)
+        with open(path + '.bak') as f:
+            self.assertEqual(json.load(f), {'registers': {'a': 1}})
+
+
+
+class DamagedDeviceSettings(Signed):
+    """r12crash: a Latin-1 rbd9103.json was never set aside (an error at every start)."""
+    def test_each_comes_back_from_its_last_good_copy(self):
+        import glob, logging
+        from app.utils.rbd9103 import RBD9103Controller
+        from app.utils.tetramm import TetrAMMController
+        for cls, name, key, value in ((RBD9103Controller, 'rbd9103.json', 'range', 'R3'),
+                                      (TetrAMMController, 'tetram.json', 'RNG', '200nA')):
+            path = os.path.join('conf', name)
+            self.addCleanup(lambda path=path: [os.remove(p) for p in glob.glob(path + '*')])
+            device = cls.__new__(cls)
+            device.logger = logging.getLogger('test')
+            device.load_settings()                                   # the defaults, written
+            device.settings[key] = value
+            device.write_settings()
+            with open(path, 'wb') as f:
+                f.write(b'{"' + key.encode() + b'": "\xb5')
+            device.settings = {}
+            device.load_settings()
+            self.assertEqual(device.settings[key], value, name)
+            self.assertEqual(len(glob.glob(path + '.unreadable-*')), 1, name)
 
 
 # 8 ── what touches the boards waits for a start or stop under way ─────────────

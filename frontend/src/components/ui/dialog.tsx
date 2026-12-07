@@ -14,15 +14,100 @@ const DialogPortal = DialogPrimitive.Portal
 
 const DialogClose = DialogPrimitive.Close
 
-/** Remembers what had the focus as a dialog opens (call from onOpenAutoFocus,
- *  which runs before the focus moves into the dialog). */
+// What the user last acted on: what took the focus, or what was clicked
+// (Safari does not focus a clicked button). The focus itself is not enough:
+// a button that disables itself as it is pressed (Start, while it checks the
+// run) drops the focus to the body before its dialog opens.
+let lastActed: HTMLElement | null = null
+const ACTIONABLE = 'button, a[href], input, select, textarea, [tabindex], [role="button"], [role="menuitem"]'
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('focusin', (event) => {
+    if (event.target instanceof HTMLElement && event.target !== document.body) lastActed = event.target
+  }, true)
+  document.addEventListener('pointerdown', (event) => {
+    const target = (event.target as Element | null)?.closest?.(ACTIONABLE)
+    if (target instanceof HTMLElement) lastActed = target
+  }, true)
+}
+
+/** For tests: what the user last acted on. */
+export function setLastActed(element: HTMLElement | null) { lastActed = element }
+
+/** A menu item goes with its menu: the opener is the button that opened the
+ *  menu (Radix labels a menu with its trigger's id). */
+function menuTrigger(element: HTMLElement): HTMLElement {
+  let current = element
+  for (let depth = 0; depth < 5; depth++) {
+    const menu = current.closest?.('[role="menu"]')
+    const id = menu?.getAttribute('aria-labelledby')
+    const trigger = id && typeof document !== 'undefined' ? document.getElementById(id) : null
+    if (!trigger || trigger === current) break
+    current = trigger
+  }
+  return current
+}
+
+/** Remembers what opened a dialog (call from onOpenAutoFocus, which runs
+ *  before the focus moves into the dialog). */
 export function rememberOpener(opener: React.MutableRefObject<HTMLElement | null>) {
   if (typeof document === 'undefined') return
   const active = document.activeElement
-  opener.current = active instanceof HTMLElement && active !== document.body ? active : null
+  const element = active instanceof HTMLElement && active !== document.body ? active : lastActed
+  opener.current = element ? menuTrigger(element) : null
 }
 
 const FOCUS_FALLBACK = ['main h1', 'main h2', 'h1', 'main']
+
+/** The page's own heading, so a keyboard user goes on from where they were.
+ *  In this order: one querySelector with a list answers the first in the
+ *  page, i.e. <main>. */
+function focusHeading(): boolean {
+  if (typeof document === 'undefined') return false
+  let fallback: HTMLElement | null = null
+  for (const selector of FOCUS_FALLBACK) {
+    fallback = document.querySelector<HTMLElement>(selector)
+    if (fallback) break
+  }
+  if (!fallback) return false
+  if (!fallback.hasAttribute('tabindex')) fallback.setAttribute('tabindex', '-1')
+  fallback.focus({ preventScroll: true })
+  return true
+}
+
+/** The Radix Trigger of the closing dialog, if it has one. */
+function radixTrigger(event: Event): HTMLElement | null {
+  const id = (event.target as HTMLElement | null)?.id
+  if (!id || typeof document === 'undefined') return null
+  return document.querySelector<HTMLElement>(`[aria-controls="${id.replace(/["\\]/g, '\\$&')}"]`)
+}
+
+const usable = (element: HTMLElement) => element.isConnected && !element.hasAttribute('disabled')
+
+/**
+ * The opener got the focus back, but the action confirmed in the dialog may
+ * still remove it (Force reset: its button goes once the reset is done). The
+ * browser then drops the focus to the body: the heading takes it. Watched
+ * until the focus moves on, for a minute at most. (Not when it is only
+ * disabled: Start comes back, and it must stay the opener of its dialog.)
+ */
+function keepFocusOnPage(element: HTMLElement) {
+  if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') return
+  const lost = () => document.activeElement === null || document.activeElement === document.body
+  const stop = () => {
+    observer.disconnect()
+    clearTimeout(timer)
+    document.removeEventListener('focusin', moved, true)
+  }
+  const moved = (event: Event) => { if (event.target !== element) stop() }
+  const observer = new MutationObserver(() => {
+    if (element.isConnected) return
+    stop()
+    if (lost()) focusHeading()
+  })
+  const timer = setTimeout(stop, 60_000)
+  observer.observe(document.body, { childList: true, subtree: true })
+  document.addEventListener('focusin', moved, true)
+}
 
 /**
  * Focus back to what opened the dialog. Radix does this only for its own
@@ -34,31 +119,16 @@ export function returnFocus(event: Event, opener: React.MutableRefObject<HTMLEle
                             own?: (event: Event) => void) {
   own?.(event)
   if (event.defaultPrevented) return
-  const element = opener.current
-  // Nothing was remembered (Safari does not focus a clicked button): Radix
-  // returns the focus to its own Trigger, where there is one.
-  if (!element) return
-  if (element.isConnected && !element.hasAttribute('disabled')) {
+  const element = opener.current ?? radixTrigger(event)
+  if (element && usable(element)) {
     event.preventDefault()
     element.focus({ preventScroll: true })
+    keepFocusOnPage(element)
     return
   }
-  // The opener is gone (the Stop button once the run stopped, a row that was
-  // re-drawn): the page's own heading takes the focus, not the body, so a
-  // keyboard user goes on from where they were. In this order: one
-  // querySelector with a list answers the first in the page, i.e. <main>.
-  let fallback: HTMLElement | null = null
-  if (typeof document !== 'undefined') {
-    for (const selector of FOCUS_FALLBACK) {
-      fallback = document.querySelector<HTMLElement>(selector)
-      if (fallback) break
-    }
-  }
-  if (fallback) {
-    event.preventDefault()
-    if (!fallback.hasAttribute('tabindex')) fallback.setAttribute('tabindex', '-1')
-    fallback.focus({ preventScroll: true })
-  }
+  // Nothing to go back to (a dialog opened by the page itself), or the opener
+  // is gone (the Stop button once the run stopped, a row that was re-drawn).
+  if (focusHeading()) event.preventDefault()
 }
 
 const DialogOverlay = React.forwardRef<

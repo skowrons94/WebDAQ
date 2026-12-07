@@ -22,7 +22,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { StatusBadge } from '@/components/ui/status-badge'
+import { StatusBadge, type StatusState } from '@/components/ui/status-badge'
 import { useToast } from '@/components/ui/use-toast'
 import { useRunStatus } from '@/hooks/use-run-status'
 import { useAccount } from '@/hooks/use-account'
@@ -41,20 +41,41 @@ import {
 // is news once, not on every visit.
 const LEGACY_NOTE_KEY = 'webdaq.monitoring.legacyCurrentNoteDismissed'
 
+type BadgeState = { state: StatusState; label: string; title?: string }
+
 /**
  * Grafana answers /api/health without a login, so "reachable" alone said
  * nothing about the Alerts page: the server also asks for the alert rules,
  * and a 401/403 there means a service-account token is missing or refused.
+ * Never set up (the address is the built-in default), no answer is no fault:
+ * Grafana is optional.
  */
-function grafanaBadge(g: MonitoringStatus['grafana'] | undefined) {
-  if (!g) return <StatusBadge state="unknown" label="Grafana: checking" />
-  if (!g.reachable) return <StatusBadge state="error" label="Grafana: no answer" />
+export function grafanaBadgeState(g: MonitoringStatus['grafana'] | undefined, configured: boolean): BadgeState {
+  if (!g) return { state: 'unknown', label: 'Grafana: checking' }
+  if (!g.reachable) return configured
+    ? { state: 'error', label: 'Grafana: no answer' }
+    : { state: 'off', label: 'Grafana: not set up' }
   if (g.rules_status === 401 || g.rules_status === 403) {
-    return <StatusBadge state="warning" label={g.has_token ? 'Grafana: token refused' : 'Grafana: needs a token'}
-                        title="Grafana needs a valid service-account token to list alert rules" />
+    return { state: 'warning', label: g.has_token ? 'Grafana: token refused' : 'Grafana: needs a token',
+             title: 'Grafana needs a valid service-account token to list alert rules' }
   }
-  return <StatusBadge state="ready" label="Grafana: reachable" />
+  return { state: 'ready', label: 'Grafana: reachable' }
 }
+
+/** The built-in store as the System page sees it: open but not receiving
+ *  rates while its port is not open is a problem, not "working". */
+export function storeBadgeState(status: MonitoringStatus | null): BadgeState {
+  if (status === null) return { state: 'unknown', label: 'Store: checking' }
+  const store = status.builtin?.store
+  const listener = status.builtin?.listener
+  if (store?.error) return { state: 'error', label: 'Store: not readable', title: store.error }
+  if (listener?.enabled && !listener.listening && listener.running !== false) {
+    return { state: 'error', label: 'Store: not receiving', title: listener.error ?? undefined }
+  }
+  return { state: 'ready', label: 'Store: working' }
+}
+
+const Badge = ({ state, label, title }: BadgeState) => <StatusBadge state={state} label={label} title={title} />
 
 /** A dotted metric path that may wrap after each dot, and nowhere else. */
 function withBreaks(path: string) {
@@ -70,7 +91,10 @@ function listenerBadge(listener: MetricListenerStatus | undefined) {
   if (!listener) return <StatusBadge state="unknown" label="Port: checking" />
   if (!listener.enabled) return <StatusBadge state="off" label="Port: off" />
   if (listener.listening) return <StatusBadge state="ready" label={`Port ${listener.port}: open`} />
-  return <StatusBadge state="warning" label={`Port ${listener.port}: not open`} title={listener.error ?? undefined} />
+  // Not open on the running server: no rates are kept, a problem as the
+  // System page and the store badge say.
+  return <StatusBadge state={listener.running === false ? 'warning' : 'error'} label={`Port ${listener.port}: not open`}
+                      title={listener.error ?? undefined} />
 }
 
 const BACKENDS: { id: MetricBackend; title: string; text: string; Icon: typeof Database }[] = [
@@ -110,6 +134,7 @@ export function MonitoringSettings() {
   })
   const [limits, setLimits] = useState<RetentionLimits>(DEFAULT_RETENTION_LIMITS)
   const [grafanaUrl, setGrafanaUrl] = useState('')
+  const [grafanaConfigured, setGrafanaConfigured] = useState(true)
   const [apiKey, setApiKey] = useState('')
   const [hasToken, setHasToken] = useState(false)
   const [legacy, setLegacy] = useState<CurrentGraphiteTarget['legacy']>(null)
@@ -140,6 +165,7 @@ export function MonitoringSettings() {
 
   const loadGrafana = () => getGrafanaSettings().then((g) => {
     setGrafanaUrl(g.url || '')
+    setGrafanaConfigured(g.configured !== false)
     setSavedCfg((prev) => ({ host: prev?.host ?? '', web: prev?.web ?? 0, carbon: prev?.carbon ?? 0, grafana: g.url || '' }))
     // The token arrives masked; the field stays empty so saving without
     // touching it keeps the stored one.
@@ -314,11 +340,7 @@ export function MonitoringSettings() {
             </div>
             <div className="flex flex-wrap gap-1.5">
               {savedBackend === 'builtin' && backend === 'builtin' && <>
-                {status === null
-                  ? <StatusBadge state="unknown" label="Store: checking" />
-                  : store?.error
-                    ? <StatusBadge state="error" label="Store: not readable" title={store.error} />
-                    : <StatusBadge state="ready" label="Store: working" />}
+                <Badge {...storeBadgeState(status)} />
                 {listenerBadge(listener)}
               </>}
               {savedBackend === 'graphite' && backend === 'graphite' && <>
@@ -356,7 +378,7 @@ export function MonitoringSettings() {
               // Not a fault of the store: the pages work and the beam current
               // is kept. Only what arrives through this port does not.
               <p className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="note">
-                {listener.error} Counting rates are not kept until then. Channel rates still shows them live.
+                {listener.error} Until the port opens, counting rates are not kept. Channel rates still shows them live.
               </p>
             )}
             {builtinSaved && listener?.enabled && !listener.listening && !listener.error && listener.running === false && (
@@ -474,7 +496,7 @@ export function MonitoringSettings() {
               </CardDescription>
             </div>
             {grafanaUrl
-              ? grafanaBadge(status?.grafana)
+              ? <Badge {...grafanaBadgeState(status?.grafana, grafanaConfigured)} />
               : <StatusBadge state="off" label="Not set" />}
           </div>
         </CardHeader>

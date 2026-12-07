@@ -246,6 +246,16 @@ def finish_overwrites() -> List[str]:
             logger.error(f'{marker} could not be read: left in place')
             continue
         directory = run_data.run_dir(number)
+        if aside and not os.path.isdir(aside) and os.path.isdir(directory):
+            # The earlier run is in its place: never moved aside (cut before
+            # the move), or already put back by a failed start (cut before the
+            # marker was removed). Its files and record are its own.
+            try:
+                os.remove(marker)
+            except OSError:
+                pass
+            done.append(f'run {number}: an overwrite that did not happen was cleared; the run is as it was')
+            continue
         if not os.path.isdir(directory) or not run_data.holds_run_files(directory):
             # Nothing was taken: the earlier run comes back as it was.
             try:

@@ -28,7 +28,7 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { formatRunDate, runHref } from "@/lib/run-rows"
+import { formatRunDate, lastFinishedRun, runHref } from "@/lib/run-rows"
 import { cn } from "@/lib/utils"
 import { Card } from "@/components/ui/card"
 import { useToast } from '@/components/ui/use-toast'
@@ -74,9 +74,9 @@ import { hasWritingGate, saveMode, SAVE_MODE_LABELS, type SaveMode } from '@/lib
 import {
   RunParameterInputs, parameterPayload, parameterProblem, refusedText, runTypeLabel, useRunFields, useRunTypes,
 } from '@/components/run-parameters'
-import { runTypeChoices } from '@/lib/run-parameters'
+import { parameterLine, runTypeChoices } from '@/lib/run-parameters'
 import { useCurrentModuleType } from '@/hooks/use-current-module'
-import { forceResetSequence, stopRunSequence, stopToast } from '@/lib/run-actions'
+import { forceResetSequence, forceResetText, stopRunSequence, stopToast } from '@/lib/run-actions'
 import { noteRunAction, useRunStatus } from '@/hooks/use-run-status'
 import { useRunBadge } from '@/hooks/use-run-badge'
 import { StopRunBody } from '@/components/stop-run-body'
@@ -293,11 +293,8 @@ export function RunControlButtons({
     let alive = true
     const load = () => getRunMetadataAll().then((response) => {
       if (!alive) return
-      // The highest finished run (the list is newest first, and a run in
-      // progress has no end_time yet).
-      const previous = (response.data ?? [])
-        .filter((run: any) => run.start_time && run.end_time)
-        .reduce((latest: any, run: any) => latest === null || run.run_number > latest.run_number ? run : latest, null)
+      // The latest finished run by start time, not the highest number.
+      const previous: any = lastFinishedRun(response.data ?? [])
       if (previous) {
         setLastRun({
           number: previous.run_number,
@@ -832,10 +829,7 @@ export function RunControlButtons({
   const runDescription = [
     targetName.trim() || 'Untitled run',
     typeLabel,
-    ...runFields.map((f) => {
-      const v = parameters[f.key]
-      return v ? `${f.label} ${v}${f.unit ? ` ${f.unit}` : ''}` : ''
-    }),
+    ...runFields.map((f) => parameterLine(f, parameters[f.key])),
   ].filter(Boolean).join(' · ')
 
   const waveformText = details.waveforms > 0
@@ -976,17 +970,7 @@ export function RunControlButtons({
                 </Button>
               }
               title="Force reset the acquisition?"
-              description={
-                <>
-                  <p>
-                    Run{runNumber !== null ? ` ${runNumber}` : ''} may lose its last data and stay open
-                    in the Logbook. Grafana alerts are paused.
-                  </p>
-                  <p>
-                    With saving on, the next run is{runNumber !== null ? ` ${runNumber + 1}` : ' the next number'}.
-                  </p>
-                </>
-              }
+              description={<>{forceResetText(runNumber).map((line) => <p key={line}>{line}</p>)}</>}
               confirmLabel="Force reset acquisition"
               onConfirm={handleForceReset}
             />

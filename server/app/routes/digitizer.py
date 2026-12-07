@@ -98,7 +98,7 @@ def save_board_config(board_id: str, config: dict) -> bool:
     filename = f"conf/{board_info['name']}_{board_info['id']}.json"
     try:
         # A complete copy swapped in: a reader never sees half a file.
-        write_json_atomic(filename, config)
+        write_json_atomic(filename, config, backup=True)
         return True
     except Exception:
         return False

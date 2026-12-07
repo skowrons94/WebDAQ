@@ -17,7 +17,7 @@ from .files import replace as replace_file
 BOARD_FILE_LOCK = threading.RLock()
 
 
-def write_json_atomic(path: str, data, indent: int = 4) -> None:
+def write_json_atomic(path: str, data, indent: int = 4, backup: bool = False) -> None:
     """Write `data` as JSON to `path` atomically.
 
     Writes a temporary file in the same directory, fsyncs it, copies the
@@ -44,6 +44,14 @@ def write_json_atomic(path: str, data, indent: int = 4) -> None:
         except OSError:
             pass
         raise
+    if backup:
+        # The last good copy, for conf_files.load_json to restore from when the
+        # file is found damaged (a board's register settings, after a power cut).
+        try:
+            write_json_atomic(path + '.bak', data, indent)
+        except OSError as e:
+            import logging
+            logging.getLogger(__name__).warning(f'{path}: the last good copy could not be kept: {e}')
 
 
 def _write_private_once(path: str, data, indent: int = 4) -> None:

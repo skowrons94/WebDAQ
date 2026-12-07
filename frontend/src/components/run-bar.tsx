@@ -16,7 +16,7 @@ import { getDataCurrent, getSaveData } from '@/lib/api'
 import { StopRunBody } from '@/components/stop-run-body'
 import { useAccount } from '@/hooks/use-account'
 import { QuickNoteButton } from '@/components/run-notes-editor'
-import { forceResetSequence, stopRunSequence, stopToast } from '@/lib/run-actions'
+import { forceResetSequence, forceResetText, stopRunSequence, stopToast } from '@/lib/run-actions'
 import useRunControlStore from '@/store/run-control-store'
 import { formatHz } from '@/lib/format-rate'
 import { useDashboardTabStore } from '@/store/dashboard-tab-store'
@@ -235,14 +235,7 @@ export function RunBar() {
               </Button>
             }
             title="Force reset the acquisition?"
-            description={
-              <>
-                <p>
-                  Run{runNumber !== null ? ` ${runNumber}` : ''} may lose its last data. Grafana alerts are paused.
-                </p>
-                <p>With saving on, the next run gets a new number.</p>
-              </>
-            }
+            description={<>{forceResetText(runNumber).map((line) => <p key={line}>{line}</p>)}</>}
             confirmLabel="Force reset acquisition"
             onConfirm={forceReset}
           />

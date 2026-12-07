@@ -11,7 +11,7 @@ import { useRunStatus } from '@/hooks/use-run-status'
 import { useRunBadge } from '@/hooks/use-run-badge'
 import { getRunMetadataAll } from '@/lib/api'
 import { runRowNote, runRowState } from '@/lib/run-rows'
-import { runHref } from '@/lib/run-rows'
+import { latestFirst, runHref } from '@/lib/run-rows'
 import { cn } from '@/lib/utils'
 
 interface RunRow {
@@ -66,7 +66,7 @@ export function RecentRuns({ fill = false }: {
       .then((res) => {
         if (!active) return
         const rows: RunRow[] = Array.isArray(res.data) ? res.data : []
-        setRuns([...rows].sort((a, b) => b.run_number - a.run_number).slice(0, MOST))
+        setRuns(latestFirst(rows).slice(0, MOST))
         setFailed(false)
       })
       .catch(() => { if (active) setFailed(true) })

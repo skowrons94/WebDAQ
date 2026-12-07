@@ -284,7 +284,7 @@ readings, stored metrics, disk space, run state.
 | **Board stopped producing data** | A board reads no new data block for N seconds during a run, whether or not it raised the FAIL flag. | seconds |
 | **Beam current** | The current read by the current monitor stays below (or above) a threshold. | threshold, direction, how long it must hold, only during a run |
 
-Two rules keep the messages worth reading:
+Four rules keep the messages worth reading:
 
 * **One message per episode.** A rule fires when its condition starts and stays
   quiet until it clears. A current sitting just below its threshold is one
@@ -311,7 +311,9 @@ to find it there.
 A rule only works while the server is *watching*: the badge at the top of the
 panel says so, and offers **Start watching** when it is not (a backend started
 without `main.py` has no watcher). A rule whose destinations are all switched off
-is marked **reaches nobody** rather than looking armed.
+is marked **reaches nobody** rather than looking armed. Rules whose
+destinations are none of them set up are sent to the first destination that is
+set up and switched on, and a message says which rules were moved.
 
 A monitored beam current is read with a freshness horizon measured from the
 metric itself — the observed publication cadence and lag — rather than the fixed

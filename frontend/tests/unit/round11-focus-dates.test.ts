@@ -28,13 +28,14 @@ const g = globalThis as { document?: unknown }
 afterEach(() => { delete g.document })
 
 describe('the focus when a dialog closes', () => {
-  it('is left to Radix when nothing was remembered (Safari)', () => {
+  it('goes to the heading when nothing was remembered and there is no trigger', () => {
+    // Round 12: left to Radix, a dialog without a Trigger dropped it on the body.
     const heading = element('h1')
-    g.document = { querySelector: () => heading }
+    g.document = { querySelector: (s: string) => (s === 'main h1' ? heading : null) }
     const { event, prevented } = closing()
     returnFocus(event, { current: null })
-    expect(prevented()).toBe(false)
-    expect(heading.focused).toBe(false)
+    expect(prevented()).toBe(true)
+    expect(heading.focused).toBe(true)
   })
 
   it('goes to the heading, not <main>, when the opener is gone', () => {

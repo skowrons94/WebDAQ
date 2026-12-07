@@ -62,6 +62,17 @@ export function shortReason(label: string, why: string): string {
   return text
 }
 
+/** A parameter in the running run's one-line description: "Beam current
+ *  10.5 µA". A number field shows the number read, or nothing when it does not
+ *  read as one (with Save off it was never checked: "10 uA µA"). */
+export function parameterLine(field: RunField, text: string | undefined): string {
+  const value = (text ?? '').trim()
+  if (!value || fieldProblem(field, value)) return ''
+  // As typed (2.0 stays 2.0), with a decimal comma read as a point.
+  const shown = field.type === 'number' ? value.replace(',', '.') : value
+  return `${field.label} ${shown}${field.unit ? ` ${field.unit}` : ''}`
+}
+
 /** As sent to the server: a decimal comma is accepted where a number is expected. */
 export function parameterPayload(fields: RunField[], values: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {}

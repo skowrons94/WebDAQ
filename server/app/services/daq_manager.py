@@ -529,6 +529,7 @@ class DAQManager:
         means the server comes up consistent with what it advertises.
         """
         from .sis3316_acquisition import get_sis3316_acquisition, is_sis3316
+        from ..utils import conf_files
         for board in self.daq_state.get('boards', []):
             if daq_drivers.is_plugin_board(board):
                 # Its settings are the driver's own: a missing file is
@@ -551,6 +552,12 @@ class DAQManager:
                     self.logger.error(f"Could not create settings for SIS3316 {board.get('id')}: {e}")
                 continue
             config_file = self.board_config_path(board)
+            if os.path.exists(config_file):
+                # A damaged file (cut short, another encoding) is set aside,
+                # listed on the page, and its last good copy put back, like
+                # every other settings file; never silently rebuilt.
+                with BOARD_FILE_LOCK:
+                    conf_files.load_json(config_file, None, what=f"register settings of board {board.get('id')}")
             if self._has_registers(config_file):
                 continue
 
@@ -567,7 +574,7 @@ class DAQManager:
                         amc_firmware=board.get('amc_firmware'),
                     )
                     with BOARD_FILE_LOCK:
-                        write_json_atomic(config_file, config)
+                        write_json_atomic(config_file, config, backup=True)
                     self.logger.info(
                         f"Rebuilt default {board.get('dpp', 'DPP-PSD')} configuration for mock "
                         f"board {board_id} ({len(config['registers'])} registers)")
@@ -774,7 +781,7 @@ class DAQManager:
                         amc_firmware=board_config.get('amc_firmware'),
                     )
                     with BOARD_FILE_LOCK:
-                        write_json_atomic(config_file, config)
+                        write_json_atomic(config_file, config, backup=True)
                     self.logger.info(
                         f"Created default {board_config.get('dpp', 'DPP-PSD')} register "
                         f"configuration for mock board at {config_file} "
@@ -844,7 +851,7 @@ class DAQManager:
                     config_data = json.load(f)
                 if "reg_EF08" in config_data["registers"]:
                     config_data["registers"]["reg_EF08"]["value"] = f"0x{int(board_config['id']):X}"
-                write_json_atomic(config_file, config_data)
+                write_json_atomic(config_file, config_data, backup=True)
             
             # Create calibration file
             calib_file = f"calib/{board_config['name']}_{board_config['id']}.cal"

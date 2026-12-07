@@ -1,4 +1,8 @@
-import { formatElapsed } from '@/components/run-status-indicator'
+import { formatDuration } from '@/lib/logbook'
+
+/** "after 11 min 46 s": a length, not a clock time like "11:46". */
+export const stopRunText = (elapsed: number): string =>
+  `Acquisition ends for every board${elapsed > 0 ? ` after ${formatDuration(elapsed)}` : ''}.`
 
 /**
  * What a Stop does, said the same way on the dashboard and in the phone run
@@ -8,9 +12,7 @@ import { formatElapsed } from '@/components/run-status-indicator'
 export function StopRunBody({ elapsed, saving }: { elapsed: number; saving: boolean | null }) {
   return (
     <>
-      <p>
-        Acquisition ends for every board{elapsed > 0 ? ` after ${formatElapsed(elapsed)}` : ''}.
-      </p>
+      <p>{stopRunText(elapsed)}</p>
       {saving === null ? (
         <p>Checking saving…</p>
       ) : saving ? (

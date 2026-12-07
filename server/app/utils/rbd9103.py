@@ -265,9 +265,15 @@ class RBD9103Controller:
         try:
             os.makedirs('conf', exist_ok=True)
 
-            if os.path.exists(settings_file):
-                with open(settings_file, 'r') as f:
-                    self.settings = json.load(f)
+            # Through the shared settings-file layer: a damaged file is set
+            # aside, listed on the page and its last good copy restored.
+            from .conf_files import load_object
+            try:
+                stored = load_object(settings_file, what='the RBD 9103 settings')
+            except ValueError:                   # none, or damaged with no good copy: the defaults
+                stored = None
+            if stored:
+                self.settings = stored
                 self.logger.info("RBD 9103 settings loaded from configuration file")
             else:
                 # Create default settings based on RBD 9103 commands
@@ -292,8 +298,8 @@ class RBD9103Controller:
         """
         try:
             os.makedirs('conf', exist_ok=True)
-            with open('conf/rbd9103.json', 'w') as f:
-                json.dump(self.settings, f, indent=2)
+            from .conf_files import save_json
+            save_json('conf/rbd9103.json', self.settings, indent=2)
             self.logger.debug("RBD 9103 settings saved to configuration file")
 
         except Exception as e:

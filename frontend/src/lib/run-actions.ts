@@ -104,6 +104,16 @@ export async function stopRunSequence(saveData?: boolean): Promise<StopRunResult
   return { warnings }
 }
 
+/** What a Force reset does, said the same on the dashboard and in the phone
+ *  run bar. The server closes the run's record (end time, charge, a note). */
+export function forceResetText(runNumber: number | null): string[] {
+  const run = runNumber !== null ? `Run ${runNumber}` : 'The run'
+  return [
+    `${run} may lose its last data. Grafana alerts are paused.`,
+    `With saving on, ${run.toLowerCase()} is closed in the Logbook with a note, and the next run gets a new number.`,
+  ]
+}
+
 export interface ForceResetResult {
   warnings: string[]
   /** The run number the next Start will use, when it was advanced. */
