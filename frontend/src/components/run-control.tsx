@@ -30,6 +30,7 @@ const BeamControlPanel = dynamic(
   { ssr: false, loading: TabLoading },
 )
 import { RecentRuns } from '@/components/recent-runs'
+import { SlowControlCard } from '@/components/slow-control/overview-card'
 import { RecentLogEntries } from '@/components/logbook/recent-entries'
 import { AlertingStatusStrip } from '@/components/alerting-status-strip'
 import { DriverNotices } from '@/components/driver-notices'
@@ -188,6 +189,9 @@ export function RunControl() {
             <RoiTable isRunning={isRunning} runNumber={runNumber} elapsed={timer} />
           </div>
         )}
+
+        {/* Gauges and pumps (Slow control); nothing when there are none. */}
+        <div className="min-w-0 max-md:order-5 empty:hidden"><SlowControlCard /></div>
 
         {/* The last entries of the logbook, with the quick entry box. */}
         <div className="min-w-0 max-md:order-6">

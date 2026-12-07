@@ -292,6 +292,10 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                     <span>Analysis workflows</span>
                                 </CommandItem>
                                 )}
+                                <CommandItem onSelect={() => go('/slow-control')}>
+                                    <Gauge className="mr-2 h-4 w-4" />
+                                    <span>Slow control</span>
+                                </CommandItem>
                                 <CommandItem onSelect={() => go('/board')}>
                                     <Cpu className="mr-2 h-4 w-4" />
                                     <span>Boards</span>

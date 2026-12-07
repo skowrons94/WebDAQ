@@ -36,6 +36,8 @@ import {
   resetTotalAccumulatedCharge,
 } from '@/lib/api'
 import { formatCharge } from '@/lib/format-charge'
+import { getCurrentMonitors, type CurrentMonitor } from '@/lib/api'
+import { formatMonitorReading } from '@/lib/current-monitors'
 import { signed } from '@/lib/run-rows'
 import { RUNS_CHANGED } from '@/components/recent-runs'
 import { useRunStatus } from '@/hooks/use-run-status'
@@ -114,6 +116,18 @@ export function BeamControlPanel({
     return () => clearInterval(interval)
   }, [updateBeamTelemetry])
 
+  // The other current monitors (collimators, slits), read every few seconds.
+  const [monitors, setMonitors] = useState<CurrentMonitor[]>([])
+  useEffect(() => {
+    let active = true
+    const load = () => getCurrentMonitors().then((r) => { if (active) setMonitors(r.monitors) }).catch(() => {})
+    load()
+    const id = setInterval(load, 3000)
+    return () => { active = false; clearInterval(id) }
+  }, [])
+  const chargeMonitor = monitors.find((m) => m.is_charge_source)
+  const otherMonitors = monitors.filter((m) => !m.is_charge_source)
+
   // The run's starting current: asked once per run, and again every few
   // seconds until the server knows it (the current log's first line is
   // written a moment after the start).
@@ -177,7 +191,7 @@ export function BeamControlPanel({
     <div className="flex flex-wrap gap-x-8 gap-y-3 rounded-md bg-muted/35 p-3 [&>div]:whitespace-nowrap">
       <div>
         <p className="text-xs font-medium text-muted-foreground">
-          Beam current, live
+          {otherMonitors.length && chargeMonitor ? `${chargeMonitor.label}, live` : 'Beam current, live'}
         </p>
         <p className="mt-1 text-3xl font-bold tabular-nums">{connected ? `${signed(beamCurrent, 2, false)} µA` : '—'}</p>
         {isRunning && connected && (
@@ -212,6 +226,19 @@ export function BeamControlPanel({
         <p className="mt-1 text-lg font-semibold tabular-nums">{formatCharge(totalCharge)}</p>
         <p className="mt-1 text-xs text-muted-foreground">Since the last reset</p>
       </div>
+      {otherMonitors.length > 0 && (
+        <div>
+          <p className="text-xs text-muted-foreground">Other currents</p>
+          <dl className="mt-1 grid grid-cols-[auto_auto] gap-x-3 text-sm">
+            {otherMonitors.map((m) => (
+              <div key={m.id} className="contents">
+                <dt className="text-muted-foreground">{m.label}</dt>
+                <dd className="font-mono tabular-nums">{formatMonitorReading(m)}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
     </div>
   )
 

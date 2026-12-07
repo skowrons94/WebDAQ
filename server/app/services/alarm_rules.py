@@ -79,6 +79,12 @@ SOURCES: Dict[str, Dict[str, Any]] = {
                        'a voltage, a rate.',
         'needs': ['metric'], 'unit': '', 'history': True, 'conditions': list(CONDITIONS),
     },
+    'slow_control': {
+        'label': 'A slow-control reading',
+        'description': 'A pressure, speed or temperature read from a gauge or pump '
+                       '(Slow control page). Nothing is known while the device does not answer.',
+        'needs': ['metric'], 'unit': '', 'history': True, 'conditions': list(CONDITIONS),
+    },
     'board_rate': {
         'label': 'Counting rate of a board',
         'description': 'The sum over the channels of one board, or of every board.',
@@ -187,7 +193,7 @@ def clean_params(given: Any) -> Dict[str, Any]:
                         f"'{p['condition']}'. It takes: {', '.join(spec['conditions'])}.")
 
     p['metric'] = str(p.get('metric') or '').strip()
-    if source == 'metric':
+    if source in ('metric', 'slow_control'):
         if not p['metric']:
             raise RuleError('Choose the value to watch.')
         if len(p['metric']) > 300 or any(c.isspace() for c in p['metric']):
@@ -260,11 +266,23 @@ def clean_params(given: Any) -> Dict[str, Any]:
     return p
 
 
+def _slow_control_reading(metric: str) -> Optional[Dict[str, Any]]:
+    """The slow-control reading stored under this name (its label and unit), if any."""
+    try:
+        from .slow_control import get_manager
+        return get_manager().reading_for(metric)
+    except Exception:
+        return None
+
+
 def unit_of(params: Dict[str, Any]) -> str:
     if params.get('unit'):
         return params['unit']
     if params.get('source') == 'disk_free':
         return '%' if params.get('measure') == 'percent' else 'GB'
+    if params.get('source') == 'slow_control':
+        found = _slow_control_reading(params.get('metric') or '')
+        return found['unit'] if found else ''
     return SOURCES.get(params.get('source'), {}).get('unit', '')
 
 
@@ -273,6 +291,9 @@ def source_label(params: Dict[str, Any]) -> str:
     source = params.get('source')
     if source == 'metric':
         return params.get('metric') or 'a monitored value'
+    if source == 'slow_control':
+        found = _slow_control_reading(params.get('metric') or '')
+        return found['label'] if found else (params.get('metric') or 'a slow-control reading')
     rate = {'event_rate': 'rate', 'pileup_rate': 'pile-up rate', 'lost_rate': 'lost rate',
             'satu_rate': 'saturation rate'}.get(params.get('rate'), 'rate')
     if source == 'board_rate':

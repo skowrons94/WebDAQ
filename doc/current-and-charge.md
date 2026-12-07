@@ -46,6 +46,25 @@ between runs is correct behaviour, not a stalled readout.
 
 ---
 
+## Several currents: monitors
+
+Settings → **Current monitors** lists every current the experiment reads: the
+beam on target, and collimator or slit currents from more picoammeters (two RBD
+9103 on two serial ports, a second TetrAMM, a Graphite value). Each one has a
+label you choose. **Add** asks for the label, the module and its connection;
+two monitors on the same port or address, or with the same label, are refused.
+
+The **Charge** column marks the one monitor the run's charge is integrated
+from. Pick another one to integrate from it instead; this is refused while a
+run is going. The chosen monitor's instrument is set in the card below the list,
+as before. To integrate a value from Graphite, add a monitor of type
+*Monitored value* and pick it.
+
+The others are never integrated. Their readings go to Graphite as
+`current.<label>` (`current.<label>.chN` for a TetrAMM), show under *Other
+currents* on the Overview, and, during a run that saves data, are written to
+`data/run<N>/current_<label>.txt` in the format of `current.txt`.
+
 ## 2. TetrAMM
 
 Four-channel picoammeter on Ethernet. Settings → Current Module.

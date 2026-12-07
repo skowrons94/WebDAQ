@@ -194,6 +194,7 @@ EXPERIMENT_FILES: Dict[str, Any] = {
     'settings.json': KEYS,                # the boards and the run state
     'stats.json': KEYS,                   # where rates and trends are kept
     'current.json': KEYS,                 # the beam-current monitor
+    'slow_control.json': KEYS,            # gauges and pumps: ports, names, readings
     'rbd9103.json': KEYS,
     'tetram.json': KEYS,
     'histograms.json': KEYS,

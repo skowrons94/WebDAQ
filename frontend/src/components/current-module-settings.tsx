@@ -25,6 +25,7 @@ import {
 } from '@/lib/api'
 import { RefreshCw, Search } from 'lucide-react'
 import { CurrentPluginSettings } from '@/components/current-plugin-settings'
+import { CurrentMonitors } from '@/components/current-monitors'
 import { BUILTIN_MODULES, moduleLabel } from '@/lib/current-modules'
 
 /** Scale factors turning a monitored metric's own unit into the µA used here. */
@@ -376,13 +377,14 @@ export function CurrentModuleSettings() {
 
   return (
     <div className="space-y-6">
-      {/* Module Selection */}
-      {/* No card title: the section heading above already says "Current module". */}
+      {/* Every current read, and which one gives the charge. */}
+      <CurrentMonitors onChanged={() => { void loadSettings(); void loadStatus() }} />
+      {/* The charge source's own instrument. */}
       <Card>
         <CardContent className="space-y-4 pt-6">
           <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
             <div className="min-w-0 flex-1 basis-64 space-y-1.5">
-              <Label htmlFor="module-select">Beam current source</Label>
+              <Label htmlFor="module-select">Charge source: instrument</Label>
               <Select
                 value={moduleType}
                 onValueChange={handleSwitchModule}

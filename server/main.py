@@ -651,6 +651,14 @@ if __name__ == '__main__':
     except Exception as e:
         logger.error(f"Could not start the built-in metric store: {e}")
 
+    # Slow control (services/slow_control.py): each gauge and pump read on its
+    # own thread. Here, so that tests and terminal commands open no port.
+    try:
+        from app.services import slow_control as _slow_control
+        _slow_control.start()
+    except Exception as e:
+        logger.error(f"Could not start slow control: {e}")
+
     # A backup of the experiment's records now and once a day (services/backup.py).
     # In its own thread, and never a reason not to start.
     try:

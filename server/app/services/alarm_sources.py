@@ -47,6 +47,21 @@ def live_metric_reading(metric: str) -> Optional[Reading]:
     return Reading(None, None)
 
 
+def slow_control_reading(metric: str) -> Optional[Reading]:
+    """A gauge or pump reading, live from the slow-control threads; None
+    while its device does not answer (which is "do not know")."""
+    try:
+        from .slow_control import get_manager
+        found = get_manager().live_value(metric)
+    except Exception as e:
+        logger.debug(f'alarms: slow control {metric}: {e}')
+        return None
+    if found is None:
+        return None
+    value, at = found
+    return Reading(value, at) if value is not None else Reading(None, None)
+
+
 def live_rates() -> List[Dict[str, Any]]:
     """The boards' rates as the acquisition reports them; [] outside a run."""
     try:
@@ -192,6 +207,8 @@ def read(params: Dict[str, Any], now: float, sources: Any) -> Optional[Reading]:
     kind = params.get('source')
     if kind == 'metric':
         return sources.metric_reading(params.get('metric') or '')
+    if kind == 'slow_control':
+        return slow_control_reading(params.get('metric') or '')
     if kind == 'beam_current':
         value = sources.beam_current()
         return Reading(value, now) if value is not None else Reading(None, None)
@@ -234,7 +251,7 @@ def history(params: Dict[str, Any], start: float, end: float) -> Optional[List[L
     kind = params.get('source')
     if kind in ('run_state', 'run_duration'):
         return None
-    if kind == 'metric':
+    if kind in ('metric', 'slow_control'):
         try:
             from . import metrics
             backend = metrics.get_backend()

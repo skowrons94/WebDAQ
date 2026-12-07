@@ -1,0 +1,163 @@
+# app/routes/slow_control.py
+"""
+Slow control: the gauges and pumps on serial ports (services/slow_control.py).
+
+Everyone who may look reads; operators send commands; administrators add,
+change and remove devices and look for new ones.
+"""
+
+from flask import Blueprint, g, jsonify, request
+
+from ..hardware.slow_control import registry
+from ..services import slow_control
+from ..services.slow_control import SlowControlError
+from ..utils.jwt_utils import current_account, experiment_admin_required, jwt_required_custom
+
+bp = Blueprint('slow_control', __name__)
+
+
+def _refused(e: SlowControlError):
+    return jsonify({'message': str(e)}), e.status
+
+
+def _simulated() -> bool:
+    if request.args.get('simulated') in ('1', 'true', 'yes'):
+        return True
+    try:
+        from ..services import demo
+        return demo.enabled()
+    except Exception:
+        return False
+
+
+def _body() -> dict:
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+@bp.route('/slow_control/drivers', methods=['GET'])
+@jwt_required_custom
+def list_drivers():
+    """The kinds of device this server can talk to."""
+    out = []
+    for cls in registry.DRIVERS.values():
+        sample = cls(None, None, {})
+        out.append({**cls.describe(),
+                    'readings_template': [r.describe() for r in sample.readings()],
+                    'actions': [a.describe() for a in sample.actions()]})
+    return jsonify(out)
+
+
+@bp.route('/slow_control/ports', methods=['GET'])
+@jwt_required_custom
+def list_ports():
+    return jsonify(slow_control.get_manager().ports(_simulated()))
+
+
+@bp.route('/slow_control/discover', methods=['POST'])
+@jwt_required_custom
+@experiment_admin_required
+def start_discovery():
+    """Ask every free port (or the ones given) which device is on it."""
+    data = _body()
+    ports, drivers = data.get('ports'), data.get('drivers')
+    if ports is not None and not isinstance(ports, list) or drivers is not None and not isinstance(drivers, list):
+        return jsonify({'message': 'ports and drivers are lists.'}), 400
+    try:
+        return jsonify(slow_control.get_manager().start_discovery(ports, drivers, _simulated())), 202
+    except SlowControlError as e:
+        return _refused(e)
+
+
+@bp.route('/slow_control/discover', methods=['GET'])
+@jwt_required_custom
+def discovery_status():
+    return jsonify(slow_control.get_manager().discovery_status())
+
+
+@bp.route('/slow_control/devices', methods=['GET'])
+@jwt_required_custom
+def list_devices():
+    return jsonify(slow_control.get_manager().list())
+
+
+@bp.route('/slow_control/devices', methods=['POST'])
+@jwt_required_custom
+@experiment_admin_required
+def add_device():
+    data = _body()
+    try:
+        device = slow_control.get_manager().add(data)
+    except SlowControlError as e:
+        return _refused(e)
+    g.audit_extra = {'device': device['label'], 'port': device['port']}
+    return jsonify(device), 201
+
+
+@bp.route('/slow_control/devices/<device_id>', methods=['PUT'])
+@jwt_required_custom
+@experiment_admin_required
+def update_device(device_id):
+    manager = slow_control.get_manager()
+    device = manager.get(device_id)
+    try:
+        changed = manager.update(device_id, _body())
+    except SlowControlError as e:
+        return _refused(e)
+    g.audit_extra = {'device': (device or changed)['label']}
+    return jsonify(changed)
+
+
+@bp.route('/slow_control/devices/<device_id>', methods=['DELETE'])
+@jwt_required_custom
+@experiment_admin_required
+def remove_device(device_id):
+    try:
+        removed = slow_control.get_manager().remove(device_id)
+    except SlowControlError as e:
+        return _refused(e)
+    g.audit_extra = {'device': removed['label']}
+    return jsonify(removed)
+
+
+@bp.route('/slow_control/devices/<device_id>/actions/<action>', methods=['POST'])
+@jwt_required_custom
+def device_action(device_id, action):
+    """Send one command to one device. Never retried; refused when the device
+    has not answered lately."""
+    manager = slow_control.get_manager()
+    device = manager.get(device_id)
+    if device is not None:
+        spec = manager._specs(device).action(action)
+        g.audit_extra = {'device': device['label'], 'action_label': spec.label if spec else action}
+    account = current_account()
+    params = _body().get('params') or {}
+    if not isinstance(params, dict):
+        return jsonify({'message': 'params is an object.'}), 400
+    try:
+        result = manager.act(device_id, action, params, who=account.username if account else '')
+    except SlowControlError as e:
+        return _refused(e)
+    return jsonify(result), 200 if result['ok'] else 502
+
+
+@bp.route('/slow_control/history', methods=['GET'])
+@jwt_required_custom
+def history():
+    try:
+        minutes = float(request.args.get('minutes', 60))
+    except ValueError:
+        return jsonify({'message': 'minutes is a number.'}), 400
+    try:
+        return jsonify(slow_control.get_manager().history(request.args.get('device', ''),
+                                                          request.args.get('reading', ''), minutes))
+    except SlowControlError as e:
+        return _refused(e)
+
+
+@bp.route('/slow_control/metrics', methods=['GET'])
+@jwt_required_custom
+def offered_metrics():
+    """Every numeric reading, by the name it is stored under: for stats.csv
+    and the alert rules."""
+    return jsonify(slow_control.get_manager().metrics_offered())

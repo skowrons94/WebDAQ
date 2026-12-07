@@ -7,6 +7,7 @@
   "/board/settings": "hardware-plugins#4-boards-of-an-added-driver-on-the-pages",
     "/DAQ": "caen-settings#2-the-signal-chain",
     "/tuner": "usage#6-tuner",
+    "/slow-control": "slow-control",
     "/logbook": "daily-use#writing-in-the-logbook",
     "/logbook/run": "daily-use#notes-of-a-run",
     "/analysis": "analysis",

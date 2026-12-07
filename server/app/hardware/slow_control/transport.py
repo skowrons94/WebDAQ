@@ -1,0 +1,107 @@
+"""
+The serial ports slow-control devices are on: real ones through pyserial,
+simulated ones ("sim:<driver>:<n>") through simulators.py, both behind the
+same few calls (Link).
+"""
+
+import logging
+import threading
+from typing import Any, Dict, List, Optional
+
+from .base import DeviceError, SerialSettings
+
+logger = logging.getLogger(__name__)
+
+SIM_PREFIX = 'sim:'
+
+
+class Link:
+    """One open port: write a message, read up to a terminator."""
+
+    def __init__(self, port: Any, name: str):
+        self.port = port
+        self.name = name
+
+    def write(self, data: bytes) -> None:
+        try:
+            self.port.write(data)
+            if hasattr(self.port, 'flush'):
+                self.port.flush()
+        except Exception as e:
+            raise DeviceError(f'{self.name}: could not write ({e})')
+
+    def read_until(self, terminator: bytes = b'\r', timeout: Optional[float] = None) -> bytes:
+        """Up to and with the terminator; what came before a timeout is an error."""
+        try:
+            if timeout is not None:
+                old, self.port.timeout = self.port.timeout, timeout
+            try:
+                data = self.port.read_until(terminator)
+            finally:
+                if timeout is not None:
+                    self.port.timeout = old
+        except Exception as e:
+            raise DeviceError(f'{self.name}: could not read ({e})')
+        if not data.endswith(terminator):
+            raise DeviceError(f'{self.name}: no answer' if not data else
+                              f'{self.name}: answer cut short ({data[:40]!r})')
+        return data
+
+    def discard_input(self) -> None:
+        try:
+            self.port.reset_input_buffer()
+        except Exception:
+            pass
+
+    def close(self) -> None:
+        try:
+            self.port.close()
+        except Exception:
+            pass
+
+
+def open_link(name: str, settings: SerialSettings) -> Link:
+    """Open a port by name. Raises DeviceError when it cannot be opened."""
+    if name.startswith(SIM_PREFIX):
+        from . import simulators
+        return Link(simulators.open_port(name, settings), name)
+    try:
+        import serial
+    except ImportError:
+        raise DeviceError('pyserial is not installed on the server.')
+    parity = {'N': serial.PARITY_NONE, 'E': serial.PARITY_EVEN, 'O': serial.PARITY_ODD}[settings.parity]
+    bytesize = serial.SEVENBITS if settings.bytesize == 7 else serial.EIGHTBITS
+    stopbits = serial.STOPBITS_TWO if settings.stopbits == 2 else serial.STOPBITS_ONE
+    try:
+        port = serial.Serial(name, baudrate=settings.baudrate, bytesize=bytesize, parity=parity,
+                             stopbits=stopbits, timeout=settings.timeout, write_timeout=settings.timeout,
+                             exclusive=True)
+    except Exception as e:
+        raise DeviceError(f'{name} could not be opened: {e}')
+    return Link(port, name)
+
+
+def list_ports(simulated: bool = False) -> List[Dict[str, Any]]:
+    """The serial ports of this computer, and the simulated ones if asked."""
+    found: List[Dict[str, Any]] = []
+    try:
+        from serial.tools import list_ports as lp
+        for p in sorted(lp.comports(), key=lambda p: p.device):
+            found.append({'port': p.device, 'description': p.description or '', 'hwid': p.hwid or '',
+                          'simulated': False})
+    except Exception as e:
+        logger.debug(f'slow control: no serial port list ({e})')
+    if simulated:
+        from . import simulators
+        found.extend(simulators.ports())
+    return found
+
+
+# One lock per port name: devices sharing an RS-485 bus take turns.
+_port_locks: Dict[str, threading.RLock] = {}
+_port_locks_lock = threading.Lock()
+
+
+def port_lock(name: str) -> threading.RLock:
+    with _port_locks_lock:
+        return _port_locks.setdefault(name, threading.RLock())

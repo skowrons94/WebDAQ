@@ -1549,6 +1549,42 @@ export const updateCurrentPluginSettings = (key: string, values: CurrentModuleVa
 export const getSerialPorts = () =>
     api.get('/current/serial_ports').then(res => res.data);
 
+// ── Current monitors (server/app/hardware/current/monitors.py) ──────────────
+// Every current read: the charge source (integrated into the run's charge)
+// first, then the others (collimators, slits), each with its own label.
+export interface CurrentMonitor {
+    id: string;
+    label: string;
+    module_type: string;
+    module_label: string;
+    settings: CurrentModuleValues;
+    enabled: boolean;
+    connected: boolean;
+    /** µA: one value, or one per channel ("0".."3"). */
+    reading: number | Record<string, number> | null;
+    at: number | null;
+    error: string | null;
+    unit: string;
+    is_charge_source: boolean;
+    slug: string;
+    charge_channel?: number | null;
+}
+export interface CurrentMonitorList {
+    monitors: CurrentMonitor[];
+    charge_source: string | null;
+    running: boolean;
+}
+export const getCurrentMonitors = () =>
+    api.get('/current/monitors').then(res => res.data as CurrentMonitorList);
+export const addCurrentMonitor = (body: { label: string; module_type: string; settings: CurrentModuleValues }) =>
+    api.post('/current/monitors', body).then(res => res.data as { monitor: CurrentMonitor });
+export const updateCurrentMonitor = (id: string, body: { label?: string; settings?: CurrentModuleValues; enabled?: boolean }) =>
+    api.put(`/current/monitors/${encodeURIComponent(id)}`, body).then(res => res.data as { monitor: CurrentMonitor });
+export const removeCurrentMonitor = (id: string) =>
+    api.delete(`/current/monitors/${encodeURIComponent(id)}`).then(res => res.data);
+export const setChargeSource = (id: string) =>
+    api.post('/current/charge_source', { id }).then(res => res.data as { message: string });
+
 // Get boards JSON
 export const getSetting = (id: string, setting: string) =>
     api.get(`/digitizer/${id}/${setting}`).then(res => res.data);
@@ -2734,3 +2770,110 @@ export const publishDeposit = (id: string) => depositAction(id, 'publish', { con
 
 export const removeDeposit = (id: string) =>
     api.delete(`/deposits/${encodeURIComponent(id)}`).then(res => (res.data as { deposits: Deposit[] }).deposits);
+
+// ── Slow control (server/app/routes/slow_control.py) ─────────────────────────
+// Gauges and pumps on serial ports: found, added, read and commanded.
+
+export type SlowReadingStatus = 'ok' | 'off' | 'underrange' | 'overrange' | 'error' | 'no_sensor';
+
+export interface SlowReading {
+    id: string;
+    label: string;
+    unit: string;
+    kind: 'pressure' | 'speed' | 'temperature' | 'power' | 'state' | 'current' | 'hours' | string;
+    value: number | string | null;
+    status: SlowReadingStatus;
+    text?: string;
+    at?: number | string | null;
+    graphite?: boolean;
+    stats?: boolean;
+}
+
+export interface SlowActionParam { id: string; label: string; unit?: string; min?: number; max?: number }
+
+export interface SlowAction {
+    id: string;
+    label: string;
+    confirm?: boolean;
+    danger?: boolean;
+    params?: SlowActionParam[];
+}
+
+export interface SlowDevice {
+    id: string;
+    label: string;
+    driver: string;
+    driver_label?: string;
+    model?: string;
+    kind: 'gauge' | 'pump' | string;
+    port: string;
+    address?: number | null;
+    enabled: boolean;
+    poll_s: number;
+    connected?: boolean;
+    last_ok?: number | string | null;
+    error?: string | null;
+    state: 'ok' | 'stale' | 'error' | 'off' | string;
+    readings: SlowReading[];
+    actions: SlowAction[];
+}
+
+export interface SlowDriver {
+    key: string;
+    label: string;
+    kind: 'gauge' | 'pump' | string;
+    description?: string;
+    /** RS-485 or pump-number address, where the device has one. */
+    address?: { default: number; min: number; max: number } | null;
+    serial_defaults?: { baudrate?: number; [key: string]: unknown };
+    readings_template?: { id: string; label: string; unit: string; kind: string }[];
+    actions?: SlowAction[];
+}
+
+export interface SlowPort { port: string; description?: string; hwid?: string; in_use_by?: string | null; simulated?: boolean }
+
+export interface SlowDiscovery {
+    state: 'idle' | 'running' | 'done' | 'failed' | string;
+    found: { port: string; driver: string; driver_label?: string; model?: string; channels?: number; address?: number | null }[];
+    tried?: number;
+    total?: number;
+    message?: string;
+}
+
+export interface SlowDeviceSettings {
+    label?: string;
+    enabled?: boolean;
+    poll_s?: number;
+    readings?: Record<string, { label?: string; graphite?: boolean; stats?: boolean }>;
+}
+
+export const getSlowDrivers = () =>
+    api.get('/slow_control/drivers').then(res => res.data as SlowDriver[]);
+
+export const getSlowPorts = (simulated = false) =>
+    api.get('/slow_control/ports', { params: simulated ? { simulated: 1 } : {} }).then(res => res.data as SlowPort[]);
+
+export const startSlowDiscovery = (body: { ports?: string[]; drivers?: string[] } = {}) =>
+    api.post('/slow_control/discover', body).then(res => res.data as SlowDiscovery);
+
+export const getSlowDiscovery = () =>
+    api.get('/slow_control/discover').then(res => res.data as SlowDiscovery);
+
+export const getSlowDevices = () =>
+    api.get('/slow_control/devices').then(res => res.data as SlowDevice[]);
+
+export const addSlowDevice = (body: { label: string; driver: string; port: string; address?: number | null; serial?: Record<string, unknown>; poll_s?: number }) =>
+    api.post('/slow_control/devices', body).then(res => res.data as SlowDevice);
+
+export const updateSlowDevice = (id: string, body: SlowDeviceSettings) =>
+    api.put(`/slow_control/devices/${encodeURIComponent(id)}`, body).then(res => res.data as SlowDevice);
+
+export const removeSlowDevice = (id: string) =>
+    api.delete(`/slow_control/devices/${encodeURIComponent(id)}`).then(res => res.data);
+
+export const slowDeviceAction = (id: string, action: string, params?: Record<string, number>) =>
+    api.post(`/slow_control/devices/${encodeURIComponent(id)}/actions/${encodeURIComponent(action)}`, params ? { params } : {})
+        .then(res => res.data as { ok: boolean; message?: string });
+
+export const getSlowHistory = (device: string, reading: string, minutes = 60) =>
+    api.get('/slow_control/history', { params: { device, reading, minutes } }).then(res => res.data as { t: number; v: number }[]);

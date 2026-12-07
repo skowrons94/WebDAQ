@@ -202,6 +202,10 @@ def create_app(config_class=Config):
     from app.routes import diagnostics as diagnostics_routes
     app.register_blueprint(diagnostics_routes.bp)
 
+    # Slow control: gauges and pumps on serial ports.
+    from app.routes import slow_control as slow_control_routes
+    app.register_blueprint(slow_control_routes.bp)
+
     # Every route needs a session unless utils/jwt_utils.py lists it as public.
     from app.utils.jwt_utils import require_session
     app.before_request(require_session)
