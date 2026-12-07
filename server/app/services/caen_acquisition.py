@@ -148,7 +148,7 @@ def _webdaq_version() -> str:
 
 
 # Acquisition Control (0x8100) bits[1:0] — Start/Stop Mode Selection.
-# UM5678 rev.3 p.43 (DPP-PHA) / UM4380 rev.6 p.43 (DPP-PSD).
+# UM5678 rev5 (DPP-PHA) / UM4380 rev7 (DPP-PSD) / UM6769, UM4855: the same bits.
 START_MODE_SW          = 0   # run starts/stops on software command (bit[2])
 START_MODE_SIN_GPI     = 1   # armed; runs while S-IN/GPI is asserted
 START_MODE_FIRST_TRIG  = 2   # armed; starts on the first TRG-IN rising edge

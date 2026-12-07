@@ -37,212 +37,12 @@ import { useIsPhone } from "@/hooks/use-is-phone"
 import { useRunStatus } from "@/hooks/use-run-status"
 import { boardLabel } from "@/lib/board-label"
 import { TrapezoidScaleDialog, type ChannelEnergyRegs, type ScaleReference } from "@/components/trapezoid-scale-dialog"
-import { nsPerUnitFor, type Scale } from "@/lib/trapezoid-scale"
+import { type Scale } from "@/lib/trapezoid-scale"
+import { decompositionFor, isAcquisitionControl, type BitFieldDef } from "@/lib/caen-bitfields"
+import { registerSpec, isRegisterHidden, isCoupleWide, toNs, fromNs, type RegisterSpec } from "@/lib/caen-register-specs"
+import { registerContext, type RegisterContext } from "@/lib/caen-family"
 
-// ============================================================
-// Bit-field definitions extracted from CAENRegisterBuilder*.cc
-// ============================================================
-
-interface BitFieldDef {
-  name: string
-  startBit: number
-  endBit: number
-}
-
-// ── PHA: DPP Algorithm Control (0x1n80) ─────────────────────
-// Applies to DT5730 / DT5725 / DT5724 / DT5781 / DT5782
-const PHA_DPP_CTRL1: BitFieldDef[] = [
-  { name: "Trapezoid Rescaling",       startBit: 0,  endBit: 5  },
-  { name: "Decimation",                startBit: 8,  endBit: 9  }, // DT5730/5725 only
-  { name: "Decimation Gain",           startBit: 10, endBit: 11 }, // DT5730/5725 only
-  { name: "Peak Mean",                 startBit: 12, endBit: 13 },
-  { name: "Invert Input",              startBit: 16, endBit: 16 },
-  { name: "Trigger Mode",              startBit: 18, endBit: 19 },
-  { name: "Baseline Averaging Window", startBit: 20, endBit: 22 },
-  { name: "Disable Self Trigger",      startBit: 24, endBit: 24 },
-  { name: "Enable Roll-Over",          startBit: 26, endBit: 26 },
-  { name: "Enable Pile-Up",            startBit: 27, endBit: 27 },
-]
-
-// ── PHA: DPP Algorithm Control 2 ────────────────────────────
-// DT5730 / DT5725 (also DT5724/5781/5782 on non-legacy firmware)
-const PHA_DPP_CTRL2: BitFieldDef[] = [
-  { name: "Local Shaped Trigger",           startBit: 0,  endBit: 1  },
-  { name: "Enable Local Shaped Trigger",    startBit: 2,  endBit: 2  },
-  { name: "Local Trigger Validation",       startBit: 4,  endBit: 5  },
-  { name: "Enable Local Trigger Valid.",    startBit: 6,  endBit: 6  },
-  { name: "Extras 2",                       startBit: 8,  endBit: 10 },
-  { name: "Veto Source",                    startBit: 14, endBit: 15 },
-  { name: "Count Trigger Step",             startBit: 16, endBit: 17 },
-  { name: "Ready Baseline",                 startBit: 18, endBit: 18 },
-  { name: "Baseline Restorer",              startBit: 29, endBit: 29 },
-]
-
-// ── PHA: Board Configuration (0x8000) ───────────────────────
-// DT5730 / DT5725 / DT5724 / DT5781 / DT5782
-const PHA_BOARD_CONFIG: BitFieldDef[] = [
-  { name: "Automatic Data Flush",    startBit: 0,  endBit: 0  },
-  { name: "Decimated Samples",       startBit: 1,  endBit: 1  },
-  { name: "Trigger Propagation",     startBit: 2,  endBit: 2  },
-  { name: "Dual Trace",              startBit: 11, endBit: 11 },
-  { name: "Analog Probe 1",          startBit: 12, endBit: 13 },
-  { name: "Analog Probe 2",          startBit: 14, endBit: 15 },
-  { name: "Enable Waveform",         startBit: 16, endBit: 16 },
-  { name: "Enable Extras",           startBit: 17, endBit: 17 },
-  { name: "Digital Virtual Probe 1", startBit: 20, endBit: 23 },
-  { name: "Digital Virtual Probe 2", startBit: 26, endBit: 28 },
-]
-
-// ── PSD: DPP Algorithm Control (0x1n80) – DT5730 / DT5725 ──
-const PSD_730_DPP_CTRL1: BitFieldDef[] = [
-  { name: "Charge Sensitivity",        startBit: 0,  endBit: 2  },
-  { name: "Charge Pedestal",           startBit: 4,  endBit: 4  },
-  { name: "Trigger Counting",          startBit: 5,  endBit: 5  },
-  { name: "Discrimination Mode",       startBit: 6,  endBit: 6  },
-  { name: "Pile-Up Counting",          startBit: 7,  endBit: 7  },
-  { name: "Internal Pulse",            startBit: 8,  endBit: 8  },
-  { name: "Internal Pulse Rate",       startBit: 9,  endBit: 10 },
-  { name: "Baseline Recalculation",    startBit: 15, endBit: 15 },
-  { name: "Invert Input",              startBit: 16, endBit: 16 },
-  { name: "Trigger Mode",              startBit: 18, endBit: 19 },
-  { name: "Baseline Averaging Window", startBit: 20, endBit: 22 },
-  { name: "Disable Self Trigger",      startBit: 24, endBit: 24 },
-  { name: "Long Threshold",            startBit: 25, endBit: 25 },
-  { name: "Pile-Up Rejection",         startBit: 26, endBit: 26 },
-  // Two independent enables, not one 2-bit code (UM4380 rev.6 p.28).
-  { name: "PSD Cut Below Threshold",   startBit: 27, endBit: 27 },
-  { name: "PSD Cut Above Threshold",   startBit: 28, endBit: 28 },
-  { name: "Over Range Rejection",      startBit: 29, endBit: 29 },
-  { name: "Trigger Hysteresis",        startBit: 30, endBit: 30 },
-  { name: "Inhibit Zero Crossing",     startBit: 31, endBit: 31 },
-]
-
-// ── PSD: DPP Algorithm Control (0x1n80) – DT5720 ────────────
-const PSD_720_DPP_CTRL1: BitFieldDef[] = [
-  { name: "Charge Sensitivity",        startBit: 0,  endBit: 1  },
-  { name: "Charge Pedestal",           startBit: 4,  endBit: 4  },
-  { name: "Trigger Counting",          startBit: 5,  endBit: 5  },
-  { name: "Extended Time Stamp",       startBit: 7,  endBit: 7  },
-  { name: "Internal Pulse",            startBit: 8,  endBit: 8  },
-  { name: "Internal Pulse Rate",       startBit: 9,  endBit: 10 },
-  { name: "Invert Input",              startBit: 16, endBit: 16 },
-  { name: "Trigger Mode",              startBit: 18, endBit: 19 },
-  { name: "Baseline Averaging Window", startBit: 20, endBit: 22 },
-  { name: "Disable Self Trigger",      startBit: 24, endBit: 24 },
-  { name: "Pile-Up Rejection",         startBit: 26, endBit: 26 },
-  { name: "PSD Cut Below Threshold",   startBit: 27, endBit: 27 },
-  { name: "PSD Cut Above Threshold",   startBit: 28, endBit: 28 },
-  { name: "Over Range Rejection",      startBit: 29, endBit: 29 },
-  { name: "Trigger Hysteresis",        startBit: 30, endBit: 30 },
-]
-
-// ── PSD: DPP Algorithm Control 2 – DT5730 / DT5725 ──────────
-// (DT5720 does not have this register)
-const PSD_DPP_CTRL2: BitFieldDef[] = [
-  { name: "Local Shaped Trigger",           startBit: 0,  endBit: 1  },
-  { name: "Enable Local Shaped Trigger",    startBit: 2,  endBit: 2  },
-  { name: "Local Trigger Validation",       startBit: 4,  endBit: 5  },
-  { name: "Enable Local Trigger Valid.",    startBit: 6,  endBit: 6  },
-  { name: "Extras 2",                       startBit: 8,  endBit: 10 },
-  { name: "Smoothed Signal",                startBit: 11, endBit: 11 },
-  { name: "Smoothed Signal Samples",        startBit: 12, endBit: 15 },
-  { name: "Count Trigger Step",             startBit: 16, endBit: 17 },
-  { name: "Veto Source",                    startBit: 18, endBit: 19 },
-  { name: "Mark Saturated Pulses",          startBit: 24, endBit: 24 },
-  { name: "Additional Local Trigger Val.",  startBit: 25, endBit: 26 },
-  { name: "Veto Signal Mode",               startBit: 27, endBit: 27 },
-  { name: "Reset Time Stamp",               startBit: 28, endBit: 28 },
-]
-
-// ── PSD: Board Configuration (0x8000) – DT5730 / DT5725 ─────
-const PSD_730_BOARD_CONFIG: BitFieldDef[] = [
-  { name: "Automatic Data Flush",    startBit: 0,  endBit: 0  },
-  { name: "Trigger Propagation",     startBit: 2,  endBit: 2  },
-  { name: "Dual Trace",              startBit: 11, endBit: 11 },
-  { name: "Analog Probe",            startBit: 12, endBit: 13 },
-  { name: "Enable Waveform",         startBit: 16, endBit: 16 },
-  { name: "Enable Extras",           startBit: 17, endBit: 17 },
-  { name: "Digital Virtual Probe 1", startBit: 23, endBit: 25 },
-  { name: "Digital Virtual Probe 2", startBit: 26, endBit: 28 },
-  { name: "Enable Digital Probe",    startBit: 31, endBit: 31 },
-]
-
-// ── PSD: Board Configuration (0x8000) – DT5720 ──────────────
-const PSD_720_BOARD_CONFIG: BitFieldDef[] = [
-  { name: "Trigger Propagation",     startBit: 2,  endBit: 2  },
-  { name: "Dual Trace",              startBit: 11, endBit: 11 },
-  { name: "Enable Waveform",         startBit: 16, endBit: 16 },
-  { name: "Enable Extras",           startBit: 17, endBit: 17 },
-  { name: "Enable Time Stamp",       startBit: 18, endBit: 18 },
-  { name: "Enable Charge",           startBit: 19, endBit: 19 },
-  { name: "Digital Virtual Probe 1", startBit: 23, endBit: 25 },
-  { name: "Digital Virtual Probe 2", startBit: 26, endBit: 28 },
-]
-
-// ── Acquisition Control (0x8100) ────────────────────────────
-// The register that decides how a run starts — and therefore whether several
-// boards take synchronised data. Identical for PHA and PSD.
-// (UM5678 rev.3 p.43 / UM4380 rev.6 p.43)
-const ACQUISITION_CONTROL: BitFieldDef[] = [
-  { name: "Start/Stop Mode",       startBit: 0,  endBit: 1  },
-  { name: "Acquisition Start/Arm", startBit: 2,  endBit: 2  },
-  { name: "PLL Reference Clock",   startBit: 6,  endBit: 6  },
-  { name: "LVDS Busy Enable",      startBit: 8,  endBit: 8  },
-  { name: "LVDS Veto Enable",      startBit: 9,  endBit: 9  },
-  { name: "LVDS RunIn Mode",       startBit: 11, endBit: 11 },
-  { name: "VetoIn Inhibits TRG-OUT", startBit: 12, endBit: 12 },
-]
-
-// ── Front Panel I/O Control (0x811C) ────────────────────────
-// Decides what TRG-OUT/GPO carries — the other half of daisy-chain
-// synchronisation. (UM5678 rev.3 pp.51-53)
-const FRONT_PANEL_IO_CONTROL: BitFieldDef[] = [
-  { name: "LEMO I/O Level",     startBit: 0,  endBit: 0  },
-  { name: "TRG-OUT Enable",     startBit: 1,  endBit: 1  },
-  { name: "TRG-IN Control",     startBit: 10, endBit: 10 },
-  { name: "TRG-IN to Mezzanines", startBit: 11, endBit: 11 },
-  { name: "Force TRG-OUT Level", startBit: 14, endBit: 14 },
-  { name: "TRG-OUT Test Mode",  startBit: 15, endBit: 15 },
-  { name: "TRG-OUT Mode",       startBit: 16, endBit: 17 },
-  { name: "Motherboard Probe",  startBit: 18, endBit: 19 },
-]
-
-/**
- * Returns the bit-field decomposition for a register, or null if unknown.
- * dppType: "PHA" | "PSD" (case-insensitive substring match)
- * boardName: e.g. "DT5720B", "DT5730", "DT5725", "DT5781"
- */
-function getDecomposition(
-  registerName: string,
-  dppType: string,
-  boardName: string,
-): BitFieldDef[] | null {
-  const isPSD = dppType.toUpperCase().includes("PSD")
-  const is720 = boardName.includes("720")
-
-  if (registerName.includes("DPP Algorithm Control 2")) {
-    if (isPSD) return is720 ? null : PSD_DPP_CTRL2
-    return PHA_DPP_CTRL2
-  }
-  if (registerName.includes("DPP Algorithm Control")) {
-    if (isPSD) return is720 ? PSD_720_DPP_CTRL1 : PSD_730_DPP_CTRL1
-    return PHA_DPP_CTRL1
-  }
-  if (registerName === "Board Configuration") {
-    if (isPSD) return is720 ? PSD_720_BOARD_CONFIG : PSD_730_BOARD_CONFIG
-    return PHA_BOARD_CONFIG
-  }
-  // Tolerate the "Acquistion Control" typo present in some firmware dumps.
-  if (isAcquisitionControl(registerName)) return ACQUISITION_CONTROL
-  if (registerName.includes("Front Panel I/O Control")) return FRONT_PANEL_IO_CONTROL
-  return null
-}
-
-/** Matches the acquisition-control register across firmware spelling variants. */
-function isAcquisitionControl(registerName: string): boolean {
-  const n = registerName.toLowerCase()
-  return n.includes("acquisition control") || n.includes("acquistion control")
-}
+// Bit fields per family and firmware: lib/caen-bitfields.ts.
 
 // ── Bit manipulation helpers ─────────────────────────────────
 
@@ -281,6 +81,8 @@ interface BoardData {
   driver?: string
   pages?: string[]
   generic?: boolean
+  /** AMC (DPP) firmware release, e.g. "128.78": tells the legacy x724 firmware apart. */
+  amc_firmware?: string
 }
 
 interface RegisterData {
@@ -325,28 +127,7 @@ const TRIGGER_SETTING_NAMES = [
 
 // ── Unit conversion helpers ──────────────────────────────────
 
-const TIME_REG_KEYWORDS = [
-  'Trapezoid Rise Time',
-  'Trapezoid Flat Top',
-  'Peaking Time',
-  'Decay Time',
-  'Input Rise Time',
-  'Trigger Hold-Off',
-]
-
-/**
- * The unit of the PHA time registers: the DPP clock period (16 ns on a V1725,
- * four 4 ns samples), not one ADC sample. The hints say "10 × 16 ns", as the
- * Tuner does, so nobody reads the register value as a number of samples.
- */
-function getNsPerStep(boardName: string): number {
-  // By family, so DT5725, VX1725 and N6724 count like the V1725 and V1724.
-  return nsPerUnitFor(boardName) ?? 1
-}
-
-function isTimeReg(name: string): boolean {
-  return TIME_REG_KEYWORDS.some(t => name.toLowerCase().includes(t.toLowerCase()))
-}
+// Units and ranges per family and firmware: lib/caen-register-specs.ts.
 
 /**
  * Register names as the manual writes them ("Trigger Hold-Off Width") shown in
@@ -526,13 +307,17 @@ export default function Dashboard() {
  * input underneath carries the raw value, unit and address.
  */
 function RegisterLabel({
-  reg, modified, decomposed,
+  reg, modified, decomposed, ctx,
 }: {
   reg: RegisterData
   modified: boolean
   decomposed: boolean
+  ctx: RegisterContext
 }) {
-  const doc = getRegisterDoc(reg.name)
+  const found = getRegisterDoc(reg.name, ctx)
+  const doc = found && isCoupleWide(reg.name, ctx)
+    ? { ...found, description: `${found.description} Shared by the two channels of a couple.` }
+    : found
   return (
     <div className="mb-2">
       <div className="flex items-center gap-1.5">
@@ -998,39 +783,63 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
   const board = boardLabel(boardData)
   const nextRun = isRunning ? "From the next run" : undefined
 
+  // ── The board's register set: family, firmware, DPP ──────
+  const ctx: RegisterContext = registerContext(boardData.name, boardData.dpp, boardData.amc_firmware)
+  const decomp = (name: string) => decompositionFor(name, ctx)
+
+  /** A channel register's value by name (the same channel as `reg`). */
+  const sameChannel = (reg: RegisterData, name: string): number | undefined => {
+    if (parseInt(reg.address, 16) > 0x7000) return undefined
+    return Object.values(settings).find(r => r.name === name && r.channel === reg.channel
+      && parseInt(r.address, 16) <= 0x7000)?.value_dec
+  }
+
   // ── Unit conversion (board-specific) ─────────────────────
-  const nsPerStep = getNsPerStep(boardData.name)
+  // The rise time, flat top and decay count in longer steps with decimation.
+  const specOf = (reg: RegisterData): RegisterSpec =>
+    registerSpec(reg.name, ctx, ((sameChannel(reg, "DPP Algorithm Control") ?? 0) >>> 8) & 0x3)
 
   const toDisplay = (reg: RegisterData): string => {
     if (isDcOffsetReg(reg.name)) return ((reg.value_dec / 65535) * 100).toFixed(1)
-    if (isTimeReg(reg.name) && nsPerStep > 1) return (reg.value_dec * nsPerStep).toString()
-    return reg.value_dec.toString()
+    return toNs(reg.value_dec, specOf(reg)).toString()
   }
 
   const fromDisplay = (reg: RegisterData, displayVal: string): number => {
     const v = parseFloat(displayVal)
     if (isNaN(v)) return reg.value_dec
     if (isDcOffsetReg(reg.name)) return Math.round((v / 100) * 65535)
-    if (isTimeReg(reg.name) && nsPerStep > 1) return Math.round(v / nsPerStep)
-    return Math.round(v)
+    return fromNs(v, specOf(reg))
   }
 
   // A time is stored in whole steps: say what a typed value becomes (3 ns → 0 ns).
-  const storedAs = (reg: RegisterData) => isTimeReg(reg.name) && nsPerStep > 1
-    ? (ns: number) => {
-        const stored = Math.round(ns / nsPerStep) * nsPerStep
-        return stored === ns ? null : `Saved as ${stored} ns`
-      }
-    : undefined
-
-  const unitForName = (name: string): string => {
-    if (isDcOffsetReg(name)) return '%'
-    if (isTimeReg(name) && nsPerStep > 1) return 'ns'
-    // Thresholds are in ADC codes; naming the unit also keeps the threshold
-    // input as wide as its neighbours, which all have a unit beside them.
-    if (name.toLowerCase().includes('threshold')) return 'LSB'
-    return ''
+  const storedAs = (reg: RegisterData) => {
+    const step = specOf(reg).nsPerUnit
+    return step
+      ? (ns: number) => {
+          const stored = Math.round(ns / step) * step
+          return stored === ns ? null : `Saved as ${stored} ns`
+        }
+      : undefined
   }
+
+  /** The unit beside a value: ns, %, LSB, or the register's own note. */
+  const unitOf = (reg: RegisterData): string => {
+    if (isDcOffsetReg(reg.name)) return '%'
+    const spec = specOf(reg)
+    if (spec.nsPerUnit) return 'ns'
+    return spec.unit ?? ''
+  }
+
+  /** The largest value the field takes, in what is shown (ns for a time register). */
+  const maxShown = (reg: RegisterData): number => {
+    if (isDcOffsetReg(reg.name)) return 100
+    const spec = specOf(reg)
+    return toNs(spec.max, spec)
+  }
+
+  /** The tooltip extra of a register shared by the two channels of a couple. */
+  const coupleNote = (name: string) =>
+    isCoupleWide(name, ctx) ? " Shared by the two channels of a couple." : ""
 
   // ── Data fetching ──────────────────────────────────────────
 
@@ -1090,20 +899,39 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
     }
   }
 
-  const handleSettingChange = (regName: string, value: string) => {
+  /**
+   * The registers one edit goes to: the register itself, or, for a per-channel
+   * register edited on the Board-wide card (record length, pre-trigger, the
+   * EXTRAS choice...), the same register of every channel. Written only to
+   * channel 0, the other channels kept their old value (and a couple's odd
+   * channel, replayed after it, put it back).
+   */
+  const editTargets = (regName: string, everyChannel: boolean): string[] => {
+    const reg = settings[regName]
+    if (!everyChannel || !reg || parseInt(reg.address, 16) > 0x7000) return [regName]
+    return Object.entries(settings)
+      .filter(([, r]) => r.name === reg.name && parseInt(r.address, 16) <= 0x7000)
+      .map(([name]) => name)
+  }
+
+  const handleSettingChange = (regName: string, value: string, everyChannel = false) => {
     const numValue = Number.parseInt(value)
     if (isNaN(numValue) || numValue < 0 || numValue > 4294967295) return
     // The same value again (50 ns typed over 48 ns, both 6 steps) is no change.
-    if (settings[regName]?.value_dec === numValue) return
-    setSettings(prev => ({
-      ...prev,
-      [regName]: {
-        ...prev[regName],
-        value_dec: numValue,
-        value_hex: `0x${numValue.toString(16).toUpperCase()}`,
-      },
-    }))
-    setModifiedSettings(prev => new Set(prev).add(regName))
+    const targets = editTargets(regName, everyChannel).filter(n => settings[n]?.value_dec !== numValue)
+    if (targets.length === 0) return
+    setSettings(prev => {
+      const next = { ...prev }
+      for (const n of targets) {
+        next[n] = { ...prev[n], value_dec: numValue, value_hex: `0x${numValue.toString(16).toUpperCase()}` }
+      }
+      return next
+    })
+    setModifiedSettings(prev => {
+      const next = new Set(prev)
+      targets.forEach(n => next.add(n))
+      return next
+    })
   }
 
   /** Key identifying one bit field of one register, for dirty tracking. */
@@ -1129,20 +957,30 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
   }
 
   /** Update a single bit-field inside a register, recomputing the full value. */
-  const handleBitFieldChange = (regName: string, startBit: number, endBit: number, fieldValue: number) => {
-    const currentRegValue = settings[regName].value_dec
-    const newRegValue = setFieldInRegister(currentRegValue, startBit, endBit, fieldValue)
-    if (newRegValue === currentRegValue) return
-    setSettings(prev => ({
-      ...prev,
-      [regName]: {
-        ...prev[regName],
-        value_dec: newRegValue,
-        value_hex: `0x${newRegValue.toString(16).toUpperCase()}`,
-      },
-    }))
-    setModifiedSettings(prev => new Set(prev).add(regName))
-    setModifiedFields(prev => new Set(prev).add(fieldKey(regName, startBit, endBit)))
+  const handleBitFieldChange = (regName: string, startBit: number, endBit: number, fieldValue: number,
+                                everyChannel = false) => {
+    // Each channel keeps its own other fields: only this one changes.
+    const changes = editTargets(regName, everyChannel)
+      .map(n => [n, settings[n].value_dec, setFieldInRegister(settings[n].value_dec, startBit, endBit, fieldValue)] as const)
+      .filter(([, before, after]) => before !== after)
+    if (changes.length === 0) return
+    setSettings(prev => {
+      const next = { ...prev }
+      for (const [n, , after] of changes) {
+        next[n] = { ...prev[n], value_dec: after, value_hex: `0x${after.toString(16).toUpperCase()}` }
+      }
+      return next
+    })
+    setModifiedSettings(prev => {
+      const next = new Set(prev)
+      changes.forEach(([n]) => next.add(n))
+      return next
+    })
+    setModifiedFields(prev => {
+      const next = new Set(prev)
+      changes.forEach(([n]) => next.add(fieldKey(n, startBit, endBit)))
+      return next
+    })
   }
 
   const [savingAll, setSavingAll] = useState(false)
@@ -1567,6 +1405,16 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
     )
   }
 
+  // ── Bit fields: options and docs for this board ──────────
+  /** Options of a field; the PSD charge sensitivity follows the channel's input range. */
+  const optionsOf = (fieldName: string, reg: RegisterData) =>
+    getFieldOptions(fieldName, boardData.dpp, ctx, {
+      halfVpp: fieldName === "Charge Sensitivity" && sameChannel(reg, "Input Dynamic Range") === 1,
+    })
+  /** A switch reads "on" for the field's on value (0 for an inverted field). */
+  const isOn = (field: BitFieldDef, value: number) => value === (field.invert ? 0 : 1)
+  const onValue = (field: BitFieldDef, checked: boolean) => (checked !== !!field.invert ? 1 : 0)
+
   // ── Render: bit-field decomposition ──────────────────────
 
   const renderBitFields = (regName: string, reg: RegisterData, fields: BitFieldDef[]) => {
@@ -1598,7 +1446,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
               : `[${field.startBit}:${field.endBit}]`
             // Fields the manual defines as a closed set become dropdowns, so a
             // raw code like "4" is never presented where "1024 samples" is meant.
-            const options = getFieldOptions(field.name, boardData.dpp)
+            const options = optionsOf(field.name, reg)
             const selected = options?.find(o => o.value === fieldValue)
 
             return (
@@ -1640,9 +1488,9 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
                 ) : isSingleBit ? (
                   <Switch
                     aria-label={field.name}
-                    checked={fieldValue === 1}
+                    checked={isOn(field, fieldValue)}
                     onCheckedChange={checked =>
-                      handleBitFieldChange(regName, field.startBit, field.endBit, checked ? 1 : 0)
+                      handleBitFieldChange(regName, field.startBit, field.endBit, onValue(field, checked))
                     }
                   />
                 ) : (
@@ -1678,15 +1526,19 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
     item: CuratedSetting,
     regs: { [regName: string]: RegisterData },
     key: string,
+    everyChannel = false,
   ) => {
     const entry = Object.entries(regs).find(([, r]) => r.name === item.register)
     if (!entry) return null
     const [regName, reg] = entry
+    if (isRegisterHidden(reg.name, ctx)) return null
+    if (item.boardOnly && parseInt(reg.address, 16) <= 0x7000) return null
 
     // Whole-register control: reuse the normal input (handles unit conversion,
     // enumerated values and the save button).
     if (!item.field) {
-      const doc = getRegisterDoc(reg.name)
+      const doc = getRegisterDoc(reg.name, ctx)
+      const tip = doc ? doc.description + (everyChannel ? "" : coupleNote(reg.name)) : null
       return (
         <div key={key} className="space-y-1.5">
           <div className="flex items-center gap-1.5 min-h-5">
@@ -1694,16 +1546,16 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
               {item.label ?? sentenceCase(reg.name)}
               {modifiedSettings.has(regName) && <span className="text-warning ml-1">*</span>}
             </Label>
-            {doc && <InfoTooltip text={doc.description} />}
+            {tip && <InfoTooltip text={tip} />}
           </div>
-          {renderSettingInput(regName, reg, true)}
+          {renderSettingInput(regName, reg, true, everyChannel)}
         </div>
       )
     }
 
     // Bit-field control: pull the field out of its register so it reads as an
     // ordinary switch or dropdown.
-    const fields = getDecomposition(reg.name, boardData.dpp, boardData.name)
+    const fields = decomp(reg.name)
     const field = fields?.find(f => f.name === item.field)
     if (!field) return null
 
@@ -1711,7 +1563,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
     const width = field.endBit - field.startBit + 1
     const maxValue = width >= 32 ? 4294967295 : (1 << width) - 1
     const value = getFieldValue(reg.value_dec, field.startBit, field.endBit)
-    const options = getFieldOptions(field.name, boardData.dpp)
+    const options = optionsOf(field.name, reg)
     const selected = options?.find(o => o.value === value)
     // Only this field, not every other field sharing the register.
     const isModified = modifiedFields.has(fieldKey(regName, field.startBit, field.endBit))
@@ -1719,11 +1571,11 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
     // Explanation + where the bit lives + any caveat on the chosen option, all
     // behind the tooltip so every row in the grid starts at the same height.
     const bits = isSingleBit ? `${field.startBit}` : `${field.startBit}:${field.endBit}`
-    const doc = getFieldDoc(field.name, boardData.dpp)
+    const doc = getFieldDoc(field.name, boardData.dpp, ctx)
     const tip = [
       doc,
       selected?.hint ? `${selected.hint[0].toUpperCase()}${selected.hint.slice(1)}.` : null,
-      `${reg.name}, bit${isSingleBit ? "" : "s"} [${bits}].`,
+      `${reg.name}, bit${isSingleBit ? "" : "s"} [${bits}].${everyChannel ? "" : coupleNote(reg.name)}`,
     ].filter(Boolean).join(" ")
 
     return (
@@ -1753,7 +1605,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
             <Select
               value={value.toString()}
               onValueChange={v =>
-                handleBitFieldChange(regName, field.startBit, field.endBit, parseInt(v))
+                handleBitFieldChange(regName, field.startBit, field.endBit, parseInt(v), everyChannel)
               }
             >
               <SelectTrigger className="h-8 flex-1 text-sm" aria-label={item.label ?? field.name}>
@@ -1771,9 +1623,9 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
             <div className="flex-1">
               <Switch
                 aria-label={item.label ?? field.name}
-                checked={value === 1}
+                checked={isOn(field, value)}
                 onCheckedChange={checked =>
-                  handleBitFieldChange(regName, field.startBit, field.endBit, checked ? 1 : 0)
+                  handleBitFieldChange(regName, field.startBit, field.endBit, onValue(field, checked), everyChannel)
                 }
               />
             </div>
@@ -1786,7 +1638,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
               onValueChange={v => {
                 const iv = Math.round(v)
                 if (iv >= 0 && iv <= maxValue) {
-                  handleBitFieldChange(regName, field.startBit, field.endBit, iv)
+                  handleBitFieldChange(regName, field.startBit, field.endBit, iv, everyChannel)
                 }
               }}
               className="h-8 flex-1 text-sm"
@@ -1802,9 +1654,10 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
   const renderCuratedSection = (
     section: SettingSection,
     regs: { [regName: string]: RegisterData },
+    everyChannel = false,
   ) => {
     const rows = section.settings
-      .map((item, i) => renderCuratedRow(item, regs, `${section.id}-${i}`))
+      .map((item, i) => renderCuratedRow(item, regs, `${section.id}-${i}`, everyChannel))
       .filter(Boolean)
     if (rows.length === 0) return null
 
@@ -1825,13 +1678,13 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
   //   compact=true  → plain number input only (used in the trigger table)
   //   compact=false → full view: bit-field decomposition, binary editor, or plain input
 
-  const renderSettingInput = (regName: string, reg: RegisterData, compact = false) => {
+  const renderSettingInput = (regName: string, reg: RegisterData, compact = false, everyChannel = false) => {
     const isModified = modifiedSettings.has(regName)
 
     // Registers whose value is a closed set (e.g. the RC-CR2 Smoothing Factor,
     // which accepts only 8 of its 64 bit patterns) must never be a free numeric
     // input — an out-of-range value is silently undefined behaviour on the board.
-    const valueOptions = getRegisterOptions(reg.name)
+    const valueOptions = getRegisterOptions(reg.name, ctx)
     if (valueOptions) {
       const known = valueOptions.some(o => o.value === reg.value_dec)
       return (
@@ -1839,7 +1692,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
           <div className="flex gap-2 items-center">
             <Select
               value={known ? reg.value_dec.toString() : ""}
-              onValueChange={v => handleSettingChange(regName, v)}
+              onValueChange={v => handleSettingChange(regName, v, everyChannel)}
             >
               <SelectTrigger className={`h-8 ${compact ? "text-sm" : ""} ${isModified ? "border-warning" : ""}`} aria-label={registerControlName(reg)}>
                 <SelectValue placeholder={`Non-standard (${reg.value_dec})`} />
@@ -1865,26 +1718,30 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
       )
     }
 
+    const spec = specOf(reg)
+    const unit = unitOf(reg)
+    const step = isDcOffsetReg(reg.name) ? 0.1 : (spec.nsPerUnit ?? 1)
+    // What one unit of the raw value is: "12 × 16 ns", "64 × 8 samples".
+    const rawNote = spec.nsPerUnit ? `${reg.value_dec} × ${spec.nsPerUnit} ns`
+      : spec.note ? `${spec.note}` : ""
     if (compact) {
-      const unit = unitForName(reg.name)
-      const step = isDcOffsetReg(reg.name) ? 0.1 : (isTimeReg(reg.name) && nsPerStep > 1 ? nsPerStep : 1)
       return (
         <div className="space-y-1">
           <div className="flex gap-1 items-center">
             <NumericInput
               aria-label={registerControlName(reg)}
               min="0"
-              max={isDcOffsetReg(reg.name) ? "100" : /trigger threshold/i.test(reg.name) ? "16383" : "4294967295"}
+              max={maxShown(reg)}
               step={step}
               value={toDisplay(reg)}
-              onValueChange={v => handleSettingChange(regName, fromDisplay(reg, v.toString()).toString())}
+              onValueChange={v => handleSettingChange(regName, fromDisplay(reg, v.toString()).toString(), everyChannel)}
               storedAs={storedAs(reg)}
               className={`h-8 text-sm ${isModified ? "border-warning" : ""}`}
             />
             {unit && <span className="text-xs text-muted-foreground w-7 shrink-0">{unit}</span>}
           </div>
-          {isTimeReg(reg.name) && nsPerStep > 1 && (
-            <div className="text-xs text-muted-foreground font-mono">{reg.value_dec} × {nsPerStep} ns</div>
+          {rawNote && (
+            <div className="text-xs text-muted-foreground font-mono">{rawNote}</div>
           )}
           {isModified && <div className="text-xs text-muted-foreground font-mono">{reg.value_hex}</div>}
         </div>
@@ -1892,7 +1749,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
     }
 
     // Full mode: check for bit-field decomposition
-    const decomposition = getDecomposition(reg.name, boardData.dpp, boardData.name)
+    const decomposition = decomp(reg.name)
 
     if (binaryMode) {
       // Binary editor overrides decomposition when explicitly requested
@@ -1911,15 +1768,13 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
     }
 
     // Plain numeric input
-    const unit = unitForName(reg.name)
-    const step = isDcOffsetReg(reg.name) ? 0.1 : (isTimeReg(reg.name) && nsPerStep > 1 ? nsPerStep : 1)
     return (
       <div className="space-y-1">
         <div className="flex gap-2 items-center">
           <NumericInput
             aria-label={registerControlName(reg)}
             min="0"
-            max={isDcOffsetReg(reg.name) ? "100" : /trigger threshold/i.test(reg.name) ? "16383" : "4294967295"}
+            max={maxShown(reg)}
             step={step}
             value={toDisplay(reg)}
             onValueChange={v => handleSettingChange(regName, fromDisplay(reg, v.toString()).toString())}
@@ -1930,7 +1785,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
         </div>
         <div className="text-xs text-muted-foreground font-mono">
           Reg value: {reg.value_dec}
-          {isTimeReg(reg.name) && nsPerStep > 1 ? ` (× ${nsPerStep} ns)` : ""}
+          {spec.nsPerUnit ? ` (× ${spec.nsPerUnit} ns)` : spec.note ? ` (${spec.note})` : ""}
           {" "}| Hex: {reg.value_hex} | Addr: {reg.address}
         </div>
       </div>
@@ -2105,9 +1960,11 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
             // things that actually get changed between runs. Channel-level
             // registers are reachable per channel; the rest is in Advanced.
             (() => {
+              // Per-channel registers shown here (record length, pre-trigger,
+              // EXTRAS...) are read from channel 0 and written to every channel.
               const boardRegs = { ...commonSettings, ...(channelSettingsMap[0] ?? {}) }
               const curated = getBoardSections()
-                .map(s => renderCuratedSection(s, boardRegs))
+                .map(s => renderCuratedSection(s, boardRegs, true))
                 .filter(Boolean)
               return (
                 <Card>
@@ -2149,8 +2006,8 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
                   <p className="text-sm text-muted-foreground">No general settings available.</p>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-6 items-start">
-                    {Object.entries(commonSettings).map(([regName, reg]) => {
-                      const hasDecomp = !binaryMode && getDecomposition(reg.name, boardData.dpp, boardData.name)
+                    {Object.entries(commonSettings).filter(([, reg]) => !isRegisterHidden(reg.name, ctx)).map(([regName, reg]) => {
+                      const hasDecomp = !binaryMode && decomp(reg.name)
                       // Bit-field and binary editors need the full width; plain
                       // single-value settings pack two per row to save space.
                       const isWide = binaryMode || !!hasDecomp
@@ -2160,6 +2017,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
                             reg={reg}
                             modified={modifiedSettings.has(regName)}
                             decomposed={!!hasDecomp}
+                            ctx={ctx}
                           />
                           {renderSettingInput(regName, reg)}
                         </div>
@@ -2312,6 +2170,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
                 // related knobs sit together and are easier to find.
                 const byCategory = new Map<RegisterCategory, [string, RegisterData][]>()
                 Object.entries(chRegs).forEach(entry => {
+                  if (isRegisterHidden(entry[1].name, ctx)) return
                   const category = categorizeRegister(entry[1].name)
                   const list = byCategory.get(category) ?? []
                   list.push(entry)
@@ -2340,7 +2199,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-6 items-start">
                       {entries.map(([regName, reg]) => {
-                        const hasDecomp = !binaryMode && getDecomposition(reg.name, boardData.dpp, boardData.name)
+                        const hasDecomp = !binaryMode && decomp(reg.name)
                         // Wide editors (decomposed/binary) span the row; plain
                         // single-value settings sit two per row.
                         const isWide = binaryMode || !!hasDecomp
@@ -2350,6 +2209,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
                               reg={reg}
                               modified={modifiedSettings.has(regName)}
                               decomposed={!!hasDecomp}
+                              ctx={ctx}
                             />
                             {renderSettingInput(regName, reg)}
                           </div>

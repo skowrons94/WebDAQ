@@ -9,6 +9,7 @@ from ..utils.jwt_utils import jwt_required_custom
 from ..services.daq_manager import get_daq_manager
 from ..services.board_scanner import get_board_scanner, detect_a4818_pids
 from ..utils.safe_registers import safe_register_names
+from ..utils import register_maps
 from ..utils.board_files import BOARD_FILE_LOCK, write_json_atomic
 
 bp = Blueprint('digitizer', __name__)
@@ -21,11 +22,6 @@ daq_mgr = get_daq_manager(test_flag=TEST_FLAG)
 # Board discovery ("what is plugged in?"), shared process-wide: one scan at a time
 scanner = get_board_scanner(test_flag=TEST_FLAG)
 
-# Register map for common settings
-register_map = {
-    "Invert Input": 1080,
-    "Channel Enable Mask": 8120
-}
 
 # Every route that reads, changes and rewrites a board's JSON file holds
 # BOARD_FILE_LOCK (utils/board_files.py) for the whole read-modify-write: the
@@ -59,9 +55,30 @@ def load_board_config(board_id: str) -> dict:
     filename = f"conf/{board_info['name']}_{board_info['id']}.json"
     try:
         with open(filename, 'r') as f:
-            return json.load(f)
+            config = json.load(f)
     except Exception:
         return None
+    # One key per register, reg_<address in hex>: older dumps named channel
+    # 1 and up in decimal. Saved back in this form on the next change.
+    if isinstance(config, dict) and isinstance(config.get('registers'), dict):
+        config['registers'] = register_maps.normalise_keys(config['registers'])
+    return config
+
+
+def _register_key(registers: dict, setting: str) -> str:
+    """The key of a register a request names: as it is, in other capitals, or
+    as an older dump named it (reg_4384 for 0x1120)."""
+    if setting in registers:
+        return setting
+    found = next((k for k in registers if k.lower() == setting.lower()), None)
+    if found:
+        return found
+    digits = setting[4:] if setting.lower().startswith('reg_') else setting
+    if digits.isdigit():
+        legacy = register_maps.key(int(digits))
+        if legacy in registers:
+            return legacy
+    return setting
 
 def save_board_config(board_id: str, config: dict) -> bool:
     """
@@ -163,9 +180,7 @@ def get_polarity(id, channel):
     """Get input polarity setting for a specific channel."""
     if not str(channel).isdigit():
         return jsonify(-1)
-    key = register_map["Invert Input"]
-    key += int(channel) * 100
-    key = f"reg_{key}"
+    key = register_maps.key(0x1080 + int(channel) * 0x100)
 
     config = load_board_config(id)
     if not config:
@@ -242,15 +257,14 @@ def _set_channel_bit(id, channel, key_of, shift_of, what):
 @board_file_locked
 def set_polarity(id, channel):
     """Set input polarity for a specific channel: {"value": 0 (positive) or 1 (negative)}."""
-    return _set_channel_bit(id, channel, lambda ch: f"reg_{register_map['Invert Input'] + ch * 100}",
+    return _set_channel_bit(id, channel, lambda ch: register_maps.key(0x1080 + ch * 0x100),
                             lambda ch: 16, 'polarity')
 
 @bp.route('/digitizer/channel/<id>/<channel>', methods=['GET'])
 @jwt_required_custom
 def get_channel_enable(id, channel):
     """Get channel enable status."""
-    key = register_map["Channel Enable Mask"]
-    key = f"reg_{key}"
+    key = register_maps.key(0x8120)
 
     config = load_board_config(id)
     if not config:
@@ -269,20 +283,19 @@ def get_channel_enable(id, channel):
 @board_file_locked
 def set_channel_enable(id, channel):
     """Switch a channel on or off: {"value": 0 or 1}."""
-    return _set_channel_bit(id, channel, lambda ch: f"reg_{register_map['Channel Enable Mask']}",
+    return _set_channel_bit(id, channel, lambda ch: register_maps.key(0x8120),
                             lambda ch: ch, 'channel enable')
 
 @bp.route('/digitizer/<id>/<setting>', methods=['GET'])
 @jwt_required_custom
 def get_setting(id, setting):
     """Get a generic register setting."""
-    key = f"reg_{setting}"
-
     config = load_board_config(id)
     if not config:
         return jsonify(-1)
 
     try:
+        key = _register_key(config['registers'], f"reg_{setting}")
         value = config['registers'][key]['value']
         value = int(value, 16)
         return jsonify(value)
@@ -332,9 +345,8 @@ def set_setting_online(id, setting):
         config = load_board_config(id)
         if not config or 'registers' not in config:
             return jsonify({'message': 'No register configuration for this board.'}), 404
-        if setting not in config['registers']:
-            # reg_106c and reg_106C are one register.
-            setting = next((k for k in config['registers'] if k.lower() == setting.lower()), setting)
+        # reg_106c and reg_106C are one register; reg_4384 is 0x1120 in an older dump.
+        setting = _register_key(config['registers'], setting)
         if setting not in config['registers']:
             return jsonify({'message': f"Board has no register '{setting}'."}), 404
 
@@ -372,7 +384,8 @@ def get_online_registers(id):
     if not board_info:
         return jsonify({'message': 'Board not found'}), 404
     dpp = board_info.get('dpp', 'DPP-PSD')
-    return jsonify({'dpp': dpp, 'registers': safe_register_names(dpp)})
+    return jsonify({'dpp': dpp, 'registers': safe_register_names(
+        dpp, board_info.get('name'), board_info.get('amc_firmware'))})
 
 
 @bp.route('/digitizer/<id>/info', methods=['GET'])
@@ -442,7 +455,7 @@ def get_run_registers(id):
     running = daq_mgr.run_registers(id)
     if running is not None:
         return jsonify({'source': 'run', 'run': daq_mgr.get_run_number(),
-                        'registers': _registers_view(running),
+                        'registers': _registers_view(register_maps.normalise_keys(running)),
                         'scale_changed': {str(ch): f for ch, f in daq_mgr.run_scale_changes(id).items()}})
     config = load_board_config(id)
     if not config or 'registers' not in config:

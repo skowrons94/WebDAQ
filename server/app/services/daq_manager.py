@@ -90,6 +90,7 @@ class DAQManager:
         # produced it, not with the configuration edited since, nor with what
         # was written to the board mid-run (_note_run_register records that).
         self._run_start_registers: Dict[str, Dict[str, Any]] = {}
+        self._run_written: Dict[str, Dict[int, int]] = {}
         # Energy-scale fields written to a board during the run, per board and
         # channel (see _note_run_register), and the value each such register
         # holds on the board now.
@@ -424,6 +425,7 @@ class DAQManager:
                         board_id=int(board['id']),
                         dpp=board.get('dpp', 'DPP-PSD'),
                         channels=int(board.get('chan', 16)),
+                        amc_firmware=board.get('amc_firmware'),
                     )
                     with BOARD_FILE_LOCK:
                         write_json_atomic(config_file, config)
@@ -462,6 +464,15 @@ class DAQManager:
         finally:
             if lock:
                 lock.release()
+        # The dump says which firmware the board runs: keep it with the board,
+        # the pages choose the register set from it.
+        try:
+            with open(config_file) as f:
+                amc = (json.load(f).get('dgtzs') or {}).get('AMCFirmware')
+            if amc and not board.get('amc_firmware'):
+                board['amc_firmware'] = str(amc)
+        except (OSError, ValueError, AttributeError):
+            pass
         return self._has_registers(config_file)
 
     def find_board_with_id(self, board_id: Any) -> Optional[Dict[str, Any]]:
@@ -587,6 +598,7 @@ class DAQManager:
                         board_id=int(board_config['id']),
                         dpp=board_config.get('dpp', 'DPP-PSD'),
                         channels=board_config['chan'],
+                        amc_firmware=board_config.get('amc_firmware'),
                     )
                     with BOARD_FILE_LOCK:
                         write_json_atomic(config_file, config)
@@ -623,6 +635,17 @@ class DAQManager:
                     board_info = dgtz.get_info()
                     board_config["name"] = board_info["ModelName"]
                     board_config["chan"] = int(board_info["Channels"])
+                    # Which register manual applies (utils/caen_families.py):
+                    # the x724 legacy and current DPP-PHA differ.
+                    board_config["amc_firmware"] = str(board_info.get("AMC_FirmwareRel", ""))
+                    board_config["roc_firmware"] = str(board_info.get("ROC_FirmwareRel", ""))
+                    from .board_scanner import firmware_note
+                    note = firmware_note(board_config["amc_firmware"])
+                    if note:
+                        self.logger.error(f"Board {board_id}: {note}")
+                        self.last_add_error = note
+                        self.digitizer_container.remove_board(board_id)
+                        return False
                     
                     # Read and save register configuration
                     config_file = f"conf/{board_config['name']}_{board_config['id']}.json"
@@ -1028,6 +1051,7 @@ class DAQManager:
             except (OSError, ValueError, KeyError) as e:
                 self.logger.warning(f"No register snapshot for board {board.get('id')}: {e}")
         self._run_start_registers = snapshot
+        self._run_written = {}
         self._run_scale_changes = {}
         self._run_live_values = {}
 
@@ -1092,6 +1116,22 @@ class DAQManager:
                 if before is None or (before & mask) != (value & mask):
                     self._run_scale_changes.setdefault(board_id, {}).setdefault(ch, set()).add(name)
 
+    def _run_register_value(self, board_id: str, address: int) -> Optional[int]:
+        """What the board holds at this address during a run: the last value
+        written live, else the one the run started with. None between runs."""
+        if not self.is_running():
+            return None
+        written = getattr(self, '_run_written', {}).get(board_id, {})
+        if address in written:
+            return written[address]
+        for reg in (self._run_start_registers.get(board_id) or {}).values():
+            try:
+                if int(str(reg.get('address', '')), 16) == address:
+                    return int(str(reg.get('value', '')), 16)
+            except (TypeError, ValueError):
+                continue
+        return None
+
     def write_board_register(self, board_id: str, address: int, value: int) -> Dict[str, Any]:
         """
         Write a register straight to a board (online tuning).
@@ -1120,7 +1160,11 @@ class DAQManager:
                 "This board has no CAEN registers; change its settings on its own "
                 "settings page.")}
 
-        allowed, reason = is_online_safe(int(address), board.get('dpp', 'DPP-PSD'))
+        allowed, reason = is_online_safe(int(address), board.get('dpp', 'DPP-PSD'),
+                                         board.get('name'), board.get('amc_firmware'),
+                                         # Fields held until the next run matter only during one.
+                                         value=int(value) if self.is_running() else None,
+                                         previous=self._run_register_value(str(board_id), int(address)))
         if not allowed:
             return {'written': False, 'reason': reason, 'via': ''}
 
@@ -1128,6 +1172,7 @@ class DAQManager:
             from .caen_acquisition import get_caen_acquisition
             acquisition = get_caen_acquisition(self.test_flag)
             if acquisition.write_register(str(board_id), int(address), int(value)):
+                self._run_written.setdefault(str(board_id), {})[int(address)] = int(value)
                 self._log_register_change(board, int(address), int(value))
                 self._note_run_register(str(board_id), int(address), int(value))
                 return {'written': True, 'reason': '', 'via': 'run'}

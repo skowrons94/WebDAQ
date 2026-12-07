@@ -778,13 +778,14 @@ class ConversionManager:
             else:
                 skipped.append("verbose output")
 
-        # An older RUReader cannot read the board list from the file header and
-        # aborts with "No digitizer specified" unless told explicitly. We know
-        # the boards from the run's own record, so supply them.
+        # The boards from the run's own record, always: the file header does
+        # not tell every model apart (an 8-channel 4 ns PSD board reads as a
+        # V1720, whose data layout differs from a DT5725's), and an older
+        # RUReader aborts with "No digitizer specified" without them.
+        boards = options.get("boards") or []
+        for board in boards:
+            cmd += ["-d", str(board["name"]), str(board["id"])]
         if not caps["header_boards"]:
-            boards = options.get("boards") or []
-            for board in boards:
-                cmd += ["-d", str(board["name"]), str(board["id"])]
             if not boards:
                 skipped.append(
                     "board list (this RUReader cannot read it from the file header, "

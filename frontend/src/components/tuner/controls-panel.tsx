@@ -19,7 +19,9 @@ import {
   rawMax,
   getBits,
   rawHint,
+  riseFlatLimitNs,
   setBits,
+  specTiming,
   toDisplay,
   unitLabel,
   type BoardTiming,
@@ -35,10 +37,12 @@ export interface RegisterData {
 }
 export type BoardSettings = Record<string, RegisterData>
 
-/** The register key (e.g. "reg_1168") of a control on a channel, or null. */
+/** The register key (e.g. "reg_1168") of a control on a channel, or null.
+ *  A board register (0x8000 and up, e.g. the x720 hold-off at 0x8074) is the same for every channel. */
 export function findRegKey(settings: BoardSettings, channel: number, address: number): string | null {
+  const board = address >= 0x8000
   for (const [k, r] of Object.entries(settings)) {
-    if (r.channel === channel && baseAddress(r.address) === address) return k
+    if ((board || r.channel === channel) && baseAddress(r.address) === address) return k
   }
   return null
 }
@@ -76,7 +80,19 @@ interface Props {
 export function ControlsPanel({
   dpp, channel, timing, settings, pending, onChange, online, isOnlineTunable, measuredBaseline, onTyping, onInvalid, scaleHref,
 }: Props) {
-  const specs = useMemo(() => controlsFor(dpp), [dpp])
+  // The channel's input range (PSD charge sensitivity) and decimation (PHA energy-filter times).
+  const regOf = (address: number) => {
+    const k = findRegKey(settings, channel, address)
+    return k ? (pending[k] ?? settings[k]?.value_dec ?? 0) : null
+  }
+  const range05 = (regOf(0x1028) ?? 0) % 2 === 1
+  const algoRaw = regOf(0x1080)
+  const decimation = algoRaw !== null && !dpp.toUpperCase().includes('PSD') ? getBits(algoRaw, [8, 9]) : 0
+  const specs = useMemo(
+    () => controlsFor(dpp, { family: timing.family, legacy: timing.legacy, inputRange05: range05 }),
+    [dpp, timing.family, timing.legacy, range05],
+  )
+  const tOf = (spec: ControlSpec) => specTiming(spec, timing, decimation)
   const rows = specs
     .map((spec) => ({ spec, key: findRegKey(settings, channel, spec.address) }))
     .filter((r): r is { spec: ControlSpec; key: string } => r.key !== null)
@@ -90,7 +106,7 @@ export function ControlsPanel({
   const outOfRange = (spec: ControlSpec, draft: string | undefined) => {
     if (draft === undefined || draft.trim() === '') return false
     const n = Number(draft)
-    return !(n >= 0 && n <= toDisplay(rawMax(spec), spec.unit, timing))
+    return !(n >= 0 && n <= toDisplay(rawMax(spec), spec.unit, tOf(spec)))
   }
   const invalid = specs.filter((s) => outOfRange(s, drafts[s.id])).map((s) => s.label)
   const invalidKey = invalid.join('|')
@@ -139,8 +155,17 @@ export function ControlsPanel({
               const notes: { text: string; warn?: boolean }[] = []
 
               if (spec.unit === 'step' || spec.unit === 'sample') {
-                const h = rawHint(v, spec.unit, timing)
+                const h = rawHint(v, spec.unit, tOf(spec))
                 if (h) notes.push({ text: h })
+              }
+              // The manual's limit on the whole trapezoid (UM5678 p.17, UM6769 p.16, UM5407).
+              if (spec.id === 'flat') {
+                const rise = byId('rise')
+                const limit = riseFlatLimitNs(timing)
+                if (rise && limit !== null) {
+                  const total = toDisplay(valueOf(rise.spec, rise.key), 'step', tOf(rise.spec)) + toDisplay(v, 'step', tOf(spec))
+                  if (total > limit) notes.push({ text: `Rise + flat top ${(total / 1000).toFixed(1)} µs: over the ${limit / 1000} µs this board allows.`, warn: true })
+                }
               }
               if (spec.id === 'dc') {
                 const r = dcOffsetReading(v, negative, timing)
@@ -164,7 +189,8 @@ export function ControlsPanel({
                 if (lg && v >= valueOf(lg.spec, lg.key)) notes.push({ text: 'The short gate must be shorter than the long gate.', warn: true })
               }
 
-              const unit = unitLabel(spec.unit, timing)
+              const st = tOf(spec)
+              const unit = unitLabel(spec.unit, st)
               const control = (() => {
                 if (spec.unit === 'bool') {
                   const on = spec.onValue ?? 1
@@ -191,13 +217,13 @@ export function ControlsPanel({
                     </Select>
                   )
                 }
-                const shown = toDisplay(v, spec.unit, timing)
-                const maxShown = toDisplay(rawMax(spec), spec.unit, timing)
+                const shown = toDisplay(v, spec.unit, st)
+                const maxShown = toDisplay(rawMax(spec), spec.unit, st)
                 const draft = drafts[spec.id]
                 const bad = outOfRange(spec, draft)
                 // A time is stored in whole steps or samples: show what a typed value becomes.
                 const typed = draft !== undefined && draft.trim() !== '' && !bad ? Number(draft) : NaN
-                const stored = Number.isFinite(typed) ? toDisplay(fromDisplay(typed, spec.unit, timing), spec.unit, timing) : NaN
+                const stored = Number.isFinite(typed) ? toDisplay(fromDisplay(typed, spec.unit, st), spec.unit, st) : NaN
                 const rounds = Number.isFinite(stored) && stored !== typed
                 return (
                   <div className="flex items-center gap-1.5">
@@ -217,7 +243,7 @@ export function ControlsPanel({
                         if (bad) return
                         setDrafts((d) => { const n = { ...d }; delete n[spec.id]; return n })
                         if (text === '') return
-                        commit(spec, key, fromDisplay(Number(text), spec.unit, timing))
+                        commit(spec, key, fromDisplay(Number(text), spec.unit, st))
                       }}
                       onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
                     />

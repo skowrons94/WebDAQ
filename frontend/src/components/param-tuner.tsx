@@ -35,7 +35,7 @@ import { HealthStrip, expectedPileup, pileupWindow } from '@/components/tuner/he
 import { WaveformPanel } from '@/components/tuner/waveform-panel'
 import { SpectrumPanel } from '@/components/tuner/spectrum-panel'
 import { useChannelRates } from '@/components/tuner/use-channel-rates'
-import { baseAddress, boardTiming, controlsFor, formatControl, getBits, setBits, toDisplay } from '@/components/tuner/units'
+import { baseAddress, boardTiming, controlsFor, formatControl, getBits, preAddress, preSamplesPerUnit, recordAddress, recordSamplesPerUnit, setBits, specTiming, toDisplay } from '@/components/tuner/units'
 import { useRunBadge } from '@/hooks/use-run-badge'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -115,7 +115,9 @@ export default function ParamTuner() {
   const channelCount = selectedBoard ? Number(selectedBoard.chan) || 0 : 0
   const dpp = selectedBoard?.dpp ?? 'DPP-PHA'
   const isPSD = dpp.toUpperCase().includes('PSD')
-  const timing = useMemo(() => boardTiming(selectedBoard?.name ?? ''), [selectedBoard?.name])
+  // The AMC firmware tells the x724 firmware generations apart (lib/caen-family.ts).
+  const amcFirmware = (selectedBoard as { amc_firmware?: string } | undefined)?.amc_firmware ?? null
+  const timing = useMemo(() => boardTiming(selectedBoard?.name ?? '', amcFirmware), [selectedBoard?.name, amcFirmware])
 
   const boardConfigKey = Object.entries(settings).find(([, r]) => parseInt(r.address, 16) === 0x8000)?.[0] ?? null
   const boardConfigValue = boardConfigKey ? (pending[boardConfigKey] ?? settings[boardConfigKey].value_dec) : null
@@ -138,14 +140,24 @@ export default function ParamTuner() {
   const runningConfig = isRunning && runningSettings && runCfgKey ? runningSettings[runCfgKey].value_dec : null
   const algo = runReg(0x1080)
   const negative = algo !== null && getBits(algo, [16, 16]) === 1
-  const recordRaw = runReg(0x1020)
-  const preRaw = runReg(0x1038)
-  const riseNs = !isPSD && runReg(0x105c) !== null ? toDisplay(runReg(0x105c)!, 'step', timing) : null
-  const flatNs = !isPSD && runReg(0x1060) !== null ? toDisplay(runReg(0x1060)!, 'step', timing) : null
-  const peakHoldNs = !isPSD && runReg(0x1078) !== null ? toDisplay(runReg(0x1078)!, 'step', timing) : 0
+  // Record Length and Pre Trigger: per channel on the x725/x730, board-wide on the x724 family and the x720,
+  // each with its own samples per unit (UM5678 p.9, UM6769 p.10/45, UM5407, UM4855 p.27-29).
+  const recordRaw = runReg(recordAddress(timing))
+  const preRaw = runReg(preAddress(timing))
+  // The energy filter's times count 2^decimation longer (0x1n80 bits 9:8, UM5678 p.17).
+  const specOf = (id: string) => controlsFor(dpp, { family: timing.family, legacy: timing.legacy }).find((c) => c.id === id)
+  const phaNs = (id: string, raw: number | null, algoCtrl: number | null) => {
+    const spec = specOf(id)
+    if (raw === null || !spec) return null
+    // Only the controls marked `decimated` scale (not on the current x724 firmware, where the bits are reserved).
+    return toDisplay(raw, 'step', specTiming(spec, timing, algoCtrl !== null ? getBits(algoCtrl, [8, 9]) : 0))
+  }
+  const riseNs = !isPSD ? phaNs('rise', runReg(0x105c), runReg(0x1080)) : null
+  const flatNs = !isPSD ? phaNs('flat', runReg(0x1060), runReg(0x1080)) : null
+  const peakHoldNs = !isPSD ? phaNs('pho', runReg(0x1078), null) ?? 0 : 0
   const longGateNs = isPSD && runReg(0x1058) !== null ? toDisplay(runReg(0x1058)!, 'sample', timing) : 0
   // The window in which a second pulse piles up (design §P2).
-  const samplingDelayNs = !isPSD && runReg(0x1064) !== null ? toDisplay(runReg(0x1064)!, 'step', timing) : 0
+  const samplingDelayNs = !isPSD ? phaNs('peaking', runReg(0x1064), null) ?? 0 : 0
   const gateOffsetNs = isPSD && runReg(0x105c) !== null ? toDisplay(runReg(0x105c)!, 'sample', timing) : 0
   const pileupWindowNs = pileupWindow(isPSD, { riseNs: riseNs ?? 0, samplingDelayNs, peakHoldNs, longGateNs, gateOffsetNs })
   // A change to the energy filter the board runs with restarts the trace statistics.
@@ -188,7 +200,8 @@ export default function ParamTuner() {
     for (const c of fieldChanges(dpp, r.address, from, to)) {
       addHistory({
         boardId: selectedBoardId, channel: selectedChannel, regKey, name: c.spec?.label ?? r.name,
-        label: c.spec ? `${c.spec.label} ${formatControl(c.spec, c.from, timing)} → ${formatControl(c.spec, c.to, timing)}` : `${r.name} ${from} → ${to}`,
+        // Formatted with this board's own control (its step, e.g. 80 ns on the x724).
+        label: c.spec ? `${c.spec.label} ${formatControl(specOf(c.spec.id) ?? c.spec, c.from, timing)} → ${formatControl(specOf(c.spec.id) ?? c.spec, c.to, timing)}` : `${r.name} ${from} → ${to}`,
         field: c.spec?.id, bits: c.spec?.bits, dpp, group,
         from: c.from, to: c.to, written, source, fwhmBefore: f?.reliable ? f.fwhm : null, unit: f?.reliable ? f.unit : null,
       })
@@ -470,7 +483,8 @@ export default function ParamTuner() {
     })
   }
 
-  // Trace and probe selection (Board Configuration): written at once, as before.
+  // Trace and probe selection (Board Configuration, 0x8000): saved at once; the
+  // board takes it at the next run (0x8000 is never written to a running board).
   const handleBoardConfigChange = async (newValue: number, label: string) => {
     if (!boardConfigKey) return
     if (!(await applyRegister(boardConfigKey, newValue, label))) return
@@ -580,7 +594,7 @@ export default function ParamTuner() {
       if (saved === target) delete n[e.regKey]; else n[e.regKey] = target
       return n
     })
-    const spec = e.field ? controlsFor(dpp).find((c) => c.id === e.field) : undefined
+    const spec = e.field ? controlsFor(dpp, { family: timing.family, legacy: timing.legacy }).find((c) => c.id === e.field) : undefined
     const show = (v: number) => (spec ? formatControl(spec, v, timing) : String(v))
     const now = e.bits ? getBits(current, e.bits) : current
     if (changedSince(e, current)) {
@@ -613,14 +627,14 @@ export default function ParamTuner() {
   // The checklist's consistency checks judge the settings being edited: both
   // sides of each comparison from the staged (or saved) values.
   const stagedNs = (address: number, unit: 'step' | 'sample') => (reg(address) !== null ? toDisplay(reg(address)!, unit, timing) : null)
-  const peakingNs = !isPSD ? stagedNs(0x1064, 'step') : null
-  const stRiseNs = !isPSD ? stagedNs(0x105c, 'step') : null
-  const stFlatNs = !isPSD ? stagedNs(0x1060, 'step') : null
+  const peakingNs = !isPSD ? phaNs('peaking', reg(0x1064), null) : null
+  const stRiseNs = !isPSD ? phaNs('rise', reg(0x105c), reg(0x1080)) : null
+  const stFlatNs = !isPSD ? phaNs('flat', reg(0x1060), reg(0x1080)) : null
   const shortNs = isPSD ? stagedNs(0x1054, 'sample') : null
   const stLongNs = isPSD ? stagedNs(0x1058, 'sample') : null
-  const stRecord = reg(0x1020), stPre = reg(0x1038)
-  const recordNs = stRecord !== null ? stRecord * 8 * timing.sampleNs : null
-  const preNs = stPre !== null ? stPre * 4 * timing.sampleNs : 0
+  const stRecord = reg(recordAddress(timing)), stPre = reg(preAddress(timing))
+  const recordNs = stRecord !== null ? stRecord * recordSamplesPerUnit(timing) * timing.sampleNs : null
+  const preNs = stPre !== null ? stPre * preSamplesPerUnit(timing) * timing.sampleNs : 0
   const fitUsable = !!fit?.reliable
   const guide: GuideStatus = {
     running: isRunning,
@@ -829,8 +843,8 @@ export default function ParamTuner() {
             runningConfig={runningConfig}
             filterKey={`${filterKey}|${changeMark}`}
             onBoardConfigChange={handleBoardConfigChange}
-            preSamples={preRaw !== null ? preRaw * 4 : null}
-            recordSamples={recordRaw !== null ? recordRaw * 8 : null}
+            preSamples={preRaw !== null ? preRaw * preSamplesPerUnit(timing) : null}
+            recordSamples={recordRaw !== null ? recordRaw * recordSamplesPerUnit(timing) : null}
             riseNs={riseNs}
             flatNs={flatNs}
             negative={negative}

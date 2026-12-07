@@ -19,6 +19,7 @@
  * channel would be wrong wherever the channels differ.
  */
 
+import { caenFamilyOf, isSlowPha } from '@/lib/caen-family'
 import { useEffect, useMemo, useState } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -152,11 +153,15 @@ export function TrapezoidScaleDialog({
   /** Where focus goes when the dialog closes (the opener). */
   onCloseAutoFocus?: (e: Event) => void
 }) {
-  const nsPerUnit = nsPerUnitFor(boardName) ?? 16
+  const current = pageRegs[channel] ?? null
+  // Decimation stretches each register unit of rise and decay by 2^dec
+  // (UM5678 p.17-18): the times shown here are the decimated ones.
+  // (Bits [9:8] are reserved on the x724 family: no decimation there.)
+  const decimated = current && !isSlowPha(caenFamilyOf(boardName)) ? decOf(current.algoCtrl) : 0
+  const nsPerUnit = (nsPerUnitFor(boardName) ?? 16) * 2 ** decimated
   const samplesPerUnit = samplesPerUnitFor(boardName)
   const nsPerSample = nsPerUnit / samplesPerUnit
   const adcBits = adcBitsFor(boardName)
-  const current = pageRegs[channel] ?? null
   const rangeMv = inputRangeMv(current?.dynamicRange)
   const channelOff = !enabled.includes(channel)
   const allTargets = enabled.filter(ch => pageRegs[ch])

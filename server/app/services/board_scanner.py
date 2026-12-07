@@ -25,6 +25,7 @@ import threading
 from typing import Any, Dict, List, Optional
 
 from ..utils.dgtz import Digitizer
+from ..utils import caen_families
 
 logger = logging.getLogger(__name__)
 
@@ -45,13 +46,29 @@ MAX_VME_PROBES = 1024
 # AMC_FirmwareRel) identify the DPP firmware loaded on the board. Used to
 # pre-select the DPP option in the add form — the operator can still override.
 DPP_BY_FIRMWARE_CODE = {
-    128: "DPP-PHA",   # x724
-    130: "DPP-PSD",   # x720 (DPP-CI shares the family; PSD is the useful default)
+    128: "DPP-PHA",   # x724 / x781 / x782
+    # 130 is the x720 DPP-CI: another register map and data format, not
+    # supported (UNSUPPORTED_FIRMWARE).
     131: "DPP-PSD",   # x720
     132: "DPP-PSD",   # x751
     136: "DPP-PSD",   # x730 / x725
     139: "DPP-PHA",   # x730 / x725
 }
+
+
+UNSUPPORTED_FIRMWARE = {
+    130: "This x720 runs the DPP-CI firmware, which WebDAQ does not read. "
+         "Load the DPP-PSD firmware (AMC 131.x) to use it.",
+}
+
+
+def firmware_note(amc_firmware: str) -> Optional[str]:
+    """Why a board's firmware cannot be used, or None."""
+    try:
+        code = int(str(amc_firmware).split('.')[0])
+    except (TypeError, ValueError):
+        return None
+    return UNSUPPORTED_FIRMWARE.get(code)
 
 
 def dpp_from_firmware(amc_firmware: str) -> Optional[str]:
@@ -365,6 +382,9 @@ class BoardScanner:
             'roc_firmware': str(info.get('ROC_FirmwareRel', '')),
             'amc_firmware': amc,
             'dpp': dpp_from_firmware(amc),
+            'family': caen_families.family(str(info.get('ModelName', ''))),
+            'legacy_firmware': caen_families.legacy_pha(str(info.get('ModelName', '')), amc),
+            'note': firmware_note(amc),
             'link_type': target['link_type'],
             'link_num': str(target['link_num']),
             'id': target['node'],
@@ -381,9 +401,10 @@ class BoardScanner:
             'serial': '',
             'channels': int(board.get('chan', 0) or 0),
             'adc_bits': 0,
-            'roc_firmware': '',
-            'amc_firmware': '',
+            'roc_firmware': str(board.get('roc_firmware', '')),
+            'amc_firmware': str(board.get('amc_firmware', '')),
             'dpp': board.get('dpp'),
+            'family': caen_families.family(str(board.get('name', ''))),
             'link_type': target['link_type'],
             'link_num': str(target['link_num']),
             'id': target['node'],

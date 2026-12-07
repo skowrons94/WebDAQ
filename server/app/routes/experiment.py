@@ -789,6 +789,8 @@ def add_caen():
     # address); the CAEN library only that it could not connect.
     reason = getattr(daq_mgr, 'last_add_error', None)
     if isinstance(reason, str) and reason:
+        if 'firmware' in reason:            # it answered: its firmware is not usable
+            return jsonify({'message': reason}), 409
         return jsonify({'message': f'The board did not answer: {reason}'}), 404
     return jsonify({'message': 'Failed to connect to the board!'}), 404
 

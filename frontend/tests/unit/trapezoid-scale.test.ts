@@ -126,10 +126,13 @@ describe('trapezoid energy scale: board names', () => {
 })
 
 describe('trapezoid energy scale: what counts as a shaping change (round 4, D)', () => {
-  it('a decimation change alone is a change: the peak was measured at another filter gain', () => {
+  it('decimation alone keeps the gain (averaged samples, same k and M); its gain does not', () => {
+    // UM5678 p.17-18: with decimation a register unit is still 4 (averaged)
+    // samples, so the same values span 2^dec longer; the height is the input's.
     const before = { ...shaping(200, 5000), decimation: 0 }
     const after = { ...shaping(200, 5000), decimation: 1 }
-    expect(shapingChanged(before, after)).toBe(true)
+    expect(shapingChanged(before, after)).toBe(false)
+    expect(shapingChanged(after, { ...after, decimationGain: 1 })).toBe(true)
     expect(shapingChanged(before, { ...before })).toBe(false)
   })
 })

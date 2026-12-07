@@ -9,6 +9,20 @@ it when adding it; that ID names its configuration file (`conf/<model>_<id>.json
 labels its data inside the run file, and decides which board is the master of a
 synchronised chain.
 
+The registers differ between digitizer families, and for the x724 between
+firmware generations. The CAEN register manuals this chapter follows:
+
+| Boards | DPP | Manual |
+|--------|-----|--------|
+| x725, x730 | PHA | UM5678 rev. 5 |
+| x725, x730 | PSD | UM4380 rev. 7 |
+| x724, x781, x782 (AMC firmware 128.64 and later) | PHA | UM6769 rev. 4 |
+| x724, x781 (AMC firmware 128.x, x < 64: "legacy") | PHA | UM5407 rev. 3 |
+| x720 (and DT5790) | PSD | UM4855 rev. 1 |
+
+Keep the PDFs in `doc/caen-manuals/`; they are not in the repository.
+Register addresses below are the x725/x730 ones unless a family is named.
+
 ---
 
 ## 1. Adding a board
@@ -73,14 +87,15 @@ every later stage impossible to tune.
 | Setting | Register | What it does |
 |---------|----------|--------------|
 | Input polarity | `0x1n80` bit 16 ("Invert Input") | Set it when the preamp delivers **negative** pulses. Get this wrong and nothing triggers. |
-| DC offset | `0x1n98` | Moves the baseline inside the ADC range. The tuner shows it in %. |
-| Input dynamic range | `0x1n28` | `0` = 2 Vpp, `1` = 0.5 Vpp on x725/x730. The smaller range gives finer ADC steps for small pulses. |
+| DC offset | `0x1n98` | Moves the baseline inside the ADC range. The Tuner shows the 16-bit DAC value in % (value / 65535). |
+| Input dynamic range | `0x1n28` | `0` = 2 Vpp, `1` = 0.5 Vpp, x725/x730 only. The smaller range gives finer ADC steps for small pulses. The x724 and x720 have a fixed range. |
 
 Set the DC offset from the *direction* of the pulses: positive pulses need the
 baseline near the bottom of the range (10–20 %), negative pulses near the top
-(80–90 %). Watch the waveform in the Tuner while you change it — the trace must
+(80–90 %). Watch the waveform in the Tuner while you change it: the trace must
 sit inside the window with the full pulse amplitude visible and no clipping at
-either rail.
+either rail. (The register manuals say a higher DAC value moves the baseline
+down, UM5678 p.31; this is to be checked on a board. Trust the trace.)
 
 ### 2.2 Trigger
 
@@ -95,16 +110,17 @@ signal, not millivolts.
 | Trigger Threshold | `0x1n6C` | Level the filtered signal must cross. |
 | Input Rise Time | `0x1n58` | Rise time of your preamp signal; the trigger filter is matched to it. |
 | RC-CR2 Smoothing Factor | `0x1n54` | Number of samples averaged in the trigger filter. More smoothing = less noise, slower response. |
-| Trigger Hold-Off Width | `0x1n74` | Dead time after a trigger before the next one is accepted. Use it to stop one pulse triggering several times. |
-| Rise Time Validation Window | `0x1n70` | Rejects triggers whose rise time does not match a real pulse. |
+| Trigger Hold-Off Width | `0x1n74` | Dead time after a trigger before the next one is accepted. Use it to stop one pulse triggering several times. 80 ns steps on the legacy x724. |
+| Rise Time Validation Window | `0x1n70` | Rejects triggers whose rise time does not match a real pulse. x725/x730 and the legacy x724 only. |
+| Baseline Hold-Off | `0x1n7C` | Time after a pulse before the baseline is averaged again. x724/x781/x782 only. |
 
 **DPP-PSD** triggers on a leading edge or a CFD:
 
 | Setting | Register | What it does |
 |---------|----------|--------------|
-| Trigger Threshold | `0x1n60` | Level above baseline that starts an event. |
-| CFD Settings | `0x1n3C` | Delay and fraction of the constant-fraction discriminator, when CFD timing is enabled in `0x1n80`. |
-| Trigger Hold-Off Width | `0x1n74` | Same meaning as for PHA. |
+| Trigger Threshold | `0x1n60` | Level above baseline that starts an event (x720: 0.49 mV per LSB). |
+| CFD Settings | `0x1n3C` | Delay (samples), fraction and interpolation points of the constant-fraction discriminator, when CFD timing is enabled in `0x1n80`. x725/x730 only: the x720 triggers on a leading edge. |
+| Trigger Hold-Off Width | `0x1n74` | Same meaning as for PHA. On the x720 it is board-wide, `0x8074`, in 8 ns steps. |
 
 **How to set a threshold.** Put the board in a quiet state (beam off, source
 off if you can), open the Tuner on the channel, and lower the threshold until
@@ -130,9 +146,13 @@ signal    /            ‾‾‾--.__                 /  k   m   \
 | Trapezoid Flat Top | `0x1n60` | Length of the flat part. | Must be longer than the spread in charge collection time, otherwise large events lose amplitude (ballistic deficit). HPGe: ~1 µs. Fast detectors: 100–300 ns. |
 | Peaking Time | `0x1n64` | Where inside the flat top the height is sampled. | ~80 % of the flat top. It must be shorter than the flat top. |
 | Decay Time | `0x1n68` | Compensates the preamp decay (pole-zero cancellation). | **Set it to your preamplifier's decay constant.** Too short and the flat top droops downwards; too long and it slopes up. Tune it by watching the trapezoid trace until the top is flat. |
-| Peak Hold-Off | `0x1n78` | Pile-up rejection window around the peak. | Roughly rise + flat top. |
+| Peak Hold-Off | `0x1n78` | Pile-up rejection window around the peak. | Roughly rise + flat top. Counts 80 ns steps on the x724/x781/x782. |
 | Trapezoid Rescaling | `0x1n80` bits 5:0 | Divides the trapezoid by 2^SHF before the 15-bit energy is taken. | Together with Fine Gain it sets the energy scale; work both out with the calculator (below). |
 | Fine Gain | `0x1nC4` | Digital gain on the trapezoid height, FG / 65536. | Use it to move the spectrum into the histogram range without touching the analogue chain. |
+
+Rise time plus flat top may not exceed 16 µs on the x725, 8 µs on the x730,
+40 µs on the x724/x781/x782 and 15 µs on the legacy x724; the Tuner warns past
+it.
 
 The order that works: polarity and DC offset → decay time (flat top actually
 flat) → rise time and flat top (resolution) → peaking time → rescaling and
@@ -157,14 +177,18 @@ E ≈ C · A · k · M · (FG / 65536) / 2^SHF        C ≈ 0.153
 - `A` is the pulse height in ADC LSB (above the baseline);
 - `k` and `M` are the rise time and the decay time **in ADC samples**: one
   register unit is 4 samples on the V1725 (16 ns) and the V1730 (8 ns), so
-  rise 200 and decay 5000 are k = 800, M = 20000;
+  rise 200 and decay 5000 are k = 800, M = 20000; on the x724/x781/x782 one
+  unit is one 10 ns sample;
 - `FG` is the Fine Gain register and `SHF` the Trapezoid Rescaling.
 
 The dependence on FG and SHF is exact (doubling FG or lowering SHF by one
 doubles every energy); the `k · M` part and `C` are good to about 10 % when the
 decay time matches the preamplifier and the flat top covers the signal's rise.
-With decimation on, `k` and `M` count decimated samples and the decimation gain
-multiplies the result; that part has not been checked on a board. The constant
+With decimation on (`0x1n80` bits 9:8), the energy filter runs on averages of
+2, 4 or 8 samples and a register unit is still 4 of them: the same rise, flat
+top and decay values last 2, 4 or 8 times longer, `k` and `M` do not change,
+and the decimation gain (bits 11:10) multiplies the result. That part has not
+been checked on a board. The current x724 firmware has no decimation. The constant
 was measured on a V1725S only: check it on other models. The calculator's own
 proposals were checked on that board with the pulser, fine gain 0x8000–0xFFFF
 included: rescaling 21 / FG 0x8000 gave 1126.0 (predicted 1124.5), 20 / 0xA4EF
@@ -211,13 +235,14 @@ differs between particles shows up in the long gate but not the short one.
 
 | Setting | Register | What it does |
 |---------|----------|--------------|
-| Short Gate | `0x1n54` | Integration window over the fast part of the pulse. |
-| Long Gate | `0x1n58` | Integration window over the whole pulse. |
-| Gate Offset | `0x1n5C` | How far **before** the trigger the gates open — enough to include the leading edge and a bit of baseline. |
-| Threshold for the PSD | `0x1n78` | Minimum charge for a PSD value to be computed. |
-| Fixed Baseline | `0x1n64` | Used when the automatic baseline is disabled in `0x1n80`. |
-| Charge Zero Suppression | `0x1n44` | Drops events below a charge threshold. |
+| Short Gate | `0x1n54` | Integration window over the fast part of the pulse, in ADC samples. |
+| Long Gate | `0x1n58` | Integration window over the whole pulse, in ADC samples. |
+| Gate Offset | `0x1n5C` | How far **before** the trigger the gates open, in ADC samples — enough to include the leading edge and a bit of baseline. |
+| Threshold for the PSD cut | `0x1n78` | The PSD value × 1024 (0.12 → 122). It cuts only with `0x1n80` bit 27 (cut gammas, below) or bit 28 (cut neutrons, above) on. |
+| Fixed Baseline | `0x1n64` | Used when the baseline mean in `0x1n80` is "Fixed". |
+| Charge Zero Suppression | `0x1n44` | Drops events below a charge threshold, only with `0x1n80` bit 25 on. x725/x730 only. |
 | PUR-GAP Threshold | `0x1n7C` | Pile-up rejection sensitivity. |
+| Charge Sensitivity | `0x1n80` bits 2:0 | fC per energy channel: 5 fC … 5.12 pC at 2 Vpp, four times finer at 0.5 Vpp. x720: bits 1:0, 40 fC … 2.56 pC. |
 
 `PSD = (Q_long − Q_short) / Q_long`. Set the short gate to cover the fast
 component only, and the long gate to cover the full tail. Check on the waveform
@@ -226,16 +251,20 @@ is most often wrong.
 
 ### 2.5 Time units
 
-The DPP time registers count in the board's DPP clock, not in samples:
+Most DPP time registers count in the board's DPP clock; the DPP-PSD gates and
+the CFD delay count single ADC samples:
 
-| Model | ADC | One register step |
-|-------|-----|-------------------|
-| x730 (V1730, DT5730) | 500 MS/s | 8 ns |
-| x725 (V1725, DT5725) | 250 MS/s | 16 ns |
-| x724 (V1724, DT5724) | 100 MS/s | 10 ns |
+| Model | ADC | DPP time step | PSD gates, CFD delay |
+|-------|-----|---------------|----------------------|
+| x730 (V1730, DT5730) | 500 MS/s | 8 ns | 2 ns |
+| x725 (V1725, DT5725) | 250 MS/s | 16 ns | 4 ns |
+| x724, x781, x782 | 100 MS/s | 10 ns; peak hold-off 80 ns (legacy firmware: trigger hold-off 80 ns too) | — |
+| x720 (V1720, DT5720, DT5790) | 250 MS/s | 8 ns (hold-off, shaped trigger, latency) | 4 ns |
 
-The Tuner converts for you: it shows time settings in ns and writes back the
-register value. Trapezoid Rise Time = 3 µs on a V1730 means 375 in the register.
+With decimation, the trapezoid rise, flat top and decay count 2, 4 or 8 times
+longer. The Tuner converts for you: it shows time settings in ns and writes back
+the register value. Trapezoid Rise Time = 3 µs on a V1730 means 375 in the
+register.
 
 ### 2.6 Waveforms
 
@@ -245,9 +274,9 @@ gates and the trapezoid shape, then switch them off before a production run.
 
 | Setting | Register | What it does |
 |---------|----------|--------------|
-| Record Length | `0x1n20` | Number of samples in the saved trace. |
-| Pre Trigger | `0x1n38` | How much of the trace is *before* the trigger. Leave enough to see the baseline. |
-| Dual trace, trace 1/2, digital probe | `0x8000` | Which internal signals the trace shows — input, RC-CR², trapezoid, baseline, threshold, peaking, pile-up, trigger hold-off. |
+| Record Length | `0x1n20` | Length of the saved trace, in units of 8 samples (x725/x730). Board-wide `0x8020` on the x724/x781/x782 (units of 2 samples) and the x720 (units of 8). |
+| Pre Trigger | `0x1n38` | How much of the trace is *before* the trigger, in units of 4 samples (x725/x730), single samples on the x724 (2 on the legacy firmware), board-wide `0x8038` in samples on the x720, where it must exceed the gate offset by 32 ns. Leave enough to see the baseline. |
+| Dual trace, trace 1/2, digital probe | `0x8000` | Which internal signals the trace shows — input, RC-CR², trapezoid, baseline, threshold, peaking, pile-up, trigger hold-off. Applies from the next run. |
 
 The Tuner's trace selectors are the fastest way to see what a filter is doing:
 draw the trapezoid over the input and the shape of the decay-time error is
@@ -283,7 +312,7 @@ obvious.
 | Short Gate | 30–60 ns | Fast component only. |
 | Long Gate | 300–500 ns | Full tail. |
 | Trigger Hold-Off | 200–500 ns | Short, to keep the rate capability. |
-| Threshold for the PSD | above the noise charge | Keeps the PSD plot clean. |
+| Threshold for the PSD cut | only to cut a particle type | The PSD value × 1024; switch on the gamma or neutron cut with it. |
 
 Both tables are starting points. Take a spectrum, look at it, change one setting
 at a time.
@@ -373,12 +402,13 @@ Not every register may be changed on a live board. WebDAQ keeps a list of the
 ones that may:
 
 * **Written live** — thresholds, gates, shaping and trapezoid times, decay time,
-  DC offset, fine gain, hold-offs, veto width, and the trace/probe selection.
-  Anything that changes how a channel processes a pulse.
+  DC offset, fine gain, hold-offs, veto width. Anything that changes how a
+  channel processes a pulse.
 * **Saved for the next run** — record length, pre-trigger, the aggregate
   organisation, the channel enable mask, acquisition control, board
-  configuration, board ID. These describe the *shape* of the readout: changing
-  one underneath a running acquisition produces buffers the decoder cannot read.
+  configuration (with the trace and probe selection), board ID. These describe
+  the *shape* of the readout: changing one underneath a running acquisition
+  produces buffers the decoder cannot read.
 
 Each field in the Tuner is marked **live** or **next run** while Online is on, so
 you know before you type.

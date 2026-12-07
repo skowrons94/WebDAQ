@@ -57,7 +57,7 @@ export interface Shaping {
   decayUnits: number
   /** ADC samples per register time unit: 4 on the V1725 and V1730. */
   samplesPerUnit: number
-  /** Decimation (0x1n80 bits 9:8): the filter runs on one sample in 2^dec. */
+  /** Decimation (0x1n80 bits 9:8): the filter runs on averages of 2^dec samples. */
   decimation?: number
   /** Decimation gain (0x1n80 bits 11:10): the decimated samples are ×2^gain. */
   decimationGain?: number
@@ -70,17 +70,28 @@ export interface Scale {
   fg: number
 }
 
-/** Rise time k and decay M in the samples the filter counts. */
+/**
+ * Rise time k and decay M in the samples the filter counts. With decimation
+ * the filter runs on averages of 2^dec input samples, and a register unit is
+ * still 4 of those (UM5678 p.17-18: rise, flat top and decay "are x2, x4, x8
+ * according to the decimation factor"): the same register value spans 2^dec
+ * times longer, and k and M in filter samples do not change. An averaged
+ * sample has the height of the input, so decimation alone leaves the gain as
+ * it is; the decimation gain (bits 11:10) multiplies it.
+ */
 export function filterSamples(s: Shaping): { k: number; m: number } {
-  // With decimation the filter only sees every 2^dec-th sample, so the same
-  // register value spans fewer of its samples. Not checked on a board yet.
-  const div = 2 ** (s.decimation ?? 0)
-  return { k: (s.riseUnits * s.samplesPerUnit) / div, m: (s.decayUnits * s.samplesPerUnit) / div }
+  return { k: s.riseUnits * s.samplesPerUnit, m: s.decayUnits * s.samplesPerUnit }
+}
+
+/** The length in ns of `units` of an energy-filter time register (rise, flat top, decay) at a decimation. */
+export function filterTimeNs(units: number, nsPerUnit: number, decimation = 0): number {
+  return units * nsPerUnit * 2 ** decimation
 }
 
 /**
  * Energy per ADC LSB of pulse height before Fine Gain and Trapezoid
- * Rescaling: C · k · M (× the decimation gain, which is not checked on a board).
+ * Rescaling: C · k · M × the decimation gain (decimation and its gain are not
+ * checked on a board).
  */
 export function filterGain(s: Shaping): number {
   const { k, m } = filterSamples(s)
@@ -233,15 +244,19 @@ export function adcBitsFor(boardName: string): number {
 }
 
 /**
- * The DPP-PHA time register unit in ns: 16 on the x725 (four 4 ns samples), 8
- * on the x730 (four 2 ns samples), 10 on the x724 (its one 10 ns sample).
- * Null for a model not known here.
+ * The DPP time register unit in ns: 16 on the x725 (four 4 ns samples), 8 on
+ * the x730 (four 2 ns samples), 10 on the x724, x781 and x782 (their one 10 ns
+ * sample, UM6769), 8 on the x720 (its DPP clock: hold-off, shaped trigger and
+ * latency, UM4855; its gates count 4 ns samples). Before decimation: the
+ * energy filter's times are 2^dec longer (filterTimeNs). The x724 peak
+ * hold-off counts 80 ns. Null for a model not known here.
  */
 export function nsPerUnitFor(boardName: string): number | null {
   const f = caenFamily(boardName)
   if (f === '730') return 8
   if (f === '725') return 16
-  if (f === '724') return 10
+  if (f === '724' || f === '781' || f === '782') return 10
+  if (f === '720') return 8
   return null
 }
 
@@ -261,11 +276,29 @@ export function measuredOn(boardName: string): boolean {
   return caenFamily(boardName) === '725'
 }
 
-/** Trapezoid Rise Time (0x1n5C) is 12 bits wide, Decay Time (0x1n68) 16 (UM5678). */
+/** Trapezoid Rise Time (0x1n5C) is 12 bits wide, Decay Time (0x1n68) 16 (UM5678, UM6769). */
 export const RISE_UNITS_MAX = 0xfff
 export const DECAY_UNITS_MAX = 0xffff
 
-/** Input range in mV peak-to-peak from the Input Dynamic Range register (0 = 2 Vpp, 1 = 0.5 Vpp). */
+/** Trapezoid Rise Time and Flat Top width: 10 bits on the legacy x724/x781 firmware (UM5407), else 12. */
+export function riseUnitsMax(legacy = false): number {
+  return legacy ? 0x3ff : RISE_UNITS_MAX
+}
+
+/**
+ * The longest rise + flat top the manual allows, ns: 16 µs on the x725, 8 µs
+ * on the x730 (UM5678), 40 µs on the x724/x781/x782 (UM6769), 15 µs on the
+ * legacy x724/x781 (UM5407). Null when not known.
+ */
+export function trapezoidLimitNs(boardName: string, legacy = false): number | null {
+  const f = caenFamily(boardName)
+  if (f === '725') return 16000
+  if (f === '730') return 8000
+  if (f === '724' || f === '781' || f === '782') return legacy ? 15000 : 40000
+  return null
+}
+
+/** Input range in mV peak-to-peak from the Input Dynamic Range register (0 = 2 Vpp, 1 = 0.5 Vpp; x725/x730 only). */
 export function inputRangeMv(dynamicRangeReg: number | undefined): number {
   return dynamicRangeReg === 1 ? 500 : 2000
 }
