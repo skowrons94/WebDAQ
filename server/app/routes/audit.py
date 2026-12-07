@@ -120,7 +120,7 @@ def export_entries():
         writer.writerow(row)
     name = _export_name(scope, filters, entries)
     # With a byte-order mark: Excel otherwise reads the names as Latin-1.
-    return Response('﻿' + out.getvalue(), mimetype='text/csv; charset=utf-8',
+    return Response('﻿' + out.getvalue(), content_type='text/csv; charset=utf-8',
                     headers={'Content-Disposition': f'attachment; filename="{name}"',
                              'Access-Control-Expose-Headers': 'Content-Disposition',
                              'Cache-Control': 'no-store'})

@@ -189,7 +189,7 @@ class ZulipNotifier:
     def test_connection(self) -> Dict[str, Any]:
         """Post a test message, whatever the enabled flag says."""
         if not self.is_configured():
-            return {'success': False,
+            return {'success': False, 'setup': True,
                     'message': 'Site, bot email, API key or stream not configured'}
         original = self.enabled
         self.enabled = True

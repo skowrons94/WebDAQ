@@ -13,7 +13,7 @@ describe('the settings sections', () => {
   it('keep the ids that links, the command palette and the help map use', () => {
     const ids = SETTINGS_SECTIONS.map((s) => s.id)
     expect(new Set(ids).size).toBe(ids.length)
-    for (const id of ['run-parameters', 'logbook-entries', 'experiment-description', 'access', 'demo', 'current',
+    for (const id of ['run-parameters', 'logbook-entries', 'experiment-description', 'demo', 'current',
       'drivers', 'monitoring', 'elog', 'repository', 'notifications', 'appearance', 'account', 'users',
       'installation', 'experiments', 'backups']) {
       expect(ids).toContain(id)

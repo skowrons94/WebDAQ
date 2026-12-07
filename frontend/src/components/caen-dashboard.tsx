@@ -1854,7 +1854,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
             <NumericInput
               aria-label={registerControlName(reg)}
               min="0"
-              max={isDcOffsetReg(reg.name) ? "100" : "4294967295"}
+              max={isDcOffsetReg(reg.name) ? "100" : /trigger threshold/i.test(reg.name) ? "16383" : "4294967295"}
               step={step}
               value={toDisplay(reg)}
               onValueChange={v => handleSettingChange(regName, fromDisplay(reg, v.toString()).toString())}
@@ -1898,7 +1898,7 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
           <NumericInput
             aria-label={registerControlName(reg)}
             min="0"
-            max={isDcOffsetReg(reg.name) ? "100" : "4294967295"}
+            max={isDcOffsetReg(reg.name) ? "100" : /trigger threshold/i.test(reg.name) ? "16383" : "4294967295"}
             step={step}
             value={toDisplay(reg)}
             onValueChange={v => handleSettingChange(regName, fromDisplay(reg, v.toString()).toString())}

@@ -248,6 +248,8 @@ def register(username, password, full_name=None, email=None, note=None, policy='
         raise AccountError(f'There is already an account called {username}. Choose another name.', 409)
     user = User(username=username, email=email, role='viewer', active=True,
                 pending=(policy == 'approval'), full_name=full_name, request_note=note)
+    if not user.pending:
+        user.last_login = datetime.now()     # open registration logs them in
     user.set_password(password)
     db.session.add(user)
     db.session.commit()

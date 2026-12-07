@@ -265,6 +265,10 @@ def read_stats(run_number: int, max_points: int = 2000) -> Dict[str, Any]:
         return result
 
     if not rows or len(columns) < 2:
+        # The file is there: say what it holds (no metric column, or no
+        # sample yet), not that nothing was recorded.
+        result["available"] = True
+        result["columns"] = columns or ["time"]
         return result
 
     # Every row is full width by construction — the writer pads a metric it
@@ -510,6 +514,16 @@ def _annotate_log(lines: List[str], produced_output: bool) -> List[str]:
     return [note] + lines
 
 
+
+def _recording(run_number: int) -> bool:
+    """Whether this run is the one being written now."""
+    try:
+        from .daq_manager import get_daq_manager
+        daq = get_daq_manager()
+        return bool(daq.is_running() and daq.get_save_data() and int(daq.get_run_number()) == int(run_number))
+    except Exception:
+        return False
+
 class ConversionManager:
     """
     Runs RUReader in the background, one conversion per run at a time.
@@ -589,7 +603,8 @@ class ConversionManager:
         # a .root file even with no job in memory.
         outputs = [f["name"] for f in list_files(run_number)["root"]]
         state["outputs"] = outputs
-        state["converted"] = bool(outputs)
+        state["converted"] = any(not o.endswith("_coinc.root") for o in outputs)
+        state["coincidences_converted"] = any(o.endswith("_coinc.root") for o in outputs)
         state["binary"] = self.available()
         # Lets the UI offer only the options this build actually accepts.
         state["capabilities"] = self.capabilities()
@@ -598,10 +613,13 @@ class ConversionManager:
     def start(self, run_number: int, options: Optional[Dict[str, Any]] = None) -> Tuple[bool, str]:
         """Kick off a conversion. Returns (started, message)."""
         run_number = int(run_number)
-        options = options or {}
+        # Keys with "_" are set here only (the input and output paths).
+        options = {k: v for k, v in (options or {}).items() if not str(k).startswith("_")}
 
         if not run_exists(run_number):
             return False, f"Run {run_number} has no data directory."
+        if _recording(run_number):
+            return False, f"Run {run_number} is still recording. Convert it after Stop."
         names = [f["name"] for f in list_files(run_number)["data"]]
         # A run saved as coincidences only: RUReader converts its coincidence
         # file when it can (same tree and run record as any run); otherwise
@@ -609,10 +627,24 @@ class ConversionManager:
         # .caendat next to it, the .caendat is what is converted (every hit).
         coincidences_only = not any(n.endswith(".caendat") for n in names) \
             and any(n.endswith(".wdqc") for n in names)
-        binary = None
+        # A run with both files: options source="coincidences" converts the
+        # coincidence file, to run<N>_coinc.root beside run<N>.root.
+        if options.get("source") == "coincidences" and not coincidences_only:
+            from .coincidence_file import run_parts
+            parts = run_parts(run_dir(run_number), run_number)
+            if not parts:
+                return False, f"Run {run_number} has no coincidence file."
+            if len(parts) > 1:
+                return False, f"Run {run_number}'s coincidence file is split in {len(parts)} parts; convert them with RUReader by hand."
+            binary = self.available()
+            if not (binary and self.capabilities().get("wdqc")):
+                return False, "The installed RUReader cannot read coincidence files. " + platform_hints.rureader_rebuild_hint()
+            options = dict(options, _input=parts[0],
+                           _output=os.path.join(run_dir(run_number), f"run{run_number}_coinc.root"))
+        binary = None if "_input" not in options else binary
         if coincidences_only and self.available() and self.capabilities().get("wdqc"):
             coincidences_only, binary = False, self.available()
-        elif not coincidences_only:
+        elif not coincidences_only and "_input" not in options:
             binary = self.available()
             if not binary:
                 return False, platform_hints.rureader_missing_hint(RUREADER_BIN)
@@ -637,10 +669,10 @@ class ConversionManager:
 
     def _convert(self, run_number: int, binary: str, options: Dict[str, Any]) -> None:
         directory = run_dir(run_number)
-        output = os.path.join(directory, f"run{run_number}.root")
+        output = options.get("_output") or os.path.join(directory, f"run{run_number}.root")
         # RUReader accepts a directory and converts every .caendat inside it in
         # name order, which is how a run split across files keeps its time order.
-        cmd = [binary, "-i", directory, "-o", output]
+        cmd = [binary, "-i", options.get("_input") or directory, "-o", output]
 
         # Only send options this build understands (see capabilities()).
         caps = self.capabilities()

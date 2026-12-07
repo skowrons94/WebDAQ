@@ -6,8 +6,6 @@ People making their own accounts, and asking to join an experiment.
 * a pending account cannot log in, and is told why (not "wrong password");
   an installation administrator approves it with a role, or removes it;
 * registrations from one computer are limited; names and passwords are checked;
-* on a restricted experiment, an account that is not a member can ask to join;
-  the experiment's administrators take it in with a role or turn it down.
 """
 
 import unittest
@@ -97,53 +95,8 @@ class Registration(access_base.InItsOwnExperiment):
         self.assertEqual(self.client.delete(f'/users/{hugo}', headers=self.ana).status_code, 200)
 
     def test_in_the_audit_trail(self):
-        for endpoint in ('auth.register', 'auth.approve_user', 'access.ask_to_join',
-                         'access.withdraw_request', 'access.answer_request'):
+        for endpoint in ('auth.register', 'auth.approve_user'):
             self.assertTrue(audit.covered(endpoint), endpoint)
-
-
-class JoiningAnExperiment(access_base.InItsOwnExperiment):
-    def setUp(self):
-        super().setUp()
-        self.make('ana', 'admin')
-        self.make('eli', 'operator')
-        self.make('nick', 'operator')
-        self.restrict(eli='admin')
-        self.eli, self.nick = self.login('eli'), self.login('nick')
-
-    def test_ask_then_be_taken_in(self):
-        self.assertEqual(self.client.get('/experiment/stats', headers=self.nick).status_code, 403)
-        r = self.client.post('/experiment/access/request', headers=self.nick, json={'note': 'New in the group'})
-        self.assertEqual(r.status_code, 201, r.get_json())
-        self.assertEqual(self.client.get('/experiment/access/request', headers=self.nick).get_json()['request']['note'],
-                         'New in the group')
-        page = self.client.get('/experiment/access', headers=self.eli).get_json()
-        self.assertEqual([q['username'] for q in page['requests']], ['nick'])
-        r = self.client.post('/experiment/access/requests/nick', headers=self.eli, json={'role': 'viewer'})
-        self.assertEqual(r.status_code, 200, r.get_json())
-        self.assertEqual(r.get_json()['requests'], [])
-        self.assertEqual(self.me(self.nick)['role'], 'viewer')
-        self.assertEqual(self.client.get('/experiment/stats', headers=self.nick).status_code, 200)
-
-    def test_turned_down_or_withdrawn(self):
-        self.client.post('/experiment/access/request', headers=self.nick, json={})
-        r = self.client.post('/experiment/access/requests/nick', headers=self.eli, json={'role': None})
-        self.assertEqual(r.status_code, 200)
-        self.assertIsNone(self.me(self.nick)['role'])
-        self.client.post('/experiment/access/request', headers=self.nick, json={})
-        self.client.delete('/experiment/access/request', headers=self.nick)
-        self.assertEqual(self.client.get('/experiment/access', headers=self.eli).get_json()['requests'], [])
-
-    def test_a_member_cannot_ask_and_a_non_admin_cannot_answer(self):
-        self.assertEqual(self.client.post('/experiment/access/request', headers=self.eli, json={}).status_code, 409)
-        self.client.post('/experiment/access/request', headers=self.nick, json={})
-        self.restrict(eli='admin', olga='operator')
-        self.make('olga', 'operator')
-        olga = self.login('olga')
-        self.assertEqual(self.client.post('/experiment/access/requests/nick', headers=olga,
-                                          json={'role': 'admin'}).status_code, 403)
-        self.assertEqual(self.client.post('/experiment/access/requests/zed', headers=self.eli,
-                                          json={'role': 'viewer'}).status_code, 404)
 
 
 if __name__ == '__main__':

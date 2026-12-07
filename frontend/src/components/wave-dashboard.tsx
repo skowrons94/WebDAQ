@@ -3,7 +3,7 @@
 import { useRunStatus } from '@/hooks/use-run-status'
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { hasPage, isCaen, offersWaveforms } from '@/lib/daq-drivers'
-import { getBoardsWithDrivers, getExperimentStats, getWaveform1, getBoardSettings, setSetting, readViewCache, writeViewCache, type WaveformKind } from '@/lib/api'
+import { getBoardsWithDrivers, getExperimentStats, getWaveform1, getWaveform2, getProbe1, getProbe2, getBoardSettings, setSetting, readViewCache, writeViewCache, type WaveformKind } from '@/lib/api'
 import { pickChannel } from '@/components/tuner/use-channel-rates'
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Pause, Play } from 'lucide-react'
@@ -113,6 +113,8 @@ export default function WaveformDashboard() {
   useJsrootTheme(jsrootLoaded)
   const [updateTrigger, setUpdateTrigger] = useState(0)
   const [selectedWaveform, setSelectedWaveform] = useState<{[boardId: string]: number}>({})
+  // Saved to the server only once somebody picks a trace: opening the page writes nothing.
+  const userPickedRef = useRef(false)
   const [boardSettings, setBoardSettings] = useState<{[boardId: string]: BoardSettings}>({})
   const [waveformConfigs, setWaveformConfigs] = useState<{[boardId: string]: WaveformConfig}>({})
   // Read by the drawing pass (dual trace halves the sample rate) without
@@ -202,7 +204,7 @@ export default function WaveformDashboard() {
 
   // Persist selectedWaveform to server whenever it changes (debounced)
   useEffect(() => {
-    if (!waveConfigLoadedRef.current) return
+    if (!waveConfigLoadedRef.current || !userPickedRef.current) return
     const text = JSON.stringify(selectedWaveform)
     if (text === waveConfigSavedRef.current) return
     if (waveConfigSaveTimeoutRef.current) clearTimeout(waveConfigSaveTimeoutRef.current)
@@ -476,10 +478,11 @@ export default function WaveformDashboard() {
           // an added driver delivers its samples and nothing else.
           const sis = !isCaen(board)
           const [waveData, p1Data, p2Data] = await Promise.all([
-            getWaveform1(board.id, channelIndex.toString(), eventKind),
-            // No probes are read out by the acquisition: nothing to ask for.
-            null as unknown,
-            null as unknown,
+            waveformNum === 1
+              ? getWaveform1(board.id, channelIndex.toString(), eventKind)
+              : getWaveform2(board.id, channelIndex.toString(), eventKind),
+            sis ? null : getProbe1(board.id, channelIndex.toString()).catch(() => null),
+            sis ? null : getProbe2(board.id, channelIndex.toString()).catch(() => null),
           ])
 
           if (stale()) return
@@ -487,7 +490,7 @@ export default function WaveformDashboard() {
           // The plot's own header names the channel; an internal name on the
           // canvas ("wave1_b0_ch0") only takes room. An explanation (an empty
           // trace says why) is kept.
-          if (/^wave\d_b\d+_ch\d+$/.test(String(histogram.fTitle))) histogram.fTitle = ''
+          if (/^wave\d_b\d+_ch\d+(_dual)?$/.test(String(histogram.fTitle))) histogram.fTitle = ''
           histogram.fStats = 0
           // The server sends one bin per sample and no axis titles. Fonts and
           // offsets come from lib/jsroot-style.ts; only the words are set here.
@@ -500,7 +503,8 @@ export default function WaveformDashboard() {
             const xa = histogram.fXaxis
             if (xa && known && !xa.fTitle) {
               const n = Number(histogram.fXaxis.fNbins) || 0
-              const ns = timing.sampleNs * (waveformConfigsRef.current[board.id]?.dualTrace ? 2 : 1)
+              // "_dual": this run records two traces (the server says so).
+              const ns = timing.sampleNs * (String(histogram.fName).endsWith('_dual') ? 2 : 1)
               if (n > 0) { xa.fXmin = 0; xa.fXmax = n * ns }
             }
             if (xa && !xa.fTitle) xa.fTitle = known ? 'Time (ns)' : 'Time (samples)'
@@ -514,16 +518,23 @@ export default function WaveformDashboard() {
           // mode (an index such as 2 or 3 would come out cyan or magenta).
           canvas.fPrimitives.Add(histogram, seriesOption('hist', false))
 
-          if (p1Data) {
-            const p1 = window.JSROOT.parse(p1Data)
-            if (histogram.fXaxis && p1.fXaxis) { p1.fXaxis.fXmin = histogram.fXaxis.fXmin; p1.fXaxis.fXmax = histogram.fXaxis.fXmax }
-            canvas.fPrimitives.Add(p1, `hist same line_${plotHex('16a34a')}`)
+          // The digital probes are 0/1 per sample: drawn as steps in the
+          // lower part of the trace's range, as on an oscilloscope.
+          const values: number[] = Array.from(histogram.fArray ?? []).slice(1, -1) as number[]
+          const lo = values.length ? Math.min(...values) : 0
+          const hi = values.length ? Math.max(...values) : 1
+          const span = hi > lo ? hi - lo : 1
+          const addProbe = (data: unknown, level: number, colour: string) => {
+            if (!data || histogram.fName === 'no_data') return
+            const probe = window.JSROOT.parse(data)
+            if (probe.fName === 'no_data' || !probe.fArray) return
+            probe.fArray = Array.from(probe.fArray as number[]).map((v: number, i: number, a: number[]) =>
+              i === 0 || i === a.length - 1 ? 0 : lo + (v ? level : 0) * span)
+            if (histogram.fXaxis && probe.fXaxis) { probe.fXaxis.fXmin = histogram.fXaxis.fXmin; probe.fXaxis.fXmax = histogram.fXaxis.fXmax }
+            canvas.fPrimitives.Add(probe, `hist same line_${plotHex(colour)}`)
           }
-          if (p2Data) {
-            const p2 = window.JSROOT.parse(p2Data)
-            if (histogram.fXaxis && p2.fXaxis) { p2.fXaxis.fXmin = histogram.fXaxis.fXmin; p2.fXaxis.fXmax = histogram.fXaxis.fXmax }
-            canvas.fPrimitives.Add(p2, `hist same line_${plotHex('dc2626')}`)
-          }
+          addProbe(p1Data, 0.25, '16a34a')
+          addProbe(p2Data, 0.12, 'dc2626')
 
           await window.JSROOT.redraw(histoElement, canvas)
           if (histogram.fName !== 'no_data') {
@@ -554,7 +565,13 @@ export default function WaveformDashboard() {
     }
   }, [jsrootLoaded, boards, updateTrigger, selectedWaveform, eventKind])
 
+  const boardTitle = (boardId: string) => {
+    const b = boards.find((x: BoardData) => x.id === boardId)
+    return b ? boardLabel(b) : `board ${boardId}`
+  }
+
   const handleWaveformSwitch = (boardId: string, waveformNum: number) => {
+    userPickedRef.current = true
     setSelectedWaveform(prev => ({
       ...prev,
       [boardId]: waveformNum
@@ -587,6 +604,7 @@ export default function WaveformDashboard() {
       } else {
         newValue &= ~(1 << 11) // Clear bit 11
         // Also switch to waveform 1 if dual trace is disabled
+        userPickedRef.current = true
         setSelectedWaveform(prev => ({
           ...prev,
           [boardId]: 1
@@ -617,7 +635,8 @@ export default function WaveformDashboard() {
       }))
 
       toast({
-        title: `Dual trace ${enabled ? 'on' : 'off'}, ${boards.find(b => b.id === boardId)?.name}`,
+        title: `Dual trace ${enabled ? 'on' : 'off'}, ${boardTitle(boardId)}`,
+        description: isRunning ? 'From the next run' : undefined,
       })
     } catch (error) {
       toast({
@@ -680,9 +699,9 @@ export default function WaveformDashboard() {
         [boardId]: parseWaveformConfig(updatedSettings)
       }))
 
-      const boardName = boards.find((b: BoardData) => b.id === boardId)?.name
       toast({
-        title: `Trace ${traceNumber} set, ${boardName}`,
+        title: `Trace ${traceNumber} set, ${boardTitle(boardId)}`,
+        description: isRunning ? 'From the next run' : undefined,
       })
     } catch (error) {
       toast({
@@ -762,8 +781,7 @@ export default function WaveformDashboard() {
       setBoardSettings(prev => ({ ...prev, [boardId]: updatedSettings }))
       setWaveformConfigs(prev => ({ ...prev, [boardId]: parseWaveformConfig(updatedSettings) }))
 
-      const boardName = boards.find((b: BoardData) => b.id === boardId)?.name
-      toast({ title: `Digital probe set, ${boardName}` })
+      toast({ title: `Digital probe set, ${boardTitle(boardId)}`, description: isRunning ? 'From the next run' : undefined })
     } catch (error) {
       toast({ title: "Digital probe not changed", variant: "destructive" })
     }
@@ -839,6 +857,24 @@ export default function WaveformDashboard() {
                   {/* Which trace is drawn. With one trace there is nothing to
                       choose, so nothing is shown; with two, a neutral
                       segmented switch (not a primary action button). */}
+                  {config && config.dualTrace ? (
+                    <div role="group" aria-label={`Trace shown, board ${board.id}`} className="inline-flex rounded-md border p-0.5 text-sm font-normal">
+                      {[1, 2].map(n => {
+                        const on = (selectedWaveform[board.id] || 1) === n
+                        return (
+                          <button
+                            key={n}
+                            type="button"
+                            aria-pressed={on}
+                            onClick={() => handleWaveformSwitch(board.id, n)}
+                            className={`rounded px-3 py-1 transition-colors pointer-coarse:min-h-11 ${on ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                          >
+                            Waveform {n}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  ) : null}
                 </CardTitle>
                 {hasPage(board, 'sis3316') && (
                   <p className="text-sm text-muted-foreground">
@@ -848,16 +884,18 @@ export default function WaveformDashboard() {
                 )}
                 {config && isCaen(board) && (
                   <div className="text-sm text-muted-foreground space-y-2">
-                    {/* Only one trace is read out (the acquisition exposes no second
-                        trace or digital probes): dual trace would only halve
-                        the sampling of the one shown. Said where a board has it on. */}
-                    {config.dualTrace && (
-                      <p className="text-xs">
-                        Dual trace is on in this board&apos;s settings: the trace keeps every other sample.{' '}
-                        <button type="button" className="underline underline-offset-2"
-                                onClick={() => handleDualTraceToggle(board.id, false)}>Switch it off</button> (from the next run).
-                      </p>
-                    )}
+                    <div className="flex items-center space-x-4">
+                      <div className="flex items-center space-x-2">
+                        <Checkbox
+                          aria-label={`Dual trace, board ${board.id}`}
+                          checked={config.dualTrace}
+                          onCheckedChange={(checked: boolean) => handleDualTraceToggle(board.id, checked)}
+                        />
+                        <Label className="text-sm cursor-pointer" onClick={() => handleDualTraceToggle(board.id, !config.dualTrace)}>
+                          Dual trace
+                        </Label>
+                      </div>
+                    </div>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                       <div className="flex w-full items-center gap-2 sm:w-auto">
                         <Label className="min-w-16 text-sm">Trace 1:</Label>
@@ -870,6 +908,44 @@ export default function WaveformDashboard() {
                           </SelectTrigger>
                           <SelectContent>
                             {getTraceOptions(board.id, 1).map((option) => (
+                              <SelectItem key={option.value} value={option.value.toString()}>
+                                {option.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {config.dualTrace && (
+                        <div className="flex w-full items-center gap-2 sm:w-auto">
+                          <Label className="min-w-16 text-sm">Trace 2:</Label>
+                          <Select
+                            value={getCurrentTraceValue(board.id, 2).toString()}
+                            onValueChange={(value: string) => handleTraceTypeChange(board.id, 2, parseInt(value))}
+                          >
+                            <SelectTrigger className="h-8 min-w-0 flex-1 text-xs sm:w-48 sm:flex-none" aria-label={`Trace 2, board ${board.id}`}>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {getTraceOptions(board.id, 2).map((option) => (
+                                <SelectItem key={option.value} value={option.value.toString()}>
+                                  {option.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
+                      <div className="flex w-full items-center gap-2 sm:w-auto">
+                        <Label className="min-w-16 text-sm">Digital probe:</Label>
+                        <Select
+                          value={getCurrentDigitalProbeValue(board.id).toString()}
+                          onValueChange={(value: string) => handleDigitalProbeChange(board.id, parseInt(value))}
+                        >
+                          <SelectTrigger className="h-8 min-w-0 flex-1 text-xs sm:w-48 sm:flex-none" aria-label={`Digital probe, board ${board.id}`}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {DIGITAL_PROBE_OPTIONS.map((option) => (
                               <SelectItem key={option.value} value={option.value.toString()}>
                                 {option.label}
                               </SelectItem>

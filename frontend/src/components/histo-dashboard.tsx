@@ -332,8 +332,9 @@ const SortableHistogramCard = ({
           )}
 
           {!expanded && dashboardSettings.showROIs && config.rois.filter((r) => r.enabled).length > 0 && (
-            <div className="pointer-events-none absolute top-2 left-2 right-2 z-10 flex justify-end">
-              <div className="pointer-events-auto max-h-[60%] overflow-y-auto rounded-md border border-border/40 bg-background/85 backdrop-blur-sm px-2 py-1.5 shadow-sm text-xs space-y-0.5 max-w-[60%]">
+            <div className="pointer-events-none absolute top-2 left-2 right-2 z-10 flex justify-end max-md:static max-md:mt-1.5 max-md:justify-start">
+              {/* On a phone under the plot, not over half of it. */}
+              <div className="pointer-events-auto max-h-[60%] overflow-y-auto rounded-md border border-border/40 bg-background/85 backdrop-blur-sm px-2 py-1.5 shadow-sm text-xs space-y-0.5 max-w-[60%] max-md:max-h-none max-md:max-w-full max-md:w-full">
                 {config.rois
                   .filter((r) => r.enabled)
                   .map((roi) => {
@@ -548,31 +549,37 @@ type ROIDialogProps = {
 // ROI Management Dialog
 const ROIDialog = ({ isOpen, onClose, histogramId, roi, onSave, onDelete, defaults }: ROIDialogProps) => {
   const [name, setName] = useState(roi?.name || "New ROI")
-  const [low, setLow] = useState(roi?.low || 0)
-  const [high, setHigh] = useState(roi?.high || 100)
+  const [low, setLow] = useState(String(roi?.low ?? 0))
+  const [high, setHigh] = useState(String(roi?.high ?? 100))
   const [color, setColor] = useState(roi?.color || "#ff0000")
   const [enabled, setEnabled] = useState(roi?.enabled ?? true)
 
   useEffect(() => {
     if (roi) {
       setName(roi.name)
-      setLow(roi.low)
-      setHigh(roi.high)
+      setLow(String(roi.low))
+      setHigh(String(roi.high))
       setColor(roi.color)
       setEnabled(roi.enabled)
     } else {
       setName(defaults?.name ?? "New ROI")
-      setLow(defaults?.low ?? 0)
-      setHigh(defaults?.high ?? 100)
+      setLow(String(defaults?.low ?? 0))
+      setHigh(String(defaults?.high ?? 100))
       setColor(defaults?.color ?? "#ff0000")
       setEnabled(true)
     }
   }, [roi, defaults])
 
+  const lo = low.trim() === '' ? NaN : Number(low)
+  const hi = high.trim() === '' ? NaN : Number(high)
+  const rangeProblem = !Number.isFinite(lo) || !Number.isFinite(hi) ? 'Give both edges'
+    : lo === hi ? 'From and To must differ' : null
+
   const handleSave = () => {
+    if (rangeProblem) return
     // Only the definition. Integrals and rates are measurements the server
     // reports, not fields of the stored ROI.
-    onSave(histogramId, { id: roi?.id, name, low, high, color, enabled })
+    onSave(histogramId, { id: roi?.id, name, low: Math.min(lo, hi), high: Math.max(lo, hi), color, enabled })
     onClose()
   }
 
@@ -597,13 +604,14 @@ const ROIDialog = ({ isOpen, onClose, histogramId, roi, onSave, onDelete, defaul
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-2">
               <Label htmlFor="roi-low">From{defaults?.unit ? ` (${defaults.unit})` : ""}</Label>
-              <Input id="roi-low" type="number" value={low} onChange={(e) => setLow(Number(e.target.value))} />
+              <Input id="roi-low" type="number" value={low} onChange={(e) => setLow(e.target.value)} />
             </div>
             <div className="flex flex-col gap-2">
               <Label htmlFor="roi-high">To{defaults?.unit ? ` (${defaults.unit})` : ""}</Label>
-              <Input id="roi-high" type="number" value={high} onChange={(e) => setHigh(Number(e.target.value))} />
+              <Input id="roi-high" type="number" value={high} onChange={(e) => setHigh(e.target.value)} />
             </div>
           </div>
+          {rangeProblem && <p className="-mt-2 text-xs text-destructive">{rangeProblem}</p>}
           <div className="flex flex-col gap-2">
             <Label>Color (ROOT palette)</Label>
             <div className="grid grid-cols-8 gap-2">
@@ -665,7 +673,7 @@ const ROIDialog = ({ isOpen, onClose, histogramId, roi, onSave, onDelete, defaul
               <DialogClose asChild>
                 <Button variant="outline">Cancel</Button>
               </DialogClose>
-              <Button onClick={handleSave}>
+              <Button onClick={handleSave} disabled={!!rangeProblem} title={rangeProblem ?? undefined}>
                 <Save className="h-4 w-4 mr-2" />
                 Save
               </Button>

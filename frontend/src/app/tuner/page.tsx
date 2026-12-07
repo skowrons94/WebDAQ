@@ -3,6 +3,7 @@
 import { AuthGate } from '@/components/auth-gate'
 import { Layout } from '@/components/dashboard-layout'
 import ParamTuner from '@/components/param-tuner'
+import { ViewerReadOnly } from '@/components/viewer-read-only'
 import { PageHeader } from '@/components/page-header'
 
 
@@ -12,7 +13,7 @@ function TunerPageContent() {
         <>
             <Layout>
                 <PageHeader title="Parameter tuner" />
-                <ParamTuner />
+                <ViewerReadOnly><ParamTuner /></ViewerReadOnly>
             </Layout>
         </>
     )

@@ -47,7 +47,7 @@ export function RegisterForm({ approval, onSession, onBack }: {
   if (waiting) {
     return (
       <div className="space-y-4 rounded-md border bg-muted/30 p-4 text-sm" role="status">
-        <p><span className="font-medium">{waiting}</span> is made. An administrator has to approve it; you can log in after that.</p>
+        <p>Account <span className="font-medium">{waiting}</span> created. You can log in once an administrator approves it.</p>
         <Button variant="outline" className="w-full" onClick={onBack}>Back to log in</Button>
       </div>
     )

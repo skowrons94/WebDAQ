@@ -234,6 +234,8 @@ def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -
                   "Stop Time": "ISO 8601, local time with its offset from UTC"},
         "User ID": run_metadata.user_id,
         "User": _started_by(run_metadata),
+        # Who stopped it: an account, or "server" for a stop nobody asked for.
+        "Stopped By": getattr(run_metadata, 'stopped_by', None),
         "Notes": run_metadata.notes,
         # The logbook entries written about this run (services/logbook.py):
         # identifier, time (UTC), author, type, subject, text, tags and the

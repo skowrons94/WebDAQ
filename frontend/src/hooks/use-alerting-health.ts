@@ -144,7 +144,7 @@ export function alertingProblems(s: Pick<AlertingHealthState,
   }
   if (s.undeliverableRules > 0) {
     return [{
-      title: `${s.undeliverableRules} alert${s.undeliverableRules === 1 ? '' : 's'} reach nobody`,
+      title: `${s.undeliverableRules} alert${s.undeliverableRules === 1 ? ' reaches' : 's reach'} nobody`,
       detail: 'Their destinations are off or not set.',
       href: ALERTS_CARD,
       linkLabel: 'Settings, Notifications',

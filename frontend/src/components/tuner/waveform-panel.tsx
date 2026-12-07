@@ -151,7 +151,9 @@ export function WaveformPanel(p: Props) {
         const hasData = !!samples && samples.some((v) => v !== 0)
         setEmptyReason(hasData ? null : (parsed?.fTitle || 'No trace yet'))
         if (samples && hasData) {
-          // Axes in physical units: time in ns, amplitude in ADC codes.
+          // Axes in physical units: time in ns, amplitude in ADC codes. The
+          // server marks traces of a dual-trace run "_dual" (every other sample).
+          const sampleNs = p.timing.sampleNs * (String(parsed.fName).endsWith('_dual') ? 2 : 1)
           const n = samples.length
           parsed.fXaxis.fXmin = 0
           parsed.fXaxis.fXmax = n * sampleNs

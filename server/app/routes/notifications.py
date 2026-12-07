@@ -17,6 +17,7 @@ The older /experiment/*_telegram_settings routes still work — the frontend mov
 here, but a bookmark or a script pointing at them does not have to.
 """
 
+import re
 import os
 
 from flask import Blueprint, g, request, jsonify
@@ -147,7 +148,10 @@ def set_routing():
 @experiment_admin_required
 def set_telegram():
     """Update Telegram. An empty bot token keeps the stored one."""
-    data = request.get_json() or {}
+    data = request.get_json(silent=True) or {}
+    chat = data.get('chat_id')
+    if chat not in (None, '') and not re.fullmatch(r'-?\d+|@\w{5,}', str(chat).strip()):
+        return jsonify({'message': 'The chat ID is a number (e.g. -1001234567890) or a @channelname.'}), 400
     _telegram().set_settings(
         enabled=data.get('enabled'),
         bot_token=data.get('bot_token'),
@@ -201,8 +205,10 @@ def test_transport(transport):
     else:
         return jsonify({'success': False, 'message': f'Unknown transport {transport!r}'}), 400
     # A test that fails counts like a message that did: the Alerts page shows
-    # the transport as failing until something gets through.
-    alerts.delivery.note(transport, bool(result.get('success')), str(result.get('message') or ''))
+    # the transport as failing until something gets through. A transport not
+    # set up yet ('setup') has not failed.
+    if not result.pop('setup', False):
+        alerts.delivery.note(transport, bool(result.get('success')), str(result.get('message') or ''))
     return jsonify(result)
 
 

@@ -260,17 +260,6 @@ class RoleTests(LogbookCase):
                     f"/logbook/entries/{entry['id']}", f"/logbook/entries/{entry['id']}/attachments/plot.png"):
             self.assertEqual(self.client.get(url).status_code, 401, url)
 
-    def test_someone_who_is_not_a_member_of_the_experiment_gets_nothing(self):
-        entry = self.log(subject='Ours')
-        self.attach(entry, 'plot.png')
-        self.restrict(oleg='operator')
-        for url in ('/logbook/timeline', f"/logbook/entries/{entry['id']}", '/logbook/export',
-                    f"/logbook/entries/{entry['id']}/attachments/plot.png"):
-            refused = self.client.get(url, headers=self.olga)
-            self.assertEqual(refused.status_code, 403, url)
-            self.assertEqual(refused.get_json()['code'], 'not_member')
-        self.assertEqual(self.client.get('/logbook/timeline', headers=self.oleg).status_code, 200)
-
     def test_an_operator_edits_their_own_entries_only(self):
         entry = self.log(auth=self.oleg, subject='Mine')
         refused = self.client.put(f"/logbook/entries/{entry['id']}", headers=self.olga, json={'text': 'hers'})
@@ -288,13 +277,6 @@ class RoleTests(LogbookCase):
         edited = self.client.put(f"/logbook/entries/{entry['id']}", headers=self.ana, json={'subject': 'Fixed'})
         self.assertEqual(edited.status_code, 200)
         self.assertEqual((edited.get_json()['author'], edited.get_json()['edited_by']), ('oleg', 'ana'))
-
-    def test_the_role_in_a_restricted_experiment_is_the_one_that_counts(self):
-        # Olga is an operator of the installation and administers this experiment.
-        self.restrict(olga='admin', oleg='viewer')
-        entry = self.log(auth=self.olga, subject='As admin here')
-        self.assertEqual(self.client.post('/logbook/entries', headers=self.oleg, json={'text': 'x'}).status_code, 403)
-        self.assertEqual(self.client.delete(f"/logbook/entries/{entry['id']}", headers=self.olga).status_code, 200)
 
     def test_only_an_administrator_deletes_and_the_audit_trail_says_what_was_removed(self):
         entry = self.log(auth=self.oleg, subject='Wrong logbook', text='Meant for another experiment.',
@@ -906,7 +888,7 @@ class MigrationTests(unittest.TestCase):
             con = sqlite3.connect(path)
             try:
                 self.assertEqual(con.execute('SELECT version_num FROM alembic_version').fetchall(),
-                                 [('f4a6d9c3b752',)])
+                                 [('a5c8e1f04d27',)])
                 columns = {row[1]: row for row in con.execute('PRAGMA table_info(log_entry)')}
                 self.assertEqual(set(columns), {c.name for c in LogEntry.__table__.columns})
                 self.assertTrue(columns['identifier'][3] and columns['created_at'][3])      # NOT NULL

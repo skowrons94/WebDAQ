@@ -9,6 +9,7 @@ import { Layout } from '@/components/dashboard-layout'; import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs"
+import { ViewerReadOnly } from '@/components/viewer-read-only'
 import { PageHeader } from '@/components/page-header'
 
 
@@ -27,7 +28,7 @@ function DaqPageContent() {
               </TabsList>
             </div>
           <TabsContent value="caen">
-            <CAENDashboard />
+            <ViewerReadOnly><CAENDashboard /></ViewerReadOnly>
           </TabsContent>
           <TabsContent value="hardware">
             <BoardInfoPanel />

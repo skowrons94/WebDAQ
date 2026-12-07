@@ -515,7 +515,7 @@ class UpgradedInstallationTests(FreshInstallation):
             target_name VARCHAR(64), terminal_voltage FLOAT, probe_voltage FLOAT,
             run_type VARCHAR(64), flag VARCHAR(32), user_id INTEGER, board_info TEXT,
             software_versions TEXT, sync_mode VARCHAR(32), username VARCHAR(64),
-            parameters TEXT, identifier VARCHAR(36), doi VARCHAR(255));
+            parameters TEXT, identifier VARCHAR(36), doi VARCHAR(255), stopped_by VARCHAR(64));
         INSERT INTO run_metadata (id, run_number, user_id) VALUES (1, 41, 2);
         INSERT INTO run_metadata (id, run_number, user_id, username) VALUES (2, 42, 2, 'renamed since');
         INSERT INTO run_metadata (id, run_number) VALUES (3, 43);

@@ -2,6 +2,7 @@
 
 import { AuthGate } from '@/components/auth-gate'
 import { Board } from '@/components/board'
+import { ViewerReadOnly } from '@/components/viewer-read-only'
 import { Layout } from '@/components/dashboard-layout';
 
 function BoardPageContent() {
@@ -9,7 +10,7 @@ function BoardPageContent() {
     return (
         <Layout>
             {/* The heading, with its add action, is the Board component's. */}
-            <Board />
+            <ViewerReadOnly><Board /></ViewerReadOnly>
         </Layout>
     );
 }

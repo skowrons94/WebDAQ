@@ -233,8 +233,12 @@ shows as dead time). Hits that still miss the gates are counted, shown in red
 on the page as *hits lost*, and listed in `coincidences_summary.json`: hits
 that arrived later than **Wait for slower channels** (raise it), and hits given
 up when the readout had waited 30 s for a server that no longer took them. It
-needs CaenDAQ 1.4 and the matching SisDAQ; with older drivers the raw data are
-written as usual and the server log says why.
+needs CaenDAQ 1.4 and the matching SisDAQ.
+
+A run that cannot keep only the coincidence file does not start: no gate that
+writes can run, its keV conditions lack an energy calibration, or the drivers
+are too old. The run panel says why before **Start run**; fix it, or set
+**Save** to *binary*.
 
 Convert (Logbook) turns the coincidence file of such a run into `run<N>.root`
 for the Analysis page, with RUReader as any run ([Run data](run-data.md),

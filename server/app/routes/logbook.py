@@ -325,7 +325,7 @@ def export():
         return Response(json.dumps(data, indent=2, ensure_ascii=False), mimetype='application/json',
                         headers={'Content-Disposition': f'attachment; filename="{name}.json"'})
     if kind == 'text':
-        return Response(logbook.export_text(data), mimetype='text/markdown; charset=utf-8',
+        return Response(logbook.export_text(data), content_type='text/markdown; charset=utf-8',
                         headers={'Content-Disposition': f'attachment; filename="{name}.md"'})
     # Attachments can be large: on disk past a few megabytes, not in memory.
     archive = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)

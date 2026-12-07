@@ -281,6 +281,10 @@ the same run record, current and charge, plus three branches: `Event`,
 `RUReader -i data/run42 -o run42.root`. With an older RUReader, WebDAQ converts
 the file itself (with uproot): the same branches, without the run record.
 
+A run saved with *binary and coincidences* has both files. **Convert to ROOT**
+converts the `.caendat`; **Convert coincidences** converts the coincidence file
+to `run<N>_coinc.root`, beside it. A run cannot be converted while it records.
+
 ---
 
 ## 4. Checking a run that was interrupted

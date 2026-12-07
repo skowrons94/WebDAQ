@@ -233,7 +233,7 @@ def run_table():
         return Response(content, mimetype='application/json',
                         headers={'Content-Disposition': 'attachment; filename="runs.json"'})
     # With the mark that tells a spreadsheet the file is UTF-8.
-    return Response('﻿' + dataset.table_csv(columns, lines), mimetype='text/csv; charset=utf-8',
+    return Response('﻿' + dataset.table_csv(columns, lines), content_type='text/csv; charset=utf-8',
                     headers={'Content-Disposition': 'attachment; filename="runs.csv"'})
 
 

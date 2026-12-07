@@ -183,13 +183,13 @@ def _run_number(value) -> Optional[int]:
     if value is None or value == '':
         return None
     if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
-        raise LogbookError('The run is a run number.')
+        raise LogbookError('The run must be a whole number, 0 or more.')
     try:
         number = int(value)
     except (TypeError, ValueError, OverflowError):
-        raise LogbookError('The run is a run number.')
+        raise LogbookError('The run must be a whole number, 0 or more.')
     if not 0 <= number < 2 ** 31:
-        raise LogbookError('The run is a run number.')
+        raise LogbookError('The run must be a whole number, 0 or more.')
     if RunMetadata.query.filter_by(run_number=number).first() is None:
         raise LogbookError(f'Run {number} is not in the logbook.')
     return number
@@ -608,6 +608,7 @@ def _run(run: RunMetadata) -> Dict[str, Any]:
         'run_type': run.run_type or '',
         'run_type_label': run_fields.run_type_label(run.run_type),
         'username': username,
+        'stopped_by': run.stopped_by,
         'start': iso_utc(local_to_utc(run.start_time)),
         'end': iso_utc(local_to_utc(run.end_time)),
         'duration_s': duration,
@@ -649,7 +650,7 @@ def parse_filters(args) -> Dict[str, Any]:
     run = (args.get('run') or '').strip()
     if run:
         if not run.isdigit() or int(run) >= 2 ** 31:
-            raise LogbookError('run is a run number.')
+            raise LogbookError('run must be a whole number, 0 or more.')
         filters['run'] = int(run)
     if filters['since'] and filters['until'] and filters['since'] > filters['until']:
         raise LogbookError('The range ends before it starts.')
@@ -999,7 +1000,10 @@ def export_text(data: Dict[str, Any]) -> str:
             facts = [name, _duration(run.get('duration_s'))]
             if run.get('charge') is not None:
                 facts.append(f"{run['charge']:.4g} uC")
-            facts.append(f"flag: {run.get('flag') or 'unknown'}")
+            flag = run.get('flag')
+            facts.append(f"flag: {flag}" if flag and flag != 'unknown' else "not flagged")
+            if run.get('stopped_by'):
+                facts.append(f"by {run['stopped_by']}")
             block = [f"### {_local(run['end'])[11:]}  {label} stopped", ' · '.join(filter(None, facts))]
             if run.get('notes'):
                 block += ['Notes:'] + _indented(run['notes'])

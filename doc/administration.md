@@ -8,12 +8,11 @@ when something is wrong and there is nobody next door to ask.
 Names in **bold** are the words you see on the screen. Everything here is under
 **Settings** unless it says otherwise.
 
-There are two kinds of administrator. An **administrator of the installation**
-manages the accounts, the experiments, the backups and the installation's own
-settings. An **administrator of one experiment** only decides who may open that
-experiment. The sections **Users**, **Installation**,
-**Experiments** and **Backups** are shown to administrators of the installation
-only.
+Every account opens every experiment, with its own role. The sections
+**Users**, **Installation**, **Experiments** and **Backups** are shown to
+administrators only. Each run records who started and who stopped it (Logbook,
+and the run's `metadata.json`); **Troubleshoot**, **Who did what** lists every
+change with its account.
 
 ## Accounts
 
@@ -54,24 +53,6 @@ happens then:
 
 A registration never gets more than viewer by itself. Registrations from one
 computer are limited to a few an hour.
-
-### Who may open an experiment
-
-By default every account can open every experiment. To keep one experiment to a
-group, open **Settings**, **Access** in that experiment:
-
-1. Switch on **Only members can open this experiment**.
-2. In **Add a member**, choose the **Account** and its **Role in this
-   experiment**, and press **Add member**.
-
-A person can be an operator in one experiment and a viewer in another.
-Administrators of the installation always have access.
-
-Someone with an account who is not a member sees **Members only** with **Ask
-to join**: a line about who they are, sent to the experiment's administrators.
-They find it in **Settings**, **Access**, **Asking to join** (and on the
-Overview), and press **Let in** with a role, or **Turn down**. The person gets
-in at once, without logging in again.
 
 ## API tokens
 

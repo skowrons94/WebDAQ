@@ -267,12 +267,12 @@ saturation filter needs the caendaq build that keeps a trace per kind; an older
 build says so on the plot.)
 
 Both select boards and channels independently of the histogram dashboard. The
-Waveforms tab also carries **Trace 1**, which signal of the board the trace
-shows (the input, or a stage of the filter). It is saved in the board's settings
-and applies from the next run. One trace is read out: the acquisition gives no
-second trace and no digital probes, so they are not offered. A board whose
-settings have dual trace on says so above its traces (the one trace then keeps
-every other sample), with a link to switch it off.
+Waveforms tab also sets what the board puts in its traces: **Dual trace** (two
+traces, each with every other sample; **Waveform 1** and **Waveform 2** switch
+between them), what **Trace 1** and **Trace 2** carry, and the **Digital probe**.
+The digital probes are drawn under the trace (green: the probe chosen, red: the
+trigger). These settings are saved in the board's settings and apply from the
+next run.
 
 ---
 

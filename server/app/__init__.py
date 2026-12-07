@@ -190,9 +190,6 @@ def create_app(config_class=Config):
     from app.routes import snoozes as snoozes_routes
     app.register_blueprint(snoozes_routes.bp)
 
-    # Who may open this experiment, and as what (Settings → Access).
-    from app.routes import access as access_routes
-    app.register_blueprint(access_routes.bp)
     # The audit trail, read (who did what: operators and administrators).
     from app.routes import audit as audit_routes
     app.register_blueprint(audit_routes.bp)

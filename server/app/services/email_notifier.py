@@ -312,14 +312,14 @@ class EmailNotifier:
         """Send a test mail, whatever the switch says: to one address, or to
         everyone who would receive an alarm."""
         if not (self.host and self.sender):
-            return {'success': False, 'message': 'Set the mail server and the sender first.'}
+            return {'success': False, 'setup': True, 'message': 'Set the mail server and the sender first.'}
         try:
             recipients = clean_addresses(to, 'The address') if to else \
                 list(dict.fromkeys(a for s in SEVERITIES for a in self.recipients[s]))
         except EmailSettingsError as e:
-            return {'success': False, 'message': str(e)}
+            return {'success': False, 'setup': True, 'message': str(e)}
         if not recipients:
-            return {'success': False, 'message': 'Add at least one recipient first.'}
+            return {'success': False, 'setup': True, 'message': 'Add at least one recipient first.'}
         ok = self._mail('WebDAQ test message',
                         'E-mail notifications are working.\n\nThis message was sent with '
                         '"Send a test" under Settings, Notifications.', recipients)

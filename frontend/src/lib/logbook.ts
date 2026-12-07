@@ -82,6 +82,8 @@ export interface TimelineRun {
   run_type: string
   run_type_label: string
   username: string | null
+  /** Who stopped it: an account, or "server" for a stop nobody asked for. */
+  stopped_by?: string | null
   start: string | null
   end: string | null
   duration_s: number | null

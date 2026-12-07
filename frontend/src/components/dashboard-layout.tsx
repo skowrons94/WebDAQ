@@ -375,7 +375,8 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                             </CommandGroup>
                         </CommandList>
                     </CommandDialog>
-                    <RunStatusIndicator />
+                    {/* On a phone the bar at the bottom shows the run. */}
+                    <div className="max-md:hidden"><RunStatusIndicator /></div>
                     {/* Below lg the server indicator is in the menu sheet; a
                         red check still shows here, as a mark that leads to
                         the System page. */}

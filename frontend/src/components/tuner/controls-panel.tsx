@@ -16,6 +16,7 @@ import {
   controlsFor,
   dcOffsetReading,
   fromDisplay,
+  rawMax,
   getBits,
   rawHint,
   setBits,
@@ -181,19 +182,27 @@ export function ControlsPanel({
                   )
                 }
                 const shown = toDisplay(v, spec.unit, timing)
+                const maxShown = toDisplay(rawMax(spec), spec.unit, timing)
+                const draft = drafts[spec.id]
+                const bad = draft !== undefined && draft.trim() !== ''
+                  && !(Number(draft) >= 0 && Number(draft) <= maxShown)
                 return (
                   <div className="flex items-center gap-1.5">
                     <Input
                       id={id}
-                      className="h-8 w-28 text-sm"
+                      className={`h-8 w-28 text-sm ${bad ? 'border-destructive' : ''}`}
                       type="number"
                       inputMode="decimal"
                       step={unit.step}
                       min={0}
-                      value={drafts[spec.id] ?? String(shown)}
+                      max={maxShown}
+                      aria-invalid={bad || undefined}
+                      title={bad ? `From 0 to ${maxShown}` : undefined}
+                      value={draft ?? String(shown)}
                       onChange={(e) => setDrafts((d) => ({ ...d, [spec.id]: e.target.value }))}
                       onBlur={(e) => {
                         const text = e.target.value.trim()
+                        if (bad) return
                         setDrafts((d) => { const n = { ...d }; delete n[spec.id]; return n })
                         if (text === '') return
                         commit(spec, key, fromDisplay(Number(text), spec.unit, timing))

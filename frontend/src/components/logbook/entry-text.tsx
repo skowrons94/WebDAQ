@@ -52,7 +52,7 @@ export function EntryText({ value, className }: { value: string; className?: str
             </div>
           ),
           // The column's alignment from the table's |---:| line (numbers to the right).
-          th: ({ children, style }) => <th style={style} className="border-b bg-muted/50 px-2 py-1 text-left font-semibold">{children}</th>,
+          th: ({ children, style }) => <th style={style} className="whitespace-nowrap border-b bg-muted/50 px-2 py-1 text-left font-semibold">{children}</th>,
           td: ({ children, style }) => <td style={style} className="border-b px-2 py-1 align-top tabular-nums">{children}</td>,
         }}
       >

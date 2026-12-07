@@ -87,6 +87,7 @@ def run_detail(run_number):
         'probe_voltage': run.probe_voltage,
         'user_id': run.user_id,
         'username': _username(run),
+        'stopped_by': run.stopped_by,
         'identifier': experiment_info.urn(experiment_info.run_identifier(run)),
         'doi': run.doi,
         # The sentence to cite the run by, and the deposits it is in.

@@ -863,9 +863,9 @@ export default function CoincidencesDashboard() {
                 {formatCount(status.file.events)} events, {(status.file.bytes / 1e6).toFixed(1)} MB
               </span>
             )}
-            {mode === 'coinc' && (status?.running ? status.raw_kept : status?.raw_kept_next) && (
-              <span className="basis-full text-xs font-medium text-warning">
-                The binary is written too: {status?.running ? status.raw_kept : status?.raw_kept_next}.
+            {mode === 'coinc' && status?.start_refused && (
+              <span className="basis-full text-xs font-medium text-destructive">
+                The next run will not start: {status.start_refused}.
               </span>
             )}
           </div>

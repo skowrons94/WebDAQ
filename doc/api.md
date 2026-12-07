@@ -53,12 +53,11 @@ a file only the script's account can read.
 **When it stops working.** At once when it is revoked (by you, or by an
 administrator under Settings → Users), on its expiry date, and when your
 account is deactivated, removed, or given a lower role than the token has.
-Changing your password does not end it. Where an experiment is kept to its
-members (Settings → Access), a token gets in where you do.
+Changing your password does not end it.
 
 **What a token can never do**, whatever its role: make or revoke tokens, change
 a password, manage accounts, change the installation's settings, open another
-experiment, make or download backups, change who may open an experiment, read
+experiment, make or download backups, read
 the server log or stop the server. Those need a person, logged in; the answer
 is `403` with the code `token_not_allowed`.
 
@@ -71,7 +70,6 @@ is `403` with the code `token_not_allowed`.
 | 401 | `token_owner`, `token_role` | Its account is deactivated or gone, or no longer has the token's role. |
 | 403 | `read_only` | The token only reads, and this would change something. |
 | 403 | `token_not_allowed` | Not for tokens at all (see above). |
-| 403 | `not_member` | This experiment is not open to the token's account. |
 | 429 | `token_throttled` | Too many wrong tokens from this address; wait as long as `Retry-After` says. |
 
 ---

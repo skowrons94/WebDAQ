@@ -142,7 +142,10 @@ def add_dashboard_roi(histogram_id):
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
         return jsonify({'error': 'Expected an ROI object'}), 400
-    roi = histogram_config.add_roi(histogram_id, payload)
+    try:
+        roi = histogram_config.add_roi(histogram_id, payload)
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
     if roi is None:
         return jsonify({'error': f'No histogram {histogram_id}'}), 404
     return jsonify(roi), 201
@@ -154,7 +157,10 @@ def update_dashboard_roi(histogram_id, roi_id):
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
         return jsonify({'error': 'Expected an ROI object'}), 400
-    roi = histogram_config.update_roi(histogram_id, roi_id, payload)
+    try:
+        roi = histogram_config.update_roi(histogram_id, roi_id, payload)
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
     if roi is None:
         return jsonify({'error': f'No ROI {roi_id} on histogram {histogram_id}'}), 404
     return jsonify(roi), 200
@@ -209,7 +215,7 @@ def get_roi_history():
     try:
         number = int(run)
     except ValueError:
-        return jsonify({'message': 'run is a run number'}), 400
+        return jsonify({'message': 'run must be a whole number, 0 or more'}), 400
     series = roi_history.run_series(number)
     if series is None:
         return jsonify({'message': f'Run {number} has no ROI history'}), 404
@@ -502,8 +508,11 @@ def get_waveform_by_type(waveform_type, board_id, channel):
         if waveform_type not in ['wave1', 'wave2', 'probe1', 'probe2']:
             return jsonify({'error': 'Invalid waveform type. Use wave1 or wave2.'}), 400
         
+        kind = request.args.get('kind', 'any')
+        if kind not in ('any', 'good', 'pileup', 'saturated'):
+            return jsonify({'error': "kind must be any, good, pileup or saturated"}), 400
         boards = daq_mgr.get_boards()
-        waveform = spy_mgr.get_waveform(board_id, channel, boards, waveform_type)
+        waveform = spy_mgr.get_waveform(board_id, channel, boards, waveform_type, kind)
         # If type is probe1, make it green, if probe2 make it red
         if waveform_type == "probe1":
             waveform.SetLineColor(ROOT.kGreen)

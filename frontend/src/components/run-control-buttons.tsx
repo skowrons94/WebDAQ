@@ -45,7 +45,6 @@ import {
   setRunNumber,
   checkRunDirectoryExists,
   getStartTime,
-  startAcquisitionCurrent,
   addRunMetadata,
   reset,
   resetDeviceCurrent,
@@ -57,9 +56,6 @@ import {
   getRunMetadata,
   getNextFreeRun,
   refreshBoardConnections,
-  startStatsRun,
-  stopStatsRun,
-  stopAcquisitionCurrent,
   getRunStatus,
   runGoingRefusal,
   getSaveData,
@@ -91,15 +87,11 @@ import { notifyRunsChanged, RUNS_CHANGED } from '@/components/recent-runs'
 import { formatElapsed } from '@/components/run-status-indicator'
 import { QuickNoteButton } from '@/components/run-notes-editor'
 import { DAQState } from '@/components/daq-state'
+import { ViewerReadOnly } from '@/components/viewer-read-only'
 import { recordingState } from '@/lib/measurement'
 
-/** The toast for a start that failed. A 409 is the server refusing because a
- *  run is going (started from another page): said as such, not as a fault. */
+/** The toast for a start that failed, with the server's reason. */
 function startFailedToast(error: unknown) {
-  const refusal = runGoingRefusal(error)
-  if (refusal) {
-    return { title: 'A run is going', description: refusal, variant: 'destructive' as const }
-  }
   const serverMessage = (error as { response?: { data?: { message?: string } } })?.response?.data?.message
   return {
     title: 'Run not started',
@@ -232,8 +224,9 @@ export function RunControlButtons({
   // (services/coincidences.py). Read at each start and stop, and when the
   // window comes back (gates are set to write on the Coincidences page).
   const [coinc, setCoinc] = useState<CoincConfig | null>(null)
-  // "Coincidences" asked for, but the binary is written too: why.
-  const [rawKept, setRawKept] = useState<string | null>(null)
+  // Save is "coincidences" and the next run cannot keep only that file: why
+  // Start will be refused.
+  const [startRefused, setStartRefused] = useState<string | null>(null)
   // With the coincidence file the run's only record, what reaches the disk is
   // that file: its size, while the run goes.
   const [coincBytes, setCoincBytes] = useState<number | null>(null)
@@ -243,7 +236,7 @@ export function RunControlButtons({
       getCoincConfig().then((cfg) => { if (alive) setCoinc(cfg) }).catch(() => {})
       getCoincStatus().then((st) => {
         if (!alive) return
-        setRawKept((isRunning ? st.raw_kept : st.raw_kept_next) ?? null)
+        setStartRefused(isRunning ? null : st.start_refused ?? null)
         setCoincBytes(isRunning && st.file?.writing ? st.file.bytes : null)
       }).catch(() => {})
     }
@@ -587,11 +580,6 @@ export function RunControlButtons({
     }
 
     const saveData = pendingSave.current
-    // What this start opened before the DAQ itself, to close again if the
-    // DAQ does not start: left on, they kept writing into data/run<N>.
-    let currentStarted = false
-    let statsStarted = false
-    let daqStarted = false
     try {
       toast({ title: `Starting run ${n}…` })
 
@@ -602,45 +590,13 @@ export function RunControlButtons({
         await setDataSizeLimit(parseInt(fileSizeLimit))
       }
 
-      // Waveform recording is configured per-board ahead of time (see the
-      // board cards), so its persisted register state is used as-is here.
-
-      // Start current measurement if data saving is enabled and current
-      // acquisition has not been disabled in the settings.
-      //
-      // Neither of these may stop the run. They used to be awaited bare, so a
-      // picoammeter that was conRunNumberected but not sampling answered 4xx, threw,
-      // and the DAQ was never started at all — the operator saw only "Failed to
-      // start the run" and lost beam time to a monitor. A run without its
-      // current log or its stats.csv is worth far more than no run.
+      // The server starts the beam current and stats.csv of a saved run
+      // itself, and says in `warnings` what did not start.
       const sideEffects: string[] = []
-      if (saveData) {
-        if (currentEnabled) {
-          try {
-            await startAcquisitionCurrent(String(n))
-            currentStarted = true
-          } catch (error) {
-            console.error('Current recording did not start:', error)
-            sideEffects.push('beam current is not recorded')
-          }
-        }
-        try {
-          await startStatsRun(n)
-          statsStarted = true
-        } catch (error) {
-          console.error('stats.csv did not start:', error)
-          sideEffects.push('metrics are not recorded')
-        }
-      }
-
-      // (The dashboard takes its own reference for "since run start" from the
-      // first reading of the run, so nothing needs to be stashed here: a value
-      // in this browser's localStorage was useless to every other browser, and
-      // wrong for a run started from the Tuner.)
 
       // Start the actual DAQ run
-      await startRun()
-      daqStarted = true
+      const started = await startRun()
+      sideEffects.push(...((started.data?.warnings as string[] | undefined) ?? []))
 
       // The run is on: say so now, and make the shared poller ignore any
       // answer to a poll sent before the start (it would show Stopped again).
@@ -686,12 +642,6 @@ export function RunControlButtons({
       })
     } catch (error) {
       console.error('Failed to start run:', error)
-      if (!daqStarted) {
-        // Best effort: a failure here is only logged, the toast below says
-        // what matters (the run did not start).
-        if (currentStarted) await stopAcquisitionCurrent().catch((e) => console.error('Current recording did not stop:', e))
-        if (statsStarted) await stopStatsRun().catch((e) => console.error('stats.csv did not stop:', e))
-      }
       toast(startFailedToast(error))
     }
   }
@@ -876,6 +826,7 @@ export function RunControlButtons({
 
   return (
     <Card id="run-control" ref={cardRef} className="scroll-mt-28">
+      <ViewerReadOnly>
       {/* A flex column, not a grid: the folding run form below takes back
           its gap with a negative margin, which a grid row cannot. */}
       <div className="flex flex-col gap-3 p-4">
@@ -947,12 +898,12 @@ export function RunControlButtons({
                 {(offerCoincidences || mode === 'coinc') && <SelectItem value="coinc">{SAVE_MODE_LABELS.coinc}</SelectItem>}
               </SelectContent>
             </Select>
-            {coincidencesOnly && isRunning && coincBytes !== null && !rawKept && (
+            {coincidencesOnly && isRunning && coincBytes !== null && (
               <span className="text-sm text-muted-foreground">Coincidence file {(coincBytes / 1e6).toFixed(1)} MB</span>
             )}
-            {coincidencesOnly && rawKept && (
-              <span className="basis-full text-xs font-medium text-warning">
-                The binary is written too: {rawKept}.
+            {coincidencesOnly && startRefused && (
+              <span className="basis-full text-xs font-medium text-destructive">
+                Will not start: {startRefused}.
               </span>
             )}
             {recording.kind !== 'checking' && recording.kind !== 'will-save' && !(coincidencesOnly && recording.kind === 'writing') && (
@@ -967,7 +918,8 @@ export function RunControlButtons({
               Stop run
             </Button>,
           ) : (
-            <Button onClick={handleStartRun} variant="success" className="min-w-32" disabled={starting || checking}>
+            <Button onClick={handleStartRun} variant="success" className="min-w-32"
+                    disabled={starting || checking || !!(coincidencesOnly && startRefused)}>
               <PlayCircle className="mr-2 h-4 w-4" />
               {starting ? 'Starting…' : 'Start run'}
             </Button>
@@ -1130,7 +1082,7 @@ export function RunControlButtons({
                 onChange={(e) => {
                   setRunDraftText(e.target.value)
                   const parsed = parseInt(e.target.value, 10)
-                  if (!isNaN(parsed) && parsed >= 0) setRunDraft(parsed)
+                  if (!isNaN(parsed) && parsed >= 0 && parsed <= 2147483647) setRunDraft(parsed)
                 }}
                 onBlur={() => applyRunDraft(runDraft)}
                 onKeyDown={(e) => { if (e.key === 'Enter') void commitRunNumber() }}
@@ -1190,6 +1142,7 @@ export function RunControlButtons({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      </ViewerReadOnly>
     </Card>
   )
 }

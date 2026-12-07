@@ -545,7 +545,6 @@ class RouteTests(access_base.InItsOwnExperiment):
 
     def test_only_an_administrator_of_the_installation_manages_experiments(self):
         second = self.create()
-        self.restrict(olga='admin')          # of this experiment: not enough
         for method, url, body in (('GET', '/experiments', None), ('POST', '/experiments', {'name': 'x'}),
                                   ('POST', '/experiments/existing', {'directory': self.other.name}),
                                   ('PUT', '/experiments/base', {'directory': self.other.name}),

@@ -23,9 +23,16 @@ export interface NumericInputProps
  * empty/invalid draft falls back to the last committed value.
  */
 const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps>(
-  ({ value, onValueChange, onBlur, onFocus, ...props }, ref) => {
+  ({ value, onValueChange, onBlur, onFocus, className, title, ...props }, ref) => {
     const [draft, setDraft] = React.useState<string>(String(value))
     const [focused, setFocused] = React.useState(false)
+    // A number outside min..max is not committed: the field says so (red,
+    // with the range) and goes back to the last value when left.
+    const lo = props.min === undefined || props.min === "" ? -Infinity : Number(props.min)
+    const hi = props.max === undefined || props.max === "" ? Infinity : Number(props.max)
+    const inRange = (n: number) => n >= lo && n <= hi
+    const draftNum = Number(draft)
+    const outOfRange = draft.trim() !== "" && Number.isFinite(draftNum) && !inRange(draftNum)
 
     // Mirror external updates only while the user isn't typing.
     React.useEffect(() => {
@@ -38,6 +45,9 @@ const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps>(
         ref={ref}
         type="number"
         value={draft}
+        aria-invalid={outOfRange || undefined}
+        title={outOfRange ? `From ${props.min ?? "…"} to ${props.max ?? "…"}` : title}
+        className={outOfRange ? `${className ?? ""} border-destructive focus-visible:ring-destructive` : className}
         onFocus={(e) => {
           setFocused(true)
           onFocus?.(e)
@@ -49,12 +59,13 @@ const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps>(
           // to exist transiently without clobbering the parent state.
           if (raw.trim() !== "") {
             const num = Number(raw)
-            if (Number.isFinite(num)) onValueChange(num)
+            if (Number.isFinite(num) && inRange(num)) onValueChange(num)
           }
         }}
         onBlur={(e) => {
           setFocused(false)
-          if (e.target.value.trim() === "" || !Number.isFinite(Number(e.target.value))) {
+          const n = Number(e.target.value)
+          if (e.target.value.trim() === "" || !Number.isFinite(n) || !inRange(n)) {
             setDraft(String(value))
           }
           onBlur?.(e)

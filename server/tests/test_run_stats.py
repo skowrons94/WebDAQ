@@ -97,8 +97,12 @@ class RunStatsReadingTests(unittest.TestCase):
         self.assertEqual(run_data.read_stats(7)['metrics'], [])
 
     def test_a_file_with_only_a_header_has_nothing_to_plot(self):
+        # There, but empty: the page says "no samples", not "not recorded".
         self.write("# LUNA DAQ statistics\nTime [s],Terminal Voltage\n")
-        self.assertFalse(run_data.read_stats(7)['available'])
+        stats = run_data.read_stats(7)
+        self.assertTrue(stats['available'])
+        self.assertEqual(stats['n_samples'], 0)
+        self.assertEqual(stats['columns'], ['Time [s]', 'Terminal Voltage'])
 
 
 class RunStatsRouteTests(unittest.TestCase):

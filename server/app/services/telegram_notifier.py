@@ -136,7 +136,7 @@ class TelegramNotifier:
 
     def test_connection(self) -> Dict[str, Any]:
         if not self.bot_token or not self.chat_id:
-            return {'success': False, 'message': 'Bot token or chat ID not configured'}
+            return {'success': False, 'setup': True, 'message': 'Bot token or chat ID not configured'}
         original = self.enabled
         self.enabled = True
         try:

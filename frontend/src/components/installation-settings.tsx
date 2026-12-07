@@ -380,8 +380,7 @@ export function InstallationSettings() {
             </SelectContent>
           </Select>
           <p className="text-xs text-muted-foreground">
-            Registering is on the login page. A new account never gets more than viewer by itself; on an
-            experiment kept to its members, the person then asks to join.
+            Registering is on the login page. A new account never gets more than viewer by itself.
           </p>
         </CardContent>
       </Card>

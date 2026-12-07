@@ -3,6 +3,7 @@
 import { AuthGate } from '@/components/auth-gate'
 import { Suspense, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { ViewerReadOnly } from '@/components/viewer-read-only'
 import { Layout } from '@/components/dashboard-layout';
 import { PageHeader } from '@/components/page-header';
 import { ChevronLeft, ChevronRight, FlaskConical, Globe, Lock, Monitor, UserRound } from 'lucide-react';
@@ -18,7 +19,6 @@ import { ExperimentInfoSettings } from '@/components/experiment-info-settings';
 import { InstallationSettings } from '@/components/installation-settings';
 import { BackupSettings } from '@/components/backup-settings';
 import { ExperimentsSettings } from '@/components/experiments-settings';
-import { AccessSettings } from '@/components/access-settings';
 import { DemoSettings } from '@/components/demo-settings';
 import { RepositorySettings } from '@/components/export/repository-settings';
 import { DriverSettings } from '@/components/driver-settings';
@@ -38,7 +38,6 @@ const COMPONENTS: Record<string, React.ComponentType> = {
     'run-parameters': RunFieldsSettings,
     'logbook-entries': LogbookTypesSettings,
     'experiment-description': ExperimentInfoSettings,
-    access: AccessSettings,
     demo: DemoSettings,
     current: CurrentModuleSettings,
     drivers: DriverSettings,
@@ -192,7 +191,7 @@ function SettingsPageContent() {
                     {/* [&>*]:min-w-0: a grid item is as wide as its widest
                         unbreakable line otherwise (a long folder path). */}
                     <div className="grid min-w-0 gap-6 [&>*]:min-w-0">
-                        <Content />
+                        <ViewerReadOnly disabled={!!note}><Content /></ViewerReadOnly>
                     </div>
                 </section>
             </div>

@@ -351,6 +351,16 @@ def _waveforms_enabled(board: Dict[str, Any]) -> bool:
         return False
 
 
+def _dual_trace_enabled(board: Dict[str, Any]) -> bool:
+    """Whether the board records two traces (bit 11 of register 0x8000)."""
+    try:
+        with open(f"conf/{board['name']}_{board['id']}.json") as f:
+            reg = json.load(f).get("registers", {}).get("reg_8000")
+        return bool(reg) and (int(reg["value"], 16) & (1 << 11)) != 0
+    except Exception:
+        return False
+
+
 class CaenAcquisition:
     """Thin manager around a single caendaq.DAQ instance."""
 
@@ -449,6 +459,7 @@ class CaenAcquisition:
         driver_boards = [b for b in boards if _is_plugin_board(b)]
         self.daq = None
         self._boards = []
+        self._dual = {}
         # A saved run whose coincidence settings say "coincidences only"
         # writes no raw files for the CAEN and SIS3316 boards: the
         # coincidence file is then its record (services/coincidences.py).
@@ -508,7 +519,7 @@ class CaenAcquisition:
                 ensure_recording_bits(board, self.logger)
                 conn = _CONN_TYPE.get(board.get("link_type", "USB"), 0)
                 config = f"conf/{board['name']}_{board['id']}.json"
-                idx = self.daq.add_board(
+                spec = dict(
                     name=str(board["name"]),
                     conn_type=conn,
                     link=int(board.get("link_num", 0)),
@@ -523,9 +534,19 @@ class CaenAcquisition:
                     mock_dpp=str(board.get("dpp", "DPP-PSD")),  # mock emulates the board's firmware
                     mock_start_mode=start_mode_of(board),  # mock reproduces the configured chain
                 )
+                dual = _dual_trace_enabled(board)
+                if self.test_flag:
+                    spec["mock_dual_trace"] = dual
+                try:
+                    idx = self.daq.add_board(**spec)
+                except TypeError:
+                    # A caendaq before 1.4.1 has no simulated dual trace.
+                    spec.pop("mock_dual_trace", None)
+                    idx = self.daq.add_board(**spec)
                 if idx < 0:
                     self.logger.error(f"Failed to add board {board.get('id')} to caendaq")
                     return False
+                self._dual[str(board.get('id'))] = dual
             self._boards = list(boards)
             self.logger.info(f"Acquisition configured with {len(self._boards)} board(s), run {run}")
             return True
@@ -534,41 +555,48 @@ class CaenAcquisition:
             self.daq = None
             return False
 
-    def _coincidences_only(self, boards, caen_boards, sis_boards) -> bool:
-        """Whether this run leaves out the raw files: the coincidence settings
-        ask for it, and every board's driver can hold its readout rather than
-        lose a hit (CaenDAQ 1.4, SisDAQ with hits_stalled). Otherwise the raw
-        files are written as always, and the log says why."""
+    def coincidences_only_refusal(self, boards) -> Optional[str]:
+        """Why a saved run with "coincidences only" cannot start with these
+        boards, or None. The run is refused rather than written another way:
+        writing the raw data instead fills a disk nobody planned for, and
+        writing the coincidence file without a working gate loses the run."""
+        from .sis3316_acquisition import is_sis3316
         try:
             from .coincidences import get_coincidence_builder
             builder = get_coincidence_builder()
-            builder.raw_kept = None
             if not builder.raw_data_off():
-                return False
+                return None
             why = builder.cannot_replace_raw(boards)
         except Exception as e:
-            self.logger.error(f"Coincidence settings unreadable, raw data kept: {e}")
-            return False
+            return f"the coincidence settings cannot be read ({e})"
         if why:
-            self.logger.warning(f"Coincidences only was asked for, but {why}: the raw data files "
-                                f"are written as usual")
-            # Said on the pages too (the run panel, the Coincidences page).
-            builder.raw_kept = why
-            return False
+            return why
         missing = []
-        if caen_boards and not (self._caendaq is not None and hasattr(self._caendaq.DAQ, "hits_stalled")):
+        if any(_driver_key(b) == "caen" for b in boards) and not (
+                self._caendaq is not None and hasattr(self._caendaq.DAQ, "hits_stalled")):
             missing.append("CaenDAQ 1.4")
-        if sis_boards:
+        if any(is_sis3316(b) for b in boards):
             try:
                 from sis3316daq import DAQ as SisDAQ
                 if not hasattr(SisDAQ, "hits_stalled"):
                     missing.append("a newer SisDAQ")
             except Exception:
                 missing.append("SisDAQ")
-        if missing:
-            self.logger.warning("Coincidences only was asked for, but it needs " + " and ".join(missing)
-                                + ": the raw data files are written as usual")
-            builder.raw_kept = "it needs " + " and ".join(missing)
+        return ("it needs " + " and ".join(missing)) if missing else None
+
+    def _coincidences_only(self, boards, caen_boards, sis_boards) -> bool:
+        """Whether this run leaves out the raw files (start_run has already
+        refused a run that asks for it and cannot)."""
+        try:
+            from .coincidences import get_coincidence_builder
+            if not get_coincidence_builder().raw_data_off():
+                return False
+        except Exception:
+            return False
+        why = self.coincidences_only_refusal(boards)
+        if why:
+            self.logger.warning(f"Coincidences only was asked for, but {why}: the raw data files "
+                                f"are written as usual")
             return False
         self.logger.info("Coincidences only: this run writes no raw data files")
         return True
@@ -686,6 +714,13 @@ class CaenAcquisition:
         if is_sis3316(board):
             return False
         return bool(getattr(self._caendaq, "HISTOGRAM_CLASSES", False))
+
+    def dual_trace(self, board_index: Optional[int]) -> bool:
+        """Whether the board at this index records two traces in this run."""
+        try:
+            return bool(getattr(self, "_dual", {}).get(str(self._boards[board_index]["id"])))
+        except (IndexError, KeyError, TypeError):
+            return False
 
     def board_index(self, board_id: str) -> Optional[int]:
         """caendaq board index for a WebDAQ board id, or None."""

@@ -119,20 +119,12 @@ api.interceptors.response.use(
                 });
             }
         }
-        // Not a lost session: the account is good, but this experiment is for
-        // its members only (or the account has just been taken off its list).
-        // The session stays; AuthGate asks /me again and explains.
-        if (status === 403 && error?.response?.data?.code === 'not_member' && typeof window !== 'undefined') {
-            window.dispatchEvent(new Event(NOT_MEMBER_EVENT));
-        }
         return Promise.reject(error);
     },
 );
 
 let lastReadOnlyNotice = 0;
 
-/** Sent on `window` when the server refuses a request because the account is not a member of this experiment. */
-export const NOT_MEMBER_EVENT = 'webdaq:not-member';
 
 export const login = (username: string, password: string) =>
     api.post('/login', { username, password });
@@ -145,15 +137,6 @@ export const registerAccount = (value: Registration) =>
 export const approveAccount = (id: number, role: string) =>
     api.post(`/users/${id}/approve`, { role }).then(res => res.data.user);
 
-// Asking to join an experiment kept to its members, and answering.
-export type JoinRequest = { note: string; at: string }
-export const getMyJoinRequest = () =>
-    api.get('/experiment/access/request').then(res => res.data.request as JoinRequest | null);
-export const askToJoin = (note: string) =>
-    api.post('/experiment/access/request', { note }).then(res => res.data.request as JoinRequest);
-export const withdrawJoinRequest = () => api.delete('/experiment/access/request');
-export const answerJoinRequest = (username: string, role: string | null) =>
-    api.post(`/experiment/access/requests/${encodeURIComponent(username)}`, { role }).then(res => res.data);
 
 // ── Accounts ─────────────────────────────────────────────────────────────────
 // viewer: sees everything, changes nothing. operator: runs the experiment.
@@ -227,41 +210,6 @@ export const listAllTokens = () =>
 
 export const revokeAnyToken = (id: number) =>
     api.delete(`/tokens/${id}`);
-
-// ── Access to this experiment ────────────────────────────────────────────────
-// Accounts are the installation's; an experiment can be kept to its members,
-// each with a role of their own here (Settings → Access).
-export interface AccessMember {
-    username: string;
-    role: Role;
-    /** false: listed in advance; the person gets in once the account exists. */
-    has_account: boolean;
-    active: boolean | null;
-    /** Gets in as an administrator whatever the list says. */
-    installation_admin: boolean;
-}
-
-export interface ExperimentAccess {
-    restricted: boolean;
-    members: AccessMember[];
-    installation_admins: string[];
-    roles: Role[];
-    /** Why the stored list could not be used (it is then closed to all but the installation's administrators). */
-    problem: string | null;
-    can_edit: boolean;
-    installation_admin: boolean;
-    experiment: { title: string; directory: string };
-    max_members: number;
-    /** Who asked to join (only for those who can let them in). */
-    requests?: { username: string; note: string; at: string | null; full_name: string | null; has_account: boolean }[];
-}
-
-export const getExperimentAccess = () =>
-    api.get('/experiment/access').then(res => res.data as ExperimentAccess);
-
-/** Change what is given; the rest stays. `members` replaces the whole list. */
-export const setExperimentAccess = (change: { restricted?: boolean; members?: Record<string, Role> }) =>
-    api.put('/experiment/access', change).then(res => res.data as ExperimentAccess);
 
 export const startRun = () => 
     api.post('/experiment/start_run');
@@ -1238,6 +1186,7 @@ export interface RunDetail extends RunSummary {
     probe_voltage: number | null
     user_id: number | null
     username?: string | null
+    stopped_by?: string | null
     board_info: CaenBoardInfo[]
     software_versions: Partial<SoftwareVersions>
     files: RunFiles
@@ -1299,6 +1248,8 @@ export interface ConversionStatus {
     state: 'idle' | 'running' | 'done' | 'failed'
     outputs: string[]
     converted: boolean
+    /** run<N>_coinc.root, from a run that saved both files. */
+    coincidences_converted?: boolean
     binary: string | null
     capabilities: {
         ts_unit: boolean
@@ -1311,6 +1262,8 @@ export interface ConversionStatus {
         force_dual_trace: boolean
         ignore_psd_boards: boolean
         verbose: boolean
+        /** Reads .wdqc coincidence files. */
+        wdqc?: boolean
     }
     returncode?: number | null
     log?: string[]
@@ -1339,6 +1292,8 @@ export const getConversionStatus = (runNumber: number): Promise<ConversionStatus
 // Mirrors the RUReader command line; the server drops anything the installed
 // binary does not advertise, and says so in the conversion log.
 export interface ConversionOptions {
+    /** 'coincidences': the .wdqc of a run that saved both files. */
+    source?: 'coincidences'
     ts_unit?: string                        // -t: ps | ns | us | ms | s | raw
     algo?: string                           // -a: zlib | lzma | lz4 | zstd
     compression?: number                    // -c: 0-9
@@ -1412,8 +1367,8 @@ export const getHistogramLive = (boardId: string, channel: string, params: Recor
 export type WaveformKind = 'any' | 'good' | 'pileup' | 'saturated';
 export const getWaveform1 = (boardId: string, channel: string, kind: WaveformKind = 'any') =>
     live.get(`/waveforms/1/${boardId}/${channel}`, kind === 'any' ? {} : { kind }, spectrum).then(r => r.data as any);
-export const getWaveform2 = (boardId: string, channel: string) =>
-    live.get(`/waveforms/2/${boardId}/${channel}`, {}, spectrum).then(r => r.data as any);
+export const getWaveform2 = (boardId: string, channel: string, kind: WaveformKind = 'any') =>
+    live.get(`/waveforms/2/${boardId}/${channel}`, kind === 'any' ? {} : { kind }, spectrum).then(r => r.data as any);
 export const getProbe1 = (boardId: string, channel: string) =>
     live.get(`/waveforms/probe1/${boardId}/${channel}`, {}, spectrum).then(r => r.data as any);
 export const getProbe2 = (boardId: string, channel: string) =>
@@ -2380,9 +2335,8 @@ export type CoincGateStatus = {
 };
 export type CoincStatus = {
     running: boolean;
-    /** Coincidences only was asked for and cannot be done: why (this run / the next). */
-    raw_kept?: string | null;
-    raw_kept_next?: string | null;
+    /** Save is "coincidences" and the next run cannot keep only the coincidence file: why. */
+    start_refused?: string | null;
     gates: CoincGateStatus[];
     problems: Record<string, string[]>;
     warnings?: Record<string, string[]>;   // one output of the gate is off; the rest works

@@ -520,7 +520,13 @@ class StatsManager:
         """
         if self.collecting:
             if self.current_run_number == run_number:
-                return True
+                # Started (by the server, at the run's start) before any value
+                # was chosen, and values chosen since: begin it again with
+                # them. The file held only times. Otherwise it goes on.
+                if self.stats_paths or not self.get_enabled_paths():
+                    return True
+                self.stop_run()
+                return self.start_run(run_number)
             # Left over from a run stopped without closing it: it would go on
             # writing into that run's stats.csv for the whole new run.
             self.logger.warning(f"stats.csv of run {self.current_run_number} was still open; "

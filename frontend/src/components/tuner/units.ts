@@ -76,6 +76,15 @@ export interface ControlSpec {
   options?: RegisterOption[]
   /** For 'bool': which value means "on" (default 1). */
   onValue?: number
+  /** Highest raw value, where the field is narrower than its register. */
+  max?: number
+}
+
+/** The highest raw value a control takes. */
+export function rawMax(spec: ControlSpec): number {
+  if (spec.max !== undefined) return spec.max
+  if (spec.bits) return 2 ** (spec.bits[1] - spec.bits[0] + 1) - 1
+  return spec.unit === 'dc' ? 65535 : 0xFFFFFFFF
 }
 
 export const GROUP_TITLES: Record<ControlSpec['group'], string> = {
@@ -108,7 +117,7 @@ export function controlsFor(dpp: string): ControlSpec[] {
   if (!psd) {
     return [
       ...common,
-      { id: 'thr', address: 0x106c, label: 'Trigger threshold', unit: 'lsb', group: 'trigger',
+      { id: 'thr', address: 0x106c, label: 'Trigger threshold', unit: 'lsb', group: 'trigger', max: 16383,
         help: 'In LSB of the RC-CR² signal, not the input. Lower it until the rate climbs steeply, then raise it by about a third.' },
       { id: 'tin', address: 0x1058, label: 'Input rise time', unit: 'step', group: 'trigger',
         help: doc('Input Rise Time') },
@@ -140,7 +149,7 @@ export function controlsFor(dpp: string): ControlSpec[] {
   }
   return [
     ...common,
-    { id: 'thr', address: 0x1060, label: 'Trigger threshold', unit: 'lsb', group: 'trigger',
+    { id: 'thr', address: 0x1060, label: 'Trigger threshold', unit: 'lsb', group: 'trigger', max: 16383,
       help: 'In LSB of the smoothed input. Lower it until the rate climbs steeply, then raise it by about a third.' },
     { id: 'disc', address: 0x1080, bits: [6, 6], label: 'Discrimination', unit: 'enum', group: 'trigger',
       options: getFieldOptions('Discrimination Mode', dpp) ?? undefined, help: fdoc('Discrimination Mode', dpp) },

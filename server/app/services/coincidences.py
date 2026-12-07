@@ -1071,9 +1071,6 @@ class CoincidenceBuilder:
     """Owns the configuration and, during a run, the evaluation thread."""
 
     def __init__(self, config_path: str = CONFIG_FILE):
-        # Why this run writes the raw data although coincidences only was
-        # asked for (set by caen_acquisition at the start); None otherwise.
-        self.raw_kept: Optional[str] = None
         self.config_path = config_path
         self._lock = threading.RLock()
         self._config = load_config(config_path)
@@ -1696,10 +1693,9 @@ class CoincidenceBuilder:
                 "losses": losses,
                 "file": self.file_status(),
                 "raw_data_off": raw_data_off(self._config),
-                # Coincidences only was asked for and cannot be done: why, for
-                # the run going (raw_kept) or for the next one (raw_kept_next).
-                "raw_kept": self.raw_kept if self._acq is not None else None,
-                "raw_kept_next": (self.cannot_replace_raw(boards) if self._acq is None and raw_data_off(self._config)
+                # Coincidences only asked for and not possible: why the next
+                # run will not start (the run panel says it before Start).
+                "start_refused": (self.cannot_replace_raw(boards) if self._acq is None and raw_data_off(self._config)
                                   else None),
                 "clock_domains": clock_domains(boards),
                 "since": self._started_at or None,

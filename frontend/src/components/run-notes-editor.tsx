@@ -108,7 +108,7 @@ export function MarkdownPreview({
               <table className="w-full text-sm">{children}</table>
             </div>
           ),
-          th: ({ children }) => <th className="border-b bg-muted/50 px-3 py-2 text-left font-semibold">{children}</th>,
+          th: ({ children }) => <th className="whitespace-nowrap border-b bg-muted/50 px-3 py-2 text-left font-semibold">{children}</th>,
           td: ({ children }) => <td className="border-b px-3 py-2 align-top">{children}</td>,
         }}
       >

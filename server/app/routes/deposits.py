@@ -83,7 +83,7 @@ def list_deposits():
         try:
             number = int(run)
         except ValueError:
-            raise deposits.DepositError('run is a run number.')
+            raise deposits.DepositError('run must be a whole number, 0 or more.')
         return jsonify({'deposits': deposits.for_run(number)})
     return jsonify({'deposits': deposits.list_deposits()})
 

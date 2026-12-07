@@ -7,7 +7,7 @@ import { BellOff, ChevronRight, MailWarning, Wrench } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAlertingHealth } from '@/hooks/use-alerting-health'
 import { useNotificationReminderDismissal } from '@/hooks/use-notification-reminder-dismissal'
-import { getAlertEventSummary, getExperimentAccess, listAccounts } from '@/lib/api'
+import { getAlertEventSummary, listAccounts } from '@/lib/api'
 import { useAccount } from '@/hooks/use-account'
 import { UserPlus } from 'lucide-react'
 import { HideMenu } from '@/components/hide-menu'
@@ -41,24 +41,19 @@ export function AlertingStatusStrip() {
     const id = setInterval(poll, SUMMARY_POLL_MS)
     return () => { alive = false; clearInterval(id) }
   }, [])
-  // People waiting: registrations (installation administrators) and requests
-  // to join this experiment (its administrators). A quiet line, with the way there.
-  const { role, isInstallationAdmin } = useAccount()
-  const [waiting, setWaiting] = useState({ accounts: 0, join: 0 })
+  // Registrations waiting for an administrator: a quiet line, with the way there.
+  const { isInstallationAdmin } = useAccount()
+  const [waiting, setWaiting] = useState(0)
   useEffect(() => {
-    if (role !== 'admin') return
+    if (!isInstallationAdmin) return
     let alive = true
-    const poll = async () => {
-      const [users, access] = await Promise.all([
-        isInstallationAdmin ? listAccounts().catch(() => null) : null,
-        getExperimentAccess().catch(() => null),
-      ])
-      if (alive) setWaiting({ accounts: users?.users.filter((u) => u.pending).length ?? 0, join: access?.requests?.length ?? 0 })
-    }
+    const poll = () => listAccounts()
+      .then((users) => { if (alive) setWaiting(users.users.filter((u) => u.pending).length) })
+      .catch(() => {})
     poll()
     const id = setInterval(poll, 60_000)
     return () => { alive = false; clearInterval(id) }
-  }, [role, isInstallationAdmin])
+  }, [isInstallationAdmin])
   const deliveryFault = destinations.length > 0 && undelivered > 0
 
   const isHidden = useHidden()
@@ -72,7 +67,7 @@ export function AlertingStatusStrip() {
   const showFault = shownFaults.length > 0
   const showDelivery = deliveryFault && !isHidden('fault:delivery')
 
-  const showWaiting = waiting.accounts > 0 || waiting.join > 0
+  const showWaiting = waiting > 0
   if (!showProblem && !showFault && !showDelivery && !showWaiting && !hiddenKeys.length) return null
 
 
@@ -112,16 +107,9 @@ export function AlertingStatusStrip() {
       {showWaiting && (
         <div className="flex flex-wrap items-center gap-x-3 px-1 text-xs text-muted-foreground">
           <UserPlus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          {waiting.accounts > 0 && (
-            <Link href="/settings?view=users" className="underline underline-offset-2 hover:text-foreground">
-              {waiting.accounts === 1 ? '1 new account waits' : `${waiting.accounts} new accounts wait`} for approval
-            </Link>
-          )}
-          {waiting.join > 0 && (
-            <Link href="/settings?view=access" className="underline underline-offset-2 hover:text-foreground">
-              {waiting.join === 1 ? '1 person asks' : `${waiting.join} people ask`} to join this experiment
-            </Link>
-          )}
+          <Link href="/settings?view=users" className="underline underline-offset-2 hover:text-foreground">
+            {waiting === 1 ? '1 new account waits' : `${waiting} new accounts wait`} for approval
+          </Link>
         </div>
       )}
       {showProblem && (

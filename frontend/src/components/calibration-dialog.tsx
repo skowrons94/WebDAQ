@@ -302,6 +302,7 @@ export function CalibrationDialog({ open, onOpenChange, boardId, channel, label,
             <p className="text-xs text-muted-foreground">
               Offset 0 and slope 1 leave the axis in channels.
             </p>
+            {target && target.slope === 0 && <p className="text-xs text-destructive">The slope cannot be 0.</p>}
           </TabsContent>
         </Tabs>
 

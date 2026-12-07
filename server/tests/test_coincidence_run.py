@@ -116,6 +116,22 @@ class CoincidenceRunTests(unittest.TestCase):
         self.assertEqual(sum(summary["losses"].values()), 0, summary)
         self.assertEqual(summary["hits"], recs.size)
 
+    def test_coincidences_only_that_cannot_be_done_refuses_the_start(self):
+        # A keV condition on an uncalibrated channel: the run would keep
+        # nothing. It is refused, with why, rather than written another way.
+        from app.services.caen_acquisition import CaenAcquisition
+        builder = C.CoincidenceBuilder(os.path.join(self.tmp.name, "coincidences.json"))
+        builder.set_config({"gates": [self.gate("kev", [0], [1], channel_energy={"low": 100, "high": None, "unit": "keV"})],
+                            "raw_data": False})
+        acq = CaenAcquisition(test_flag=True)
+        with mock.patch.object(C, "get_coincidence_builder", return_value=builder), \
+             mock.patch.object(C, "read_calibrations", side_effect=lambda boards, keys: {k: (0.0, 1.0) for k in keys}):
+            why = acq.coincidences_only_refusal([dict(self.BOARD)])
+        self.assertIn("calibration", why)
+        with mock.patch.object(C, "get_coincidence_builder", return_value=builder), \
+             mock.patch.object(C, "read_calibrations", side_effect=lambda boards, keys: {k: (2.0, 0.5) for k in keys}):
+            self.assertIsNone(acq.coincidences_only_refusal([dict(self.BOARD)]))
+
     def test_an_overloaded_builder_holds_the_readout_and_loses_nothing(self):
         # A hit buffer of 100 and a builder taking only twice a second: the
         # decoder must wait for every take, and the reader for the decoder.
@@ -238,3 +254,39 @@ class SisCoincidenceRunTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(caendaq is not None and hasattr(caendaq.DAQ, "digital_probe"),
+                     "needs caendaq 1.4.1 (trace 2 and digital probes)")
+class TracesAndProbesTests(unittest.TestCase):
+    """Dual trace gives trace 2 at the same times as trace 1; the digital probes
+    come with every trace, 0/1 per sample."""
+
+    def traces(self, dual):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        daq = caendaq.DAQ(tmp.name, 1)
+        daq.add_board(name="V1730", mock=True, write=False, mock_waveforms=True,
+                      mock_dpp="DPP-PHA", mock_dual_trace=dual)
+        self.assertTrue(daq.prepare())
+        self.assertTrue(daq.start())
+        time.sleep(1.0)
+        out = (np.asarray(daq.waveform(0, 0)), np.asarray(daq.waveform2(0, 0)),
+               np.asarray(daq.digital_probe(0, 0, 1)), np.asarray(daq.digital_probe(0, 0, 2)))
+        daq.stop()
+        return out
+
+    def test_single_trace_has_probes_and_no_trace_2(self):
+        w1, w2, p1, p2 = self.traces(False)
+        self.assertGreater(w1.size, 0)
+        self.assertEqual(w2.size, 0)
+        self.assertEqual((p1.size, p2.size), (w1.size, w1.size))
+        self.assertTrue(set(np.unique(p1)) <= {0, 1} and p1.max() == 1)
+        self.assertEqual(int(p2.sum()), 1)          # the trigger: one sample
+
+    def test_dual_trace_gives_trace_2(self):
+        w1, w2, p1, _ = self.traces(True)
+        self.assertGreater(w2.size, 0)
+        self.assertEqual(w2.size, w1.size)
+        self.assertEqual(int(w2.max()), 2000)       # the simulated trapezoid
+        self.assertEqual(p1.size, w1.size)

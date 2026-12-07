@@ -165,10 +165,31 @@ class ReadoutUnitSpy:
                     return self._empty(f"No timed hits yet on channel {channel}")
                 per_decade = int(getattr(acq._caendaq, "INTERVAL_BINS_PER_DECADE", 100) or 100)
                 return self._build_interval(name, np.asarray(arr), per_decade)
-            if htype in ("wave1", "wave2"):
-                # Only one trace is exposed today; wave2 has no source yet.
+            # Traces sampled at twice the period (dual trace in this run): the
+            # name says so, for the page's time axis.
+            if htype in ("wave1", "wave2", "probe1", "probe2") and acq.dual_trace(board_index):
+                name += "_dual"
+            if htype in ("wave2", "probe1", "probe2") and wave_kind not in (None, "", "any"):
+                return self._empty("Trace 2 and the probes are of the latest event only: pick Latest")
+            if htype in ("wave2", "probe1", "probe2"):
+                # Trace 2 (dual trace) and the digital probes of the latest
+                # event with a trace (CaenDAQ 1.4.1).
                 if htype == "wave2":
-                    return self._empty("Trace 2 is not available")
+                    if not hasattr(daq, "waveform2"):
+                        return self._empty("This caendaq build has no trace 2 — reinstall it ("
+                                           + platform_hints.reinstall_hint() + ")")
+                    arr = daq.waveform2(board_index, channel)
+                    reason = (f"No trace 2 on channel {channel} yet" if acq.dual_trace(board_index)
+                              else "No trace 2: Dual trace was off when this run started")
+                else:
+                    if not hasattr(daq, "digital_probe"):
+                        return self._empty("This caendaq build has no digital probes — reinstall it ("
+                                           + platform_hints.reinstall_hint() + ")")
+                    arr = daq.digital_probe(board_index, channel, 1 if htype == "probe1" else 2)
+                    reason = f"No event with a waveform on channel {channel} yet"
+                return self._build(name, arr, nbins=(len(arr) if arr is not None and len(arr) else 1),
+                                   empty_reason=reason)
+            if htype == "wave1":
                 if wave_kind and wave_kind != "any":
                     if not hasattr(daq, "waveform_of"):
                         return self._empty("This caendaq build cannot pick waveforms by kind "

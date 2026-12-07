@@ -251,14 +251,14 @@ export function UsersSettings() {
                   <li key={account.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
                     <div className="min-w-0 flex-1 basis-40">
                       <p className="truncate text-sm font-medium">
-                        {account.username}
+                        {account.username}{account.full_name ? ` · ${account.full_name}` : ''}
                         {self && <span className="ml-2 text-xs font-normal text-muted-foreground">(you)</span>}
                         {!account.active && <Badge variant="outline" className="ml-2">Deactivated</Badge>}
                       </p>
-                      <p className="text-xs text-muted-foreground">
-                        {account.last_login
+                      <p className="truncate text-xs text-muted-foreground">
+                        {[account.email, account.last_login
                           ? `Last login ${formatDateTime(account.last_login, { seconds: true })}`
-                          : 'Never logged in'}
+                          : 'Never logged in'].filter(Boolean).join(' · ')}
                       </p>
                     </div>
                     <Select
@@ -398,10 +398,12 @@ function PendingAccount({ account, busy, onApprove, onRefuse }: {
         </p>
         {account.request_note && <p className="mt-0.5 break-words text-xs">“{account.request_note}”</p>}
       </div>
-      <select aria-label={`Role for ${account.username}`} className="h-9 rounded-md border bg-background px-2 text-sm"
-              value={role} onChange={(e) => setRole(e.target.value as Role)}>
-        {(['viewer', 'operator', 'admin'] as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
-      </select>
+      <Select value={role} onValueChange={(v) => setRole(v as Role)}>
+        <SelectTrigger className="h-9 w-40" aria-label={`Role for ${account.username}`}><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {(['viewer', 'operator', 'admin'] as Role[]).map((r) => <SelectItem key={r} value={r}>{ROLE_LABEL[r]}</SelectItem>)}
+        </SelectContent>
+      </Select>
       <Button size="sm" disabled={busy} onClick={() => onApprove(role)}>Approve</Button>
       <Button size="sm" variant="ghost" disabled={busy} onClick={onRefuse}>Remove</Button>
     </li>

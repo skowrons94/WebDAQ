@@ -27,6 +27,9 @@ class RunMetadata(db.Model):
     # this database's own, now unused, user table — see accounts.run_username).
     user_id = db.Column(db.Integer)
     username = db.Column(db.String(64))
+    # Who stopped it: an account's name, or "server" for a stop nobody asked
+    # for (a full disk, a board that failed, the server shutting down).
+    stopped_by = db.Column(db.String(64))
 
     # The experiment's own run parameters, as JSON: {key: {value, label, type,
     # unit, description, term}} — each value with the definition it was entered

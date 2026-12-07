@@ -34,8 +34,6 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     summary: 'Kinds of logbook entry, attachment size', scope: 'experiment', editBy: 'experiment-admin' },
   { id: 'experiment-description', group: 'Experiment', label: 'Experiment description',
     summary: 'Creators, licence, DOI', scope: 'experiment', editBy: 'operator' },
-  { id: 'access', group: 'Experiment', label: 'Access',
-    summary: 'Experiment members and roles', scope: 'experiment', editBy: 'experiment-admin' },
   { id: 'demo', group: 'Experiment', label: 'Demo mode',
     summary: 'Simulated board and beam', scope: 'experiment', editBy: 'experiment-admin' },
   { id: 'current', group: 'Hardware', label: 'Current module',

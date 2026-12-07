@@ -8,9 +8,6 @@ open by forgetting a decorator. It checks, in this order:
 
 * the token is one this server signed (flask-jwt-extended);
 * its account still exists, is active, and has not changed its password since;
-* the account may open THIS experiment (services/experiment_access.py): where
-  the experiment is for its members only, anyone else is refused everything
-  but what they need to understand why and to leave (NOT_MEMBER_MAY);
 * a viewer only reads: any request that is not a GET is refused, as is a GET
   that acts (ACTING_GETS). "Viewer" is the role in this experiment.
 
@@ -80,25 +77,15 @@ VIEWER_MAY_POST = frozenset({
     # no record (saving a workflow or a report is an operator's).
     'analysis.execute',
     'analysis.query_runs',
+    # Clearing the bell's unread count; and asking whether Grafana answers.
+    'notifications.mark_events_seen',
+    'grafana.test_connection',
     # A person hiding a warning from themself for a while.
     'snoozes.set_snooze',
     'snoozes.clear_snooze',
 })
 
-# What an account that is not a member of a restricted experiment may still do:
-# learn that (the page asks /me and explains), and look after its own password.
-# Logging out is the page forgetting the session; it asks the server nothing.
-NOT_MEMBER_MAY = frozenset({
-    'auth.me',
-    'auth.change_password',
-    # Asking to be let in, and seeing that one has.
-    'access.get_my_request',
-    'access.ask_to_join',
-    'access.withdraw_request',
-})
 
-# GETs that change something, for historical reasons. A new route that acts
-# should be a POST; these are refused to viewers by name.
 # GETs that change something. None any more: every address that acts takes
 # POST, PUT or DELETE, so a link followed, a page prefetched or a script that
 # only reads cannot act by mistake. Kept, empty, for the checks that use it.
@@ -122,8 +109,8 @@ BLUEPRINTS_CLOSED_TO_TOKENS = frozenset({'auth', 'site', 'experiments', 'backup'
 # token with it. (Not auth.protected: asking whether a session is good for a
 # role is the pages' question.)
 TOKEN_MAY = frozenset({'auth.me'})
-# And single routes elsewhere: who may open this experiment.
-CLOSED_TO_TOKENS = frozenset({'access.set_access'})
+# And single routes elsewhere (none at present).
+CLOSED_TO_TOKENS: frozenset = frozenset()
 # Beyond these lists, both administrator guards below refuse a token, and the
 # addresses the pages share with the server's own controls (routes/ui.py: the
 # server log, the shared view preferences) only know sessions.
@@ -198,8 +185,8 @@ def current_account():
 
 
 def experiment_role():
-    """What this request's account is in this experiment (viewer, operator,
-    admin), or None: no session, or not a member of a restricted experiment."""
+    """What this request's account may do (viewer, operator, admin): its own
+    role, or its token's where lower; None without a session."""
     return getattr(g, 'experiment_role', None)
 
 
@@ -270,19 +257,13 @@ def require_session():
                            'replaced). Log in again.', 401, 'session_ended')
         g.account = user
 
-    from ..services import experiment_access
-    access = experiment_access.load()
-    # Who may open the experiment is asked of the account itself: a token gets
-    # in where its owner does, and then as no more than the token's role.
-    role = experiment_access.role_in_experiment(user, access)
-    if token is not None and role is not None:
+    # Every account opens every experiment, with its own role; a token with
+    # no more than the token's role.
+    role = user.role
+    if token is not None:
         from ..models.user import ROLE_RANK
         role = min(role, token.role, key=ROLE_RANK.__getitem__)
     g.experiment_role = role
-    if role is None:
-        if request.endpoint in NOT_MEMBER_MAY:
-            return None
-        return _refuse(experiment_access.not_member_message(access), 403, 'not_member')
 
     acts = (request.method not in _READ_METHODS and request.endpoint not in VIEWER_MAY_POST
             ) or request.endpoint in ACTING_GETS
@@ -290,13 +271,11 @@ def require_session():
         return _refuse('This API token only reads. Make one that may act (an operator token '
                        'that is not limited to reading) under Settings, My account.'
                        if token.read_only or token.role == 'viewer' else
-                       'In this experiment the account of this API token can look but not '
-                       'change anything.', 403, 'read_only')
+                       'The account of this API token can look but not change anything.',
+                       403, 'read_only')
     if role == 'viewer' and acts:
         return _refuse('This account can look but not change anything. Ask an '
-                       'administrator for an operator account.' if user.role == 'viewer' else
-                       'In this experiment your account can look but not change anything. '
-                       'Ask one of its administrators.', 403, 'read_only')
+                       'administrator for an operator account.', 403, 'read_only')
     return None
 
 
@@ -375,14 +354,13 @@ def installation_admin_required(view):
 
 
 def experiment_admin_required(view):
-    """For what belongs to this experiment and is not every operator's to
-    change: who may open it. Its administrators, and the installation's."""
+    """For what is not every operator's to change: administrators."""
     @wraps(view)
     def wrapper(*args, **kwargs):
         if current_token() is not None:
             return _token_cannot()
         if experiment_role() != 'admin':
-            return _refuse('Only an administrator of this experiment can do this.', 403, 'admin_only')
+            return _refuse('Only an administrator can do this.', 403, 'admin_only')
         return view(*args, **kwargs)
     return wrapper
 

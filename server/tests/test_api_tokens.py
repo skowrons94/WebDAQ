@@ -213,7 +213,7 @@ class UsingTokens(WithTokens):
     def test_it_works_on_routes_written_for_a_session(self):
         token = self.token(self.olga, role='operator')
         for url in ('/data/runs', '/experiment/get_run_metadata', '/experiment/get_run_number',
-                    '/experiment/get_run_status', '/experiment/info', '/experiment/access'):
+                    '/experiment/get_run_status', '/experiment/info'):
             self.assertEqual(self.client.get(url, headers=token).status_code, 200, url)
         # A route that asks flask-jwt-extended whose session this is.
         with self.app.test_request_context('/data/runs', headers=token):
@@ -245,8 +245,7 @@ class UsingTokens(WithTokens):
         checked = 0
         for rule in self.app.url_map.iter_rules():
             # /live only reads: each of its items is checked as the GET it is.
-            if rule.endpoint in PUBLIC_ENDPOINTS or rule.endpoint in ('live.live', 'calib.fit', 'snoozes.set_snooze', 'snoozes.clear_snooze',
-                                                                  'analysis.execute', 'analysis.query_runs'):
+            if rule.endpoint in PUBLIC_ENDPOINTS or rule.endpoint in VIEWER_MAY_POST - {'auth.change_password', 'auth.create_token', 'auth.revoke_token'}:
                 continue
             for method in sorted(rule.methods - {'HEAD', 'OPTIONS'}):
                 if method == 'GET' and rule.endpoint not in ACTING_GETS:
@@ -266,32 +265,13 @@ class UsingTokens(WithTokens):
         self.assertEqual(self.client.get('/data/runs', headers={'Authorization': 'Basic abc'}).status_code, 401)
 
 
-class TokensAndExperimentAccess(WithTokens):
-    def test_a_token_gets_in_only_where_its_owner_does(self):
-        token = self.token(self.olga, role='operator')
-        self.restrict(victor='operator')
-        self.refused(self.client.get('/data/runs', headers=token), 403, 'not_member')
-        # /me still explains, as it does to the person.
-        me = self.client.get('/me', headers=token).get_json()
-        self.assertFalse(me['member'])
-        self.restrict(olga='operator')
-        self.assertEqual(self.client.get('/data/runs', headers=token).status_code, 200)
-
-    def test_the_role_here_is_the_lower_of_the_tokens_and_the_owners(self):
+class TokensAndRoles(WithTokens):
+    def test_the_role_is_the_lower_of_the_tokens_and_the_owners(self):
         operator = self.token(self.olga, name='op', role='operator')
         viewer = self.token(self.olga, name='view', role='viewer')
-        self.restrict(olga='viewer')
-        self.refused(self.client.post('/experiment/append_run_note', headers=operator, json={}), 403, 'read_only')
-        self.restrict(olga='admin')
         self.assertEqual(self.client.get('/me', headers=operator).get_json()['role'], 'operator')
         self.assertEqual(self.client.get('/me', headers=viewer).get_json()['role'], 'viewer')
-        # An administrator of this experiment, through a token, still cannot change its list.
-        self.refused(self.client.put('/experiment/access', headers=operator, json={'restricted': False}),
-                     403, 'token_not_allowed')
-        self.assertTrue(self.stored()['restricted'])
-
-
-# ── When it stops working ────────────────────────────────────────────────────
+        self.refused(self.client.post('/experiment/append_run_note', headers=viewer, json={}), 403, 'read_only')
 
 class EndingTokens(WithTokens):
     def works(self, token):
@@ -412,8 +392,6 @@ class ClosedToTokens(WithTokens):
             'updates.install_update', 'updates.upload_update', 'updates.go_back',
             'updates.set_schedule', 'updates.delete_schedule',
             'backup.list_backups', 'backup.set_backup_settings', 'backup.create_backup', 'backup.download_backup', 'backup.delete_backup',
-            # who may open this experiment
-            'access.set_access',
             # depositing in a data repository, and publishing there (a token may export)
             'deposits.get_repository', 'deposits.set_repository', 'deposits.test_repository',
             'deposits.list_deposits', 'deposits.prefill_deposit', 'deposits.create_deposit',
@@ -452,7 +430,6 @@ class ClosedToTokens(WithTokens):
             return 'done'
 
         token = self.token(self.ana, role='operator')
-        self.restrict(ana='admin')
         with self.app.test_request_context('/data/runs', headers=token):
             self.assertIsNone(self.app.preprocess_request())
             for view in (of_the_installation, of_the_experiment):
@@ -783,12 +760,12 @@ class TheDocumentation(WithTokens):
             self.endpoint_of(method, address)
 
     def test_the_answers_it_lists_are_the_codes_the_server_gives(self):
-        listed = set(re.findall(r'`((?:token_|read_only|not_member)[a-z_]*)`', self.text))
+        listed = set(re.findall(r'`((?:token_|read_only)[a-z_]*)`', self.text))
         source = ''
         for name in ('app/utils/jwt_utils.py', 'app/services/api_tokens.py'):
             with open(os.path.join(SERVER_DIR, name), 'r', encoding='utf-8') as f:
                 source += f.read()
-        given = set(re.findall(r"'(token_[a-z_]+|read_only|not_member)'", source))
+        given = set(re.findall(r"'(token_[a-z_]+|read_only)'", source))
         self.assertEqual(listed, given)
 
     def test_the_commands_it_shows_are_ones_the_tool_has(self):

@@ -661,10 +661,10 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
     return options
   }
 
-  const launch = async () => {
+  const launch = async (source?: 'coincidences') => {
     setStarting(true)
     try {
-      const result = await startConversion(detail.run_number, buildOptions())
+      const result = await startConversion(detail.run_number, source ? { ...buildOptions(), source } : buildOptions())
       setStatus(result as ConversionStatus)
       toast({ title: "Conversion started" })
     } catch (error) {
@@ -682,6 +682,9 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
   }
 
   const running = status?.state === "running"
+  // Both files saved: the coincidence file converts on its own, to run<N>_coinc.root.
+  const bothFiles = detail.files.data.some((f) => f.name.endsWith(".caendat"))
+    && detail.files.data.some((f) => f.name.endsWith(".wdqc"))
   // A coincidence file is converted without RUReader when it is missing.
   const noConverter = status && !status.binary && format?.format !== 'coincidences'
   const support = formatSupport(format)
@@ -769,22 +772,26 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
           </div>
         )}
 
-        <Button onClick={launch} disabled={viewer || starting || running || !detail.has_data || !!noConverter || support.supported === false}
+        <Button onClick={() => launch()} disabled={viewer || starting || running || !detail.has_data || !!noConverter || support.supported === false}
                 title={viewer ? "Converting is for operators" : undefined}>
           {(starting || running) && <ReloadIcon className="mr-2 h-4 w-4 animate-spin" />}
           {running ? "Converting…" : detail.converted ? "Convert again" : "Convert to ROOT"}
         </Button>
+        {bothFiles && (
+          <Button variant="outline" onClick={() => launch("coincidences")}
+                  disabled={viewer || starting || running || !!noConverter || !status?.capabilities?.wdqc}
+                  title="The .wdqc file, to run{N}_coinc.root">
+            {status?.coincidences_converted ? "Convert coincidences again" : "Convert coincidences"}
+          </Button>
+        )}
 
         {status && !(status.state === "idle" && !status.converted) && (
-          <Badge
-            variant={
-              status.state === "done" || status.converted ? "default"
-                : status.state === "failed" ? "destructive"
-                : status.state === "running" ? "outline" : "secondary"
-            }
-          >
-            {status.state === "idle" && status.converted ? "converted" : status.state}
-          </Badge>
+          <StatusBadge
+            state={status.state === "failed" ? "error" : status.state === "running" ? "tuning"
+              : status.state === "done" || status.converted ? "ready" : "stopped"}
+            label={status.state === "idle" && status.converted ? "Converted"
+              : status.state === "done" ? "Done" : status.state === "running" ? "Converting" : status.state === "failed" ? "Failed" : String(status.state)}
+          />
         )}
       </div>
 
@@ -962,6 +969,7 @@ function OverviewTab({ detail }: { detail: RunDetail }) {
           <Field label="Type" value={detail.run_type} />
           <Field label="Run name" value={detail.target_name} />
           <Field label="Started by" value={detail.username ?? undefined} />
+          <Field label="Stopped by" value={detail.stopped_by === "server" ? "the server" : detail.stopped_by ?? undefined} />
           <Field label="Started" value={formatTime(detail.start_time)} />
           <Field label="Stopped" value={formatTime(detail.end_time)} />
           <Field label="Duration" value={formatDuration(detail.duration_s)} />
@@ -1280,6 +1288,7 @@ function LogbookOverviewTab({ detail }: { detail: RunDetail }) {
               <Field label="Started" value={formatTime(detail.start_time)} />
               <Field label="Stopped" value={formatTime(detail.end_time)} />
               <Field label="Started by" value={detail.username ?? undefined} />
+              <Field label="Stopped by" value={detail.stopped_by === "server" ? "the server" : detail.stopped_by ?? undefined} />
             </div>
           </div>
           {/* What identifies this run to the outside: its permanent identifier, and a DOI once it has one. */}

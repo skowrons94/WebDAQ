@@ -21,6 +21,8 @@ here so that adding a background estimator later is a change to spy_manager and
 the UI, not a migration of everyone's stored configuration.
 """
 
+import math
+import re
 import json
 import logging
 import os
@@ -79,6 +81,24 @@ def _as_float(value: Any, fallback: Optional[float]) -> Optional[float]:
         return fallback
     return result if result == result else fallback  # reject NaN
 
+
+
+_COLOR = re.compile(r"^#?(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+
+
+def _check_roi(raw: Dict[str, Any]) -> None:
+    """Raises ValueError with the reason an ROI cannot be kept."""
+    edges = []
+    for key in ("low", "high"):
+        value = raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f'"{key}" must be a finite number')
+        edges.append(float(value))
+    if edges[0] == edges[1]:
+        raise ValueError('"low" and "high" must differ')
+    color = raw.get("color")
+    if color is not None and not (isinstance(color, str) and _COLOR.match(color)):
+        raise ValueError('"color" must be a colour like #e11d48')
 
 class HistogramConfigStore:
     """Thread-safe, file-backed store for the histogram dashboard."""
@@ -202,6 +222,8 @@ class HistogramConfigStore:
     def _normalise_roi(raw: Dict[str, Any]) -> Dict[str, Any]:
         low = _as_float(raw.get("low"), 0.0) or 0.0
         high = _as_float(raw.get("high"), 0.0) or 0.0
+        if not (math.isfinite(low) and math.isfinite(high)):
+            low, high = 0.0, 0.0
         if high < low:
             low, high = high, low
         background = raw.get("background")
@@ -391,6 +413,7 @@ class HistogramConfigStore:
             entry = self._find(histogram_id)
             if entry is None:
                 return None
+            _check_roi(raw or {})
             roi = self._normalise_roi(raw or {})
             if any(existing["id"] == roi["id"] for existing in entry["rois"]):
                 roi["id"] = f"roi_{uuid.uuid4().hex[:12]}"
@@ -410,6 +433,7 @@ class HistogramConfigStore:
                 merged = dict(roi)
                 merged.update(partial or {})
                 merged["id"] = roi_id
+                _check_roi(merged)
                 entry["rois"][index] = self._normalise_roi(merged)
                 self._commit()
                 return json.loads(json.dumps(entry["rois"][index]))

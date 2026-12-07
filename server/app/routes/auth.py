@@ -3,6 +3,8 @@
 Logging in, the first-run setup, one's own account, and — for administrators —
 everyone else's. The rules themselves are in app/services/accounts.py.
 """
+import os
+
 from flask import Blueprint, request, jsonify
 from app import db
 from app.models.user import ROLE_RANK, ROLES, User
@@ -171,24 +173,23 @@ def me():
     """
     The signed-in account's name, and what it is here.
 
-    `role` is the role in this experiment — what the pages decide by — and is
-    null for an account that may not open it (`member` false): the page then
-    explains, with the experiment's name and whom to ask. `installation_role`
-    is the account's own. The name is shown, for example, as the placeholder of
-    the quick note's "Your name": the account is often shared by the shift.
+    `role` is what it may do (its token's role where that is lower);
+    `installation_role` the account's own. The name is shown, for example, as
+    the placeholder of the quick note's "Your name": the account is often
+    shared by the shift.
     """
-    from ..services import experiment_access
+    from ..services import experiment_info
     from ..utils.jwt_utils import experiment_role, is_installation_admin
     user = current_account()
     role = experiment_role()
+    try:
+        title = experiment_info.load(create=False).get('title') or ''
+    except Exception:
+        title = ''
     body = {'id': user.id, 'username': user.username, 'role': role,
             'installation_role': user.role, 'installation_admin': is_installation_admin(),
-            'member': role is not None, 'experiment_admin': role == 'admin',
-            'experiment': experiment_access.experiment_name()}
-    if role is None:
-        access = experiment_access.load()
-        body['ask'] = experiment_access.experiment_admins(access)
-        body['message'] = experiment_access.not_member_message(access)
+            'experiment_admin': role == 'admin',
+            'experiment': {'title': title, 'directory': os.path.basename(os.getcwd().rstrip('/\\')) or os.getcwd()}}
     token = current_token()
     if token is not None:
         # A script asking what its token is: `role` above is what it may do here.

@@ -356,7 +356,7 @@ class WebhookNotifier:
         """Post a test to one address, or to every one, whatever the switches say."""
         chosen = [e for e in self.endpoints if endpoint_id in (None, '', e['id'])]
         if not chosen:
-            return {'success': False, 'message': 'Add a webhook and save it first.'}
+            return {'success': False, 'setup': True, 'message': 'Add a webhook and save it first.'}
         alert = {'kind': 'test', 'severity': 'info', 'title': 'WebDAQ test message',
                  'lines': ['Webhook notifications are working.'], 'at': time.time()}
         failures = []

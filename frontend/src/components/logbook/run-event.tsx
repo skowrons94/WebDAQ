@@ -70,6 +70,7 @@ export function RunEvent({ kind, at, run, showDate = false }: {
       <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
         {stop ? (
           <>
+            {run.stopped_by && <span>stopped by {run.stopped_by === 'server' ? 'the server' : run.stopped_by} ·</span>}
             {run.duration_s !== null && <span>lasted {formatDuration(run.duration_s)}</span>}
             {run.charge !== null && <span>· charge {formatCharge(run.charge)}</span>}
             <span className={cn("rounded-md border px-1.5 font-semibold", flag.cls)}>{flag.label}</span>

@@ -747,10 +747,6 @@ SENTENCES: Dict[str, Any] = {
     'auth.setup': lambda a: f"Set up the installation: first administrator {a.get('username')}",
     'auth.change_password': 'Changed their own password',
     'auth.create_user': 'Created the account {username} ({role})',
-    'access.ask_to_join': 'Asked to join this experiment',
-    'access.withdraw_request': 'Withdrew their request to join this experiment',
-    'access.answer_request': lambda a: (f"Let {a.get('username')} into this experiment as {a.get('role')}"
-                                        if a.body.get('role') else f"Turned down {a.get('username')}'s request to join"),
     'auth.register': 'Registered the account {username} (by the person themself)',
     'auth.approve_user': lambda a: f"Approved the account {a.get('target', '#' + a.get('user_id'))} as {a.get('role')}",
     'auth.update_user': _update_user,
@@ -774,7 +770,6 @@ SENTENCES: Dict[str, Any] = {
                                   if a.ok else 'Asked to go back to the version of WebDAQ before the last update'),
     'updates.set_schedule': 'Planned the installation of version {version} of WebDAQ for {at}',
     'updates.delete_schedule': 'Cancelled the planned installation of an update',
-    'access.set_access': 'Changed who may open this experiment',
     'experiments.create_experiment': 'Made the new experiment {name}',
     'experiments.add_experiment': 'Put the folder {directory} on the list of experiments',
     'experiments.set_base': 'Set the folder for new experiments to {directory}',

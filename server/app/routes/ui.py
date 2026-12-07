@@ -82,11 +82,9 @@ def _session_account():
 
 
 def _operates(user) -> bool:
-    """Whether this account is an operator of THIS experiment: its role here,
-    which is not always its role in the installation, and is none at all for
-    someone who is not a member (services/experiment_access.py)."""
-    from ..services import experiment_access
-    return user is not None and experiment_access.has_role_in_experiment(user, 'operator')
+    """Whether this account may change things: an operator or an administrator."""
+    from ..models.user import ROLE_RANK
+    return user is not None and ROLE_RANK.get(user.role, -1) >= ROLE_RANK['operator']
 
 
 # ── What the pages ask the web server ────────────────────────────────────────

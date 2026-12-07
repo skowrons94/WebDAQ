@@ -229,6 +229,7 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
                         run_metadata = RunMetadata.query.filter_by(run_number=current_run_number).first()
                         if run_metadata:
                             run_metadata.end_time = datetime.now()
+                            run_metadata.stopped_by = 'server'
                             # Append auto-restart note to existing notes
                             auto_note = f"[AUTO-RESTART] Run stopped due to {failure_type} on board {board_id}"
                             if run_metadata.notes:
@@ -342,7 +343,7 @@ def start_run():
 def _start_run():
     # Check if DAQ is already running
     if daq_mgr.is_running():
-        return jsonify({'message': 'DAQ is already running!'}), 404
+        return jsonify({'message': 'A run is already going'}), 409
     
     # Check if there are boards configured
     boards = daq_mgr.get_boards()
@@ -356,6 +357,12 @@ def _start_run():
     refusal = demo.run_refusal(boards) or driver_runs.run_refusal(boards)
     if refusal:
         return jsonify({'message': refusal}), 409
+    # Save "coincidences" that cannot be done: refused, with why.
+    if daq_mgr.get_save_data():
+        why = caen_acq.coincidences_only_refusal(boards)
+        if why:
+            return jsonify({'message': f'Save is "coincidences", but {why}. '
+                                       f'Fix that, or set Save to "binary".', 'code': 'coincidences_only'}), 409
 
     # Prepare for run start (creates the run directory when saving)
     if not daq_mgr.prepare_run_start():
@@ -387,29 +394,36 @@ def _start_run():
         account = current_account()
         record_run_start(daq_mgr.get_run_number(), boards, user_id=account.id,
                          username=account.username)
-        _start_run_records(daq_mgr.get_run_number())
+        warnings = _start_run_records(daq_mgr.get_run_number())
+    else:
+        warnings = []
 
-    return jsonify({'message': 'Run started successfully!'}), 200
+    return jsonify({'message': 'Run started successfully!', 'warnings': warnings}), 200
 
 
 def _start_run_records(run_number):
-    """The beam current and stats.csv of a saved run, where the page did not
-    start them already: a run started by a script or an API token gets them
-    too. Nothing already started for this run is started again (that would
-    reset its charge), and neither can fail the run."""
+    """The beam current and stats.csv of a saved run. Nothing already started
+    for this run is started again (that would reset its charge), and neither
+    can fail the run. Returns what did not start, in words."""
+    warnings = []
     try:
         from . import current as current_routes
         if not (current_routes.running and current_routes.current_accumulating_run_number == int(run_number)):
-            message, _status = current_routes.start_run_recording(run_number)
+            message, status = current_routes.start_run_recording(run_number)
             logger.info(f'Beam current for run {run_number}: {message}')
+            if status >= 400:
+                warnings.append('beam current is not recorded')
     except Exception as e:
         logger.warning(f'Beam current recording for run {run_number} not started: {e}')
+        warnings.append('beam current is not recorded')
     try:
         from .stats import stats_manager
         if not (stats_manager.collecting and stats_manager.current_run_number == int(run_number)):
             stats_manager.start_run(int(run_number))
     except Exception as e:
         logger.warning(f'stats.csv for run {run_number} not started: {e}')
+        warnings.append('metrics are not recorded')
+    return warnings
 
 @bp.route("/experiment/stop_run", methods=['POST'])
 @jwt_required_custom
@@ -438,6 +452,8 @@ def _stop_run():
             run_metadata = RunMetadata.query.filter_by(run_number=run_number).first()
             if run_metadata:
                 run_metadata.end_time = datetime.now()
+                account = current_account()
+                run_metadata.stopped_by = account.username if account is not None else 'server'
                 db.session.commit()
                 sync_run_metadata_file(run_metadata)
         except Exception as e:
@@ -889,12 +905,9 @@ def set_run_number():
     # make Stop close the wrong run's record and move on from the wrong number.
     if daq_mgr.is_running():
         return _busy_running('the run number')
-    try:
-        run_number = int((request.get_json(silent=True) or {})["value"])
-        if run_number < 0:
-            raise ValueError
-    except (KeyError, TypeError, ValueError):
-        return jsonify({'message': 'The run number must be a whole number, 0 or more'}), 400
+    run_number = _run_number((request.get_json(silent=True) or {}).get("value"))
+    if run_number is None:
+        return jsonify({'message': f'The run number must be a whole number from 0 to {MAX_RUN_NUMBER}'}), 400
     daq_mgr.set_run_number(run_number)
     return jsonify(daq_mgr.get_run_number())
 

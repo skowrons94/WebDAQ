@@ -1299,6 +1299,7 @@ class DAQManager:
                     times = [os.path.getmtime(os.path.join(directory, name)) for name in os.listdir(directory)]
                     last_write = max(times) if times else None
                 row.end_time = datetime.fromtimestamp(last_write) if last_write else datetime.now()
+                row.stopped_by = row.stopped_by or 'server'
                 note = '[The DAQ server stopped without closing this run; the end time is that of its last data.]'
                 row.notes = f"{row.notes.rstrip()}\n\n{note}\n" if row.notes else f"{note}\n"
                 db.session.commit()
@@ -1325,6 +1326,7 @@ class DAQManager:
                 row = RunMetadata.query.filter_by(run_number=run_number).first()
                 if row is not None and row.end_time is None:
                     row.end_time = datetime.now()
+                    row.stopped_by = 'server'
                     db.session.commit()
                     sync_run_metadata_file(row)
             except Exception as e:
