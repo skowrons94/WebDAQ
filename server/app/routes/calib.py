@@ -65,8 +65,12 @@ def get_channel(board_id, channel):
     board = _board(board_id)
     if board is None:
         return jsonify({'error': f'No board {board_id}'}), 404
-    offset, slope = calibration.read_table(str(board['name']), str(board['id']),
-                                           max(_channels(board), channel + 1))[channel]
+    try:
+        channel = calibration.check_channel(channel, _channels(board))
+        offset, slope = calibration.read_table(str(board['name']), str(board['id']),
+                                               _channels(board))[channel]
+    except ValueError as e:
+        return jsonify({'error': str(e), 'message': str(e)}), 400
     stored = calibration.read_points(str(board['name']), str(board['id'])).get(str(channel), {})
     return jsonify({'offset': offset, 'slope': slope,
                     'calibrated': calibration.is_calibrated(offset, slope),
@@ -88,6 +92,7 @@ def put_channel(board_id, channel):
     if points is not None and not isinstance(points, list):
         return jsonify({'error': 'points must be a list', 'message': 'points must be a list'}), 400
     try:
+        channel = calibration.check_channel(channel, _channels(board))
         result = calibration.save(board, channel, offset, slope, points, run_dir=_run_dir())
     except ValueError as e:
         return jsonify({'error': str(e), 'message': str(e)}), 400
@@ -135,7 +140,11 @@ def solve():
 @bp.route('/calib/get/<board_name>/<board_id>/<int:channel>', methods=['GET'])
 @jwt_required_custom
 def get_calib(board_name, board_id, channel):
-    ch = int(channel)
+    try:
+        calibration.check_board(board_name, board_id)
+        ch = calibration.check_channel(channel)
+    except ValueError as e:
+        return jsonify({'status': 'error', 'message': str(e)}), 400
     offset, slope = calibration.read_table(board_name, board_id, ch + 1)[ch]
     return jsonify({'status': 'success', 'a': str(offset), 'b': str(slope)})
 
@@ -145,8 +154,10 @@ def get_calib(board_name, board_id, channel):
 def set_calib(board_name, board_id, channel):
     board = _board(board_id) or {'name': board_name, 'id': board_id, 'chan': 16}
     try:
-        calibration.save(board, int(channel), float(request.json['a']), float(request.json['b']),
-                         run_dir=_run_dir())
+        calibration.check_board(board_name, board_id)
+        ch = calibration.check_channel(channel, int(board.get('chan', 16) or 16))
+        body = request.get_json(silent=True) or {}
+        calibration.save(board, ch, float(body['a']), float(body['b']), run_dir=_run_dir())
     except (ValueError, KeyError, TypeError) as e:
-        return jsonify({'status': 'error', 'message': str(e)})
+        return jsonify({'status': 'error', 'message': str(e)}), 400
     return jsonify({'status': 'success'})

@@ -653,7 +653,7 @@ function BoardsTab({ detail }: { detail: RunDetail }) {
 // ── ROOT conversion ──────────────────────────────────────────────────────────
 
 function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: () => void }) {
-  const viewer = useAccount().role === 'viewer'
+  const viewer = !useAccount().canOperate
   const [status, setStatus] = useState<ConversionStatus | null>(null)
   const [starting, setStarting] = useState(false)
   const [tsUnit, setTsUnit] = useState("ps")
@@ -1365,7 +1365,9 @@ function LogbookOverviewTab({ detail }: { detail: RunDetail }) {
       <RunRoiHistory detail={detail} className="lg:col-span-3" />
 
       {/* What the logbook says about this run besides its notes. */}
-      <RunLogEntries runNumber={detail.run_number} />
+      {/* Keyed by run: going back or forward between runs must not carry a
+          half-written entry (or its run) over to the other run. */}
+      <RunLogEntries key={detail.run_number} runNumber={detail.run_number} />
 
       <Card className="lg:col-span-3">
         <CardHeader className="pb-3">
@@ -1443,6 +1445,7 @@ function RunDetailTabs({
             className="mt-4 data-[state=inactive]:hidden"
           >
             <RunNotesEditor
+              key={detail.run_number}
               runNumber={detail.run_number}
               notes={detail.notes}
               onSaved={onNotesSaved ?? (() => undefined)}

@@ -1,6 +1,7 @@
 // Pure helpers for the current monitors (no React, no requests); the server
 // checks everything again (server/app/hardware/current/monitors.py).
 import type { CurrentModuleField, CurrentModuleInfo, CurrentMonitor } from '@/lib/api'
+import { currentUnit } from '@/lib/chart-format'
 
 /** The fields a monitor of a built-in module is set up with; a plug-in's own schema otherwise. */
 export function monitorFields(moduleType: string, modules: CurrentModuleInfo[], serialPorts: string[] = []): CurrentModuleField[] {
@@ -48,4 +49,24 @@ export function formatMonitorReading(m: Pick<CurrentMonitor, 'reading' | 'connec
 export function monitorStatus(m: Pick<CurrentMonitor, 'connected' | 'error'>): { state: 'ready' | 'error' | 'warning'; label: string } {
   if (m.connected) return { state: 'ready', label: 'Reading' }
   return m.error ? { state: 'error', label: 'Error' } : { state: 'warning', label: 'Not connected' }
+}
+
+/**
+ * Readings in µA, as the modules give them, in one unit chosen by the largest
+ * (µA, nA, pA…): 0.0004 µA reads "0.400 nA", not "0.000 µA". One value, or
+ * "Ch0 … · Ch1 …" for channels.
+ */
+export function formatCurrentReadings(values: number | Record<string, number>): string {
+  const entries: [string | null, number][] = typeof values === 'number'
+    ? [[null, values]]
+    : Object.keys(values).sort((a, b) => Number(a) - Number(b)).map((k) => [k, Number(values[k])])
+  const finite = entries.filter(([, v]) => Number.isFinite(v))
+  if (!finite.length) return '—'
+  const { scale, unit } = currentUnit(Math.max(...finite.map(([, v]) => Math.abs(v))))
+  const one = (v: number) => {
+    if (!Number.isFinite(v)) return '—'
+    const x = v * scale
+    return Math.abs(x) >= 100 ? x.toFixed(1) : x.toFixed(3)
+  }
+  return entries.map(([k, v]) => (k === null ? one(v) : `Ch${k} ${one(v)}`)).join(' · ') + ` ${unit}`
 }

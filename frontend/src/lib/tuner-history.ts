@@ -171,3 +171,25 @@ export function undoTarget(e: Pick<HistoryEntry, 'bits' | 'from'>, currentRaw: n
 export function changedSince(e: Pick<HistoryEntry, 'bits' | 'to'>, currentRaw: number): boolean {
   return (e.bits ? getBits(currentRaw, e.bits) : currentRaw) !== e.to
 }
+
+/**
+ * A board's settings as a run's register dump has them: the keys and names of
+ * `base` (the board's saved settings), the values of the dump where it has
+ * the same address. What the dump lacks keeps the saved value.
+ */
+export function settingsFromDump<T extends { value_dec: number; value_hex: string; address: string }>(
+  base: Record<string, T>, registers: Record<string, { address: string; value: string | number }>,
+): Record<string, T> {
+  const byAddr = new Map<number, number>()
+  for (const r of Object.values(registers)) {
+    const a = parseInt(String(r.address), 16)
+    const v = typeof r.value === 'number' ? r.value : parseInt(String(r.value), String(r.value).startsWith('0x') ? 16 : 10)
+    if (Number.isFinite(a) && Number.isFinite(v)) byAddr.set(a, v)
+  }
+  const out: Record<string, T> = {}
+  for (const [key, reg] of Object.entries(base)) {
+    const v = byAddr.get(parseInt(reg.address, 16))
+    out[key] = v === undefined ? reg : { ...reg, value_dec: v, value_hex: `0x${v.toString(16).toUpperCase()}` }
+  }
+  return out
+}

@@ -1359,6 +1359,17 @@ class DAQManager:
                 row.end_time = datetime.fromtimestamp(last_write) if last_write else datetime.now()
                 row.stopped_by = row.stopped_by or 'server'
                 note = '[The DAQ server stopped without closing this run; the end time is that of its last data.]'
+                # Its live charge was never stored: integrate the run's own current log.
+                if row.accumulated_charge is None:
+                    try:
+                        from ..routes import current as current_routes
+                        channel = current_routes._charge_channel_index()
+                    except Exception:
+                        channel = 0
+                    charge = run_data.charge_from_current_file(run_number, channel)
+                    if charge is not None:
+                        row.accumulated_charge = charge
+                        note += ' [Its charge was integrated from its current.txt.]'
                 row.notes = f"{row.notes.rstrip()}\n\n{note}\n" if row.notes else f"{note}\n"
                 db.session.commit()
                 sync_run_metadata_file(row)
@@ -1389,6 +1400,10 @@ class DAQManager:
                     sync_run_metadata_file(row)
             except Exception as e:
                 self.logger.error(f"reset: run {run_number} end time not recorded: {e}")
+                try:
+                    db.session.rollback()
+                except Exception:
+                    pass
             self.increment_run_number()
         self.set_running_state(False)
         try:
@@ -1437,7 +1452,7 @@ class DAQManager:
             return self.daq_state['boards'][index].copy()
         return None
     
-    def _monitor_boards_thread(self) -> None:
+    def _monitor_boards_thread(self, stop: Optional[threading.Event] = None) -> None:
         """
         Monitor board health from caendaq's board-FAIL counter (bit 26 of the
         aggregate header) — no board is polled directly, so there is no conflict
@@ -1454,7 +1469,11 @@ class DAQManager:
             self.logger.error(f"Board monitoring: no caendaq acquisition: {e}")
             acq = None
 
-        while not self.monitor_stop_event.is_set():
+        # This thread's own event: a restarted monitor gets a new one, so an
+        # old thread still finishing a CAEN read stops instead of running on
+        # beside it.
+        stop = stop or self.monitor_stop_event
+        while not stop.is_set():
             try:
                 if acq is not None and acq.is_running():
                     for board_id, h in acq.board_health().items():
@@ -1473,12 +1492,12 @@ class DAQManager:
                                 board_id, self._get_failure_type_string(failures),
                                 self.daq_state['run'])
                             if self.auto_restart_enabled and not self.restart_pending:
-                                self._handle_auto_restart(board_id, failures)
+                                self._handle_auto_restart(board_id, failures, stop)
 
             except Exception as e:
                 self.logger.error(f"Error in board monitoring thread: {e}")
 
-            if self.monitor_stop_event.wait(1.0):
+            if stop.wait(1.0):
                 break
 
         self.logger.info("Board monitoring thread stopped")
@@ -1499,7 +1518,8 @@ class DAQManager:
         blocks = "data block" if failures == 1 else "data blocks"
         return f"Board FAIL flag ({failures} {blocks})"
 
-    def _handle_auto_restart(self, board_id: str, failure_value: int) -> None:
+    def _handle_auto_restart(self, board_id: str, failure_value: int,
+                             stop: Optional[threading.Event] = None) -> None:
         """
         Handle auto-restart when a board failure is detected.
         Waits for the configured delay, then triggers the restart callback.
@@ -1508,6 +1528,7 @@ class DAQManager:
             board_id: ID of the failed board
             failure_value: The register value indicating the failure type
         """
+        stop = stop or self.monitor_stop_event
         self.restart_pending = True
 
         # Determine failure type from the register value
@@ -1527,14 +1548,14 @@ class DAQManager:
 
         # Wait for the configured delay (checking if we should stop)
         for _ in range(self.auto_restart_delay):
-            if self.monitor_stop_event.is_set():
+            if stop.is_set():
                 self.logger.info("Auto-restart cancelled - monitoring stopped")
                 self.restart_pending = False
                 return
             time.sleep(1)
 
         # Signal the monitoring thread to stop its loop
-        self.monitor_stop_event.set()
+        stop.set()
 
         # Run the restart callback in a separate thread so we don't try to
         # join the monitoring thread from within itself
@@ -1591,8 +1612,8 @@ class DAQManager:
             self.monitor_thread.join(timeout=2.0)
             if self.monitor_thread.is_alive():
                 self.logger.warning(
-                    "The previous board monitor has not exited; the new one starts "
-                    "alongside it (it will exit on its next pass)")
+                    "The previous board monitor has not exited; it stops on its next "
+                    "pass (its own stop event is set)")
             self.monitor_thread = None
 
         # Reset all board statuses
@@ -1616,9 +1637,10 @@ class DAQManager:
         # failing again in the new run's first moments.
         self.restart_pending = False
 
-        # Start monitoring thread
-        self.monitor_stop_event.clear()
-        self.monitor_thread = threading.Thread(target=self._monitor_boards_thread, daemon=True)
+        # Start monitoring thread, with an event of its own (see above)
+        self.monitor_stop_event = threading.Event()
+        self.monitor_thread = threading.Thread(target=self._monitor_boards_thread,
+                                               args=(self.monitor_stop_event,), daemon=True)
         self.monitor_thread.start()
         self.logger.info("Board monitoring started")
     

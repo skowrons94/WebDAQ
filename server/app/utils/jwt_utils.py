@@ -348,7 +348,7 @@ def installation_admin_required(view):
         if not is_installation_admin():
             return _refuse('Only an administrator of the installation can do this.'
                            if experiment_role() == 'admin' else
-                           'Only an administrator can manage the accounts.', 403, 'admin_only')
+                           'Only an administrator of this installation can do this.', 403, 'admin_only')
         return view(*args, **kwargs)
     return wrapper
 

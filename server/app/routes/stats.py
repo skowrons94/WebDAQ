@@ -389,6 +389,13 @@ def start_stats_run(run_number):
         # Only start stats collection if save data is enabled
         if not daq_mgr.get_save_data():
             return jsonify({'error': 'Cannot start stats collection when save data is disabled'}), 400
+        # During a run: only for that run, and a second start is not a restart.
+        if daq_mgr.is_running():
+            if int(run_number) != int(daq_mgr.get_run_number()):
+                message = f'Run {daq_mgr.get_run_number()} is going: stats.csv cannot be started for run {run_number}.'
+                return jsonify({'error': message, 'message': message}), 409
+            if stats_manager.collecting and stats_manager.current_run_number == int(run_number):
+                return jsonify({'message': 'Already collecting for this run', 'run_number': run_number}), 200
 
         if stats_manager.start_run(run_number):
             return jsonify({

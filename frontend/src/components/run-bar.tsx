@@ -49,7 +49,7 @@ export function RunBar() {
   const setDashboardTab = useDashboardTabStore((s) => s.setTab)
   const { known, isRunning, startTime, runNumber, boardError, totalRate, unreachable, stopFailed, saving, unsavedRun, leftoverRun } = useRunStatus()
   // A viewer gets the status only: the server refuses their Start, Stop and notes.
-  const viewer = useAccount().role === 'viewer'
+  const viewer = !useAccount().canOperate
   const elapsed = useElapsed(isRunning, startTime)
   const currentEnabled = useVisualizationStore((s) => s.settings.currentEnabled !== false)
   const confirmStop = useVisualizationStore((s) => s.settings.confirmStop !== false)
@@ -182,8 +182,10 @@ export function RunBar() {
         </div>
         {/* A note for the run being taken, without going to the Logbook. Not
             for a Tuner session or an unsaved run: neither has a Logbook entry. */}
-        {viewer ? null : isRunning && !badge.tuning && saving !== false && (
-          <QuickNoteButton runNumber={runNumber} compact className="h-11 w-11 shrink-0" />
+        {/* Kept mounted after the run stops, so a note being typed is not lost. */}
+        {!viewer && (
+          <QuickNoteButton runNumber={runNumber} compact className="h-11 w-11 shrink-0"
+                           hidden={!(isRunning && !badge.tuning && saving !== false)} />
         )}
         {viewer ? null : isRunning && !confirmStop ? (
           <Button variant="destructive" className="h-11 shrink-0" disabled={stopping} aria-label="Stop run"

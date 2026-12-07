@@ -97,7 +97,7 @@ export default function AnalysisWorkspace() {
   const [comparing, setComparing] = useState<AnalysisReport[] | null>(null)
   const { username, role } = useAccount()
   // A viewer runs workflows and opens reports; saving them is an operator's.
-  const canSave = role !== 'viewer'
+  const canSave = role === 'operator' || role === 'admin'
   const [saveOpen, setSaveOpen] = useState(false)
   const [workflowName, setWorkflowName] = useState('')
   const [workflowDescription, setWorkflowDescription] = useState('')
@@ -441,7 +441,9 @@ export default function AnalysisWorkspace() {
         </div>}
         <SaveReportDialog open={saveReportOpen} onOpenChange={setSaveReportOpen} jobId={doneJob} base={reportBase}
           defaultName={activeWorkflow?.name || workflowName || ''}
-          onSaved={r => { setOpenReport(r); setReportBase({ id: r.id, name: r.name, next: r.latest + 1 }); setLeftTab('reports'); refreshReports().catch(() => {}); setNotice(`Saved “${r.name}” v${r.version.version}.`) }} />
+          onSaved={r => { setOpenReport(r); setReportBase({ id: r.id, name: r.name, next: r.latest + 1 }); setLeftTab('reports'); refreshReports().catch(() => {}); setNotice(`Saved “${r.name}” v${r.version.version}.`)
+            // This result is saved: its job is not offered again (saving twice made a duplicate report).
+            setDoneJob(null) }} />
         {!comparing && <Results result={openReport ? openReport.version.result : result} stale={!openReport && !!result && calculationString !== resultGraph} roiNodes={openReport ? [] : nodes.filter(n => ['roi','spectrum_roi','sideband','peak_fit','rate_time'].includes(n.data.kind)).map(n => ({id:n.id,label:n.data.spec.label,min:Number(n.data.params.min ?? n.data.spec.params.min.default),max:Number(n.data.params.max ?? n.data.spec.params.max.default)}))} onROI={onROI} />}
       </aside>
     </div>

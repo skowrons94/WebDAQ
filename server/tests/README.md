@@ -21,6 +21,24 @@ python -m unittest tests.test_routes.OnlineTuningRouteTests.test_a_safe_register
 drives the app the way the frontend does and therefore reads the working
 directory it is started from.
 
+## Browser tests
+
+`e2e/run_browser_tests.py` uses the pages as a person does, in a headless
+Chrome, against a server started with simulated boards: a saved run with a
+note, what a viewer may not do, slow control with simulated pumps and gauges,
+a second current monitor, an ELOG import, a DAQ setting, and every page at
+phone width without sideways scrolling or console errors. A bug fixed in one
+of these flows gets a check here, so it cannot come back unnoticed.
+
+```bash
+cd frontend && npm run build:static && cd ..
+python server/tests/e2e/run_browser_tests.py            # about a minute
+python server/tests/e2e/run_browser_tests.py --keep     # keep server.log and failure screenshots
+```
+
+It needs Chrome or Chromium (`$CHROME`, or on the PATH) and the CAEN backend
+(`pip install server/native/caendaq`). CI runs it in the `browser` job.
+
 ## What each file covers
 
 | File | Covers |

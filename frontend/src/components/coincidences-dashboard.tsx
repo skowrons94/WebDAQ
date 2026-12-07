@@ -712,7 +712,7 @@ export default function CoincidencesDashboard() {
   const [generation, setGeneration] = useState(0)    // bumps when gates start over
   const [savingOn, setSavingOn] = useState<boolean | null>(null)
   // A viewer sees the gates and their spectra; changing them is an operator's.
-  const readOnly = useAccount().role === 'viewer'
+  const readOnly = !useAccount().canOperate
 
   const load = useCallback(async () => {
     try {

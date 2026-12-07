@@ -88,6 +88,7 @@ class StatsManager:
         # Thread management
         self.collection_thread = None
         self.collecting = False
+        self._generation = 0
         self.current_run_number = None
         self.run_start_time = None
         self.stats_file = None
@@ -612,10 +613,14 @@ class StatsManager:
                 with open(self.stats_file, 'w') as f:
                     f.write("\n".join(header_lines) + "\n")
 
-                # Start collection thread
+                # Start collection thread. Each run's thread carries its own
+                # generation: a thread of an earlier run still stuck in a slow
+                # query when this one starts sees it is not current and ends,
+                # instead of writing rows into this run's file.
                 self.collecting = True
+                self._generation += 1
                 self.collection_thread = threading.Thread(
-                    target=self._collection_loop,
+                    target=self._collection_loop, args=(self._generation,),
                     daemon=True
                 )
                 self.collection_thread.start()
@@ -642,6 +647,7 @@ class StatsManager:
             self.logger.warning("Not currently collecting stats")
             return False
         self.collecting = False
+        self._generation += 1
 
         with self.collection_lock:
             try:
@@ -671,7 +677,10 @@ class StatsManager:
         """
         return self.collecting
 
-    def _collection_loop(self):
+    def _current(self, generation) -> bool:
+        return self.collecting and (generation is None or generation == self._generation)
+
+    def _collection_loop(self, generation=None):
         """
         Background thread loop for collecting statistics.
 
@@ -680,17 +689,19 @@ class StatsManager:
         """
         collection_interval = 1.0  # seconds
 
-        while self.collecting:
+        while self._current(generation):
             try:
                 # Read the run's frozen state under the lock, then let it go: the
                 # Graphite queries below can take seconds against a sick server,
                 # and holding the lock across them would block stop_run().
                 with self.collection_lock:
+                    if not self._current(generation):
+                        break
                     stats_file = self.stats_file
                     run_start_time = self.run_start_time
                     path_entries = list(self.stats_paths)
 
-                if not self.collecting or not stats_file or not run_start_time:
+                if not stats_file or not run_start_time:
                     break
 
                 elapsed_time = time.time() - run_start_time
@@ -699,12 +710,12 @@ class StatsManager:
                 # lands under its header; missing samples become 0.
                 fields = [f"{elapsed_time:.3f}"]
                 for path_entry in path_entries:
-                    if not self.collecting:
+                    if not self._current(generation):
                         break          # Stop was pressed mid-sample: drop this row
                     fields.append(self._format_value(self.get_fresh_value(path_entry['path'])))
 
                 # A short row would put values under the wrong headings.
-                if self.collecting and len(fields) == len(path_entries) + 1:
+                if self._current(generation) and len(fields) == len(path_entries) + 1:
                     if os.path.exists(os.path.dirname(stats_file)):
                         with open(stats_file, 'a') as f:
                             f.write(self._format_row(fields) + "\n")

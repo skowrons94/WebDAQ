@@ -22,7 +22,7 @@ import {
 } from "@/lib/api"
 import {
   LOGBOOK_CHANGED, NO_LOGBOOK_FILTERS, activeFilterCount, appendOlder, dayHeading, entryAuthor,
-  entryTitle, exportScope, filterProblem, filtersToQuery, groupByDay, itemKey, localDateTime, serverMessage,
+  entryTitle, exportScope, filterProblem, filtersToQuery, groupByDay, itemKey, localDateTime, refreshNewest, serverMessage,
   type LogEntry, type LogbookFilters, type TimelineItem,
 } from "@/lib/logbook"
 import { RUNS_CHANGED } from "@/components/recent-runs"
@@ -99,6 +99,8 @@ export function LogbookTimeline() {
   const [composing, setComposing] = useState(false)
   const [exporting, setExporting] = useState(false)
   const request = useRef(0)
+  const itemsRef = useRef(items)
+  itemsRef.current = items
 
   const types = settings?.types ?? []
   const maxMb = settings?.max_attachment_mb ?? 20
@@ -109,8 +111,16 @@ export function LogbookTimeline() {
     try {
       const page = await getLogbookTimeline(filtersToQuery(filters), null, PAGE)
       if (mine !== request.current) return
-      setItems(page.items)
-      setNext(page.next)
+      if (quiet) {
+        // A quiet reload (an entry written, a run started) keeps the older
+        // pages someone has scrolled down to.
+        const r = refreshNewest(itemsRef.current, page.items)
+        setItems(r.items)
+        if (!r.kept) setNext(page.next)
+      } else {
+        setItems(page.items)
+        setNext(page.next)
+      }
       setError(null)
     } catch (e) {
       if (mine !== request.current) return
@@ -144,9 +154,13 @@ export function LogbookTimeline() {
 
   const loadOlder = async () => {
     if (!next) return
+    // An older page asked for under other filters (changed meanwhile) or
+    // before a reload belongs to a list no longer shown: dropped.
+    const mine = request.current
     setLoadingOlder(true)
     try {
       const page = await getLogbookTimeline(filtersToQuery(filters), next, PAGE)
+      if (mine !== request.current) return
       setItems((shown) => appendOlder(shown, page.items))
       setNext(page.next)
     } catch (e) {

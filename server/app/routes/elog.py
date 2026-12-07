@@ -40,6 +40,7 @@ def get_settings():
 
 @bp.route('/elog/settings', methods=['POST'])
 @jwt_required_custom
+@experiment_admin_required
 def set_settings():
     """Update the connection settings. An empty password keeps the stored one."""
     data = request.get_json() or {}

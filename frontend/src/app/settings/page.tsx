@@ -115,7 +115,7 @@ function SettingsPageContent() {
     return (
         <Layout>
             <PageHeader title="Settings" className="[&_h1]:text-2xl" />
-            <div className="grid items-start gap-6 md:grid-cols-[192px_minmax(0,1fr)] lg:grid-cols-[216px_minmax(0,1fr)]">
+            <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 md:grid-cols-[192px_minmax(0,1fr)] lg:grid-cols-[216px_minmax(0,1fr)]">
                 {/* A compact index: one line per section, in labelled groups.
                     On a phone it is the whole page until a section is picked,
                     so there each line also says what is set there. */}
@@ -152,7 +152,7 @@ function SettingsPageContent() {
                 </nav>
                 {/* min-w-0: a wide child (a table, a long path) scrolls
                     inside its own box instead of pushing the page sideways. */}
-                <section aria-labelledby="settings-section-title" className={`min-w-0 gap-4 md:grid ${picked ? 'grid' : 'hidden'}`}>
+                <section aria-labelledby="settings-section-title" className={`min-w-0 grid-cols-[minmax(0,1fr)] gap-4 md:grid ${picked ? 'grid' : 'hidden'}`}>
                     <div className="space-y-1.5 border-b pb-3">
                         <button
                             type="button"
@@ -190,7 +190,7 @@ function SettingsPageContent() {
                     </div>
                     {/* [&>*]:min-w-0: a grid item is as wide as its widest
                         unbreakable line otherwise (a long folder path). */}
-                    <div className="grid min-w-0 gap-6 [&>*]:min-w-0">
+                    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 [&>*]:min-w-0 [&>fieldset>*]:min-w-0">
                         <ViewerReadOnly disabled={!!note}><Content /></ViewerReadOnly>
                     </div>
                 </section>

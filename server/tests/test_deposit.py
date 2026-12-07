@@ -376,7 +376,7 @@ class InterruptedTests(DepositCase):
         with mock.patch.object(repository.InvenioRDM, 'upload', breaking):
             deposit = self.until_settled(made['id'])
         self.assertEqual(deposit['status'], 'interrupted', deposit)
-        self.assertIn('could not be reached, or stopped answering', deposit['error'])
+        self.assertIn('could not be reached', deposit['error'])
         record = self.repo.records[deposit['record_id']]
         done = sorted(k for k, f in record['files'].items() if f['status'] == 'completed')
         self.assertEqual(len(done), 4)

@@ -145,7 +145,7 @@ export function CardHolder({
   expandForBeam = false,
 }: CardHolderProps) {
   const { toast } = useToast()
-  const viewer = useAccount().role === 'viewer'
+  const viewer = !useAccount().canOperate
   const { settings } = useVisualizationStore()
   // Treat a missing flag (older persisted settings) as enabled.
   const currentEnabled = settings.currentEnabled !== false

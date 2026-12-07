@@ -53,6 +53,8 @@ const rateSamples: Record<string, RateSample> = {}
 const zoomTimers: Record<string, ReturnType<typeof setTimeout>> = {}
 const ZOOM_SAVE_DELAY_MS = 400
 
+let settingsSeq = 0
+const histogramSeq = new Map<string, number>()
 let settingsTimer: ReturnType<typeof setTimeout> | null = null
 const SETTINGS_SAVE_DELAY_MS = 300
 
@@ -175,8 +177,11 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
     if (settingsTimer) clearTimeout(settingsTimer)
     settingsTimer = setTimeout(() => {
       settingsTimer = null
+      // Two saves in flight: only the latest answer is taken, an older one
+      // landing last would put back what was changed since.
+      const mine = ++settingsSeq
       tracked(apiUpdateSettings(get().settings))
-        .then((settings) => set({ settings }))
+        .then((settings) => { if (mine === settingsSeq) set({ settings }) })
         .catch((error) => console.error('Failed to save dashboard settings:', error))
     }, SETTINGS_SAVE_DELAY_MS)
   },
@@ -193,8 +198,12 @@ const useHistogramStore = create<HistogramStore>()((set, get) => ({
   },
 
   updateHistogram: async (id, partial) => {
+    // The same: of two edits of one histogram in flight, the later answer wins.
+    const mine = (histogramSeq.get(id) ?? 0) + 1
+    histogramSeq.set(id, mine)
     try {
       const updated = await tracked(apiUpdateHistogram(id, partial))
+      if (histogramSeq.get(id) !== mine) return
       set((state) => ({
         histograms: state.histograms.map((h) => (h.id === id ? updated : h)).sort(byOrder),
       }))

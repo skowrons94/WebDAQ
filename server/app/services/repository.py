@@ -243,8 +243,11 @@ class InvenioRDM(Repository):
             raise
         except requests.exceptions.SSLError as e:
             raise RepositoryError(f'The connection to {self.base_url} is not trusted: {_short(e)}')
-        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
-            raise RepositoryError(f'{self.base_url} could not be reached, or stopped answering: {_short(e)}',
+        except requests.exceptions.Timeout:
+            raise RepositoryError(f'{_host(self.base_url)} did not answer in time.', temporary=True)
+        except requests.exceptions.ConnectionError:
+            # Not the library's text: a page of socket errors says less than this.
+            raise RepositoryError(f'{_host(self.base_url)} could not be reached: no network, a wrong address, or it went away.',
                                   temporary=True)
         except requests.exceptions.RequestException as e:
             raise RepositoryError(f'The request to {self.base_url} failed: {_short(e)}', temporary=True)
@@ -449,6 +452,14 @@ class InvenioRDM(Repository):
 
 def _q(record_id: Any) -> str:
     return quote(str(record_id), safe='')
+
+
+def _host(url: str) -> str:
+    from urllib.parse import urlparse
+    try:
+        return urlparse(url).netloc or url
+    except ValueError:
+        return url
 
 
 def _short(error: Exception) -> str:

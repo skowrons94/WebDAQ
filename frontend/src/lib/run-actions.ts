@@ -63,7 +63,10 @@ export async function stopRunSequence(saveData?: boolean): Promise<StopRunResult
   const currentEnabled = useVisualizationStore.getState().settings.currentEnabled !== false
 
   try {
-    await stopRun()
+    // The server stops the run even when one backend did not stop, and says so.
+    const res = await stopRun()
+    const said = (res as { data?: { warnings?: unknown } } | undefined)?.data?.warnings
+    if (Array.isArray(said)) warnings.push(...said.filter((w): w is string => typeof w === 'string'))
   } catch (error) {
     if (!isNotRunning(error)) throw error
     // Whoever stopped it closed its files too.
@@ -121,7 +124,8 @@ export async function forceResetSequence(runNumber: number | null, saveData?: bo
     getSaveData().catch(() => true),
     new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 4000)),
   ]))
-  const result = await reset()
+  // Forced: this is the way out of a run whose Stop failed.
+  const result = await reset(true)
   if (result === -1) throw new Error('reset refused')
   useRunControlStore.getState().update({ isRunning: false, startTime: null, known: true, stopFailed: false })
   noteRunAction()

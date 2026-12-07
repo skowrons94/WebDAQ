@@ -170,6 +170,9 @@ class ElogClient:
             'default_attributes': dict(self.default_attributes),
             'configured': bool(self.url),
             'available': py_elog_available(),
+            # The same words as the refusal of a request (see _get_logbook):
+            # the command depends on how this server was installed.
+            'install_hint': platform_hints.elog_client_hint(),
         }
 
     def set_settings(self, enabled: Optional[bool] = None, url: Optional[str] = None,
@@ -178,6 +181,10 @@ class ElogClient:
         if enabled is not None:
             self.enabled = bool(enabled)
         if url is not None:
+            # The password belongs to the server it was given for: pointed at
+            # another one, it would be sent there with the first request.
+            if url.strip() != self.url and not password:
+                self.password = ''
             self.url = url.strip()
         if user is not None:
             self.user = user.strip()

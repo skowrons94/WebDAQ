@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { sessionGone } from '@/lib/request-error'
 import { LiveCache, type LiveResult } from '@/lib/live';
 import useAuthStore, { currentToken } from '@/store/auth-store';
 import { toast } from '@/components/ui/use-toast';
@@ -93,8 +94,7 @@ api.interceptors.response.use(
         // /login answers 401 for wrong credentials; that is the login form's
         // business, not an expired session.
         const isCredentialsCall = url.includes('/login') || url.includes('/auth/setup');
-        // flask-jwt-extended: 401 for missing/expired, 422 for a malformed token.
-        const isSessionGone = status === 401 || status === 422;
+        const isSessionGone = sessionGone(status, error?.response?.data);
 
         if (isSessionGone && !isCredentialsCall && typeof window !== 'undefined') {
             const alreadyLeaving = window.location.pathname.startsWith('/auth/login');
@@ -1416,8 +1416,9 @@ export const getExperimentStats = () =>
     live.get('/experiment/stats', {}, { maxAgeMs: 1000 }).then(r => r.data as any);
 
 // Reset the acquisition
-export const reset = () =>
-    api.post('/experiment/reset').then(res => res.data);
+/** `force`: the Force reset after a failed Stop, the only reset allowed during a run. */
+export const reset = (force = false) =>
+    api.post('/experiment/reset', force ? { force: true } : {}).then(res => res.data);
 // Calibration
 export const getCalib = (boardName: string, boardId: string, channel: string) =>
     api.get(`/calib/get/${boardName}/${boardId}/${channel}`);
@@ -1944,6 +1945,7 @@ export type ElogSettings = {
     default_attributes: Record<string, string>;
     configured: boolean;
     available: boolean;        // whether py_elog is installed on the server
+    install_hint?: string;     // how to install it here (server/app/utils/platform_hints.py)
     default_author?: string;
 };
 

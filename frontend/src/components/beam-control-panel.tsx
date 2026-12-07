@@ -61,7 +61,7 @@ export function BeamControlPanel({
   onPlacementChange,
 }: BeamControlPanelProps) {
   const isRunning = useRunStatus((state) => state.isRunning)
-  const viewer = useAccount().role === 'viewer'
+  const viewer = !useAccount().canOperate
   const runNumber = useRunStatus((state) => state.runNumber)
   const startTime = useRunStatus((state) => state.startTime)
   const unsavedRun = useRunStatus((state) => state.unsavedRun)

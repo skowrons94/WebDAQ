@@ -53,15 +53,19 @@ const useAuthStore = create<AuthState>((set) => ({
     token: null,
     hydrated: false,
     setToken: (token: string) => {
+        // Storage may be blocked (private window, policy): the session then
+        // lasts as long as the page, and login must not throw.
         if (typeof window !== 'undefined') {
-            localStorage.setItem('authToken', token);
+            try { localStorage.setItem('authToken', token); } catch { /* blocked */ }
         }
         set({ token, hydrated: true });
     },
     clearToken: () => {
         if (typeof window !== 'undefined') {
-            localStorage.removeItem('authToken');
-            localStorage.removeItem(DEFAULT_PASSWORD_KEY);
+            try {
+                localStorage.removeItem('authToken');
+                localStorage.removeItem(DEFAULT_PASSWORD_KEY);
+            } catch { /* blocked: nothing was stored */ }
         }
         set({ token: null, hydrated: true, defaultPassword: false });
     },

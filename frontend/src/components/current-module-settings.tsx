@@ -26,6 +26,8 @@ import {
 import { RefreshCw, Search } from 'lucide-react'
 import { CurrentPluginSettings } from '@/components/current-plugin-settings'
 import { CurrentMonitors } from '@/components/current-monitors'
+import { formatCurrentReadings } from '@/lib/current-monitors'
+import { finiteNumber, requestError, wholeNumber } from '@/lib/request-error'
 import { BUILTIN_MODULES, moduleLabel } from '@/lib/current-modules'
 
 /** Scale factors turning a monitored metric's own unit into the µA used here. */
@@ -73,6 +75,9 @@ export function CurrentModuleSettings() {
   const [moduleSettings, setModuleSettings] = useState<ModuleSettings | null>(null)
   const [status, setStatus] = useState<any>(null)
   const [loading, setLoading] = useState(true)
+  // Which card is being saved: its button waits, so a double click does not
+  // reconfigure the instrument twice.
+  const [savingCard, setSavingCard] = useState<'tetramm' | 'rbd' | 'metric' | null>(null)
   const [switching, setSwitching] = useState(false)
   // The modules there are come from the server: the built-in ones and the
   // laboratory's own plug-ins. Until it has answered (or if it cannot), the
@@ -116,7 +121,7 @@ export function CurrentModuleSettings() {
 
 
   useEffect(() => {
-    loadSettings()
+    loadSettings(true)
     loadSerialPorts()
     const interval = setInterval(() => {
       loadStatus()
@@ -128,6 +133,8 @@ export function CurrentModuleSettings() {
     try {
       const res = await getSerialPorts()
       setSerialPorts(res?.ports || [])
+      // No port stored yet: offer the first one found rather than none.
+      setRbdPort((p) => p || res?.ports?.[0]?.device || '')
       setPortExample(typeof res?.example === 'string' ? res.example : '')
     } catch (error) {
       console.warn('Failed to list serial ports:', error)
@@ -135,9 +142,11 @@ export function CurrentModuleSettings() {
     }
   }
 
-  const loadSettings = async () => {
+  // The full loader only the first time: a reload after a save must not
+  // unmount the cards and wipe what is typed in the others.
+  const loadSettings = async (initial = false) => {
     try {
-      setLoading(true)
+      if (initial) setLoading(true)
 
       // Get current module type first
       const typeResponse = await getCurrentModuleType()
@@ -172,7 +181,7 @@ export function CurrentModuleSettings() {
         setMetricScale(String(settingsResponse.scale ?? 1))
         setMetricInterval(String(settingsResponse.poll_interval_s ?? 1))
       } else if (settingsResponse.module_type === 'rbd9103') {
-        setRbdPort(settingsResponse.port || '/dev/tty.usbserial-A50285BI')
+        setRbdPort(settingsResponse.port || '')
         setRbdBaudrate(String(settingsResponse.baudrate || 57600))
         setRbdHighSpeed(settingsResponse.high_speed || false)
         if (settingsResponse.settings) {
@@ -202,7 +211,7 @@ export function CurrentModuleSettings() {
       console.error('Error loading settings:', error)
       toast({
         title: 'Could not load the current module settings',
-        description: error.response?.data?.error || error.message || 'The server did not answer.',
+        description: requestError(error, 'The settings could not be read.'),
         variant: 'destructive'
       })
     } finally {
@@ -250,7 +259,7 @@ export function CurrentModuleSettings() {
       console.error('Error switching module:', error)
       toast({
         title: 'Source not changed',
-        description: error.response?.data?.error || 'The server refused it.',
+        description: requestError(error),
         variant: 'destructive'
       })
     } finally {
@@ -258,12 +267,22 @@ export function CurrentModuleSettings() {
     }
   }
 
+  const refuse = (title: string, description: string) =>
+    toast({ title, description, variant: 'destructive' })
+
   const handleSaveTetrammSettings = async () => {
+    if (savingCard) return
+    const port = wholeNumber(tetramPort)
+    const channel = wholeNumber(tetramChargeChannel)
+    if (!tetramIp.trim()) return refuse('TetrAMM settings not saved', 'Give the IP address.')
+    if (port === null || port < 1 || port > 65535) return refuse('TetrAMM settings not saved', 'The port is a number from 1 to 65535.')
+    if (channel === null || channel < 0 || channel > 3) return refuse('TetrAMM settings not saved', 'The charge channel is 0 to 3.')
+    setSavingCard('tetramm')
     try {
       const settingsData = {
-        ip: tetramIp,
-        port: parseInt(tetramPort),
-        charge_channel: parseInt(tetramChargeChannel),
+        ip: tetramIp.trim(),
+        port,
+        charge_channel: channel,
         device_settings: {
           CHN: tetramChn,
           RNG: tetramRange,
@@ -283,17 +302,24 @@ export function CurrentModuleSettings() {
       console.error('Error saving TetrAMM settings:', error)
       toast({
         title: 'TetrAMM settings not saved',
-        description: error.response?.data?.error || 'The server refused it.',
+        description: requestError(error),
         variant: 'destructive'
       })
+    } finally {
+      setSavingCard(null)
     }
   }
 
   const handleSaveRbdSettings = async () => {
+    if (savingCard) return
+    const baudrate = wholeNumber(rbdBaudrate)
+    if (!rbdPort.trim()) return refuse('RBD 9103 settings not saved', 'Choose the serial port.')
+    if (baudrate === null || baudrate <= 0) return refuse('RBD 9103 settings not saved', 'The baud rate is a whole number.')
+    setSavingCard('rbd')
     try {
       const settingsData = {
-        port: rbdPort,
-        baudrate: parseInt(rbdBaudrate),
+        port: rbdPort.trim(),
+        baudrate,
         high_speed: rbdHighSpeed,
         device_settings: {
           range: rbdRange,
@@ -324,9 +350,11 @@ export function CurrentModuleSettings() {
       console.error('Error saving RBD 9103 settings:', error)
       toast({
         title: 'RBD 9103 settings not saved',
-        description: error.response?.data?.error || 'The server refused it.',
+        description: requestError(error),
         variant: 'destructive'
       })
+    } finally {
+      setSavingCard(null)
     }
   }
 
@@ -348,11 +376,18 @@ export function CurrentModuleSettings() {
   }
 
   const handleSaveMetricSettings = async () => {
+    if (savingCard) return
+    const scale = finiteNumber(metricScale)
+    const interval = finiteNumber(metricInterval)
+    if (!metricPath.trim()) return refuse('Settings not saved', 'Give the metric to read.')
+    if (scale === null || scale === 0) return refuse('Settings not saved', 'The scale is a number other than 0.')
+    if (interval === null || interval <= 0) return refuse('Settings not saved', 'The interval is a number of seconds above 0.')
+    setSavingCard('metric')
     try {
       await updateCurrentModuleSettings({
         metric: metricPath.trim(),
-        scale: parseFloat(metricScale),
-        poll_interval_s: parseFloat(metricInterval)
+        scale,
+        poll_interval_s: interval
       })
 
       toast({
@@ -365,9 +400,11 @@ export function CurrentModuleSettings() {
       console.error('Error saving monitored value settings:', error)
       toast({
         title: 'Settings not saved',
-        description: error.response?.data?.error || 'The server refused it.',
+        description: requestError(error),
         variant: 'destructive'
       })
+    } finally {
+      setSavingCard(null)
     }
   }
 
@@ -423,9 +460,10 @@ export function CurrentModuleSettings() {
               <dt className="text-muted-foreground">Latest</dt>
               <dd className="tabular-nums">
                 {status.latest_measurements
-                  ? Object.entries(status.latest_measurements).map(([ch, val]: [string, any]) => `Ch${ch} ${Number(val).toFixed(3)}`).join(' · ') + ' µA'
+                  ? formatCurrentReadings(Object.fromEntries(Object.entries(status.latest_measurements)
+                      .map(([ch, val]) => [ch, Number(val)])))
                   : status.latest_measurement !== undefined && status.latest_measurement !== null
-                    ? `${Number(status.latest_measurement).toFixed(3)} µA`
+                    ? formatCurrentReadings(Number(status.latest_measurement))
                     : 'No reading yet'}
               </dd>
               <dt className="text-muted-foreground">Charge from</dt>
@@ -568,7 +606,7 @@ export function CurrentModuleSettings() {
               </div>
 
               <RunGoingNote />
-              <Button onClick={handleSaveTetrammSettings} className="w-fit">
+              <Button onClick={handleSaveTetrammSettings} className="w-fit" disabled={savingCard !== null}>
                 Save
               </Button>
             </CardContent>
@@ -746,7 +784,7 @@ export function CurrentModuleSettings() {
               </div>
 
               <RunGoingNote />
-              <Button onClick={handleSaveRbdSettings} className="w-fit">
+              <Button onClick={handleSaveRbdSettings} className="w-fit" disabled={savingCard !== null}>
                 Save
               </Button>
             </CardContent>
@@ -840,7 +878,7 @@ export function CurrentModuleSettings() {
               </div>
 
               <RunGoingNote />
-              <Button onClick={handleSaveMetricSettings} className="w-fit">
+              <Button onClick={handleSaveMetricSettings} className="w-fit" disabled={savingCard !== null}>
                 Save
               </Button>
             </CardContent>

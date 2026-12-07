@@ -410,22 +410,36 @@ def _persist_run_charge(run_number: int, charge) -> None:
     if run_number is None or app is None:
         return
     uncovered = float(getattr(controller, "uncovered_s", 0.0) or 0.0)
-    try:
-        # The note is a read-modify-write of the notes: under their lock.
-        with app.app_context(), daq_mgr.notes_lock:
-            run_metadata = RunMetadata.query.filter_by(run_number=int(run_number)).first()
-            if run_metadata:
-                run_metadata.accumulated_charge = charge
-                if charge is not None and uncovered >= 1.0:
+    # A busy database (a backup holding it, say) refuses a write for a moment:
+    # try again before giving up, and say so in the log when it is given up —
+    # the run's charge is what its yields are divided by.
+    for attempt in range(3):
+        try:
+            # The note is a read-modify-write of the notes: under their lock.
+            with app.app_context(), daq_mgr.notes_lock:
+                run_metadata = RunMetadata.query.filter_by(run_number=int(run_number)).first()
+                if run_metadata:
+                    run_metadata.accumulated_charge = charge
                     note = (f"[charge] The beam current monitor gave no reading for "
                             f"{uncovered:.0f} s of this run: that time is not in the "
                             f"accumulated charge.")
-                    logger.warning(f"Run {run_number}: {note}")
-                    run_metadata.notes = f"{run_metadata.notes}\n{note}" if run_metadata.notes else note
-                db.session.commit()
-                sync_run_metadata_file(run_metadata)
-    except Exception as e:
-        print(f"Warning: could not store accumulated charge for run {run_number}: {e}")
+                    if charge is not None and uncovered >= 1.0 and note not in (run_metadata.notes or ''):
+                        logger.warning(f"Run {run_number}: {note}")
+                        run_metadata.notes = f"{run_metadata.notes}\n{note}" if run_metadata.notes else note
+                    db.session.commit()
+                    sync_run_metadata_file(run_metadata)
+            return
+        except Exception as e:
+            try:
+                with app.app_context():
+                    db.session.rollback()
+            except Exception:
+                pass
+            if attempt == 2:
+                logger.error(f"Run {run_number}: the accumulated charge ({charge} µC) could not be stored: {e}. "
+                             f"It can be integrated again from the run's current.txt.")
+            else:
+                time.sleep(0.5 * (attempt + 1))
 
 
 daq_mgr.add_run_state_listener(_on_run_state_changed)
@@ -574,6 +588,15 @@ def is_recording_run() -> bool:
 @bp.route('/current/start/<int:run_number>', methods=['POST'])
 @jwt_required_custom
 def start_acquisition(run_number):
+    # During a run only that run's recording may be (re)started, and never
+    # from scratch: a reset here would throw away the charge integrated so
+    # far, and another number would take the run's directory and charge.
+    if daq_mgr.is_running():
+        if int(run_number) != int(daq_mgr.get_run_number()):
+            return jsonify({"message": f"Run {daq_mgr.get_run_number()} is going: "
+                                       f"the current cannot be recorded for run {run_number}."}), 409
+        if running and current_accumulating_run_number == int(run_number):
+            return jsonify({"message": "Already recording this run"}), 200
     message, status = start_run_recording(run_number)
     return jsonify({"message": message}), status
 

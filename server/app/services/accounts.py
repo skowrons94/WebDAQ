@@ -275,6 +275,14 @@ def pending_password_matches(username, password) -> bool:
                 and user.check_password(password))
 
 
+def switched_off_password_matches(username, password) -> bool:
+    """Whether these credentials are right but the account is switched off:
+    only then is it said so (a wrong password still gets the usual answer)."""
+    user = find(username) if isinstance(username, str) else None
+    return bool(user is not None and not user.active and not user.pending and isinstance(password, str)
+                and user.check_password(password))
+
+
 @_one_at_a_time
 def create_first_admin(username, password) -> User:
     """The setup step. Only while there is no account at all."""

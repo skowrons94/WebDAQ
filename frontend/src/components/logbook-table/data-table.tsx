@@ -214,6 +214,8 @@ export function DataTable<TData extends { [k: string]: any;[k: number]: any }, T
         // when the first row's accessor values aren't strings/numbers.
         getColumnCanGlobalFilter: () => true,
         getRowId: (row) => String(row.run_number),
+        // A flag or note saved reloads the rows: the page someone is on stays.
+        autoResetPageIndex: false,
         onRowSelectionChange: setRowSelection,
         state: {
             rowSelection,

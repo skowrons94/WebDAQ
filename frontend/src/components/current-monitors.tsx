@@ -1,5 +1,6 @@
 'use client'
 
+import { requestError } from '@/lib/request-error'
 import { Switch } from '@/components/ui/switch'
 import { useCallback, useEffect, useState } from 'react'
 import { Plus, Pencil, Trash2 } from 'lucide-react'
@@ -39,8 +40,12 @@ export function CurrentMonitors({ onChanged }: { onChanged?: () => void }) {
   // A monitor alert rules watch: removed only once more asked.
   const [watched, setWatched] = useState<{ monitor: CurrentMonitor; message: string } | null>(null)
 
+  // Why the list could not be read: an empty list would say "no current is read".
+  const [loadError, setLoadError] = useState<string | null>(null)
   const load = useCallback(() => {
-    getCurrentMonitors().then((r) => { setList(r.monitors); setRunning(r.running) }).catch(() => {})
+    getCurrentMonitors()
+      .then((r) => { setList(r.monitors); setRunning(r.running); setLoadError(null) })
+      .catch((e) => setLoadError(requestError(e, 'The monitors could not be read.')))
   }, [])
   useEffect(() => {
     load()
@@ -107,8 +112,11 @@ export function CurrentMonitors({ onChanged }: { onChanged?: () => void }) {
         </Button>
       </CardHeader>
       <CardContent className="min-w-0">
+        {loadError && (
+          <p className="mb-2 text-sm text-destructive" role="alert">{loadError}</p>
+        )}
         {list.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No current is read. Add a monitor.</p>
+          !loadError && <p className="text-sm text-muted-foreground">No current is read. Add a monitor.</p>
         ) : (
           // The table scrolls inside the card on a phone, not the page.
           <div className="max-w-full overflow-x-auto">
@@ -216,11 +224,22 @@ function MonitorDialog({ monitor, modules, onClose, onSaved }: {
       setPorts(list.map((p) => p.device).filter(Boolean))
     }).catch(() => {})
   }, [])
-  // A new type, or the port list arriving: the form starts from its defaults.
+  // A new type: the form starts from its defaults (or the monitor's settings).
   useEffect(() => {
     setValues(moduleFormValues(monitorFields(type, modules, ports), monitor && monitor.module_type === type ? monitor.settings : undefined))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [type, ports.length])
+  }, [type])
+  // The port list arriving fills only what is still empty: what was typed meanwhile stays.
+  useEffect(() => {
+    if (!ports.length) return
+    const defaults = moduleFormValues(monitorFields(type, modules, ports), monitor && monitor.module_type === type ? monitor.settings : undefined)
+    setValues((v) => {
+      const next = { ...v }
+      for (const [k, d] of Object.entries(defaults)) if (next[k] === undefined || next[k] === '') next[k] = d
+      return next
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ports.length])
 
   const problem = !label.trim() ? 'Give it a label.' : labelOnly ? null : moduleFormProblem(fields, values)
 

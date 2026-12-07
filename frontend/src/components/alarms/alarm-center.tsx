@@ -71,16 +71,19 @@ export function AlarmCenter() {
     return () => clearInterval(timer)
   }, [load])
 
-  async function act(key: string, work: () => Promise<unknown>, done?: string) {
+  /** Whether it was done: a refusal keeps what was typed (comment, reason). */
+  async function act(key: string, work: () => Promise<unknown>, done?: string): Promise<boolean> {
     try {
       setBusy(key)
       await work()
       await load()
       void refreshAlarms()
       if (done) toast({ title: done })
+      return true
     } catch (error) {
       toast({ title: serverMessage(error, 'Refused by the DAQ server'),
               variant: 'destructive' })
+      return false
     } finally {
       setBusy(null)
     }
@@ -216,7 +219,7 @@ function ActiveAlarm({ alarm, now, canOperate, busy, onAcknowledge }: {
   now: number
   canOperate: boolean
   busy: boolean
-  onAcknowledge: (comment: string) => void
+  onAcknowledge: (comment: string) => Promise<boolean>
 }) {
   const [asking, setAsking] = useState(false)
   const [comment, setComment] = useState('')
@@ -252,7 +255,10 @@ function ActiveAlarm({ alarm, now, canOperate, busy, onAcknowledge }: {
       </div>
       {asking && (
         <form className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3"
-              onSubmit={(e) => { e.preventDefault(); onAcknowledge(comment); setAsking(false); setComment('') }}>
+              onSubmit={(e) => {
+                e.preventDefault()
+                void onAcknowledge(comment).then((ok) => { if (ok) { setAsking(false); setComment('') } })
+              }}>
           <div className="min-w-0 flex-1 basis-56 space-y-1.5">
             <Label htmlFor={`ack-${alarm.id}`} className="text-xs">Comment (optional)</Label>
             <Input id={`ack-${alarm.id}`} value={comment} maxLength={500} autoFocus
@@ -272,7 +278,7 @@ function MuteCard({ data, now, canOperate, busy, act }: {
   now: number
   canOperate: boolean
   busy: boolean
-  act: (key: string, work: () => Promise<unknown>, done?: string) => Promise<void>
+  act: (key: string, work: () => Promise<unknown>, done?: string) => Promise<boolean>
 }) {
   const [reason, setReason] = useState('')
   const isRunning = useRunStatus((state) => state.isRunning)
@@ -312,14 +318,14 @@ function MuteCard({ data, now, canOperate, busy, act }: {
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" disabled={busy}
                   onClick={() => act('mute-hour', () => muteAlarms({ minutes: 60, reason }), 'Messages muted for 1 hour')
-                    .then(() => setReason(''))}>
+                    .then((ok) => { if (ok) setReason('') })}>
             <BellOff className="mr-1.5 h-4 w-4" aria-hidden="true" />
             For 1 hour
           </Button>
           <Button size="sm" variant="outline" disabled={busy || !isRunning}
                   title={isRunning ? undefined : 'No run is going'}
                   onClick={() => act('mute-run', () => muteAlarms({ until_run_end: true, reason }),
-                    'Messages muted until the run ends').then(() => setReason(''))}>
+                    'Messages muted until the run ends').then((ok) => { if (ok) setReason('') })}>
             <BellOff className="mr-1.5 h-4 w-4" aria-hidden="true" />
             Until the run ends
           </Button>

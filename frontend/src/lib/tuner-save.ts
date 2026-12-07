@@ -42,9 +42,13 @@ function expired(r: Record_): boolean {
   return !r.started && Date.now() - r.createdAt > UNSTARTED_RECORD_TTL_MS
 }
 
-/** Before switching saving off: remember what it was. */
+/** Before switching saving off: remember what it was. A record of an earlier
+ *  Tuner run not yet put back keeps its value: saving reads "off" now only
+ *  because that run switched it off, and "on" must still be restored. */
 export function rememberTunerSaveFlag(original: boolean): void {
-  write({ original, started: false, startTime: null, createdAt: Date.now() })
+  const pending = read()
+  const keep = pending !== null && (pending.started || !expired(pending)) ? pending.original : original
+  write({ original: keep, started: false, startTime: null, createdAt: Date.now() })
 }
 
 /** The Tuner's acquisition has started, with this server start_time. */

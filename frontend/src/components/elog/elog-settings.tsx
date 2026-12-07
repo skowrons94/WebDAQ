@@ -123,9 +123,7 @@ export function ElogSettings() {
         </div>
         {settings && !settings.available && (
           <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
-            <code>py_elog</code> is not installed. Install it
-            with <code>conda install -c paulscherrerinstitute elog</code>{' '}
-            and restart the server.
+            <code>py_elog</code> is not installed. {settings.install_hint ?? 'Install it and restart the server.'}
           </p>
         )}
 

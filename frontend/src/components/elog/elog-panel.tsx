@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -69,6 +69,7 @@ function ElogNotSetUp({ reason }: { reason: string }) {
 
 function ElogEntries() {
   const { toast } = useToast()
+  const { canOperate } = useAccount()
   const [entries, setEntries] = useState<ElogEntry[]>([])
   const [selected, setSelected] = useState<ElogEntry | null>(null)
   const [search, setSearch] = useState('')
@@ -79,8 +80,12 @@ function ElogEntries() {
   const [composerOpen, setComposerOpen] = useState(false)
   const [replyTo, setReplyTo] = useState<ElogEntry | null>(null)
 
+  // Only the latest request is shown: an earlier search or page answering
+  // late must not replace (or be appended to) the newer list.
+  const requestRef = useRef(0)
   const load = useCallback(async (options: { append?: boolean; search?: string } = {}) => {
     const { append = false, search: term = activeSearch } = options
+    const request = ++requestRef.current
     setLoading(true)
     try {
       const data = await getElogEntries({
@@ -88,16 +93,18 @@ function ElogEntries() {
         offset: append ? entries.length : 0,
         ...(term ? { search: term } : {}),
       })
+      if (request !== requestRef.current) return
       setEntries(prev => (append ? [...prev, ...data.entries] : data.entries))
       setHasMore(data.has_more)
       setError(null)
       if (!append) setSelected(data.entries[0] ?? null)
     } catch (e) {
+      if (request !== requestRef.current) return
       const serverMessage = (e as { response?: { data?: { message?: string } } })?.response?.data?.message
       setError(serverMessage ?? 'Could not reach the ELOG server.')
       if (!append) { setEntries([]); setSelected(null) }
     } finally {
-      setLoading(false)
+      if (request === requestRef.current) setLoading(false)
     }
   }, [activeSearch, entries.length])
 
@@ -142,16 +149,19 @@ function ElogEntries() {
                     aria-label="Reload" title="Reload">
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
             </Button>
-            <Button
-              size="sm"
-              className="h-9"
-              disabled={!!error}
-              title={error ? 'ELOG server not reachable' : undefined}
-              onClick={() => { setReplyTo(null); setComposerOpen(true) }}
-            >
-              <MessageSquarePlus className="mr-1.5 h-4 w-4" />
-              New entry
-            </Button>
+            {/* Posting is an operator's: a viewer reads. */}
+            {canOperate && (
+              <Button
+                size="sm"
+                className="h-9"
+                disabled={!!error}
+                title={error ? 'ELOG server not reachable' : undefined}
+                onClick={() => { setReplyTo(null); setComposerOpen(true) }}
+              >
+                <MessageSquarePlus className="mr-1.5 h-4 w-4" />
+                New entry
+              </Button>
+            )}
           </div>
         </CardHeader>
 
@@ -237,15 +247,17 @@ function ElogEntries() {
                       {selected.in_reply_to && ` — in reply to #${selected.in_reply_to}`}
                     </CardDescription>
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="shrink-0"
-                    onClick={() => { setReplyTo(selected); setComposerOpen(true) }}
-                  >
-                    <Reply className="mr-1.5 h-4 w-4" />
-                    Reply
-                  </Button>
+                  {canOperate && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="shrink-0"
+                      onClick={() => { setReplyTo(selected); setComposerOpen(true) }}
+                    >
+                      <Reply className="mr-1.5 h-4 w-4" />
+                      Reply
+                    </Button>
+                  )}
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 border-y py-3 text-xs">

@@ -43,7 +43,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: 'monitoring', group: 'Services', label: 'Monitoring',
     summary: 'Trend store, Grafana', scope: 'experiment', editBy: 'operator', module: 'monitoring' },
   { id: 'elog', group: 'Services', label: 'External logbook (ELOG)',
-    summary: 'ELOG server and account', scope: 'experiment', editBy: 'operator', module: 'elog' },
+    summary: 'ELOG server and account', scope: 'experiment', editBy: 'experiment-admin', module: 'elog' },
   { id: 'repository', group: 'Services', label: 'Data repository',
     summary: 'Deposits with a DOI, export retention', scope: 'experiment', editBy: 'experiment-admin' },
   { id: 'notifications', group: 'Alerts', label: 'Notifications',

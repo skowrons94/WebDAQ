@@ -1,5 +1,6 @@
 'use client'
 
+import { requestError, wholeNumber } from '@/lib/request-error'
 import { useCallback, useEffect, useState } from 'react'
 import { CheckCircle, Loader2, Plug, Plus, Trash2, XCircle } from 'lucide-react'
 
@@ -48,8 +49,8 @@ export function DeliverySettings({ canEdit, onChanged }: { canEdit: boolean; onC
       setEmail(transports.email)
       setWebhook(transports.webhook)
       setDelivery(info)
-    } catch {
-      toast({ title: 'Could not read the delivery settings', variant: 'destructive' })
+    } catch (error) {
+      toast({ title: 'Could not read the delivery settings', description: requestError(error), variant: 'destructive' })
     }
   }, [toast])
 
@@ -64,8 +65,7 @@ export function DeliverySettings({ canEdit, onChanged }: { canEdit: boolean; onC
       onChanged?.()
       if (done) toast({ title: done })
     } catch (error) {
-      toast({ title: 'Not saved', description: serverMessage(error, 'The server refused it.'),
-              variant: 'destructive' })
+      toast({ title: 'Not saved', description: requestError(error), variant: 'destructive' })
     } finally {
       setBusy(null)
     }
@@ -128,13 +128,16 @@ function EmailCard({ settings, canEdit, busy, act }: {
   const parsed = Object.fromEntries(SEVERITIES.map((s) => [s, parseAddresses(recipients[s])])) as
     Record<Severity, ReturnType<typeof parseAddresses>>
   const wrong = SEVERITIES.flatMap((s) => parsed[s].wrong)
+  // Empty means the default for the security chosen; anything else is a port.
+  const portNumber = wholeNumber(port)
+  const portWrong = port.trim() !== '' && !(portNumber !== null && portNumber >= 1 && portNumber <= 65535)
 
   async function test() {
     setTesting(true)
     try {
       setResult(await testEmail(testTo.trim() || undefined))
     } catch (error) {
-      setResult({ success: false, message: serverMessage(error, 'DAQ server not reachable.') })
+      setResult({ success: false, message: requestError(error) })
     } finally {
       setTesting(false)
     }
@@ -220,13 +223,14 @@ function EmailCard({ settings, canEdit, busy, act }: {
           {wrong.length > 0 && (
             <p className="text-xs text-destructive">Not an e-mail address: {wrong.join(', ')}</p>
           )}
+          {portWrong && <p className="text-xs text-destructive">The port is a number from 1 to 65535.</p>}
         </fieldset>
 
         {canEdit && (
           <div className="flex flex-wrap items-center gap-3 border-t pt-4">
-            <Button disabled={busy || wrong.length > 0}
+            <Button disabled={busy || wrong.length > 0 || portWrong}
                     onClick={() => act('email-save', () => setEmailTransport({
-                      host, port: port.trim() === '' ? undefined : Number(port), security,
+                      host, port: port.trim() === '' ? undefined : portNumber ?? undefined, security,
                       verify_certificate: verify, username, password, sender,
                       recipients: Object.fromEntries(SEVERITIES.map((s) => [s, parsed[s].addresses])),
                     }).then(() => setPassword('')), 'E-mail settings saved')}>
@@ -267,7 +271,10 @@ function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }:
   const [results, setResults] = useState<Record<string, TestResult | null>>({})
   const [testing, setTesting] = useState<string | null>(null)
   // What the server holds, again, after a save.
-  useEffect(() => { setEndpoints(settings.endpoints) }, [settings.endpoints])
+  // Only when it changed there: a save of another card reloads the settings,
+  // and that must not wipe a half-typed endpoint here.
+  const storedEndpoints = JSON.stringify(settings.endpoints)
+  useEffect(() => { setEndpoints(JSON.parse(storedEndpoints)) }, [storedEndpoints])
 
   const change = (index: number, changes: Partial<WebhookEndpoint>) =>
     setEndpoints((list) => list.map((e, i) => (i === index ? { ...e, ...changes } : e)))
@@ -280,7 +287,7 @@ function WebhookCard({ settings, formats, signatureHeader, canEdit, busy, act }:
       const result = await testWebhook(id)
       setResults((r) => ({ ...r, [id]: result }))
     } catch (error) {
-      setResults((r) => ({ ...r, [id]: { success: false, message: serverMessage(error, 'DAQ server not reachable.') } }))
+      setResults((r) => ({ ...r, [id]: { success: false, message: requestError(error) } }))
     } finally {
       setTesting(null)
     }

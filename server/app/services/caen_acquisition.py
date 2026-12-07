@@ -610,6 +610,9 @@ class CaenAcquisition:
         if self.daq is None and not self._sis_boards and not self._driver_boards:
             self.logger.error("start() called before configure()")
             return False
+        # What has started so far: on any failure exactly these are stopped
+        # again, so no board is left acquiring for a run that never began.
+        started = []
         try:
             # The hit export is switched on before any board starts: a
             # coincidence file must begin with the run's first hit.
@@ -619,57 +622,81 @@ class CaenAcquisition:
                 # The file is this run's only record: no run without it.
                 self.logger.error("This run keeps only the coincidence file, and it could not be "
                                   "opened: the run is not started")
-                self._finish_coincidences()
-                return False
-            if self._driver_boards and not self._drv().start():
-                self.logger.error("A driver's boards failed to start")
-                self._finish_coincidences()
-                return False
+                return self._undo_start(started)
+            if self._driver_boards:
+                if not self._drv().start():
+                    self.logger.error("A driver's boards failed to start")
+                    return self._undo_start(started)
+                started.append("drivers")
             # SIS3316 boards first: they start sampling at once, while caendaq
             # may still wait for a synchronised CAEN chain's start signal.
-            if self._sis_boards and not self._sis().start():
-                self.logger.error("SIS3316 acquisition failed to start")
-                if self._driver_boards:
-                    self._drv().stop()
-                self._finish_coincidences()
-                return False
-            if self.daq is not None and not self.daq.start():
-                self.logger.error("caendaq DAQ failed to start")
-                if self._sis_boards:
-                    self._sis().stop()
-                if self._driver_boards:
-                    self._drv().stop()
-                self._finish_coincidences()
-                return False
+            if self._sis_boards:
+                if not self._sis().start():
+                    self.logger.error("SIS3316 acquisition failed to start")
+                    return self._undo_start(started)
+                started.append("sis")
+            if self.daq is not None:
+                if not self.daq.start():
+                    self.logger.error("caendaq DAQ failed to start")
+                    return self._undo_start(started)
+                started.append("caen")
             self._running = True
             self.logger.info("Acquisition started")
             self._start_rate_history()
             return True
         except Exception as e:
             self.logger.error(f"Error starting acquisition: {e}")
-            self._finish_coincidences()
-            return False
+            return self._undo_start(started)
+
+    def _undo_start(self, started) -> bool:
+        """Stop what a failed start had started, each on its own, then close
+        the coincidence file. Always False (the run did not start)."""
+        for what in reversed(started):
+            try:
+                if what == "caen" and self.daq is not None:
+                    self.daq.stop()
+                elif what == "sis":
+                    self._sis().stop()
+                elif what == "drivers":
+                    self._drv().stop()
+            except Exception as e:
+                self.logger.error(f"Could not stop {what} after the failed start: {e}")
+        self._finish_coincidences()
+        return False
+
+    # Why the last stop() did not stop everything ("" when it did).
+    last_stop_error = ""
 
     def stop(self) -> bool:
+        """Stop every backend, each on its own: one that fails must not leave
+        the others acquiring. The coincidence file is closed whatever happens
+        (in coincidences-only mode it is the run's only record). False when a
+        backend could not be stopped; last_stop_error says which."""
         self._running = False
-        try:
-            if self.daq is not None:
-                self.daq.stop()
-            if self._sis_boards:
-                self._sis().stop()
-            if self._driver_boards:
-                self._drv().stop()
-            self.logger.info("Acquisition stopped")
-            self._finish_coincidences()
+        failed = []
+        for what, act in (("CAEN boards", lambda: self.daq.stop() if self.daq is not None else None),
+                          ("SIS3316 boards", lambda: self._sis().stop() if self._sis_boards else None),
+                          ("driver boards", lambda: self._drv().stop() if self._driver_boards else None)):
             try:
-                from .rate_history import get_rate_history
-                get_rate_history().stop()
-            except Exception:
-                pass
-            return True
+                act()
+            except Exception as e:
+                self.logger.error(f"Error stopping the {what}: {e}")
+                failed.append(f"{what} ({e})")
+        try:
+            self._finish_coincidences()
         except Exception as e:
-            self.logger.error(f"Error stopping acquisition: {e}")
+            self.logger.error(f"Error closing the coincidence file: {e}")
+            failed.append(f"coincidence file ({e})")
+        try:
+            from .rate_history import get_rate_history
+            get_rate_history().stop()
+        except Exception:
+            pass
+        self.last_stop_error = "; ".join(failed)
+        if failed:
             return False
+        self.logger.info("Acquisition stopped")
+        return True
 
     # ----------------------------------------------------------- coincidences
     def _start_rate_history(self) -> None:

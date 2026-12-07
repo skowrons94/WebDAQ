@@ -287,7 +287,7 @@ export function ExperimentsSettings() {
                         <p className="truncate text-sm">{f.title || f.name}</p>
                         <p className="truncate text-xs text-muted-foreground" title={f.directory}>
                           {f.runs ? `${f.runs} run${f.runs === 1 ? '' : 's'}${f.last_run ? `, last ${formatDate(f.last_run)}` : ''}` : 'No runs'}
-                          {' · '}<span className="font-mono">{f.directory}</span>
+                          {' · '}<span className="break-all font-mono">{f.directory}</span>
                         </p>
                       </div>
                       <Button type="button" size="sm" variant="outline" disabled={busy !== null}

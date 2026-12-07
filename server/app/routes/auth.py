@@ -104,6 +104,10 @@ def register():
         return jsonify({'message': 'Create the first administrator first.'}), 409
     now = _time.time()
     client = _client()
+    # Forget addresses whose registrations are all over an hour old, so the
+    # table does not grow with every address that ever registered.
+    for address in [a for a, times in _registrations.items() if all(now - t >= 3600 for t in times)]:
+        _registrations.pop(address, None)
     recent = [t for t in _registrations.get(client, []) if now - t < 3600]
     if len(recent) >= _REGISTRATIONS_PER_HOUR:
         return jsonify({'message': 'Too many registrations from this computer. Try again in an hour.'}), 429
@@ -135,10 +139,14 @@ def login():
     if user is None and accounts.pending_password_matches(username, password):
         return jsonify({'message': 'Your account waits for an administrator to approve it. '
                                    'You can log in once that is done.', 'code': 'pending'}), 403
+    if user is None and accounts.switched_off_password_matches(username, password):
+        # The right password: the person is who they say, and may know why.
+        return jsonify({'message': 'This account is switched off. Ask an administrator.',
+                        'code': 'inactive'}), 403
     if user is None:
         login_throttle.failed(_client(), username)
-        # The same answer for a wrong name, a wrong password and a deactivated
-        # account: none of them is anybody else's business.
+        # The same answer for a wrong name and a wrong password: neither is
+        # anybody else's business.
         return jsonify({'message': 'Invalid username or password'}), 401
     login_throttle.succeeded(_client(), username)
     # default_password: this is the account and password every installation

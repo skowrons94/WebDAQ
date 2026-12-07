@@ -61,8 +61,12 @@ class GrafanaClientTests(unittest.TestCase):
 
     def test_an_empty_token_keeps_the_stored_one_and_clear_removes_it(self):
         self.client.set_settings(api_key='glsa_secret')
-        self.client.set_settings(url='http://other:3000', api_key='')
+        self.client.set_settings(url=self.client.url, api_key='')
         self.assertEqual(self.client.api_key, 'glsa_secret')
+        # Another address: the token was for the old server, and is dropped.
+        self.client.set_settings(url='http://other:3000', api_key='')
+        self.assertEqual(self.client.api_key, '')
+        self.client.set_settings(api_key='glsa_secret')
         self.client.set_settings(clear_api_key=True)
         self.assertEqual(self.client.api_key, '')
 

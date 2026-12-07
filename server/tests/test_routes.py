@@ -502,7 +502,7 @@ class SaveDataRouteTests(RouteTestCase):
         try:
             response = self.post('/experiment/set_save_data', {'value': not before})
             self.assertEqual(response.status_code, 409)
-            self.assertIn('stop the run', response.get_json()['message'].lower())
+            self.assertIn('once it has stopped', response.get_json()['message'].lower())
             self.assertEqual(daq.get_save_data(), before)
         finally:
             daq.daq_state['running'] = False

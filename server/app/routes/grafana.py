@@ -8,7 +8,7 @@ Grafana address and token are configured once, on the server.
 
 from flask import Blueprint, request, jsonify
 
-from ..utils.jwt_utils import jwt_required_custom
+from ..utils.jwt_utils import jwt_required_custom, experiment_admin_required
 from ..services.grafana_client import get_grafana_client, GrafanaError
 
 bp = Blueprint('grafana', __name__)
@@ -29,6 +29,7 @@ def get_settings():
 
 @bp.route('/grafana/settings', methods=['POST'])
 @jwt_required_custom
+@experiment_admin_required
 def set_settings():
     """Update the connection settings. An empty token keeps the stored one."""
     data = request.get_json() or {}

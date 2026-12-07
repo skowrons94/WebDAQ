@@ -135,6 +135,26 @@ instead.
 To make new experiments start like this one, open **Settings**, **Installation**,
 card **Defaults**, and press **Save this experiment as the template**.
 
+## Installation
+
+**Installation** holds what is the same for every experiment on this computer:
+
+- **Identity**: the program's name, the laboratory, the accent colour.
+- **Modules**: whether Monitoring (trends, Grafana) and the ELOG logbook server
+  are offered. A module switched off is hidden from every page.
+- **Defaults**: the time zone and date format the pages use.
+- **New accounts**: whether people can make their own account, and whether an
+  administrator approves it first (see [People making their own
+  account](#people-making-their-own-account)).
+
+## Entry types
+
+**Entry types** are the kinds of logbook entry this experiment offers (Note,
+Problem, To do, …). Each has a name and a colour; **Can be marked done** makes
+entries of that type open items until someone marks them done. Renaming or
+removing a type leaves the entries already written as they were. **Largest
+attachment** limits the size of one file attached to an entry.
+
 ## Updates
 
 Open **Settings**, **Installation**, card **Maintenance**. The

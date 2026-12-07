@@ -69,7 +69,7 @@ export function Board() {
   // Unknown (no answer yet) counts as running.
   const runActive = useRunStatus((st) => st.isRunning || !st.known || st.unreachable)
   // A viewer sees the boards, not the buttons the server would refuse.
-  const viewer = useAccount().role === 'viewer'
+  const viewer = !useAccount().canOperate
   const [boards, setBoards] = useState<ConfiguredBoard[]>([])
   const [drivers, setDrivers] = useState<DaqDriver[]>(KNOWN_DRIVERS)
   // The driver whose form "add a board" shows; '' until one is picked (then the first offered).

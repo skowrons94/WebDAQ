@@ -208,7 +208,7 @@ class LoginTests(FreshInstallation):
         with self.app.app_context(), self.assertRaises(AccountError):
             accounts.create('ANA', PASSWORD)
 
-    def test_wrong_name_wrong_password_and_deactivated_all_look_the_same(self):
+    def test_wrong_name_and_wrong_password_look_the_same_a_switched_off_account_is_told(self):
         self.make('ana', 'admin')
         gone = self.make('bruno')
         with self.app.app_context():
@@ -216,9 +216,13 @@ class LoginTests(FreshInstallation):
         answers = [self.client.post('/login', json=body) for body in (
             {'username': 'nobody', 'password': PASSWORD},
             {'username': 'ana', 'password': 'not the password'},
-            {'username': 'bruno', 'password': PASSWORD})]
+            {'username': 'bruno', 'password': 'not the password'})]
         self.assertEqual([a.status_code for a in answers], [401, 401, 401])
         self.assertEqual(len({a.get_json()['message'] for a in answers}), 1)
+        # Only with the right password is it said that the account is off.
+        told = self.client.post('/login', json={'username': 'bruno', 'password': PASSWORD})
+        self.assertEqual(told.status_code, 403)
+        self.assertIn('switched off', told.get_json()['message'])
 
     def test_a_body_that_is_not_what_was_asked_for_is_a_400(self):
         for body in (None, [], 'text', {'username': 'ana'}, {'password': 'x'}):
@@ -417,8 +421,9 @@ class ManagingAccountsTests(FreshInstallation):
         session = self.login('olga')
         self.client.patch(f'/users/{olga}', headers=self.admin, json={'active': False})
         self.assertEqual(self.client.get('/me', headers=session).status_code, 401)
+        # Refused, and told why (the password was right).
         self.assertEqual(self.client.post('/login', json={'username': 'olga',
-                                                          'password': PASSWORD}).status_code, 401)
+                                                          'password': PASSWORD}).status_code, 403)
         self.client.patch(f'/users/{olga}', headers=self.admin, json={'active': True})
         self.assertEqual(self.client.get('/me', headers=session).status_code, 200)
 

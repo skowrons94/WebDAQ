@@ -51,8 +51,11 @@ class ElogSettingsTests(unittest.TestCase):
         # The form only ever receives a mask, so saving it back must not wipe
         # the real password.
         self.client.set_settings(url='https://elog.example.org/x/', password='secret')
-        self.client.set_settings(url='https://elog.example.org/y/', password='')
+        self.client.set_settings(url='https://elog.example.org/x/', password='')
         self.assertEqual(self.stored()['password'], 'secret')
+        # Another address: the password was for the old one, and is dropped.
+        self.client.set_settings(url='https://elog.example.org/y/', password='')
+        self.assertEqual(self.stored()['password'], '')
         self.assertEqual(self.stored()['url'], 'https://elog.example.org/y/')
 
     def test_settings_survive_a_restart(self):

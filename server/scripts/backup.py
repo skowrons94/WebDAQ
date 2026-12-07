@@ -52,11 +52,14 @@ def _database(args):
 
 def _summary(manifest) -> str:
     included = manifest.get('included') or {}
+    def count(n, one, many):
+        return f"{n} {one if n == 1 else many}"
     parts = ['the run database' if included.get('database') else 'NO run database',
-             f"{included.get('conf', 0)} settings files",
-             f"{included.get('calib', 0)} calibration files",
-             f"{included.get('logbook', 0)} logbook attachments",
-             f"{included.get('run_files', 0)} record files of {included.get('runs', 0)} runs"]
+             count(included.get('conf', 0), 'settings file', 'settings files'),
+             count(included.get('calib', 0), 'calibration file', 'calibration files'),
+             count(included.get('logbook', 0), 'logbook attachment', 'logbook attachments'),
+             f"{count(included.get('run_files', 0), 'record file', 'record files')} of "
+             f"{count(included.get('runs', 0), 'run', 'runs')}"]
     text = ', '.join(parts) + '; no raw data'
     if manifest.get('includes_trends'):
         text += '; with the trends (metrics.db)'

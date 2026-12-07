@@ -17,7 +17,10 @@ export function ElogAttachment({ url }: { url: string }) {
   const [isImage, setIsImage] = useState(false)
   const [failed, setFailed] = useState(false)
 
-  const name = decodeURIComponent(url.split('/').pop()?.split('?')[0] ?? 'attachment')
+  const raw = url.split('/').pop()?.split('?')[0] || 'attachment'
+  // A stray "%" in a name would make decodeURIComponent throw, and the panel with it.
+  let name = raw
+  try { name = decodeURIComponent(raw) } catch { /* shown as stored */ }
   // ELOG prefixes stored files with an upload timestamp (240727_101530_note.png).
   const displayName = name.replace(/^\d{6}_\d{6}_/, '')
 

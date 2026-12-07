@@ -40,8 +40,6 @@ import {
 import {
   startRun,
   setSaveData,
-  setLimitDataSize,
-  setDataSizeLimit,
   setRunNumber,
   checkRunDirectoryExists,
   getStartTime,
@@ -193,14 +191,23 @@ export function RunControlButtons({
   }>({ writeMBs: null, waveforms: 0, waveformBoards: 0, currentLog: false, statsLog: false, statsCount: 0 })
   useEffect(() => {
     let alive = true
+    // One poll at a time, each with a deadline: a server that hangs on one
+    // of these must not pile polls up behind it.
+    let busy = false
+    const within = <T,>(p: Promise<T>): Promise<T | null> => Promise.race([
+      p.catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000)),
+    ])
     const poll = async () => {
+      if (busy) return
+      busy = true
       const [bw, save, waves, current, stats] = await Promise.all([
-        getFileBandwidth().catch(() => null),
-        getSaveData().catch(() => null),
-        getWaveformStatusPerBoard().catch(() => null),
-        getCurrentStatus().catch(() => null),
-        getStatsRunStatus().catch(() => null),
-      ])
+        within(getFileBandwidth()),
+        within(getSaveData()),
+        within(getWaveformStatusPerBoard()),
+        within(getCurrentStatus()),
+        within(getStatsRunStatus()),
+      ]).finally(() => { busy = false })
       if (!alive) return
       // Keep the page's copy of saving in step: Start posts it back, and a
       // stale "off" (left by a Tuner run, say) would start a run unsaved.
@@ -591,12 +598,10 @@ export function RunControlButtons({
     try {
       toast({ title: `Starting run ${n}…` })
 
-      // Configure acquisition parameters
+      // Configure acquisition parameters. The file-size limit is not sent:
+      // the acquisition settings save it themselves, and this page's copy
+      // may be stale (another page changed it) or never loaded.
       await setSaveData(saveData)
-      await setLimitDataSize(limitFileSize)
-      if (limitFileSize) {
-        await setDataSizeLimit(parseInt(fileSizeLimit))
-      }
 
       // The server starts the beam current and stats.csv of a saved run
       // itself, and says in `warnings` what did not start.
@@ -680,9 +685,13 @@ export function RunControlButtons({
 
       setStopFailed(false)
       notifyRunsChanged()
-      // Update run number for next run
-      const newRunNumber = await getCurrentRunNumber()
-      onRunNumberChange(newRunNumber)
+      // The next run's number. The DAQ has stopped: a failed read is not a
+      // failed Stop (the run-status poller brings the number in anyway).
+      try {
+        onRunNumberChange(await getCurrentRunNumber())
+      } catch (error) {
+        console.error('Next run number not read:', (error as Error)?.message ?? error)
+      }
     } catch (error) {
       console.error('Failed to stop run:', (error as Error)?.message ?? error)
       // The run may be stuck as "running" on the server. Offer the forced
@@ -823,7 +832,7 @@ export function RunControlButtons({
       : waveformText
 
   // A viewer sees the run, not the controls the server would refuse them.
-  const viewer = useAccount().role === 'viewer'
+  const viewer = !useAccount().canOperate
 
   const recordingTone = {
     ok: 'text-muted-foreground', muted: 'text-muted-foreground',
@@ -863,8 +872,10 @@ export function RunControlButtons({
           {isRunning && !checking && (
             <time className="text-sm tabular-nums text-muted-foreground" title="Run time">{formatElapsed(elapsed)}</time>
           )}
-          {isRunning && !runBadge.tuning && saveData && !viewer && (
-            <QuickNoteButton runNumber={runNumber} className="ml-auto h-8 px-2 text-xs" />
+          {/* Kept mounted after the run stops, so a note being typed is not lost. */}
+          {!viewer && (
+            <QuickNoteButton runNumber={runNumber} className="ml-auto h-8 px-2 text-xs"
+                             hidden={!(isRunning && !runBadge.tuning && saveData)} />
           )}
         </div>
         {isRunning ? (

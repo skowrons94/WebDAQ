@@ -3,7 +3,7 @@
  * (server/app/services/logbook.py) and the page's pure logic — grouping by
  * day, turning the filters into a query, reading a run's stamped notes.
  */
-import { clockParts, formatDateTime, formatTime, toDate } from '@/lib/datetime'
+import { clockParts, formatDateTime, formatTime, midnightIn, toDate } from '@/lib/datetime'
 
 export interface LogbookType {
   value: string
@@ -127,7 +127,8 @@ export function activeFilterCount(f: LogbookFilters): number {
 function localMidnight(day: string, plusDays = 0): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day.trim())
   if (!m) return null
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + plusDays)
+  // On the installation's clock, as the day headings are (lib/datetime).
+  const d = midnightIn(Number(m[1]), Number(m[2]), Number(m[3]) + plusDays)
   return Number.isNaN(d.getTime()) ? null : d.toISOString()
 }
 
@@ -218,6 +219,19 @@ export function appendOlder(shown: TimelineItem[], older: TimelineItem[]): Timel
   return [...shown, ...older.filter((item) => !seen.has(itemKey(item)))]
 }
 
+/**
+ * A quiet reload of the newest page, keeping the older pages already loaded:
+ * the fresh page, then what was shown after the fresh page's last item. When
+ * that item is no longer among those shown, only the fresh page is kept
+ * (`kept` false: the older pages must be asked for again).
+ */
+export function refreshNewest(shown: TimelineItem[], fresh: TimelineItem[]): { items: TimelineItem[]; kept: boolean } {
+  if (!fresh.length || shown.length <= fresh.length) return { items: fresh, kept: false }
+  const at = shown.findIndex((item) => itemKey(item) === itemKey(fresh[fresh.length - 1]))
+  if (at < 0) return { items: fresh, kept: false }
+  return { items: appendOlder(fresh, shown.slice(at + 1)), kept: true }
+}
+
 const pad = (n: number) => String(n).padStart(2, '0')
 
 /**
@@ -251,13 +265,15 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 export function dayHeading(day: string, today: string = localDay(new Date().toISOString())): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
   if (!m) return 'Undated'
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-  const text = `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`
+  // Calendar arithmetic on the day itself (UTC fields: no zone in between).
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+  const text = `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`
   if (day === today) return `Today · ${text}`
   const t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(today)
   if (t) {
-    const before = new Date(Number(t[1]), Number(t[2]) - 1, Number(t[3]) - 1)
-    if (localDay(before.toISOString()) === day) return `Yesterday · ${text}`
+    const before = new Date(Date.UTC(Number(t[1]), Number(t[2]) - 1, Number(t[3]) - 1))
+    const name = `${before.getUTCFullYear()}-${pad(before.getUTCMonth() + 1)}-${pad(before.getUTCDate())}`
+    if (name === day) return `Yesterday · ${text}`
   }
   return text
 }

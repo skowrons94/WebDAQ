@@ -1,6 +1,7 @@
 'use client'
 
 import { ViewerReadOnly } from '@/components/viewer-read-only'
+import { useAccount } from '@/hooks/use-account'
 import { hasPage, type DriverBoard } from '@/lib/daq-drivers'
 import { useRunStatus, noteRunAction } from '@/hooks/use-run-status'
 import useRunControlStore from '@/store/run-control-store'
@@ -18,6 +19,7 @@ import {
   stopRun,
   getSaveData,
   setSaveData,
+  getRunDetail,
 } from '@/lib/api'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -41,6 +43,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { settingsFromDump } from '@/lib/tuner-history'
 import { addHistory, changedSince, clearHistory, fieldChanges, loadHistory, registersFor, undoTarget, type HistoryEntry } from '@/lib/tuner-history'
 import type { TraceReadout } from '@/components/tuner/waveform-panel'
 import type { FitSummary } from '@/components/tuner/spectrum-panel'
@@ -93,6 +96,8 @@ export default function ParamTuner() {
   const [measuredBaseline, setMeasuredBaseline] = useState<number | null>(null)
   // From the app's shared run-status poller (hooks/use-run-status.ts).
   const isRunning = useRunStatus((s) => s.isRunning)
+  // A viewer looks: nothing on this page writes for them (false while /me loads).
+  const { canOperate } = useAccount()
   // Online mode: write each change to the board as well as to its configuration,
   // so the effect shows up in the trace and the spectrum straight away. Off by
   // default — a session that only edits the configuration must stay possible.
@@ -192,16 +197,22 @@ export default function ParamTuner() {
     if (selectedBoardId) setHistory(loadHistory(selectedBoardId, selectedChannel, dpp))
     setFit(null); setTrace(null); setMeasuredBaseline(null)
   }, [selectedBoardId, selectedChannel, dpp])
+  /** The channel's decimation (0x1n80 bits 9:8), unsaved value first: the energy filter's times count 2^d longer. */
+  const decimationNow = (): number => {
+    const a = reg(0x1080)
+    return a === null ? 0 : getBits(a, [8, 9])
+  }
   /** Log a register change, one entry per Tuner field it touched (so Undo puts back only that field). */
   const logChange = (regKey: string, from: number, to: number, written: boolean, source: HistoryEntry['source'], group?: string) => {
     const f = fitRef.current
     const r = settings[regKey]
     if (!r) return
+    const dec = decimationNow()
     for (const c of fieldChanges(dpp, r.address, from, to)) {
       addHistory({
         boardId: selectedBoardId, channel: selectedChannel, regKey, name: c.spec?.label ?? r.name,
         // Formatted with this board's own control (its step, e.g. 80 ns on the x724).
-        label: c.spec ? `${c.spec.label} ${formatControl(specOf(c.spec.id) ?? c.spec, c.from, timing)} → ${formatControl(specOf(c.spec.id) ?? c.spec, c.to, timing)}` : `${r.name} ${from} → ${to}`,
+        label: c.spec ? `${c.spec.label} ${formatControl(specOf(c.spec.id) ?? c.spec, c.from, timing, dec)} → ${formatControl(specOf(c.spec.id) ?? c.spec, c.to, timing, dec)}` : `${r.name} ${from} → ${to}`,
         field: c.spec?.id, bits: c.spec?.bits, dpp, group,
         from: c.from, to: c.to, written, source, fwhmBefore: f?.reliable ? f.fwhm : null, unit: f?.reliable ? f.unit : null,
       })
@@ -244,12 +255,34 @@ export default function ParamTuner() {
     if (!selectedBoardId) return
     setSelectedChannel(0)
     setPending({})
+    // The last board chosen wins: an answer for a board left meanwhile is
+    // dropped, and nothing of the old board is shown (nor written) under the new.
+    let alive = true
+    setSettings({})
+    setRunningSettings(null)
+    const boardId = selectedBoardId
+    const boardName = boards.find((b) => String(b.id) === String(boardId))?.name ?? ''
     const load = async () => {
       try {
-        const data = await getBoardSettings(selectedBoardId)
+        const data = await getBoardSettings(boardId)
+        if (!alive) return
         setSettings(data)
-        setRunningSettings(isRunningRef.current ? data : null)
+        let running: BoardSettings | null = isRunningRef.current ? data : null
+        // Opened during a saved run: what the board runs with is the run's own
+        // register dump, not the saved file (which may hold next-run changes).
+        const n = useRunControlStore.getState().runNumber
+        if (isRunningRef.current && n !== null) {
+          try {
+            const dumps = (await getRunDetail(n)).board_configs ?? []
+            const mine = dumps.find((c) => boardName && c.file.includes(`${boardName}_${boardId}`))
+              ?? dumps.find((c) => String(c.board?.id ?? c.board?.board_id ?? '') === String(boardId))
+            if (mine) running = settingsFromDump(data, mine.registers)
+          } catch { /* an unsaved run has no record: the saved settings stand in */ }
+          if (!alive) return
+        }
+        setRunningSettings(running)
       } catch (error) {
+        if (!alive) return
         // A board with no register file (config deleted, never read from the
         // hardware) is the usual cause, and "failed to load" hides that.
         const serverMessage =
@@ -264,12 +297,14 @@ export default function ParamTuner() {
         })
       }
       try {
-        setOnlineRegisters((await getOnlineRegisters(selectedBoardId)).registers)
+        const online = (await getOnlineRegisters(boardId)).registers
+        if (alive) setOnlineRegisters(online)
       } catch {
-        setOnlineRegisters({})
+        if (alive) setOnlineRegisters({})
       }
     }
     load()
+    return () => { alive = false }
   }, [selectedBoardId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load JSROOT
@@ -595,7 +630,7 @@ export default function ParamTuner() {
       return n
     })
     const spec = e.field ? controlsFor(dpp, { family: timing.family, legacy: timing.legacy }).find((c) => c.id === e.field) : undefined
-    const show = (v: number) => (spec ? formatControl(spec, v, timing) : String(v))
+    const show = (v: number) => (spec ? formatControl(spec, v, timing, decimationNow()) : String(v))
     const now = e.bits ? getBits(current, e.bits) : current
     if (changedSince(e, current)) {
       toast({
@@ -814,6 +849,7 @@ export default function ParamTuner() {
             <CardContent>
               <GuidedFlow
                 psd={isPSD}
+                readOnly={!canOperate}
                 status={guide}
                 storageKey={`lunadaq:tuner-guide:${selectedBoardId}:${selectedChannel}:${dpp}`}
                 onConfirm={(id) => markDone(id)}
@@ -843,6 +879,7 @@ export default function ParamTuner() {
             runningConfig={runningConfig}
             filterKey={`${filterKey}|${changeMark}`}
             onBoardConfigChange={handleBoardConfigChange}
+            readOnly={!canOperate}
             preSamples={preRaw !== null ? preRaw * preSamplesPerUnit(timing) : null}
             recordSamples={recordRaw !== null ? recordRaw * recordSamplesPerUnit(timing) : null}
             riseNs={riseNs}

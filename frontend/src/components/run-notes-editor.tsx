@@ -127,7 +127,7 @@ export function RunNotesEditor({ runNumber, notes, onSaved }: RunNotesEditorProp
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const { toast } = useToast()
   // A viewer reads the notes; writing them is an operator's.
-  const readOnly = useAccount().role === "viewer"
+  const readOnly = !useAccount().canOperate
   // A viewer reads the notes: no editor, toolbar or template.
   const view: EditorMode = readOnly ? "preview" : mode
 
@@ -364,8 +364,10 @@ export function RunNotesEditor({ runNumber, notes, onSaved }: RunNotesEditorProp
  */
 const RUN_NOTE = "__run_note__"
 
-export function QuickNoteButton({ runNumber, className, compact = false, withoutRun = false, label = "Add note" }: {
+export function QuickNoteButton({ runNumber: liveRun, className, compact = false, withoutRun = false, label = "Add note", hidden = false }: {
   runNumber: number | null
+  /** No button (the run ended), but an open dialog stays until it is closed. */
+  hidden?: boolean
   className?: string
   /** Icon only (the phone run bar has no room for the words). */
   compact?: boolean
@@ -380,6 +382,10 @@ export function QuickNoteButton({ runNumber, className, compact = false, without
   const [saving, setSaving] = useState(false)
   const [kind, setKind] = useState(RUN_NOTE)
   const [types, setTypes] = useState<LogbookType[]>([])
+  // The run the note is about is the one going when the dialog opened: a run
+  // that stops (or the next that starts) meanwhile does not take the note.
+  const [openedFor, setOpenedFor] = useState<number | null>(null)
+  const runNumber = open ? openedFor : liveRun
 
   // The note is signed with the account's name; on a shared shift account a
   // typed name, remembered in this browser, signs it (the account is kept).
@@ -401,13 +407,14 @@ export function QuickNoteButton({ runNumber, className, compact = false, without
     if (runNumber !== null && kind !== RUN_NOTE && !types.some((t) => t.value === kind)) setKind(RUN_NOTE)
   }, [open, runNumber, kind, types])
 
-  if (runNumber === null && !withoutRun) return null
+  if (!open && (hidden || (runNumber === null && !withoutRun))) return null
 
   const asRunNote = kind === RUN_NOTE && runNumber !== null
   const ready = !!text.trim() && !!author.trim() && (asRunNote || types.some((t) => t.value === kind))
 
   const save = async () => {
-    if (!ready) return
+    // Also from Ctrl+Enter: one save at a time, or the note is added twice.
+    if (!ready || saving) return
     setSaving(true)
     try {
       if (asRunNote) {
@@ -431,11 +438,13 @@ export function QuickNoteButton({ runNumber, className, compact = false, without
   const title = runNumber !== null ? `Note for run ${runNumber}` : "Logbook entry"
   return (
     <>
-      <Button type="button" variant="outline" size={compact ? "icon" : "sm"} className={className}
-              onClick={() => setOpen(true)} aria-label={title} title={title}>
-        <MessageSquarePlus className={cn("h-4 w-4", !compact && "mr-1.5")} />
-        {!compact && label}
-      </Button>
+      {!hidden && (
+        <Button type="button" variant="outline" size={compact ? "icon" : "sm"} className={className}
+                onClick={() => { setOpenedFor(liveRun); setOpen(true) }} aria-label={title} title={title}>
+          <MessageSquarePlus className={cn("h-4 w-4", !compact && "mr-1.5")} />
+          {!compact && label}
+        </Button>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>

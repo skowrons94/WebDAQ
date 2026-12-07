@@ -444,14 +444,27 @@ def main() -> int:
             status, body = call(base, '/stats/metric/smoke.lab.pressure/last', token=token)
             check('and it is read back', status == 200 and body.get('value') == 2.5e-6, str(body)[:200])
             # The run's own record of the monitored values (stats.csv) is
-            # written from the same store.
+            # written from the same store. The values to record are chosen
+            # before a run (a run's stats.csv keeps the columns it started
+            # with), so they are chosen now and a second run records them.
             call(base, '/stats/paths', 'POST', token=token, body={
                 'path': rate_metric or 'smoke.lab.pressure', 'alias': 'Rate', 'unit': 'counts/s'})
             call(base, '/stats/paths', 'POST', token=token, body={
                 'path': 'smoke.lab.pressure', 'alias': 'Pressure', 'unit': 'mbar'})
+            status, body = call(base, '/experiment/stop_run', 'POST', token=token)
+            check('the first run stops', status == 200, str(body)[:300])
+            status, body = call(base, '/experiment/start_run', 'POST', token=token)
+            check('a second run starts, recording the chosen values', status == 200, str(body)[:300])
+            run = call(base, '/experiment/run_active')[1].get('run')
+            call(base, '/experiment/add_run_metadata', 'POST', token=token, body={
+                'run_number': run, 'target_name': 'smoke test', 'run_type': 'calibration',
+                'parameters': {'gas_pressure': '0.35'}})
             status, body = call(base, f'/stats/run/{run}/start', 'POST', token=token)
-            check('the statistics of the run start', status == 200, str(body)[:200])
-            time.sleep(4)
+            check('asking again for the running run changes nothing', status == 200, str(body)[:200])
+            for _ in range(4):
+                call(base, '/metrics/push', 'POST', token=token, body={
+                    'metrics': [{'name': 'smoke.lab.pressure', 'value': 2.5e-6}]})
+                time.sleep(1.5)
             status, body = call(base, '/experiment/stop_run', 'POST', token=token)
             check('the run stops', status == 200, str(body)[:300])
             status, body = call(base, f'/data/runs/{run}/stats', token=token)

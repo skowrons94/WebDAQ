@@ -12,6 +12,7 @@
  * hosts WebDAQ knows about, so nobody has to guess a port.
  */
 
+import { requestError } from '@/lib/request-error'
 import { useEffect, useState } from 'react'
 import { CheckCircle, Database, Loader2, Plug, Radar, Server, XCircle } from 'lucide-react'
 
@@ -24,6 +25,7 @@ import { Label } from '@/components/ui/label'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { useToast } from '@/components/ui/use-toast'
 import { useRunStatus } from '@/hooks/use-run-status'
+import { useAccount } from '@/hooks/use-account'
 import {
   detectMonitoringServers, getCurrentGraphiteConfig, getGrafanaSettings, getMonitoringStatus,
   getStatsGraphiteConfig, saveMetricSettings, setGrafanaSettings, testGrafanaConnection,
@@ -86,6 +88,8 @@ function reachBadge(reachable: boolean | undefined, what: string) {
 }
 
 export function MonitoringSettings() {
+  // Grafana holds a token: only an administrator sets its address (the server refuses others).
+  const grafanaAdmin = useAccount().role === 'admin'
   const { toast } = useToast()
   const isRunning = useRunStatus((st) => st.isRunning)
 
@@ -118,6 +122,10 @@ export function MonitoringSettings() {
   const [detection, setDetection] = useState<MonitoringDetection | null>(null)
   const [detecting, setDetecting] = useState(false)
   const [saving, setSaving] = useState(false)
+  // Save writes every field: never before the stored settings were read, or
+  // it would write the defaults over them (backend, host, Grafana address).
+  const [loaded, setLoaded] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null)
 
@@ -139,8 +147,9 @@ export function MonitoringSettings() {
     setHasToken(Boolean(g.api_key))
   })
 
-  useEffect(() => {
-    getStatsGraphiteConfig().then((c) => {
+  const load = () => {
+    setLoadError(null)
+    Promise.all([getStatsGraphiteConfig().then((c) => {
       setSavedCfg((prev) => ({ grafana: prev?.grafana ?? '', host: c.graphite_host || 'localhost',
                                web: Number(c.graphite_port || 80), carbon: Number(c.carbon_port || 2003) }))
       setHost(c.graphite_host || 'localhost')
@@ -158,8 +167,13 @@ export function MonitoringSettings() {
                        ten_minute_days: String(c.retention.ten_minute_days) })
       }
       if (c.retention_limits) setLimits(c.retention_limits)
-    }).catch(() => {})
-    loadGrafana().catch(() => {})
+    }), loadGrafana()])
+      .then(() => setLoaded(true))
+      .catch((e) => setLoadError(requestError(e, 'The settings could not be read.')))
+  }
+
+  useEffect(() => {
+    load()
     getCurrentGraphiteConfig().then((c) => setLegacy(c.legacy)).catch(() => {})
     try { setLegacyDismissed(window.localStorage.getItem(LEGACY_NOTE_KEY) === '1') } catch { setLegacyDismissed(false) }
     checkStatus()
@@ -201,6 +215,7 @@ export function MonitoringSettings() {
   const retentionWrong = backend === 'builtin' ? retentionProblem(retentionDays, limits) : null
 
   const save = async (extra: { clear_api_key?: boolean } = {}) => {
+    if (!loaded) return
     const web = parseInt(webPort)
     const carbon = parseInt(carbonPort)
     const listener = parseInt(listenerPort)
@@ -231,8 +246,10 @@ export function MonitoringSettings() {
       if (backend === 'graphite') {
         setSavedCfg((prev) => ({ grafana: prev?.grafana ?? '', host: host.trim(), web, carbon }))
       }
-      await setGrafanaSettings({ url: grafanaUrl, api_key: apiKey, ...extra })
-      await loadGrafana()
+      if (grafanaAdmin) {
+        await setGrafanaSettings({ url: grafanaUrl, api_key: apiKey, ...extra })
+        await loadGrafana()
+      }
       setTestResult(null)
       getCurrentGraphiteConfig().then((c) => setLegacy(c.legacy)).catch(() => {})
       const closed = backend === 'builtin' && saved?.listener?.enabled && !saved.listener.listening
@@ -245,7 +262,7 @@ export function MonitoringSettings() {
       })
       checkStatus()
     } catch (e: any) {
-      toast({ title: 'Not saved', description: e?.response?.data?.error, variant: 'destructive' })
+      toast({ title: 'Not saved', description: requestError(e), variant: 'destructive' })
     } finally {
       setSaving(false)
     }
@@ -266,8 +283,8 @@ export function MonitoringSettings() {
     setTesting(true)
     try {
       setTestResult(await testGrafanaConnection())
-    } catch {
-      setTestResult({ success: false, message: 'DAQ server not reachable.' })
+    } catch (e) {
+      setTestResult({ success: false, message: requestError(e) })
     } finally {
       setTesting(false)
     }
@@ -464,20 +481,21 @@ export function MonitoringSettings() {
         <CardContent className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="grafana-url">Grafana URL</Label>
-            <Input id="grafana-url" value={grafanaUrl} onChange={(e) => setGrafanaUrl(e.target.value)} placeholder="http://grafana.example.org:3000" />
+            <Input id="grafana-url" value={grafanaUrl} onChange={(e) => setGrafanaUrl(e.target.value)} placeholder="http://grafana.example.org:3000"
+                   disabled={!grafanaAdmin} />
             <p className="text-xs text-muted-foreground">Usually port 3000.</p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="grafana-token">Service-account token</Label>
             <Input id="grafana-token" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)}
-                   placeholder={hasToken ? 'Unchanged' : 'Not set'} autoComplete="off" />
+                   placeholder={hasToken ? 'Unchanged' : 'Not set'} autoComplete="off" disabled={!grafanaAdmin} />
             <p className="text-xs text-muted-foreground">
-              Needs permission to read and edit alert rules.
+              Needs permission to read and edit alert rules.{!grafanaAdmin && ' Only an administrator changes it.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            {hasToken && (
-              <Button variant="outline" onClick={() => requestSave({ clear_api_key: true })} disabled={saving}>Remove token</Button>
+            {hasToken && grafanaAdmin && (
+              <Button variant="outline" onClick={() => requestSave({ clear_api_key: true })} disabled={saving || !loaded}>Remove token</Button>
             )}
             <Button variant="outline" onClick={testGrafana} disabled={testing || !grafanaUrl}>
               {testing ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plug className="mr-1.5 h-4 w-4" />}
@@ -536,7 +554,7 @@ export function MonitoringSettings() {
                 </p>
                 {grafanaInUse(g)
                   ? <span className="text-xs font-medium text-muted-foreground">Already in use</span>
-                  : <Button size="sm" variant="secondary" className="min-h-9" onClick={() => pickGrafana(g)}>Use</Button>}
+                  : grafanaAdmin && <Button size="sm" variant="secondary" className="min-h-9" onClick={() => pickGrafana(g)}>Use</Button>}
               </div>
             ))}
             {nothingFound && (
@@ -566,7 +584,12 @@ export function MonitoringSettings() {
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={() => requestSave()} disabled={saving}>
+        {loadError && (
+          <p className="basis-full text-sm text-destructive">
+            {loadError} <button type="button" className="underline underline-offset-2" onClick={load}>Retry</button>
+          </p>
+        )}
+        <Button onClick={() => requestSave()} disabled={saving || !loaded}>
           {saving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
           {saving ? 'Saving…' : 'Save'}
         </Button>

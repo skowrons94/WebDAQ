@@ -190,3 +190,24 @@ export function isoWithOffset(value: Moment, display: TimeDisplay = current): st
 export function zoneNote(display: TimeDisplay = current): string {
   return display.timeZone === 'browser' ? '' : display.timeZone
 }
+
+/**
+ * The instant a calendar day starts on the display's clock: midnight of
+ * year-month-day (month 1-12; a day past the month's end rolls over) in the
+ * installation's time zone, or the browser's when none was chosen.
+ */
+export function midnightIn(year: number, month: number, day: number, display: TimeDisplay = current): Date {
+  if (display.timeZone === 'browser') return new Date(year, month - 1, day)
+  const wall = Date.UTC(year, month - 1, day)
+  // The zone's offset at that moment, found by two guesses (it can change on
+  // that very day).
+  let at = wall - offsetMinutes(new Date(wall), display) * 60000
+  at = wall - offsetMinutes(new Date(at), display) * 60000
+  return new Date(at)
+}
+
+/** Midnight that starts today on the display's clock, plus `days` days. */
+export function todayMidnight(days = 0, now: Date = new Date(), display: TimeDisplay = current): Date {
+  const p = clockParts(now, display)
+  return midnightIn(p.year, p.month, p.day + days, display)
+}

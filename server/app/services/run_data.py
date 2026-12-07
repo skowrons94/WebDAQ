@@ -19,6 +19,7 @@ acquisition path is untouched.
 import logging
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -369,6 +370,22 @@ def _parse_metric_header(body: str) -> Dict[str, str]:
 MAX_GAP_S = 10.0
 
 
+def charge_from_current_file(run_number: int, channel: int = 0) -> Optional[float]:
+    """The run's charge in µC integrated from its current.txt, for a run whose
+    live total was not stored (the server stopped, the database refused the
+    write). None when the run has no usable current log."""
+    try:
+        result = read_current(run_number)
+    except Exception:
+        return None
+    channels = ((result or {}).get("integration") or {}).get("channels") or []
+    if not channels:
+        return None
+    pick = channels[channel] if 0 <= channel < len(channels) else channels[0]
+    value = pick.get("charge_uC")
+    return float(value) if isinstance(value, (int, float)) else None
+
+
 def integrate_current(
     times: List[float], values: List[List[float]], channel_names: List[str],
     window: Optional[Tuple[float, float]] = None,
@@ -552,6 +569,26 @@ def _wave_selection(options: Dict[str, Any]) -> Dict[int, int]:
         if 0 <= board_id <= MAX_BOARD_ID and wave in (1, 2):
             selection[board_id] = wave
     return selection
+
+
+_BOARD_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$')
+
+
+def _board_argument(board) -> Tuple[str, str]:
+    """A board of the run's record as RUReader's "-d name id": a model name
+    and a number, nothing that could read as another option."""
+    if not isinstance(board, dict):
+        raise ValueError("a board of the run record is not an object")
+    name, bid = str(board.get("name", "")), board.get("id")
+    if isinstance(bid, bool) or not _BOARD_NAME.match(name):
+        raise ValueError(f"the board name {name[:40]!r} is not a model name")
+    try:
+        number = int(str(bid))
+    except (TypeError, ValueError):
+        raise ValueError(f"the board id {str(bid)[:20]!r} is not a number")
+    if not 0 <= number <= MAX_BOARD_ID:
+        raise ValueError(f"the board id {number} is out of range")
+    return name, str(number)
 
 
 def _converter_env() -> Optional[Dict[str, str]]:
@@ -757,6 +794,15 @@ class ConversionManager:
         return True, f"Converting run {run_number}…"
 
     def _convert(self, run_number: int, binary: str, options: Dict[str, Any]) -> None:
+        # Anything that goes wrong, also while the command is put together,
+        # ends the job as failed: a job left "running" refuses every new
+        # conversion of the run until the server restarts.
+        try:
+            self._convert_job(run_number, binary, options)
+        except Exception as e:
+            self._fail(run_number, [f"Conversion failed: {e}"])
+
+    def _convert_job(self, run_number: int, binary: str, options: Dict[str, Any]) -> None:
         directory = run_dir(run_number)
         output = options.get("_output") or os.path.join(directory, f"run{run_number}.root")
         # RUReader accepts a directory and converts every .caendat inside it in
@@ -833,7 +879,8 @@ class ConversionManager:
         # RUReader aborts with "No digitizer specified" without them.
         boards = options.get("boards") or []
         for board in boards:
-            cmd += ["-d", str(board["name"]), str(board["id"])]
+            name, bid = _board_argument(board)
+            cmd += ["-d", name, bid]
         if not caps["header_boards"]:
             if not boards:
                 skipped.append(

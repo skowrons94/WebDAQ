@@ -21,6 +21,7 @@ needs to make a calibration there instead of typing numbers on another page:
 import json
 import logging
 import os
+import re
 import threading
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -86,7 +87,34 @@ REFERENCE_LINES: List[Dict[str, Any]] = [
 ]
 
 
+# A board's name and id become part of a file name under calib/: letters,
+# digits, '-' and '_' only ("V1730", "DT5730SB", "MOCK-V1730", "0").
+_NAME = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
+# No digitizer has more channels; a larger number is a mistake (or a request
+# meant to make the server build a giant table).
+MAX_CHANNELS = 64
+
+
+def check_board(board_name, board_id) -> None:
+    if not _NAME.match(str(board_name)) or not _NAME.match(str(board_id)):
+        raise ValueError("A board name and id are letters, digits, '-' and '_'")
+
+
+def check_channel(channel, channels: int = MAX_CHANNELS) -> int:
+    if isinstance(channel, bool):
+        raise ValueError("The channel is a whole number")
+    try:
+        ch = int(channel)
+    except (TypeError, ValueError):
+        raise ValueError("The channel is a whole number")
+    limit = max(1, min(int(channels or MAX_CHANNELS), MAX_CHANNELS))
+    if not 0 <= ch < limit:
+        raise ValueError(f"The channel is from 0 to {limit - 1}")
+    return ch
+
+
 def _paths(board_name: str, board_id: str) -> Tuple[str, str]:
+    check_board(board_name, board_id)
     base = os.path.join(CALIB_DIR, f"{board_name}_{board_id}")
     return base + ".cal", base + ".points.json"
 
@@ -301,7 +329,9 @@ def save(board: Dict[str, Any], channel: int, offset: float, slope: float,
     if not np.isfinite(offset) or not np.isfinite(slope) or slope == 0:
         raise ValueError("The slope must be a non-zero number")
     name, bid = str(board["name"]), str(board["id"])
-    channels = max(int(board.get("chan", 16) or 16), channel + 1)
+    check_board(name, bid)
+    channel = check_channel(channel)
+    channels = max(min(int(board.get("chan", 16) or 16), MAX_CHANNELS), channel + 1)
     cal_path, points_path = _paths(name, bid)
     with _lock:
         table = read_table(name, bid, channels)

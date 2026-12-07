@@ -1348,8 +1348,12 @@ class AlertManager:
             if self._thread.is_alive():
                 self.logger.warning("The previous alert watcher is still finishing a "
                                     "pass; starting a new one alongside it")
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._watch, args=(interval,),
+        # A new event for the new thread: an old one still finishing a pass
+        # keeps its own (set) event and ends, rather than seeing a cleared
+        # shared one and watching on beside the new thread.
+        self._stop.set()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._watch, args=(interval, self._stop),
                                        name='alert-watcher', daemon=True)
         self._thread.start()
         self.logger.info(f"Alert watcher started ({len(self.rules)} rule(s))")
@@ -1365,13 +1369,14 @@ class AlertManager:
                 return
         self.logger.info("Alert watcher stopped")
 
-    def _watch(self, interval: float) -> None:
-        while not self._stop.is_set():
+    def _watch(self, interval: float, stop: Optional[threading.Event] = None) -> None:
+        stop = stop or self._stop
+        while not stop.is_set():
             try:
                 self.evaluate()
             except Exception as e:
                 self.logger.error(f"Alert watcher pass failed: {e}")
-            if self._stop.wait(interval):
+            if stop.wait(interval):
                 break
 
 

@@ -38,6 +38,9 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
+import { useToast } from "@/components/ui/use-toast"
+import { serverMessage } from "@/lib/logbook"
+import { todayMidnight } from "@/lib/datetime"
 import { Textarea } from "@/components/ui/textarea"
 import { addRunMetadata, updateRunFlag, updateRunNotes, type AlertEvent, type RunField, type RunParameters, type RunType } from "@/lib/api"
 import { runTypeChoices, runTypeLabel } from "@/lib/run-parameters"
@@ -98,9 +101,11 @@ interface EditRunFormProps {
     runTypes: RunType[]
     onSubmit: (data: EditRunFormData) => void
     onCancel: () => void
+    /** A save is on its way: Save waits. */
+    saving?: boolean
 }
 
-const EditRunForm = ({ runData, runFields, runTypes, onSubmit, onCancel }: EditRunFormProps) => {
+const EditRunForm = ({ runData, runFields, runTypes, onSubmit, onCancel, saving = false }: EditRunFormProps) => {
     const form = useForm({
         defaultValues: {
             run_number: runData.run_number,
@@ -112,8 +117,10 @@ const EditRunForm = ({ runData, runFields, runTypes, onSubmit, onCancel }: EditR
     const [parameters, setParameters] = useState(() => parameterInputs(runFields, runData.parameters))
     const problem = parameterProblem(runFields, parameters)
     const submit = (data: { run_number: number; target_name: string; run_type: string }) => {
-        if (problem) return
-        onSubmit({ ...data, parameters: parameterPayload(runFields, parameters) })
+        if (problem || saving) return
+        // Always this run: the number is shown, not edited (an edited number
+        // relabelled another run).
+        onSubmit({ ...data, run_number: runData.run_number, parameters: parameterPayload(runFields, parameters) })
     }
 
     return (
@@ -126,7 +133,7 @@ const EditRunForm = ({ runData, runFields, runTypes, onSubmit, onCancel }: EditR
                         <FormItem>
                             <FormLabel>Run number</FormLabel>
                             <FormControl>
-                                <Input type="number" {...field} value={field.value} onChange={e => field.onChange(parseInt(e.target.value))} />
+                                <Input type="number" {...field} value={runData.run_number} readOnly disabled />
                             </FormControl>
                             <FormMessage />
                         </FormItem>
@@ -176,7 +183,7 @@ const EditRunForm = ({ runData, runFields, runTypes, onSubmit, onCancel }: EditR
                 />
                 <DialogFooter>
                     <Button variant="outline" type="button" onClick={onCancel}>Cancel</Button>
-                    <Button type="submit" disabled={!!problem}>Save changes</Button>
+                    <Button type="submit" disabled={!!problem || saving}>{saving ? "Saving…" : "Save changes"}</Button>
                 </DialogFooter>
             </form>
         </Form>
@@ -252,19 +259,17 @@ function LiveDuration({ run }: { run: RunMetadata }) {
     )
 }
 
-/** Runs that started today, yesterday or in the last 7 days (local time). */
-export function startedWithin(start: string | null | undefined, range: string | undefined): boolean {
+/** Runs that started today, yesterday or in the last 7 days, on the
+ *  installation's clock (as the dates in the table are). */
+export function startedWithin(start: string | null | undefined, range: string | undefined, now: Date = new Date()): boolean {
     if (!range || range === "all") return true
     if (!start) return false
     const t = new Date(start).getTime()
     if (Number.isNaN(t)) return false
-    const midnight = new Date()
-    midnight.setHours(0, 0, 0, 0)
-    const day = 24 * 3600 * 1000
-    const today = midnight.getTime()
+    const today = todayMidnight(0, now).getTime()
     if (range === "today") return t >= today
-    if (range === "yesterday") return t >= today - day && t < today
-    if (range === "7d") return t >= today - 6 * day
+    if (range === "yesterday") return t >= todayMidnight(-1, now).getTime() && t < today
+    if (range === "7d") return t >= todayMidnight(-6, now).getTime()
     return true
 }
 
@@ -431,7 +436,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
             !value || value === "all" ? true : (row.getValue(columnId) || "unknown") === value,
         cell: ({ row }) => {
             const [flag, setFlag] = useState(row.original.flag || "unknown")
-            const viewer = useAccount().role === "viewer"
+            const viewer = !useAccount().canOperate
 
             useEffect(() => {
                 setFlag(row.original.flag || "unknown")
@@ -489,7 +494,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
             // the box saves it, and that used to happen without a word.
             const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "failed">("idle")
             // A viewer reads the notes; the server would refuse their edit.
-            const viewer = useAccount().role === "viewer"
+            const viewer = !useAccount().canOperate
 
             useEffect(() => {
                 setNotes(row.original.notes || "")
@@ -610,9 +615,13 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
         cell: ({ row }) => {
             const data = row.original
             const [open, setOpen] = useState(false)
-            const viewer = useAccount().role === "viewer"
+            const [editSaving, setEditSaving] = useState(false)
+            const { toast } = useToast()
+            const viewer = !useAccount().canOperate
 
             const handleEditSubmit = (formData: EditRunFormData) => {
+                if (editSaving) return
+                setEditSaving(true)
                 addRunMetadata(
                     formData.run_number,
                     formData.target_name,
@@ -624,8 +633,10 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
                         onDataUpdate?.()
                     })
                     .catch((error) => {
-                        console.error("Failed to update run metadata:", error)
+                        toast({ title: `Run ${data.run_number} not saved`,
+                                 description: serverMessage(error, "The server did not take it."), variant: "destructive" })
                     })
+                    .finally(() => setEditSaving(false))
             }
 
             return (
@@ -676,6 +687,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
                                 runTypes={runTypes}
                                 onSubmit={handleEditSubmit}
                                 onCancel={() => setOpen(false)}
+                                saving={editSaving}
                             />
                         </DialogContent>
                     </Dialog>

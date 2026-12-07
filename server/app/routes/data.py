@@ -222,7 +222,9 @@ def start_conversion(run_number):
     # An older RUReader needs the boards named explicitly (-d name id). The run
     # recorded them, so pass them along; a newer build reads them from the file
     # header and ignores this.
-    options.setdefault('boards', _boards_of(run_number))
+    # Always the run's own record: a list sent by the client would end up on
+    # RUReader's command line.
+    options['boards'] = _boards_of(run_number)
     started, message = get_conversion_manager().start(run_number, options)
     status = get_conversion_manager().status(run_number)
     status['message'] = message

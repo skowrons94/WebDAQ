@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { NumericInput } from "@/components/ui/numeric-input"
+import { serverMessage } from "@/lib/logbook"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -184,6 +185,7 @@ export default function Dashboard() {
   // energy warning) opens the energy-scale calculator on that channel.
   const [scaleLink, setScaleLink] = useState<{ board: string; channel: number } | null>(null)
   const { toast } = useToast()
+  const dirtyRef = useRef(0)
 
   const fetchBoardConfiguration = async () => {
     setLoading(true)
@@ -238,6 +240,10 @@ export default function Dashboard() {
   }
 
   const selectedBoard = boards.find(board => String(board.id) === String(selectedBoardId))
+  // Unsaved edits on the board shown: switching board or re-reading the list
+  // would drop them, so ask first (the Tuner asks too).
+  const leaveOk = () => dirtyRef.current === 0
+    || window.confirm(`${dirtyRef.current} unsaved change${dirtyRef.current === 1 ? "" : "s"} will be lost. Continue?`)
 
   return (
     <div className="pt-2">
@@ -251,10 +257,11 @@ export default function Dashboard() {
             <TabsTrigger value="sync">Synchronization</TabsTrigger>
           </TabsList>
           {/* Re-reading the board list is a secondary action, not the page's primary one. */}
-          <Button variant="outline" onClick={fetchBoardConfiguration}>Refresh</Button>
+          <Button variant="outline" onClick={() => { if (leaveOk()) void fetchBoardConfiguration() }}>Refresh</Button>
         </div>
 
-        <TabsContent value="boards" className="space-y-6">
+        {/* Kept mounted on the other tab: a look at Synchronization keeps the edits. */}
+        <TabsContent value="boards" forceMount className="space-y-6 data-[state=inactive]:hidden">
           {/* No boards: say so, with the way to add one. One board: it is the
               board, nothing to pick. Several: the picker. */}
           {boards.length === 0 ? (
@@ -270,7 +277,7 @@ export default function Dashboard() {
           ) : boards.length > 1 ? (
             <div>
               <Label className="text-lg font-semibold">Select board</Label>
-              <Select value={selectedBoardId} onValueChange={setSelectedBoardId}>
+              <Select value={selectedBoardId} onValueChange={(v) => { if (leaveOk()) setSelectedBoardId(v) }}>
                 <SelectTrigger className="w-full max-w-md" aria-label="Select board">
                   <SelectValue placeholder="Select a board" />
                 </SelectTrigger>
@@ -292,6 +299,7 @@ export default function Dashboard() {
             : isGeneric(selectedBoard)
             ? <GenericBoardSettings key={selectedBoard.id} boardId={selectedBoard.id} />
             : <BoardComponent key={selectedBoard.id} boardData={selectedBoard}
+                              onDirtyChange={(n) => { dirtyRef.current = n }}
                               openScaleFor={scaleLink?.board === selectedBoard.id ? scaleLink.channel : undefined}
                               onScaleLinkUsed={() => setScaleLink(null)} />)}
         </TabsContent>
@@ -368,7 +376,10 @@ function MixedDriversNotice({ text }: { text: string }) {
  */
 function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
   const [sync, setSync] = useState<SyncSettings | null>(null)
-  const [saving, setSaving] = useState<string | null>(null)
+  // Every board with a write on its way: two boards changed at once each
+  // stay disabled until their own write is done.
+  const [saving, setSaving] = useState<Set<string>>(new Set())
+  const isSaving = (id: string | number) => saving.has(String(id))
   const [error, setError] = useState<string | null>(null)
   const { toast } = useToast()
 
@@ -391,7 +402,7 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
     boardId: string | number, match: (name: string) => boolean, label: string,
     startBit: number, endBit: number, value: number, description: string,
   ) => {
-    setSaving(String(boardId))
+    setSaving((all) => new Set(all).add(String(boardId)))
     try {
       const regs = await getBoardSettings(String(boardId))
       const entry = Object.entries(regs as BoardSettings).find(([, r]) => match(r.name))
@@ -402,13 +413,14 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
       await load()
       onChanged?.()
       toast({ title: `${label} updated`, description })
-    } catch {
+    } catch (error) {
       toast({
         title: `Could not update ${label}`,
+        description: serverMessage(error, (error as Error)?.message ?? ""),
         variant: "destructive",
       })
     } finally {
-      setSaving(null)
+      setSaving((all) => { const next = new Set(all); next.delete(String(boardId)); return next })
     }
   }
 
@@ -536,7 +548,7 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
 
               <Select
                 value={entry.start_mode.toString()}
-                disabled={saving === String(entry.board_id)}
+                disabled={isSaving(entry.board_id)}
                 onValueChange={v => setStartMode(entry.board_id, parseInt(v))}
               >
                 <SelectTrigger className="w-full md:w-60 h-9 shrink-0" aria-label={`Start mode, board ${entry.board_id}`}>
@@ -554,7 +566,7 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
 
               <Select
                 value={entry.clock_source.toString()}
-                disabled={saving === String(entry.board_id)}
+                disabled={isSaving(entry.board_id)}
                 onValueChange={v => setClockSource(entry.board_id, parseInt(v))}
               >
                 <SelectTrigger className="w-full md:w-56 h-9 shrink-0" aria-label={`Clock source, board ${entry.board_id}`}>
@@ -577,7 +589,7 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
                     </Label>
                     <Select
                       value={entry.trg_out_mode.toString()}
-                      disabled={saving === String(entry.board_id)}
+                      disabled={isSaving(entry.board_id)}
                       onValueChange={v => setTrgOutMode(entry.board_id, parseInt(v))}
                     >
                       <SelectTrigger className="h-8 w-52 text-xs" aria-label={`TRG-OUT mode, board ${entry.board_id}`}>
@@ -596,7 +608,7 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
                     <Switch
                       id={`sw-${entry.board_id}`}
                       checked={entry.sw_trigger_to_trg_out === 1}
-                      disabled={saving === String(entry.board_id)}
+                      disabled={isSaving(entry.board_id)}
                       onCheckedChange={v => setSwTriggerToTrgOut(entry.board_id, v ? 1 : 0)}
                     />
                     <Label htmlFor={`sw-${entry.board_id}`} className="text-xs">
@@ -620,7 +632,7 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
                     <Switch
                       id={`ext-${entry.board_id}`}
                       checked={entry.ext_trigger_to_trg_out === 1}
-                      disabled={saving === String(entry.board_id)}
+                      disabled={isSaving(entry.board_id)}
                       onCheckedChange={v => setExtTriggerToTrgOut(entry.board_id, v ? 1 : 0)}
                     />
                     <Label htmlFor={`ext-${entry.board_id}`} className="text-xs">
@@ -744,8 +756,10 @@ function AcquisitionControlCard({ onChanged }: { onChanged?: () => void }) {
 // Per-board settings component
 // ============================================================
 
-function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
+function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed, onDirtyChange }: {
   boardData: BoardData
+  /** How many unsaved edits the board has (0 when it goes away). */
+  onDirtyChange?: (n: number) => void
   openScaleFor?: number
   /** The deep link has opened the calculator: it must not open it again (e.g. on switching boards and back). */
   onScaleLinkUsed?: () => void
@@ -759,6 +773,8 @@ function BoardComponent({ boardData, openScaleFor, onScaleLinkUsed }: {
   // once: one edit there is one change, not one per channel.
   const [boardWide, setBoardWide] = useState<Set<string>>(new Set())
   useEffect(() => { if (modifiedSettings.size === 0 && boardWide.size) setBoardWide(new Set()) }, [modifiedSettings, boardWide])
+  useEffect(() => { onDirtyChange?.(modifiedSettings.size) }, [modifiedSettings, onDirtyChange])
+  useEffect(() => () => onDirtyChange?.(0), []) // eslint-disable-line react-hooks/exhaustive-deps
   // Which individual bit fields were edited, keyed `${regName}#${start}:${end}`.
   // Several curated controls share one register (six of them live in DPP
   // Algorithm Control), so register-level tracking alone would light up every

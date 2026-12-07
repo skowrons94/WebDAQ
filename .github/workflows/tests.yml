@@ -111,6 +111,42 @@ jobs:
       - name: Start it and use it
         run: python server/tests/smoke_standalone.py --pages frontend/out
 
+  # The pages used the way a person uses them, in a headless Chrome, against a
+  # server with simulated boards: runs, notes, viewers, slow control, current
+  # monitors, the ELOG import, DAQ settings and phone width
+  # (server/tests/e2e/run_browser_tests.py). A bug fixed in one of these flows
+  # gets a check there.
+  browser:
+    needs: frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: server/requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: pages
+          path: frontend/out
+      - name: Install the server and the CAEN backend (simulated boards)
+        run: |
+          pip install -r server/requirements.txt
+          pip install -e server/native/sis3316daq
+          pip install server/native/caendaq
+      - name: Use the pages in a browser
+        run: python server/tests/e2e/run_browser_tests.py --pages frontend/out --keep
+      - name: Keep the server log and the screenshots of what failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-failures
+          path: /tmp/webdaq-e2e.*
+          retention-days: 7
+
   # The way a laboratory installs it without conda: one script that makes the
   # environment, builds the acquisition modules and the pages, and starts the
   # server. Run as written in doc/installation.md, on both systems.

@@ -90,7 +90,11 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
 
   useEffect(() => {
     let alive = true
+    // One poll at a time: a slow server must not pile requests up.
+    let busy = false
     const poll = async () => {
+      if (busy) return
+      busy = true
       try {
         const [config, integrals] = await Promise.all([getHistogramDashboardConfig(), getROIIntegrals()])
         if (!alive) return
@@ -121,6 +125,8 @@ export function RoiTable({ isRunning, runNumber, elapsed }: {
         setRows(next)
       } catch {
         // Keep the last table: an empty one would claim there are no ROIs.
+      } finally {
+        busy = false
       }
     }
     poll()

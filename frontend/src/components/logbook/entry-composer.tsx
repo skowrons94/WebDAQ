@@ -101,9 +101,12 @@ export function EntryComposer({
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => { setSigned(savedNoteAuthor()) }, [])
+  // The run follows the one going only while the form is empty: an entry
+  // being written about run 12 stays about run 12 when run 13 starts.
+  const started = !!(text.trim() || subject.trim() || files.length)
   useEffect(() => {
-    if (!runTouched.current && !lockRun) setRun(defaultRun === null || defaultRun === undefined ? "" : String(defaultRun))
-  }, [defaultRun, lockRun])
+    if (!runTouched.current && !lockRun && !started) setRun(defaultRun === null || defaultRun === undefined ? "" : String(defaultRun))
+  }, [defaultRun, lockRun]) // eslint-disable-line react-hooks/exhaustive-deps
   // A type that was removed while the form was open.
   useEffect(() => {
     if (types.length && !types.some((t) => t.value === type) && !editing) setType(types[0].value)

@@ -1,5 +1,6 @@
 'use client'
 
+import { serverMessage } from '@/lib/logbook'
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2 } from 'lucide-react'
 
@@ -60,6 +61,8 @@ interface Props {
   /** Energy-filter settings the board runs with: a change resets the trace statistics. */
   filterKey?: string
   onBoardConfigChange: (newValue: number, label: string) => void
+  /** A viewer: the probe and recording controls are shown, not offered. */
+  readOnly?: boolean
   /** Pre-trigger and record length, in samples (from the channel's registers). */
   preSamples: number | null
   recordSamples: number | null
@@ -110,6 +113,9 @@ export function WaveformPanel(p: Props) {
   const runAp1 = psd ? getBits(runCfg, PROBE_BITS.psd.ap) : getBits(runCfg, PROBE_BITS.pha.ap1)
   // The traces the board sends: dual trace interleaves them (from the running configuration).
   const dual = getBits(runCfg, PROBE_BITS.dual) === 1
+  // Without dual trace there is no trace 2: back to trace 1, or the panel
+  // waits for a trace that never comes (and its buttons are gone).
+  useEffect(() => { if (!dual && waveformNum === 2) setWaveformNum(1) }, [dual, waveformNum])
   const showsInput = runAp1 === 0
   const showsTrapezoid = !psd && runAp1 === 3
   // Dual trace interleaves the two traces: each has every other sample.
@@ -224,7 +230,8 @@ export function WaveformPanel(p: Props) {
       setRecording(true)
       toast({ title: 'Waveforms on', description: 'From the next run.' })
     } catch (e) {
-      toast({ title: 'Waveforms not switched on', description: (e as Error)?.message, variant: 'destructive' })
+      // The server says why (a run is going, the board is not connected).
+      toast({ title: 'Waveforms not switched on', description: serverMessage(e, (e as Error)?.message ?? ''), variant: 'destructive' })
     } finally {
       setSwitching(false)
     }
@@ -255,7 +262,7 @@ export function WaveformPanel(p: Props) {
             <Switch
               id="tuner-record-waveforms"
               checked={false}
-              disabled={p.running || switching}
+              disabled={p.running || switching || p.readOnly}
               onCheckedChange={(c) => { if (c) void recordWaveforms() }}
             />
             <Label htmlFor="tuner-record-waveforms" className="text-sm">Record waveforms for this board</Label>
@@ -266,6 +273,7 @@ export function WaveformPanel(p: Props) {
             </p>
           </div>
         )}
+        <fieldset disabled={p.readOnly} className="contents">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex items-center gap-2">
             <Switch id="dual-trace-switch" checked={dualConfigured} onCheckedChange={(c) => setField(PROBE_BITS.dual, c ? 1 : 0, 'Dual trace')} />
@@ -301,6 +309,7 @@ export function WaveformPanel(p: Props) {
             </Select>
           </div>
         </div>
+        </fieldset>
         <p className="text-xs text-muted-foreground">
           {p.online ? 'Applies from the next run, even when Online.' : 'Applies from the next run.'}
         </p>
@@ -321,7 +330,7 @@ export function WaveformPanel(p: Props) {
           metrics={metrics}
           fit={fit}
           timing={p.timing}
-          onShowTrapezoid={!psd && !showsTrapezoid && ap1 !== 3 ? () => setField(PROBE_BITS.pha.ap1, 3, 'Trace 1') : undefined}
+          onShowTrapezoid={!psd && !showsTrapezoid && ap1 !== 3 && !p.readOnly ? () => setField(PROBE_BITS.pha.ap1, 3, 'Trace 1') : undefined}
         />
       </CardContent>
     </Card>

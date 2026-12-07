@@ -1,5 +1,6 @@
 'use client'
 
+import { requestError } from '@/lib/request-error'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { ConfirmAction } from '@/components/ui/confirm-action'
 import { useEffect, useState } from 'react'
@@ -107,7 +108,10 @@ export function NotificationSettings() {
     document.getElementById('alerts')?.scrollIntoView({ block: 'start' })
   }, [loaded])
 
-  async function refresh(initial = false) {
+  // `saved`: the form just saved. Only its fields are taken from the server
+  // again; what is typed in the other forms is kept (a save elsewhere must not
+  // wipe a half-typed Zulip address).
+  async function refresh(initial = false, saved: 'telegram' | 'zulip' | null = null) {
     try {
       if (initial) setLoading(true)
       const [transports, ruleData, ruleOptions] = await Promise.all([
@@ -119,14 +123,18 @@ export function NotificationSettings() {
       getCurrentMonitors().then((r) => { nameCurrentMonitors(r.monitors); setRules((x) => [...x]) }).catch(() => {})
       setTelegram(transports.telegram)
       setZulip(transports.zulip)
-      setChatId(transports.telegram.chat_id ?? '')
-      setSite(transports.zulip.site ?? '')
-      setBotEmail(transports.zulip.bot_email ?? '')
-      setStream(transports.zulip.stream ?? '')
-      setTopic(transports.zulip.topic ?? '')
       // Secrets arrive masked; leave the inputs empty so saving keeps them.
-      setBotToken('')
-      setApiKey('')
+      if (initial || saved === 'telegram') {
+        setChatId(transports.telegram.chat_id ?? '')
+        setBotToken('')
+      }
+      if (initial || saved === 'zulip') {
+        setSite(transports.zulip.site ?? '')
+        setBotEmail(transports.zulip.bot_email ?? '')
+        setStream(transports.zulip.stream ?? '')
+        setTopic(transports.zulip.topic ?? '')
+        setApiKey('')
+      }
       setRules(ruleData.rules)
       setTypes(ruleData.types)
       setStatus(ruleData.status)
@@ -146,16 +154,13 @@ export function NotificationSettings() {
     try {
       setBusy(key)
       await work()
-      await refresh()
+      await refresh(false, key === 'telegram-save' ? 'telegram' : key === 'zulip-save' ? 'zulip' : null)
       // The bell and the overview say when alerting is off: let them know now.
       void refreshAlertingHealth()
       void refreshAlarms()
       if (success) toast({ title: success })
     } catch (error: unknown) {
-      const message = (error as { response?: { data?: { error?: string } } })
-        ?.response?.data?.error
-      toast({ title: 'Not saved', description: message ?? 'The server refused it.',
-              variant: 'destructive' })
+      toast({ title: 'Not saved', description: requestError(error), variant: 'destructive' })
     } finally {
       setBusy(null)
     }
@@ -166,10 +171,10 @@ export function NotificationSettings() {
       setBusy(`test-${transport}`)
       const result = await testNotificationTransport(transport)
       setTestResult((r) => ({ ...r, [transport]: result }))
-    } catch {
+    } catch (error) {
       setTestResult((r) => ({
         ...r,
-        [transport]: { success: false, message: 'DAQ server not reachable.' },
+        [transport]: { success: false, message: requestError(error) },
       }))
     } finally {
       setBusy(null)

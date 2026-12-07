@@ -157,9 +157,11 @@ function Mark({ v }: { v: Verdict }) {
  * configuration change, as with the trace menu).
  */
 export default function GuidedFlow({
-  psd, status, storageKey, onSelectTrace, onConfirm,
+  psd, status, storageKey, onSelectTrace, onConfirm, readOnly = false,
 }: {
   psd: boolean
+  /** A viewer: the steps are shown, the trace is not switched from here. */
+  readOnly?: boolean
   status: GuideStatus
   storageKey: string
   onSelectTrace: (code: number, name: string) => void
@@ -231,7 +233,7 @@ export default function GuidedFlow({
           {step.confirm && onConfirm && res.v !== 'ok' && (
             <Button size="sm" variant="outline" onClick={() => onConfirm(step.id)}>{step.confirm}</Button>
           )}
-          {step.trace && !(step.trace.code === 0 ? status.showsInput : status.showsTrapezoid) && (
+          {step.trace && !readOnly && !(step.trace.code === 0 ? status.showsInput : status.showsTrapezoid) && (
             <Button size="sm" variant="outline" onClick={() => onSelectTrace(step.trace!.code, step.trace!.name)}>
               Trace 1: {step.trace.name} (next run)
             </Button>

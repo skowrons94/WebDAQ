@@ -11,10 +11,12 @@ import {
   type ControlDiff, type HistoryEntry, type Preset,
 } from '@/lib/tuner-history'
 import { formatControl, type BoardTiming } from '@/components/tuner/units'
-import type { BoardSettings } from '@/components/tuner/controls-panel'
+import { findRegKey, type BoardSettings } from '@/components/tuner/controls-panel'
+import { getBits } from '@/components/tuner/units'
 import { formatRunDate } from '@/lib/run-rows'
 
-function DiffTable({ diffs, timing, aLabel, bLabel }: { diffs: ControlDiff[]; timing: BoardTiming; aLabel: string; bLabel: string }) {
+/** `decA`/`decB`: the decimation each side ran with (the energy filter's times count 2^d longer). */
+function DiffTable({ diffs, timing, aLabel, bLabel, decA = 0, decB = 0 }: { diffs: ControlDiff[]; timing: BoardTiming; aLabel: string; bLabel: string; decA?: number; decB?: number }) {
   if (!diffs.length) return <p className="text-sm text-muted-foreground">No differences.</p>
   return (
     <table className="w-full text-sm">
@@ -23,8 +25,8 @@ function DiffTable({ diffs, timing, aLabel, bLabel }: { diffs: ControlDiff[]; ti
         {diffs.map((d) => (
           <tr key={d.spec.id} className="border-t border-border/40">
             <td className="py-1 pr-2">{d.spec.label}</td>
-            <td className="py-1 pr-2 font-mono text-xs">{formatControl(d.spec, d.a, timing)}</td>
-            <td className="py-1 font-mono text-xs">{formatControl(d.spec, d.b, timing)}</td>
+            <td className="py-1 pr-2 font-mono text-xs">{formatControl(d.spec, d.a, timing, decA)}</td>
+            <td className="py-1 font-mono text-xs">{formatControl(d.spec, d.b, timing, decB)}</td>
           </tr>
         ))}
       </tbody>
@@ -57,6 +59,7 @@ export default function HistoryPanel({
   onPresetSaved?: () => void
 }) {
   const [presets, setPresets] = useState<Preset[]>([])
+  const [runDec, setRunDec] = useState(0)
   const [presetName, setPresetName] = useState('')
   const [compare, setCompare] = useState<string | null>(null)
   const [runs, setRuns] = useState<RunSummary[]>([])
@@ -72,6 +75,12 @@ export default function HistoryPanel({
   }, [])
 
   const now = useMemo(() => channelValues(dpp, settings, pending, channel), [dpp, settings, pending, channel])
+  // The channel's decimation now (unsaved value first): a preset is shown with it too.
+  const decNow = useMemo(() => {
+    const k = findRegKey(settings, channel, 0x1080)
+    const raw = k ? (pending[k] ?? settings[k].value_dec) : null
+    return raw === null ? 0 : getBits(raw, [8, 9])
+  }, [settings, pending, channel])
 
   useEffect(() => {
     setRunValues(null); setRunNote(null)
@@ -87,6 +96,11 @@ export default function HistoryPanel({
       const v = valuesFromDump(dpp, mine.registers, channel)
       if (!v) setRunNote(`Run ${run}'s register file has no channel ${channel} settings.`)
       setRunValues(v)
+      // The run's own decimation (0x1n80 bits 9:8) for its times.
+      const algo = Object.values(mine.registers).find((r) =>
+        Number(r.channel) === channel && (parseInt(r.address, 16) & 0xf0ff) === 0x1080)
+      const raw = algo ? parseInt(String(algo.value), String(algo.value).startsWith('0x') ? 16 : 10) : NaN
+      setRunDec(Number.isFinite(raw) ? getBits(raw, [8, 9]) : 0)
     }).catch(() => { if (alive) setRunNote(`Could not read run ${run}.`) })
     return () => { alive = false }
   }, [run, boardId, boardName, channel, dpp])
@@ -163,7 +177,7 @@ export default function HistoryPanel({
             ))}
           </ul>
         )}
-        {cmpPreset && <DiffTable diffs={diffValues(dpp, now, cmpPreset.values)} timing={timing} aLabel="Now" bLabel={cmpPreset.name} />}
+        {cmpPreset && <DiffTable diffs={diffValues(dpp, now, cmpPreset.values)} timing={timing} aLabel="Now" bLabel={cmpPreset.name} decA={decNow} decB={decNow} />}
       </section>
 
       <section aria-labelledby="hist-run" className="space-y-2">
@@ -181,7 +195,7 @@ export default function HistoryPanel({
         {runNote && <p className="text-xs text-muted-foreground">{runNote}</p>}
         {runValues && (
           <>
-            <DiffTable diffs={diffValues(dpp, now, runValues)} timing={timing} aLabel="Now" bLabel={`Run ${run}`} />
+            <DiffTable diffs={diffValues(dpp, now, runValues)} timing={timing} aLabel="Now" bLabel={`Run ${run}`} decA={decNow} decB={runDec} />
             {diffValues(dpp, now, runValues).length > 0 && (
               <Button size="sm" variant="outline" onClick={() => onLoadValues(runValues, `run ${run}`)}>Load run {run}&apos;s values</Button>
             )}

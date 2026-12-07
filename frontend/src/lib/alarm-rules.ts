@@ -411,13 +411,22 @@ export function fromTemplate(template: RuleTemplate, options: RuleOptions, trans
  */
 export function changeSource(params: RuleParams, spec: SourceSpec): RuleParams {
   const condition = spec.conditions.includes(params.condition) ? params.condition : spec.conditions[0]
+  // What names the watched thing is kept only when the source stays the same:
+  // a slow-control reading's metric is not a metric for "A stored value", and
+  // switching away and back must not leave a device or reading the picker
+  // cannot show.
+  const same = params.source === spec.key
   const next: RuleParams = {
     ...params, source: spec.key, condition, unit: '',
-    metric: spec.key === 'metric' ? params.metric : '',
+    metric: (spec.key === 'metric' || spec.key === 'slow_control') && same ? params.metric : '',
     monitor: spec.key === 'current_monitor' ? (params.monitor ?? '') : '',
     board: spec.needs.includes('board') ? params.board : '',
     channel: spec.key === 'channel_rate' ? (params.channel ?? 0) : null,
     path: spec.key === 'disk_free' ? params.path : '',
+  }
+  if (!(spec.key === 'slow_control' && same)) {
+    delete next.device
+    delete next.reading
   }
   if (spec.values && condition === 'equals' && !spec.values.some((v) => v.value === next.equals)) {
     next.equals = spec.values[0].value

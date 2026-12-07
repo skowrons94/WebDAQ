@@ -182,7 +182,7 @@ export function BackupSettings() {
               <Label htmlFor="backup-without-credentials" className="grid gap-0.5 font-normal">
                 <span>Leave out passwords</span>
                 <span className="text-xs text-muted-foreground">
-                  No logbook, Grafana, Telegram or Zulip credentials.
+                  No passwords, tokens or keys (logbook, Grafana, e-mail, Telegram, Zulip, webhooks, repository).
                 </span>
               </Label>
             </div>
@@ -268,7 +268,7 @@ lunadaq backup restore <archive.zip> <new directory>`}
           <p className="text-sm text-muted-foreground">
             On Windows use <code>webdaq backup …</code>, anywhere <code>python scripts/standalone.py backup …</code>.
             Copy the raw data into its <code>data/run&lt;N&gt;/</code> directories, then open the new
-            directory under Settings → Installation. Accounts are backed up separately, into{' '}
+            directory under Settings → Experiments → Add an existing folder. Accounts are backed up separately, into{' '}
             <code>backups/</code> of the installation directory.
           </p>
         </CardContent>

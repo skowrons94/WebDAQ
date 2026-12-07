@@ -1,6 +1,7 @@
 # app/routes/experiment.py
 import os
 import logging
+import functools
 import threading
 from datetime import datetime
 
@@ -60,6 +61,26 @@ def _busy_running(what):
 
 
 STOP_WAIT_S = 60
+
+
+def _between_runs(what: str):
+    """For a route that changes what the next run is (its number, whether it
+    saves, the size limit, the boards): refused while a run is going, and also
+    while a start, stop or automatic restart is under way (the run lock is
+    held then and is_running() can read False for seconds)."""
+    def wrap(view):
+        @functools.wraps(view)
+        def guarded(*args, **kwargs):
+            if not _run_lock.acquire(blocking=False):
+                return _busy()
+            try:
+                if daq_mgr.is_running():
+                    return _busy_running(what)
+                return view(*args, **kwargs)
+            finally:
+                _run_lock.release()
+        return guarded
+    return wrap
 
 
 def _busy():
@@ -201,6 +222,8 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
             logger.info("Auto-restart dropped: the run was stopped in the meantime")
             daq_mgr.restart_pending = False
             return
+        old_stopped = False
+        current_run_number = new_run_number = None
         try:
             current_run_number = daq_mgr.get_run_number()
             save_data = daq_mgr.get_save_data()
@@ -222,7 +245,11 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
             # Stop monitoring, spy and acquisition
             daq_mgr.stop_board_monitoring()
             spy_mgr.stop_spy()
-            caen_acq.stop()
+            old_stopped = True
+            if not caen_acq.stop():
+                _daq_problem(f'Run {current_run_number} did not stop cleanly',
+                             f"Not every board stopped: {getattr(caen_acq, 'last_stop_error', '') or 'unknown error'}.",
+                             run_number=current_run_number)
             daq_mgr.reacquire_digitizers()
 
             # Update run metadata with note about auto-stop
@@ -279,6 +306,7 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
             # Prepare and start the new run via caendaq
             if not daq_mgr.prepare_run_start():
                 logger.error("Failed to prepare run start during auto-restart")
+                _no_run_after_restart(current_run_number, new_run_number, 'the next run could not be prepared')
                 return
 
             # Point the current recording and stats.csv at the new run before the
@@ -309,6 +337,7 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
                         logger.error(f"Could not stop the current recording: {e}")
                 if was_collecting_stats and stats_manager.collecting:
                     stats_manager.stop_run()
+                _no_run_after_restart(current_run_number, new_run_number, 'the acquisition did not start')
                 return
 
             # Set running state, enable the spy + board monitoring
@@ -327,6 +356,16 @@ def perform_auto_restart(board_id: str, failure_type: str) -> None:
 
         except Exception as e:
             logger.error(f"Error during auto-restart: {e}", exc_info=True)
+            if old_stopped and not daq_mgr.is_running():
+                _no_run_after_restart(current_run_number, new_run_number, f'an error: {e}')
+
+
+def _no_run_after_restart(old_run, new_run, why: str) -> None:
+    """The automatic restart stopped the failed run and could not start the
+    next: the beam may be on with nothing taking data. Said loudly."""
+    _daq_problem('Automatic restart failed: no run is going',
+                 f'Run {old_run} was stopped after a board failure, and run {new_run} did not start: '
+                 f'{why}. Start a run by hand.', run_number=old_run)
 
 
 # Register the restart callback with the DAQ manager
@@ -395,12 +434,13 @@ def _start_run():
     # Watch caendaq's board-FAIL signal (drives Telegram alerts + auto-restart).
     daq_mgr.start_board_monitoring()
 
-    # Add run to database if saving data
-    if daq_mgr.get_save_data():
+    # Add run to database if saving data: the number and the choice the run
+    # was started with, not re-read (nothing may change them meanwhile, but
+    # the record must name the directory the data went to).
+    if save:
         account = current_account()
-        record_run_start(daq_mgr.get_run_number(), boards, user_id=account.id,
-                         username=account.username)
-        warnings = _start_run_records(daq_mgr.get_run_number())
+        record_run_start(run, boards, user_id=account.id, username=account.username)
+        warnings = _start_run_records(run)
     else:
         warnings = []
 
@@ -445,6 +485,25 @@ def stop_run():
         _run_lock.release()
 
 
+def _daq_problem(subject: str, failure: str, run_number=None, lines=None) -> None:
+    """Something left the acquisition in a state nobody chose (a stop that did
+    not stop every board, an automatic restart that did not start): an alert
+    through the board-failure rules, which notify by default, and a Problem
+    entry in the logbook. Never raises: it is called on paths already failing."""
+    try:
+        from ..services.alerting import get_alert_manager
+        get_alert_manager().board_failure('DAQ', failure, run_number=run_number, extra_lines=lines)
+    except Exception as e:
+        logger.error(f"Could not send the alert '{subject}': {e}")
+    try:
+        from ..services import logbook
+        text = failure + ('\n\n' + '\n'.join(lines) if lines else '')
+        logbook.automatic_entry(None, 'problem', 'Problem', subject, text, run_number=run_number,
+                                tags=['daq'])
+    except Exception as e:
+        logger.error(f"Could not write the logbook entry '{subject}': {e}")
+
+
 def _stop_run():
     if not caen_acq.is_running() and not daq_mgr.is_running():
         # Stopped already, most often from another page: say so, and do not
@@ -455,7 +514,15 @@ def _stop_run():
     # daq_manager's probe connections.
     daq_mgr.stop_board_monitoring()
     spy_mgr.stop_spy()
-    caen_acq.stop()
+    # A backend that did not stop is reported, but the run is still ended
+    # here: its record closed and the number moved on, so the next run cannot
+    # write into this run's directory. Leaving it "running" would block every
+    # Stop and Start until a reset, which is what the operator then needs.
+    stop_problem = '' if caen_acq.stop() else (getattr(caen_acq, 'last_stop_error', '') or 'unknown error')
+    if stop_problem:
+        _daq_problem(f'Run {daq_mgr.get_run_number()} did not stop cleanly',
+                     f'Not every board stopped: {stop_problem}. Use Reset acquisition before the next run.',
+                     run_number=daq_mgr.get_run_number())
     # Update run metadata in database
     if daq_mgr.get_save_data():
         run_number = daq_mgr.get_run_number()
@@ -471,6 +538,7 @@ def _stop_run():
             # Never fail the stop over metadata, but do not lose the reason
             # either — a silent pass here once hid a missing DB migration.
             logger.error(f"Failed to write run {run_number} metadata: {e}", exc_info=True)
+            db.session.rollback()
 
     # Increment run number if we saved data
     if daq_mgr.get_save_data():
@@ -509,6 +577,9 @@ def _stop_run():
             f"Run stopped, but board(s) {', '.join(still_closed)} did not reopen. "
             "They will show as disconnected until 'Reset acquisition' is used.")
 
+    if stop_problem:
+        return jsonify({'message': 'Run stopped, but not every board stopped.',
+                        'warnings': [f'not every board stopped ({stop_problem}): use Reset acquisition']}), 200
     return jsonify({'message': 'Run stopped successfully!'}), 200
 
 @bp.route("/experiment/add_note", methods=['POST'])
@@ -771,6 +842,7 @@ def get_all_run_metadata():
 # Route for adding CAEN boards
 @bp.route("/experiment/add_board", methods=['POST'])
 @jwt_required_custom
+@_between_runs('the boards')
 def add_caen():
     board_config = request.get_json()
     if not isinstance(board_config, dict):
@@ -797,6 +869,7 @@ def add_caen():
 # Route for removing a CAEN board
 @bp.route("/experiment/remove_board", methods=['POST'])
 @jwt_required_custom
+@_between_runs('the boards')
 def remove_caen():
     body = request.get_json(silent=True) or {}
     if body.get("id") is None or isinstance(body["id"], (dict, list)):
@@ -811,6 +884,7 @@ def remove_caen():
 # Route to update save data
 @bp.route("/experiment/set_save_data", methods=['POST'])
 @jwt_required_custom
+@_between_runs('data saving')
 def update_save_data():
     # Saving belongs to a run: it cannot change while one is running (stop_run
     # decides from it whether to record the end time and move the run number
@@ -826,6 +900,7 @@ def update_save_data():
 # Route to update limit size
 @bp.route("/experiment/set_limit_data_size", methods=['POST'])
 @jwt_required_custom
+@_between_runs('the file size limit')
 def update_limit_size():
     if daq_mgr.is_running():
         return _busy_running('the file size limit')
@@ -836,6 +911,7 @@ def update_limit_size():
 # Route to update file size limit
 @bp.route("/experiment/set_data_size_limit", methods=['POST'])
 @jwt_required_custom
+@_between_runs('the file size limit')
 def update_file_size_limit():
     if daq_mgr.is_running():
         return _busy_running('the file size limit')
@@ -920,6 +996,7 @@ def get_run_number():
 # Set run number in the database
 @bp.route("/experiment/set_run_number", methods=['POST'])
 @jwt_required_custom
+@_between_runs('the run number')
 def set_run_number():
     # During a run the number names the run being written: changing it would
     # make Stop close the wrong run's record and move on from the wrong number.
@@ -1017,6 +1094,14 @@ def get_board_diagnostics():
 @bp.route('/experiment/reset', methods=['POST'])
 @jwt_required_custom
 def reset():
+    # During a run only on purpose: the page's Force reset, offered after a
+    # Stop that failed, says {"force": true}. A plain reset (Maintenance,
+    # Troubleshoot, a script) is refused then, as the Troubleshoot page says.
+    body = request.get_json(silent=True)
+    force = isinstance(body, dict) and body.get('force') is True
+    if (daq_mgr.is_running() or caen_acq.is_running()) and not force:
+        return jsonify({'message': 'A run is going: stop it first. After a Stop that failed, use Force reset.',
+                        'code': 'running'}), 409
     try:
         spy_mgr.stop_spy()
     except Exception:
@@ -1168,12 +1253,21 @@ def set_auto_restart():
     Request body: { "enabled": bool, "delay": int (optional, default 30 seconds) }
     """
     data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({'message': 'Send {"enabled": true or false, "delay": seconds}.'}), 400
     enabled = data.get('enabled', False)
     delay = data.get('delay', 30)
+    # Checked before anything is saved: "false" as text must not switch it on,
+    # and a bad delay must not leave the switch changed and the delay not.
+    if not isinstance(enabled, bool):
+        return jsonify({'message': 'enabled is true or false.'}), 400
+    if delay is not None and (isinstance(delay, bool) or not isinstance(delay, (int, float))
+                              or delay != delay or not 5 <= delay <= 3600):
+        return jsonify({'message': 'The delay is a number of seconds from 5 to 3600.'}), 400
 
     daq_mgr.set_auto_restart_enabled(enabled)
-    if delay:
-        daq_mgr.set_auto_restart_delay(delay)
+    if delay is not None:
+        daq_mgr.set_auto_restart_delay(int(delay))
 
     return jsonify({
         'message': f'Auto-restart {"enabled" if enabled else "disabled"}',

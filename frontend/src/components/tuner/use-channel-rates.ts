@@ -14,7 +14,7 @@ export interface ChannelRates {
 }
 
 interface ChannelLike { board?: number | string; channel: number; event_rate?: number; pileup_rate?: number; lost_rate?: number; satu_rate?: number }
-interface BoardLike { board_id?: number | string; name?: string; channels?: ChannelLike[] }
+interface BoardLike { webdaq_id?: number | string; board_id?: number | string; name?: string; channels?: ChannelLike[] }
 
 /** Read one channel out of a /experiment/stats answer (null if absent). */
 export function pickChannel(stats: unknown, boardId: string, channel: number): ChannelRates | null {
@@ -23,8 +23,10 @@ export function pickChannel(stats: unknown, boardId: string, channel: number): C
   // Each channel names its board; else the board entry may; a single board in
   // the run is that board.
   const all = boards.flatMap((b) => (b.channels ?? []).map((c) => ({ b, c })))
+  // webdaq_id is the board's id here; board_id is a CAEN board's VME register
+  // id (older servers send only that), as on the Channel rates page.
   const hit = all.find(({ b, c }) => c.channel === channel
-      && String(c.board ?? b.board_id ?? '') === String(boardId))
+      && String(b.webdaq_id ?? c.board ?? b.board_id ?? '') === String(boardId))
     ?? (boards.length === 1 ? all.find(({ c }) => c.channel === channel) : undefined)
   const c = hit?.c
   if (!c) return null

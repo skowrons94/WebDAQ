@@ -96,6 +96,10 @@ class GrafanaClient:
             url = url.strip().rstrip('/')
             if url and not re.match(r'^https?://', url):
                 url = 'http://' + url
+            # The token belongs to the server it was made for: pointed at
+            # another one, it would be sent there with the first request.
+            if url != self.url and not api_key:
+                self.api_key = ''
             self.url = url
         # An empty token means "leave it alone": the getter only ever returns a
         # mask, so the settings form cannot round-trip the real one.
