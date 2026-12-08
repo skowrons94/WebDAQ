@@ -330,12 +330,10 @@ def cleanup_on_shutdown(signum=None, frame=None):
     
     try:
         # Import here to avoid circular imports
-        from app.services.daq_manager import get_daq_manager
-        from app.services.spy_manager import get_spy_manager
-        
-        # Get manager instances if they exist
+        from app import boards
+
         try:
-            daq_mgr = get_daq_manager()
+            daq_mgr = boards.get_manager()
             # Not alongside a start or stop under way (they finish first);
             # the shutdown goes on regardless after a while. A restart asked
             # from the page already holds the lock (a plain Lock: taking it
@@ -344,8 +342,8 @@ def cleanup_on_shutdown(signum=None, frame=None):
 
             # A run going is stopped as by Stop (its record closed, the run
             # number moved on). Otherwise in the order of a Stop: the board
-            # monitor (it would take the stopping boards for failed ones), the
-            # spy, then the acquisition.
+            # monitor (it would take the stopping boards for failed ones), then
+            # the acquisition.
             if daq_mgr.is_running():
                 try:
                     from app.runs import controller as run_controller
@@ -360,13 +358,8 @@ def cleanup_on_shutdown(signum=None, frame=None):
                 except Exception as e:
                     logger.debug(f"board monitoring stop: {e}")
                 try:
-                    get_spy_manager().stop_spy()
-                except Exception as e:
-                    logger.debug(f"spy stop: {e}")
-                try:
-                    from app.services.caen_acquisition import get_caen_acquisition
                     logger.info("Stopping acquisition...")
-                    get_caen_acquisition().stop()
+                    boards.get_acquisition().stop()
                 except Exception as e:
                     logger.debug(f"acquisition stop: {e}")
 
@@ -653,9 +646,9 @@ if __name__ == '__main__':
     try:
         from app.runs import recovery as run_recovery
         from app.services import crash_recovery
-        from app.services.daq_manager import get_daq_manager
+        from app import boards
         with app.app_context():
-            run_recovery.recover(get_daq_manager())
+            run_recovery.recover(boards.get_manager())
         crash_recovery.repair_after_start()
     except Exception as e:
         logger.error(f"What the last server left half done could not be checked: {e}")

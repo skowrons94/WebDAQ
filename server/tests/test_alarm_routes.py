@@ -647,8 +647,8 @@ class WhatACriticalAlarmDoesToTheRunTests(AlarmRoutesCase):
 
     def test_stopping_stops_the_run_the_alarm_belongs_to_and_no_other(self):
         from app.runs import controller
-        from app.services.daq_manager import get_daq_manager
-        daq = get_daq_manager()
+        from app.boards.manager import get_manager
+        daq = get_manager()
         with mock.patch.object(controller, 'stop') as stop:
             # Nothing is going: nothing to stop.
             self.assertEqual(alerting._live_run_action('stop_run', {'run_number': 12}), '')

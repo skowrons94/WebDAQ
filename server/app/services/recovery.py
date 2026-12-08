@@ -32,8 +32,8 @@ TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'ye
 
 
 def _daq():
-    from .daq_manager import get_daq_manager
-    return get_daq_manager(test_flag=TEST_FLAG)
+    from .. import boards as board_domain
+    return board_domain.get_manager()
 
 
 def _current_module():

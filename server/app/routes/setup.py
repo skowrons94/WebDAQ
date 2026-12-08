@@ -57,8 +57,8 @@ def get_storage():
 # ── Demo mode ────────────────────────────────────────────────────────────────
 
 def _daq():
-    from ..services.daq_manager import get_daq_manager
-    return get_daq_manager(test_flag=demo.test_flag())
+    from .. import boards as board_domain
+    return board_domain.get_manager()
 
 
 @bp.route('/experiment/demo', methods=['GET'])

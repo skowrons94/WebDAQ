@@ -1,7 +1,7 @@
 """
 What a simulated board shows in demo mode: a beam, two detectors, a spectrum.
 
-The simulated board is a driver of its own (hardware/daq/builtin.py,
+The simulated board is a driver of its own (boards/drivers/demo.py,
 DemoDriver), like a laboratory's digitizer would be. It draws its events from
 the model here:
 
@@ -16,7 +16,7 @@ the model here:
 
 Those events are what the spectra show, what the rates count and what the
 event file of a saved demo run holds (the list-mode file of
-hardware/daq/listmode.py) — and the run is marked simulated wherever it is
+boards/drivers/listmode.py) — and the run is marked simulated wherever it is
 recorded. `SimulatedBoard` below is the same model as spectra without events:
 what a demo spectrum is expected to look like.
 

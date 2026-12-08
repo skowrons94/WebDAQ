@@ -118,7 +118,7 @@ def make_bundle():
 
 def _run_going() -> bool:
     from ..runs import controller as run_controller, state as run_state
-    return bool(run_state.is_running() or run_controller.caen_acq.is_running())
+    return bool(run_state.is_running() or run_controller.acq.is_running())
 
 
 @bp.route('/diagnostics/restart', methods=['GET'])

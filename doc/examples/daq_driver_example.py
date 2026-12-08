@@ -26,7 +26,7 @@ import sys
 import time
 
 try:
-    from app.hardware.daq import Capabilities, EventDriver, SettingField
+    from app.boards.drivers import Capabilities, EventDriver, SettingField
 except ImportError:
     # Run by itself, outside the server: only "make" and "serve" at the end of
     # this file are used then, and they need nothing of WebDAQ.

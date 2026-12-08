@@ -11,7 +11,7 @@ import unittest
 
 import numpy as np
 
-from app.services.caen_acquisition import energy_warning
+from app.boards.drivers.caen import energy_warning
 
 
 class EnergyWarningTests(unittest.TestCase):

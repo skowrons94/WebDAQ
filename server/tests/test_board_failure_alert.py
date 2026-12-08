@@ -10,7 +10,7 @@ next check, the thread saw no transition and no alert was ever sent.
 import unittest
 from unittest import mock
 
-from app.services.daq_manager import DAQManager
+from app.boards.manager import BoardManager
 
 
 class FakeAcquisition:
@@ -26,9 +26,8 @@ class FakeAcquisition:
 
 class BoardFailureAlertTests(unittest.TestCase):
     def setUp(self):
-        self.mgr = DAQManager.__new__(DAQManager)
+        self.mgr = BoardManager.__new__(BoardManager)
         self.mgr.logger = mock.MagicMock()
-        self.mgr.digitizer_container = mock.MagicMock()
         self.mgr.monitor_thread = None
         self.mgr.test_flag = True
         self.mgr.board_status = {'0': {'failed': False, 'last_value': 0}}
@@ -38,7 +37,7 @@ class BoardFailureAlertTests(unittest.TestCase):
         self.mgr.send_board_failure_notification = mock.MagicMock(return_value=True)
 
         self.acq = FakeAcquisition({'0': {'failed': True, 'failures': 3}})
-        patcher = mock.patch('app.services.caen_acquisition.get_caen_acquisition',
+        patcher = mock.patch('app.boards.acquisition.get_acquisition',
                              return_value=self.acq)
         patcher.start()
         self.addCleanup(patcher.stop)

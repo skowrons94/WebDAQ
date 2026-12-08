@@ -48,9 +48,11 @@ class AuditedInstallation(_FreshInstallation):
         # The DAQ behind the routes is one for the whole test run, with its
         # settings in the suite's working directory. These tests are about what
         # is written down, so what the requests would change is held still.
-        from app.routes import current, digitizer, elog, experiment, notifications
+        from app.routes import current, elog, experiment, notifications
+        from app.boards import routes_caen as digitizer
+        from app.runs import routes as run_routes
         patches += [
-            mock.patch.object(experiment.daq_mgr, 'set_run_number'),
+            mock.patch.object(run_routes.daq_mgr, 'set_run_number'),
             mock.patch.object(experiment.run_fields, 'save', return_value={}),
             mock.patch.object(digitizer, 'save_board_config', return_value=True),
             mock.patch.object(current, 'controller', mock.MagicMock()),
@@ -126,7 +128,7 @@ class WhatIsRecordedTests(AuditedInstallation):
         from app.routes import experiment
         from app.runs import controller
         with mock.patch.object(controller.daq_mgr, 'is_running', return_value=False), \
-                mock.patch.object(controller.caen_acq, 'is_running', return_value=False):
+                mock.patch.object(controller.acq, 'is_running', return_value=False):
             self.client.post('/experiment/stop_run', headers=self.oleg)
         (entry,) = self.experiment()
         self.assertIsNone(entry['run'])

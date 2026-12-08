@@ -20,8 +20,8 @@ class Signed(InItsOwnExperiment):
         super().setUp()
         self.make('ana', 'admin')
         self.ana = self.login('ana')
-        from app.services.daq_manager import get_daq_manager
-        self.daq = get_daq_manager()
+        from app.boards.manager import get_manager
+        self.daq = get_manager()
 
     def post(self, path, body=None):
         return self.client.post(path, json=body if body is not None else {}, headers=self.ana)
@@ -62,10 +62,10 @@ class Lifecycle(Signed):
         with mock.patch.object(controller.daq_mgr, 'is_running', return_value=False), \
                 mock.patch.dict(controller.daq_mgr.daq_state, {'run': number, 'save': True, 'boards': board}), \
                 mock.patch.object(controller.demo, 'run_refusal', return_value=None), \
-                mock.patch.object(controller.driver_runs, 'run_refusal', return_value=None), \
-                mock.patch.object(controller.caen_acq, 'coincidences_only_refusal', return_value=None), \
+                mock.patch.object(controller.board_domain, 'run_refusal', return_value=None), \
+                mock.patch.object(controller.acq, 'coincidences_only_refusal', return_value=None), \
                 mock.patch.object(controller.daq_mgr, '_update_project'), \
-                mock.patch.object(controller.daq_mgr, '_snapshot_run_registers',
+                mock.patch.object(controller.daq_mgr, 'snapshot_run_registers',
                                   side_effect=[None, OSError('disk')]):
             failed = self.post('/experiment/start_run', {'overwrite': True})
         self.assertEqual(failed.status_code, 500, failed.get_json())
@@ -152,18 +152,15 @@ class AutoRestartLifecycle(Restarted):
 # 4 ── a driver that says it did not stop is a failed stop ─────────────────────
 class DriverStop(unittest.TestCase):
     def test_a_driver_stop_that_says_false_fails_the_stop(self):
-        from app.services.caen_acquisition import CaenAcquisition
-        acq = CaenAcquisition.__new__(CaenAcquisition)
-        acq.daq, acq.logger = None, mock.Mock()
-        drivers = mock.Mock()
-        drivers.stop.return_value = False
-        with mock.patch.object(CaenAcquisition, '_sis_boards', new_callable=mock.PropertyMock, return_value=[]), \
-                mock.patch.object(CaenAcquisition, '_driver_boards', new_callable=mock.PropertyMock,
-                                  return_value=[{'id': '5'}]), \
-                mock.patch.object(CaenAcquisition, '_drv', return_value=drivers), \
-                mock.patch.object(CaenAcquisition, '_finish_coincidences'):
+        from app.boards.acquisition import Acquisition
+        from app.boards.drivers.base import DriverError
+        acq = Acquisition()
+        driver = mock.Mock(label='Example', start_order=0, notes=mock.Mock(return_value=[]))
+        driver.stop.side_effect = DriverError('did not stop')
+        acq._groups = [(driver, [{'id': '5'}])]
+        with mock.patch.object(Acquisition, '_finish_coincidences'):
             self.assertFalse(acq.stop())
-        self.assertIn('driver boards', acq.last_stop_error)
+        self.assertIn('Example boards', acq.last_stop_error)
 
 
 # 5 ── one charge reset per start, as the integration starts ───────────────────
@@ -304,11 +301,10 @@ class CurrentRecordingMidRun(Signed):
 
 class DriverClose(unittest.TestCase):
     def test_a_close_that_fails_after_a_stop_is_no_failed_stop(self):
-        from app.services.driver_runs import DriverRuns
-        runs = DriverRuns.__new__(DriverRuns)
-        import threading
-        runs._lock, runs._running = threading.Lock(), True
-        driver = mock.Mock()
+        from app.boards.acquisition import Acquisition
+        runs = Acquisition()
+        runs._running = True
+        driver = mock.Mock(start_order=0, notes=mock.Mock(return_value=[]))
         driver.close.side_effect = RuntimeError('handle already gone')
         runs._groups = [(driver, [])]
         self.assertTrue(runs.stop())
@@ -410,7 +406,7 @@ class HardwareDuringAStart(Signed):
         self.assertFalse(boards['success'])
 
 
-# 9 ── a shutdown stops the board monitor and the spy before the acquisition ──
+# 9 ── a shutdown stops the board monitor before the acquisition ─────────────
 class _EndOfDaqPart(BaseException):
     """Ends the shutdown after its DAQ part (the rest stops this process's threads)."""
 
@@ -420,24 +416,22 @@ class Shutdown(Signed):
         flask_app = self.daq.flask_app
         self.addCleanup(setattr, self.daq, 'flask_app', flask_app)
         import main                                   # makes its own app: put back above
-        from app.services import caen_acquisition, spy_manager
+        from app import boards
         order = []
-        acq, spy = mock.Mock(), mock.Mock()
+        acq = mock.Mock()
         acq.stop.side_effect = lambda: order.append('acquisition') or True
-        spy.stop_spy.side_effect = lambda: order.append('spy')
         try:
             with mock.patch.object(self.daq, 'stop_board_monitoring', side_effect=lambda: order.append('monitor')), \
                     mock.patch.object(self.daq, 'is_running', return_value=False), \
                     mock.patch.object(self.daq, 'cleanup', side_effect=_EndOfDaqPart), \
-                    mock.patch.object(caen_acquisition, 'get_caen_acquisition', return_value=acq), \
-                    mock.patch.object(spy_manager, 'get_spy_manager', return_value=spy):
+                    mock.patch.object(boards, 'get_acquisition', return_value=acq):
                 main.cleanup_on_shutdown()
         except _EndOfDaqPart:
             pass
         finally:
             if self.daq.run_lock.locked():
                 self.daq.run_lock.release()
-        self.assertEqual(order, ['monitor', 'spy', 'acquisition'])
+        self.assertEqual(order, ['monitor', 'acquisition'])
 
 
     def test_a_restart_from_the_page_does_not_wait_for_its_own_lock(self):
@@ -473,3 +467,96 @@ class NextFreeRun(Signed):
             answer = self.client.get('/experiment/next_free_run', headers=self.ana).get_json()
             self.assertEqual(answer['run'], self.daq._highest_run_on_disk() + 1)
         self.assertEqual(answer['run'], 21)
+
+
+# The caendaq.DAQ of a run that did not take data is let go (closing the
+# boards it opened) before the probe connections reopen them, and the one of
+# a run that did is let go at the next configure of any run.
+class _FakeCaenModule:
+    dropped = 0
+
+    class DAQ:
+        def __init__(self, out_dir, **kwargs):
+            self.added, self.fail_at, self.starts = 0, kwargs.get('run', 0), True
+
+        def add_board(self, **spec):
+            self.added += 1
+            return -1 if self.added == self.fail_at else self.added - 1
+
+        def start(self):
+            return self.starts
+
+        def stop(self):
+            return None
+
+        def __del__(self):
+            _FakeCaenModule.dropped += 1
+
+
+class CaenDaqDropped(unittest.TestCase):
+    BOARDS = [{'id': i, 'name': 'V1730', 'chan': 16, 'dpp': 'DPP-PHA', 'link_type': 'USB'} for i in (0, 1)]
+
+    def setUp(self):
+        from app.boards.drivers.caen import CaenDriver
+        self.driver = CaenDriver.__new__(CaenDriver)
+        self.driver.__dict__.update(daq=None, _boards=[], _dual={}, _running=False, _keep_daq=False,
+                                    _caendaq=_FakeCaenModule, _import_error='')
+        _FakeCaenModule.dropped = 0
+
+    def open(self, fail_at=0):
+        import gc
+        from app.boards.drivers.base import RunContext
+        self.driver.open([dict(b) for b in self.BOARDS],
+                         RunContext(run=fail_at, out_dir='data', write=False, test_mode=True))
+        gc.collect()
+
+    def dropped(self):
+        import gc
+        gc.collect()
+        return _FakeCaenModule.dropped
+
+    def test_a_board_that_cannot_be_added_lets_the_others_go(self):
+        from app.boards.drivers.base import DriverError
+        with self.assertRaises(DriverError):
+            self.open(fail_at=2)
+        self.assertIsNone(self.driver.daq)
+        self.assertEqual(self.dropped(), 1)
+
+    def test_a_failed_start_lets_the_boards_go_at_its_close(self):
+        from app.boards.acquisition import Acquisition
+        self.open()
+        self.driver.daq.starts = False
+        acq = Acquisition()
+        acq._groups = [(self.driver, self.BOARDS)]
+        with mock.patch.object(acq, '_start_coincidences'), mock.patch.object(acq, '_finish_coincidences'), \
+                mock.patch.object(acq, '_coincidence_file_open', return_value=True):
+            self.assertFalse(acq.start())
+        self.assertIsNone(self.driver.daq)
+        self.assertEqual(self.dropped(), 1)
+
+    def test_a_run_keeps_its_spectra_until_the_next_configure_of_any_run(self):
+        from app.boards.acquisition import Acquisition
+        self.open()
+        acq = Acquisition()
+        acq._groups = [(self.driver, self.BOARDS)]
+        with mock.patch.object(acq, '_start_coincidences'), mock.patch.object(acq, '_finish_coincidences'), \
+                mock.patch.object(acq, '_coincidence_file_open', return_value=True), \
+                mock.patch.object(acq, '_start_rate_history'):
+            self.assertTrue(acq.start())
+            self.assertTrue(acq.stop())
+        self.assertIsNotNone(self.driver.daq)            # its spectra are still there
+        self.assertEqual(self.dropped(), 0)
+        acq._release()                                    # a next run, with or without CAEN boards
+        self.assertIsNone(self.driver.daq)
+        self.assertEqual(self.dropped(), 1)
+
+
+class PreparingSettings(unittest.TestCase):
+    def test_a_driver_that_cannot_write_its_settings_does_not_stop_the_start(self):
+        from app.boards.manager import BoardManager
+        driver = mock.Mock()
+        driver.ensure_settings.side_effect = OSError('read-only file system')
+        with mock.patch('app.boards.manager.registry.driver_for', return_value=driver), \
+                self.assertLogs('app.boards.manager', level='ERROR'):
+            BoardManager.prepare_settings([{'id': 3}, {'id': 4}])
+        self.assertEqual(driver.ensure_settings.call_count, 2)

@@ -17,7 +17,7 @@ hand. Writes are atomic and serialised: the dashboard saves on every ROI edit an
 every zoom, and a half-written file would lose the lot.
 
 ROI records carry an optional 'background' field that nothing computes yet. It is
-here so that adding a background estimator later is a change to spy_manager and
+here so that adding a background estimator later is a change to boards/spy.py and
 the UI, not a migration of everyone's stored configuration.
 """
 

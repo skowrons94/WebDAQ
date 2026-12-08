@@ -36,7 +36,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from ..utils import files
-from .daq_manager import get_daq_manager
+from .. import boards as board_domain
 
 logger = logging.getLogger(__name__)
 
@@ -424,7 +424,7 @@ def get_roi_history() -> RoiHistory:
 
 
 def _on_run_state_changed(running: bool) -> None:
-    daq_mgr = get_daq_manager(test_flag=TEST_FLAG)
+    daq_mgr = board_domain.get_manager()
     try:
         if running:
             # Only a saved run has a directory to write to; an unsaved one
@@ -445,7 +445,7 @@ def register_run_hook() -> None:
     global _registered
     if _registered:
         return
-    daq_mgr = get_daq_manager(test_flag=TEST_FLAG)
+    daq_mgr = board_domain.get_manager()
     daq_mgr.add_run_state_listener(_on_run_state_changed)
     _registered = True
     # A server restarted mid-run picks the run's file up where it ended.

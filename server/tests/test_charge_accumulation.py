@@ -136,7 +136,7 @@ class RunOwnershipTests(unittest.TestCase):
     """
 
     class FakeDaq:
-        """Just enough of DAQManager for the run-state listener."""
+        """Just enough of BoardManager for the run-state listener."""
         def __init__(self, run_number=0, save=True):
             self.run_number, self.save = run_number, save
             self.flask_app = None

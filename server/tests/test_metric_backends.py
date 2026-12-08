@@ -364,7 +364,7 @@ class EverythingGoesThroughIt(InAnExperiment):
         feeder.start()
         try:
             time.sleep(0.8)
-            with mock.patch('app.services.daq_manager.get_daq_manager'):
+            with mock.patch('app.boards.get_manager'):
                 self.assertTrue(manager.start_run(7))
             time.sleep(2.6)
             self.assertTrue(manager.stop_run())

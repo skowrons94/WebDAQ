@@ -596,7 +596,7 @@ class RouteTests(access_base.InItsOwnExperiment):
             self.assertEqual(self.client.post(f'/experiments/{ident}/open', headers=self.ana).status_code, 404)
 
     def test_opening_is_refused_by_a_pinned_server_and_while_a_run_is_going(self):
-        from app.routes import experiment as run_routes
+        from app.runs import routes as run_routes
         second = self.create()
         url = f"/experiments/{second['id']}/open"
         experiments.configure(None, 'pinned')
@@ -619,7 +619,7 @@ class RouteTests(access_base.InItsOwnExperiment):
             self.assertEqual(self.client.post(url, headers=self.ana).status_code, 409)
 
     def test_opening_restarts_the_server_and_no_run_can_start_meanwhile(self):
-        from app.routes import experiment as run_routes
+        from app.runs import routes as run_routes
         second = self.create()
         restarted = threading.Event()
         experiments.configure(restarted.set, None)

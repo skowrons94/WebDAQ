@@ -470,7 +470,7 @@ class TheListenerFollowsTheSettings(MetricRouteCase):
 
     def test_the_running_acquisition_is_told_where_to_send(self):
         acquisition = mock.Mock()
-        with mock.patch('app.services.caen_acquisition.get_caen_acquisition', return_value=acquisition):
+        with mock.patch('app.boards.get_acquisition', return_value=acquisition):
             other = closed_port()
             self.post('/stats/graphite_config', {'listener_port': other})
             acquisition.set_graphite.assert_called_with('127.0.0.1', port=other, prefix='ancillary.rates')

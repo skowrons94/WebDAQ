@@ -105,7 +105,7 @@ def _plugin_listing():
     import os
     from ..hardware import plugins
     from ..hardware.current import registry as current_registry
-    from ..hardware.daq import registry as daq_registry
+    from ..boards.drivers import registry as daq_registry
     found = {
         'current': [(info.source, info.key, info.label, info.available, info.error)
                     for info in current_registry.modules()],
@@ -152,7 +152,7 @@ def install_plugin(kind):
     replaces a loaded file takes effect when the server is restarted."""
     from ..hardware import plugins
     from ..hardware.current import registry as current_registry
-    from ..hardware.daq import registry as daq_registry
+    from ..boards.drivers import registry as daq_registry
     upload = request.files.get('file') if request.files else None
     if upload is None:
         return jsonify({'message': 'Choose the plug-in file to install.'}), 400

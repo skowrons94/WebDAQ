@@ -70,8 +70,8 @@ class TheDaqSettings(InItsOwnExperiment):
     def _manager(self):
         import threading
         import logging
-        from app.services.daq_manager import DAQManager
-        manager = DAQManager.__new__(DAQManager)
+        from app.boards.manager import BoardManager
+        manager = BoardManager.__new__(BoardManager)
         manager.logger = logging.getLogger('test')
         manager._state_file_lock = threading.Lock()
         manager.daq_state = {}
@@ -127,8 +127,8 @@ class StartingOntoAnExistingRun(InItsOwnExperiment):
                 mock.patch.object(controller.daq_mgr, 'get_save_data', return_value=True), \
                 mock.patch.object(controller.daq_mgr, 'get_boards', return_value=board), \
                 mock.patch.object(controller.demo, 'run_refusal', return_value=None), \
-                mock.patch.object(controller.driver_runs, 'run_refusal', return_value=None), \
-                mock.patch.object(controller.caen_acq, 'coincidences_only_refusal', return_value=None), \
+                mock.patch.object(controller.board_domain, 'run_refusal', return_value=None), \
+                mock.patch.object(controller.acq, 'coincidences_only_refusal', return_value=None), \
                 mock.patch.object(controller.directories, 'copy_settings', side_effect=OSError('disk')):
             refused = self.client.post('/experiment/start_run', headers=self.ana)
             confirmed = self.client.post('/experiment/start_run', json={'overwrite': True}, headers=self.ana)
@@ -142,8 +142,8 @@ class StartingOntoAnExistingRun(InItsOwnExperiment):
 
 class DataThatStopsBeingWritten(unittest.TestCase):
     def test_the_acquisition_says_when(self):
-        from app.services.caen_acquisition import CaenAcquisition
-        acq = CaenAcquisition.__new__(CaenAcquisition)
+        from app.boards.drivers.caen import CaenDriver
+        acq = CaenDriver.__new__(CaenDriver)
         acq.daq = mock.Mock(writer_failed=lambda: True, writer_failed_at_ms=lambda: 1_700_000_000_000)
         self.assertEqual(acq.writer_failure(), 1_700_000_000.0)
         acq.daq = mock.Mock(writer_failed=lambda: False)
@@ -154,8 +154,8 @@ class DataThatStopsBeingWritten(unittest.TestCase):
     def test_the_monitor_reports_it_once(self):
         import logging
         from app.services import run_records
-        from app.services.daq_manager import DAQManager
-        manager = DAQManager.__new__(DAQManager)
+        from app.boards.manager import BoardManager
+        manager = BoardManager.__new__(BoardManager)
         manager.logger = logging.getLogger('test')
         manager.daq_state = {'run': 7, 'save': True}
         manager.cleanup = lambda: None
@@ -312,8 +312,8 @@ class Round10(InItsOwnExperiment):
     def _manager(self, state):
         import logging
         import threading
-        from app.services.daq_manager import DAQManager
-        manager = DAQManager.__new__(DAQManager)
+        from app.boards.manager import BoardManager
+        manager = BoardManager.__new__(BoardManager)
         manager.logger = logging.getLogger('test')
         manager._state_file_lock = threading.Lock()
         manager.daq_state = dict(state)
@@ -511,7 +511,7 @@ class Round10(InItsOwnExperiment):
         with mock.patch.object(controller.daq_mgr, 'settings_unconfirmed', return_value=True), \
                 mock.patch.object(controller.daq_mgr, 'unconfirmed_boards', return_value=[]), \
                 mock.patch.object(controller.demo, 'run_refusal', return_value=None), \
-                mock.patch.object(controller.driver_runs, 'run_refusal', return_value=None):
+                mock.patch.object(controller.board_domain, 'run_refusal', return_value=None):
             answer = self.client.post('/experiment/start_run', headers=ana)
         self.assertEqual(answer.status_code, 409)
         self.assertEqual(answer.get_json()['code'], 'settings_unconfirmed')

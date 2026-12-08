@@ -30,7 +30,7 @@ class SmallThings(InItsOwnExperiment):
         from app.routes import experiment
         from app.runs import controller
         with mock.patch.object(controller.daq_mgr, 'is_running', return_value=False), \
-                mock.patch.object(controller.caen_acq, 'is_running', return_value=False):
+                mock.patch.object(controller.acq, 'is_running', return_value=False):
             response = self.post('/experiment/stop_run')
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.get_json()['code'], 'not_running')

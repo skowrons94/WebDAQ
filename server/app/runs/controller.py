@@ -13,9 +13,8 @@ import time
 from datetime import datetime
 
 from . import close, directories, records, state
-from ..services import demo, driver_runs
-from ..services.caen_acquisition import get_caen_acquisition
-from ..services.spy_manager import get_spy_manager
+from .. import boards as board_domain
+from ..services import demo
 
 logger = logging.getLogger(__name__)
 
@@ -23,8 +22,7 @@ logger = logging.getLogger(__name__)
 MAX_RUN_NUMBER = 2**31 - 1
 
 daq_mgr = state.daq()
-spy_mgr = get_spy_manager(test_flag=state.TEST_FLAG)
-caen_acq = get_caen_acquisition(test_flag=state.TEST_FLAG)
+acq = board_domain.get_acquisition()
 
 # (start(run_number) -> what did not start, in words, or None; stop()):
 # the records a saved run keeps besides its data (the current log, stats.csv).
@@ -47,15 +45,9 @@ def report_problem(subject: str, failure: str, run_number=None, lines=None) -> N
     run_records.report_problem(subject, failure, run_number=run_number, lines=lines)
 
 
-def _scanning():
-    """A board scan opens boards one after another: no run may start meanwhile."""
-    from ..services import board_scanner
-    scanner = board_scanner._scanner          # made by the digitizer routes; never created here
-    return scanner is not None and scanner.is_running()
-
-
 def _refusal(number, save, overwrite):
-    if _scanning():
+    from ..services import board_scanner
+    if board_scanner.scanning():
         return {'message': 'A board scan is going: wait for it to finish, or cancel it.', 'code': 'scanning'}, 409
     unconfirmed = daq_mgr.unconfirmed_boards()
     if unconfirmed:
@@ -75,11 +67,11 @@ def _refusal(number, save, overwrite):
         return {'message': 'No boards are configured. Add one on the Boards page.'}, 404
     # Real and simulated boards never take data together, nor boards of
     # drivers that share no clock, nor a board whose driver is missing.
-    refusal = demo.run_refusal(boards) or driver_runs.run_refusal(boards)
+    refusal = demo.run_refusal(boards) or board_domain.run_refusal(boards)
     if refusal:
         return {'message': refusal}, 409
     if save:
-        why = caen_acq.coincidences_only_refusal(boards)
+        why = acq.coincidences_only_refusal(boards)
         if why:
             return {'message': f'Save is "coincidences", but {why}. Fix that, or set Save to "binary".',
                     'code': 'coincidences_only'}, 409
@@ -119,34 +111,33 @@ def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, no
 
         boards = daq_mgr.get_boards()
         try:
-            daq_mgr._snapshot_run_registers()
+            daq_mgr.snapshot_run_registers()
             if save:
                 directories.copy_settings(number, boards)
-                daq_mgr._snapshot_run_registers()     # the recording bits may have changed them
+                daq_mgr.snapshot_run_registers()     # the recording bits may have changed them
         except Exception as e:
             logger.error(f'Error preparing run start: {e}')
             return failed(f'Failed to prepare run start: {e}')
         max_bytes = daq_mgr.get_data_size_limit() if daq_mgr.get_limit_data_size() else 0
         # The boards go from the probe connections to the acquisition.
         daq_mgr.release_digitizers()
-        for step, message in ((lambda: caen_acq.configure(boards, number, f'data/run{number}',
-                                                          max_file_bytes=max_bytes, write=save),
+        for step, message in ((lambda: acq.configure(boards, number, f'data/run{number}',
+                                                     max_file_bytes=max_bytes, write=save),
                                'Failed to configure acquisition'),
-                              (lambda: caen_acq.start(), 'Failed to start acquisition')):
+                              (lambda: acq.start(), 'Failed to start acquisition')):
             if not step():
                 daq_mgr.reacquire_digitizers()
                 return failed(message)
         daq_mgr.set_running_state(True)
-        spy_mgr.start_spy(daq_mgr.get_state())
         # Watches the boards' FAIL signal (alerts and the auto-restart).
         daq_mgr.start_board_monitoring()
         warnings = []
         if save:
             try:
-                provenance = (caen_acq.board_info_all(), caen_acq.software_versions(), caen_acq.sync_mode(boards))
+                provenance = (acq.board_info_all(), acq.software_versions(), acq.sync_mode(boards))
             except Exception as e:
                 logger.error(f'Could not capture acquisition provenance: {e}', exc_info=True)
-                provenance = ([], {}, caen_acq.sync_mode(boards))
+                provenance = ([], {}, acq.sync_mode(boards))
             try:
                 records.create_record(number, provenance=provenance, by=by, carry_over=carry_over, notes=notes)
             except Exception as e:
@@ -167,7 +158,7 @@ def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, no
 def _undo_start() -> None:
     """A start that failed after its acquisition started: the boards stopped
     and returned, the run state idle (the listeners end their recordings)."""
-    for step in (daq_mgr.stop_board_monitoring, spy_mgr.stop_spy, caen_acq.stop,
+    for step in (daq_mgr.stop_board_monitoring, acq.stop,
                  lambda: daq_mgr.set_running_state(False), daq_mgr.reacquire_digitizers):
         try:
             step()
@@ -208,21 +199,26 @@ def stop(reason, *, by, flag=None, note=None):
     from app import db
     from ..models.run_metadata import RunMetadata
     was_running = daq_mgr.is_running()
-    if not caen_acq.is_running() and not was_running:
+    if not acq.is_running() and not was_running:
         return {'message': 'No run is going', 'code': 'not_running'}, 409
     number, save = daq_mgr.get_run_number(), daq_mgr.get_save_data() and was_running
     with state.changing('stopping'):
         daq_mgr.stop_board_monitoring()
-        spy_mgr.stop_spy()
-        # A backend that did not stop is reported, and the run is still ended:
+        # A driver that did not stop is reported, and the run is still ended:
         # its record closed and the number moved on, so the next run cannot
         # write into this run's directory.
-        problem = '' if caen_acq.stop() else (getattr(caen_acq, 'last_stop_error', '') or 'unknown error')
+        problem = '' if acq.stop() else (acq.last_stop_error or 'unknown error')
         if problem:
             report_problem(f'Run {number} did not stop cleanly',
                            f'Not every board stopped: {problem}. Use Reset acquisition before the next run.',
                            run_number=number)
-        data_stopped_at = caen_acq.writer_failure() if hasattr(caen_acq, 'writer_failure') else None
+        data_stopped_at = acq.writer_failure()
+        # What a driver found missing from the run's files, in its notes.
+        for line in acq.stop_notes if save else ():
+            try:
+                records.append_note(daq_mgr.flask_app, number, line)
+            except Exception as e:
+                logger.error(f'Could not add a note to run {number}: {e}')
         unclosed = ''
         if save:
             ended = datetime.now()
@@ -301,13 +297,9 @@ def reset(by=None) -> bool:
         logger.error('Reset refused: a start or stop has held the run for a minute')
         return False
     try:
-        try:
-            spy_mgr.stop_spy()
-        except Exception as e:
-            logger.debug(f'reset: spy stop: {e}')
         if daq_mgr.is_running():
             stop('reset', by=by or _requester() or 'server', note='[Ended by a reset of the acquisition.]')
-        for step in (daq_mgr.stop_board_monitoring, caen_acq.stop, daq_mgr.reacquire_digitizers):
+        for step in (daq_mgr.stop_board_monitoring, acq.stop, daq_mgr.reacquire_digitizers):
             try:
                 step()
             except Exception as e:
@@ -323,7 +315,7 @@ def auto_restart(board_id: str, failure_type: str) -> None:
     one started with its labels and parameters, on the restart thread."""
     app = daq_mgr.flask_app
     if app is None:
-        logger.error('Flask app reference not set on daq_manager - cannot auto-restart')
+        logger.error('Flask app reference not set on the board manager - cannot auto-restart')
         return
     logger.info(f'Performing auto-restart due to {failure_type} on board {board_id}')
     with state.run_lock(), app.app_context():

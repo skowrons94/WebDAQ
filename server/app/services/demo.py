@@ -10,7 +10,7 @@ What it changes:
 
 * a **simulated board** can be added like a real one. It is an entry of the
   board list marked ``"simulated": true``, read by the demo driver
-  (hardware/daq/builtin.py) instead of a digitizer: its events are drawn
+  (boards/drivers/demo.py) instead of a digitizer: its events are drawn
   from services/demo_source.py (peaks on a background, following a
   simulated beam), and the spectra, the rates and the saved event file all
   come from those same events;

@@ -11,7 +11,7 @@ the dashboard for the rest of the session, because nothing else reopens them.
 import unittest
 from unittest import mock
 
-from app.services.daq_manager import DAQManager
+from app.boards.drivers.caen import CaenDriver
 
 
 class FakeDigitizer:
@@ -41,15 +41,13 @@ class FakeDigitizer:
 
 class ReacquireTests(unittest.TestCase):
     def setUp(self):
-        # A manager whose only real collaborator is the digitizer container,
-        # which the tests below replace board by board. The rest is what
-        # __del__ -> cleanup() touches, so a discarded instance stays quiet.
-        self.mgr = DAQManager.__new__(DAQManager)
-        self.mgr.logger = mock.MagicMock()
-        self.mgr.digitizer_container = mock.MagicMock()
-        self.mgr.monitor_thread = None
-        self.mgr.monitor_stop_event = mock.MagicMock()
-        self.mgr.board_status = {}
+        # The CAEN driver, whose only collaborator here is its probe
+        # connections, which the tests below replace board by board.
+        self.mgr = CaenDriver.__new__(CaenDriver)
+        self.mgr.digitizer_container = self.mgr._probes = mock.MagicMock()
+        patcher = mock.patch('app.boards.drivers.caen.logger')
+        self.mgr.logger = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _install(self, boards):
         """boards: {board_id: FakeDigitizer}"""
@@ -62,21 +60,21 @@ class ReacquireTests(unittest.TestCase):
     def test_a_board_that_opens_first_time_is_not_retried(self):
         boards = {'0': FakeDigitizer(open_succeeds_on=1)}
         self._install(boards)
-        result = self.mgr.reacquire_digitizers(attempts=3, delay=0)
+        result = self.mgr.reacquire(attempts=3, delay=0)
         self.assertEqual(result, {'0': True})
         self.assertEqual(boards['0'].attempts, 1)
 
     def test_a_transient_failure_is_retried_until_the_board_comes_back(self):
         boards = {'0': FakeDigitizer(open_succeeds_on=3)}
         self._install(boards)
-        result = self.mgr.reacquire_digitizers(attempts=3, delay=0)
+        result = self.mgr.reacquire(attempts=3, delay=0)
         self.assertEqual(result, {'0': True})
         self.assertEqual(boards['0'].attempts, 3)
 
     def test_a_board_that_never_opens_is_reported_not_raised(self):
         boards = {'0': FakeDigitizer(open_succeeds_on=99)}
         self._install(boards)
-        result = self.mgr.reacquire_digitizers(attempts=3, delay=0)
+        result = self.mgr.reacquire(attempts=3, delay=0)
         self.assertEqual(result, {'0': False})
         self.assertEqual(boards['0'].attempts, 3)
         self.mgr.logger.warning.assert_called()
@@ -85,7 +83,7 @@ class ReacquireTests(unittest.TestCase):
         # open() returning without connecting is as much a failure as raising.
         boards = {'0': FakeDigitizer(open_succeeds_on=2, raises=False)}
         self._install(boards)
-        result = self.mgr.reacquire_digitizers(attempts=3, delay=0)
+        result = self.mgr.reacquire(attempts=3, delay=0)
         self.assertEqual(result, {'0': True})
         self.assertEqual(boards['0'].attempts, 2)
 
@@ -96,20 +94,20 @@ class ReacquireTests(unittest.TestCase):
             '2': FakeDigitizer(open_succeeds_on=2),
         }
         self._install(boards)
-        result = self.mgr.reacquire_digitizers(attempts=3, delay=0)
+        result = self.mgr.reacquire(attempts=3, delay=0)
         self.assertEqual(result, {'0': True, '1': False, '2': True})
 
     def test_a_board_with_no_probe_connection_is_skipped(self):
         self.mgr.digitizer_container.get_all_board_ids.return_value = ['0']
         self.mgr.digitizer_container.get_digitizer.return_value = None
         self.mgr.digitizer_container.get_connection_lock.return_value = None
-        self.assertEqual(self.mgr.reacquire_digitizers(attempts=3, delay=0), {})
+        self.assertEqual(self.mgr.reacquire(attempts=3, delay=0), {})
 
     def test_an_already_open_board_is_left_alone(self):
         board = FakeDigitizer(open_succeeds_on=1)
         board._connected = True
         self._install({'0': board})
-        result = self.mgr.reacquire_digitizers(attempts=3, delay=0)
+        result = self.mgr.reacquire(attempts=3, delay=0)
         self.assertEqual(result, {'0': True})
         self.assertEqual(board.attempts, 0)   # never reopened
 

@@ -309,8 +309,7 @@ def describe_selection(selection: Dict[str, Any], count: int) -> str:
 def running_run() -> Optional[int]:
     """The run being taken now, whose files are still being written; None when idle."""
     try:
-        from . import daq_manager
-        manager = daq_manager.daq_manager
+        from ..boards.manager import _manager as manager      # never made here
         if manager is not None:
             return int(manager.get_run_number()) if manager.is_running() else None
     except Exception:
@@ -1047,7 +1046,7 @@ def readme(about: Dict[str, Any], rows: List[Dict[str, Any]], run_files: Dict[in
 
 def _webdaq_version() -> str:
     try:
-        from .caen_acquisition import _webdaq_version as version
+        from ..boards import webdaq_version as version
         return version()
     except Exception:
         return 'unknown'

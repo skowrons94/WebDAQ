@@ -703,7 +703,7 @@ export const confirmBoards = () =>
     api.post('/experiment/confirm_boards').then(res => res.data as { confirmed: number });
 
 // ── Digitizer drivers ────────────────────────────────────────────────────────
-// Every board belongs to a driver (server/app/hardware/daq): the built-in
+// Every board belongs to a driver (server/app/boards/drivers): the built-in
 // ones (CAEN, SIS3316, the simulated board of demo mode) or one a laboratory
 // added as a plug-in file. A driver without pages of its own is "generic":
 // its forms are drawn from the schemas it declares. See lib/daq-drivers.ts.

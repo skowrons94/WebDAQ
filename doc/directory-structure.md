@@ -63,12 +63,7 @@ Two more things may be present without being tracked: `manuals/`, which holds th
 
 | File | Owns |
 |---|---|
-| `daq_manager.py` | The DAQ state: run number, saving, boards, run-state listeners, board-failure monitoring, auto-restart. |
-| `caen_acquisition.py` | The single in-process `caendaq.DAQ` that reads the boards, writes the files and accumulates the spectra. |
-| `digitizer_container.py` | The persistent probe connections to the boards, released to caendaq during a run. |
 | `board_scanner.py` | The background sweep of USB, optical and VME links that discovers boards. |
-| `sync_chain.py` | What the daisy chain needs per board, read back from the registers. |
-| `spy_manager.py` | Online spectra, waveforms and ROI reads, plus the calibration applied to their axes. |
 | `histogram_config.py` | The server-owned histogram dashboard in `conf/histograms.json`. |
 | `roi_analysis.py` | Every ROI integral in one pass, and the per-run `roi.json`. |
 | `roi_history.py` | The ROI counts with the charge every 10 s during a run, and the per-run `roi_history.csv`. |
@@ -93,11 +88,10 @@ Two more things may be present without being tracked: `manuals/`, which holds th
 | `dgtz.py` | The ctypes wrapper around CAENDigitizer: open, info, register access, register dumps. |
 | `safe_registers.py` | Which registers may be written to a board that is acquiring. |
 | `board_defaults.py` | Fabricated register dumps so test mode has something to configure and edit. |
-| `spy.py` | Builds a ROOT histogram from a caendaq snapshot, on demand. |
 | `tetramm.py`, `rbd9103.py` | The two picoammeter controllers. |
 | `graphite_current.py` | A beam-current module whose readings come from a monitored Graphite metric. |
 | `mock_current.py` | The simulated picoammeter used when `TEST_FLAG` is set. |
-| `../hardware/daq/` | Digitizer drivers as plug-ins: `base.py` (the driver interface, and `EventDriver` for anything that delivers list-mode events), `registry.py` (built-in drivers and the laboratory's own), `builtin.py` (CAEN, SIS3316, the demo source), `listmode.py` (the event file a driver board writes), `testing.py` (the conformance kit). `../hardware/plugins.py` loads and installs plug-in files of both kinds. See [Adding your own hardware](hardware-plugins.md). |
+| `../boards/` | The boards: `manager.py`, `settings.py`, `monitor.py` (the board list, `conf/settings.json`, connectivity, register writes, the board monitor and auto-restart), `acquisition.py` (every board of a run through its driver), `spy.py` (the run's spectra and traces for the pages), `sync_chain.py` (what a CAEN daisy chain needs per board), the routes (`routes.py`, `routes_caen.py`, `routes_sis3316.py`), and `drivers/`: `base.py` (the driver interface), `events.py` (`EventDriver`, for anything that delivers list-mode events), `registry.py` (built-in drivers and the laboratory's own), `caen.py`, `sis3316.py`, `demo.py`, `listmode.py` (the event file a driver board writes), `testing.py` (the conformance kit). `../hardware/plugins.py` loads and installs plug-in files of both kinds. See [Adding your own hardware](hardware-plugins.md). |
 | `../hardware/current/` | Current modules as plug-ins: `base.py` (what a module is, as a base class), `registry.py` (the built-in ones and the laboratory's own). See [Adding your own hardware](hardware-plugins.md). |
 | `graphite.py` | The Graphite render-API client. |
 | `carbon.py` | The guarded push to Carbon's plaintext ingest, so a dead collector cannot stall an acquisition loop. |

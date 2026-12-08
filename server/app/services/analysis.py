@@ -520,7 +520,7 @@ def run_format(run):
     if not caen and not h5 and any(n.endswith('.wdqc') for n in names):
         return 'coincidences'        # saved as coincidences only: converted with uproot
     if not caen and not h5 and names:
-        return 'listmode'            # a driver board's files (hardware/daq)
+        return 'listmode'            # a driver board's files (boards/drivers)
     return 'mixed' if caen and h5 else 'caendat' if caen else 'hdf5' if h5 else None
 
 

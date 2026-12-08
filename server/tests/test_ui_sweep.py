@@ -42,7 +42,7 @@ class ReceivingRates(unittest.TestCase):
                         get_start_time=lambda: datetime.fromtimestamp(time.time() - 600).isoformat())
         with mock.patch.object(self.metrics, 'listener_status', return_value=listening), \
                 mock.patch('app.services.demo.enabled', return_value=False), \
-                mock.patch('app.services.daq_manager.get_daq_manager', return_value=daq):
+                mock.patch('app.boards.get_manager', return_value=daq):
             problem = self.metrics.receiving_problem()
         self.assertFalse(problem['severe'])
         self.assertIn('No rates', problem['message'])
@@ -52,7 +52,7 @@ class ReceivingRates(unittest.TestCase):
         daq = mock.Mock(is_running=lambda: True,
                         get_start_time=lambda: datetime.fromtimestamp(time.time() - 600).isoformat())
         with mock.patch.object(self.metrics, 'listener_status', return_value=listening), \
-                mock.patch('app.services.daq_manager.get_daq_manager', return_value=daq):
+                mock.patch('app.boards.get_manager', return_value=daq):
             self.assertIsNone(self.metrics.receiving_problem())
         with mock.patch.object(self.metrics, 'listener_status', return_value=dict(TAKEN, enabled=False)):
             self.assertIsNone(self.metrics.receiving_problem())

@@ -1,16 +1,6 @@
 """
-Digitizer drivers as plug-ins. What a plug-in imports:
-
-    from app.hardware.daq import EventDriver, SettingField, Capabilities
-
-base.py says what a driver is; registry.py lists the ones there are;
-listmode.py is the file an EventDriver writes; testing.py is the conformance
-kit a driver's author runs against it.
+Where a digitizer plug-in written before the drivers moved to app/boards/drivers
+imports them from (doc/hardware-plugins.md): the same classes.
 """
-
-from .base import (Capabilities, DaqDriver, DataFormat, DriverError, EventDriver, RunContext,
-                   SettingError, SettingField)
-from . import listmode
-
-__all__ = ['Capabilities', 'DaqDriver', 'DataFormat', 'DriverError', 'EventDriver', 'RunContext',
-           'SettingError', 'SettingField', 'listmode']
+from ...boards.drivers import *  # noqa: F401,F403
+from ...boards.drivers import __all__, listmode  # noqa: F401

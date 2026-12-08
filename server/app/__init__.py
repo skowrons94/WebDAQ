@@ -169,15 +169,17 @@ def create_app(config_class=Config):
     from app.routes import backup as backup_routes
     app.register_blueprint(backup_routes.bp)
 
-    # routes/experiment.py adds the board routes to the run routes' blueprint.
-    from app.routes import auth, experiment, stats, calib, current, digitizer, histograms, data, elog, grafana, notifications, sis3316, coincidences, monitoring, analysis  # noqa: F401
+    # One blueprint 'experiment' (boards/routes.py) holds the board, run and
+    # experiment routes under /experiment/.
+    from app.routes import auth, experiment, stats, calib, current, histograms, data, elog, grafana, notifications, coincidences, monitoring, analysis  # noqa: F401
     from app.runs import routes as run_routes
+    from app.boards import routes as board_routes, routes_caen, routes_sis3316
     app.register_blueprint(auth.bp)
     app.register_blueprint(run_routes.bp)
     app.register_blueprint(stats.bp)
     app.register_blueprint(calib.bp)
     app.register_blueprint(current.bp)
-    app.register_blueprint(digitizer.bp)
+    app.register_blueprint(routes_caen.bp)
     app.register_blueprint(histograms.bp)
     # Read-side access to completed runs (the Data dashboard).
     app.register_blueprint(data.bp)
@@ -206,10 +208,9 @@ def create_app(config_class=Config):
     # Notification transports (Telegram, Zulip) and the alert rules.
     app.register_blueprint(notifications.bp)
     # Struck SIS3316 boards: settings and on-board utilities.
-    app.register_blueprint(sis3316.bp)
+    app.register_blueprint(routes_sis3316.bp)
     # Digitizer drivers: which there are, and the settings of a driver's board.
-    from app.routes import daq as daq_routes
-    app.register_blueprint(daq_routes.bp)
+    app.register_blueprint(board_routes.bp)
     # Online coincidences: the gates and their spectra.
     app.register_blueprint(coincidences.bp)
     # Many live-data GETs in one request (the browser's live cache, lib/live.ts).

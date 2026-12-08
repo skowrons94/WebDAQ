@@ -24,6 +24,8 @@ try:
 except ImportError:              # the native module is not installed here
     caendaq = None
 
+from app.boards.acquisition import Acquisition
+from app.boards.drivers import caen as caen_driver, registry
 from app.services import coincidences as C
 from app.services import coincidence_file as CF
 from tests.test_coincidence_conditions import file_events, reference, reference_events
@@ -46,13 +48,12 @@ class CoincidenceRunTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def run_with(self, gates, raw=True, seconds=2.5):
-        from app.services.caen_acquisition import CaenAcquisition
         builder = C.CoincidenceBuilder(os.path.join(self.tmp.name, "coincidences.json"))
         builder.set_config({"gates": gates, "raw_data": raw})
         with mock.patch.object(C, "get_coincidence_builder", return_value=builder), \
              mock.patch.object(C, "read_calibrations",
                                side_effect=lambda boards, keys: {k: (0.0, 1.0) for k in keys}):
-            acq = CaenAcquisition(test_flag=True)
+            acq = Acquisition(test_flag=True)
             self.assertTrue(acq.configure([dict(self.BOARD)], 1, "data/run1", write=True))
             self.assertTrue(acq.start())
             time.sleep(seconds)
@@ -103,7 +104,7 @@ class CoincidenceRunTests(unittest.TestCase):
         self.assertEqual([f for f in os.listdir("data/run1") if f.endswith(".caendat")], [])
         header, recs = self.coincidence_file()
         self.assertFalse(header["raw_data"])
-        counts = {ch: int(acq.daq.channel_events(0, ch)) for ch in (0, 1)}
+        counts = {ch: int(registry.get('caen').driver.daq.channel_events(0, ch)) for ch in (0, 1)}
         for ch in (0, 1):
             self.assertEqual(int((recs["channel"] == ch).sum()), counts[ch], f"channel {ch}")
         self.assertEqual(np.unique(recs["time_ps"]).size, recs.size)
@@ -119,11 +120,10 @@ class CoincidenceRunTests(unittest.TestCase):
     def test_coincidences_only_that_cannot_be_done_refuses_the_start(self):
         # A keV condition on an uncalibrated channel: the run would keep
         # nothing. It is refused, with why, rather than written another way.
-        from app.services.caen_acquisition import CaenAcquisition
         builder = C.CoincidenceBuilder(os.path.join(self.tmp.name, "coincidences.json"))
         builder.set_config({"gates": [self.gate("kev", [0], [1], channel_energy={"low": 100, "high": None, "unit": "keV"})],
                             "raw_data": False})
-        acq = CaenAcquisition(test_flag=True)
+        acq = Acquisition(test_flag=True)
         with mock.patch.object(C, "get_coincidence_builder", return_value=builder), \
              mock.patch.object(C, "read_calibrations", side_effect=lambda boards, keys: {k: (0.0, 1.0) for k in keys}):
             why = acq.coincidences_only_refusal([dict(self.BOARD)])
@@ -137,16 +137,16 @@ class CoincidenceRunTests(unittest.TestCase):
         # decoder must wait for every take, and the reader for the decoder.
         small = lambda daq: (lambda on, i: daq.enable_hits(i, True, 100, bool(on)))
         gates = [self.gate("all", [0, 1], [0, 1], min_partners=0)]
-        with mock.patch.object(C, "_caen_lossless", side_effect=small), \
+        with mock.patch.object(caen_driver, "_caen_lossless", side_effect=small), \
              mock.patch.object(C, "TICK_S", 0.5):
             acq, builder = self.run_with(gates, raw=False, seconds=3.0)
         header, recs = self.coincidence_file()
         for ch in (0, 1):
-            self.assertEqual(int((recs["channel"] == ch).sum()), int(acq.daq.channel_events(0, ch)))
-        self.assertEqual(int(acq.daq.hits_dropped(0)), 0)
-        self.assertEqual(int(acq.daq.hits_stalled(0)), 0)
+            self.assertEqual(int((recs["channel"] == ch).sum()), int(registry.get('caen').driver.daq.channel_events(0, ch)))
+        self.assertEqual(int(registry.get('caen').driver.daq.hits_dropped(0)), 0)
+        self.assertEqual(int(registry.get('caen').driver.daq.hits_stalled(0)), 0)
         # The hold did happen: the decoder waited for room.
-        self.assertGreater(int(acq.daq.hits_waits(0)), 0)
+        self.assertGreater(int(registry.get('caen').driver.daq.hits_waits(0)), 0)
         with open(os.path.join("data/run1", C.CoincidenceBuilder.SUMMARY_FILE)) as f:
             self.assertEqual(sum(json.load(f)["losses"].values()), 0)
 
@@ -154,9 +154,8 @@ class CoincidenceRunTests(unittest.TestCase):
         # Coincidences only asked for, but the run is not saved: nothing at all.
         builder = C.CoincidenceBuilder(os.path.join(self.tmp.name, "c.json"))
         builder.set_config({"gates": [self.gate("a", [0], [1])], "raw_data": False})
-        from app.services.caen_acquisition import CaenAcquisition
         with mock.patch.object(C, "get_coincidence_builder", return_value=builder):
-            acq = CaenAcquisition(test_flag=True)
+            acq = Acquisition(test_flag=True)
             self.assertTrue(acq.configure([dict(self.BOARD)], 1, "data/run1", write=False))
         self.assertEqual(acq.run_files["raw"], False)
         self.assertFalse(acq.run_files["save"])
@@ -212,7 +211,6 @@ class SisCoincidenceRunTests(unittest.TestCase):
     every hit writes every event the board read, once."""
 
     def test_coincidences_only(self):
-        from app.services.caen_acquisition import CaenAcquisition
         with tempfile.TemporaryDirectory() as tmp:
             cwd = os.getcwd()
             os.chdir(tmp)
@@ -232,7 +230,7 @@ class SisCoincidenceRunTests(unittest.TestCase):
                 builder.set_config({"gates": [every], "raw_data": False})
                 board = {"id": "5", "name": "SIS3316", "vendor": "sis3316", "dpp": "SIS3316", "host": "mock"}
                 with mock.patch.object(C, "get_coincidence_builder", return_value=builder):
-                    acq = CaenAcquisition(test_flag=True)
+                    acq = Acquisition(test_flag=True)
                     self.assertTrue(acq.configure([board], 1, "data/run1", write=True))
                     self.assertFalse(acq.run_files["raw"])
                     self.assertTrue(acq.start())
@@ -240,7 +238,7 @@ class SisCoincidenceRunTests(unittest.TestCase):
                     acq.stop()
                 self.assertEqual([f for f in os.listdir("data/run1") if f.endswith(".h5")], [])
                 header, recs = CF.read_coincidence_file(CF.run_parts("data/run1", 1)[0])
-                daq = acq._sis()._daq
+                daq = registry.get('sis3316').driver._daq
                 self.assertGreater(recs.size, 50)
                 self.assertEqual(recs.size + daq.hits_untimed(0), int(daq.boards[0].events.sum()))
                 self.assertEqual(np.unique(recs["time_ps"] * 64 + recs["channel"]).size, recs.size)

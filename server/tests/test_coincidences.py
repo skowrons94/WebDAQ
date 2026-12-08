@@ -205,7 +205,7 @@ class BuilderTests(unittest.TestCase):
         boards = [{"id": "0", "name": "V1725S", "dpp": "DPP-PHA"},
                   {"id": "1", "name": "SIS3316", "vendor": "sis3316", "dpp": "SIS3316"}]
         cfg = C.normalise_config({"gates": [self.gate(partners=[{"board": "1", "channel": 14}])]})
-        with mock.patch("app.services.caen_acquisition.is_synchronised", return_value=False):
+        with mock.patch("app.boards.drivers.caen_registers.is_synchronised", return_value=False):
             problems = C.check_gates(cfg, boards)
         self.assertTrue(any("share a clock" in p for p in problems["g"]))
 
@@ -416,7 +416,7 @@ class BuilderTests(unittest.TestCase):
         def domains(controls):
             boards = [{"id": str(i), "name": "V1725S", "dpp": "DPP-PHA", "_8100": c}
                       for i, c in enumerate(controls)]
-            with mock.patch("app.services.caen_acquisition.acquisition_control_of",
+            with mock.patch("app.boards.drivers.caen_registers.acquisition_control_of",
                             side_effect=lambda b: b["_8100"]):
                 return C.clock_domains(boards)
         first_trigger, sin, ext_clock = 0x3, 0x1, 1 << 6

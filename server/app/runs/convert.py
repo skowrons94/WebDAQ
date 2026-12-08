@@ -179,8 +179,8 @@ def _annotate_log(lines: List[str], produced_output: bool) -> List[str]:
 def _recording(run_number: int) -> bool:
     """Whether this run is the one being written now."""
     try:
-        from ..services.daq_manager import get_daq_manager
-        daq = get_daq_manager()
+        from . import state
+        daq = state.daq()
         return bool(daq.is_running() and daq.get_save_data() and int(daq.get_run_number()) == int(run_number))
     except Exception:
         return False
@@ -294,7 +294,7 @@ class ConversionManager:
         # .caendat next to it, the .caendat is what is converted (every hit).
         coincidences_only = not any(n.endswith(".caendat") for n in names) \
             and any(n.endswith(".wdqc") for n in names)
-        # A plug-in driver's run (the demo boards, hardware/daq): its list-mode
+        # A plug-in driver's run (the demo boards, boards/drivers): its list-mode
         # files go to ROOT with uproot, in the same tree layout.
         listmode_only = not any(n.endswith((".caendat", ".wdqc", ".h5")) for n in names) \
             and any(n.endswith(".wdlm") for n in names)
@@ -501,7 +501,7 @@ class ConversionManager:
 
     def _convert_listmode(self, run_number: int) -> None:
         """A plug-in driver's run: its list-mode files (.wdlm) to ROOT."""
-        from ..hardware.daq import listmode
+        from ..boards.drivers import listmode
         directory = run_dir(run_number)
         output = os.path.join(directory, f"run{run_number}.root")
         try:

@@ -34,7 +34,7 @@ from app import create_app, db                                # noqa: E402
 from app.hardware.current import registry                     # noqa: E402
 from app.models.run_metadata import RunMetadata               # noqa: E402
 from app.routes import current as current_routes              # noqa: E402
-from app.routes import experiment                             # noqa: E402
+from app.boards import get_manager as board_manager         # noqa: E402
 from app.services import backup, demo, demo_source, ro_crate  # noqa: E402
 from app.services.run_metadata_snapshot import build_run_metadata_snapshot  # noqa: E402
 from app.utils.jwt_utils import generate_token                # noqa: E402
@@ -346,7 +346,7 @@ class RouteTests(unittest.TestCase):
         cls.client = cls.app.test_client()
 
     def setUp(self):
-        self.mgr = experiment.daq_mgr
+        self.mgr = board_manager()
         # The suite's own board is put aside: these tests start from an
         # empty list, and give everything back.
         self.saved = {key: self.mgr.daq_state.get(key) for key in ('boards', 'run', 'save')}
@@ -518,7 +518,7 @@ class RouteTests(unittest.TestCase):
 
         # The saved events are the ones the spectrum showed: one list-mode
         # file, marked simulated, and no file of another source next to it.
-        from app.hardware.daq import listmode
+        from app.boards.drivers import listmode
         self.assertEqual([n for n in os.listdir('data/run7301') if n.endswith(('.caendat', '.wdlm'))],
                          ['run_7301_Demo_5.wdlm'])
         header, saved = listmode.read_list_mode('data/run7301/run_7301_Demo_5.wdlm')

@@ -24,7 +24,7 @@ from flask import Blueprint, g, request, jsonify
 
 from ..utils.jwt_utils import (current_account, current_token, experiment_admin_required,
                                has_experiment_role, jwt_required_custom)
-from ..services.daq_manager import get_daq_manager
+from .. import boards as board_domain
 from ..services.zulip_notifier import get_zulip_notifier
 from ..services.email_notifier import EmailSettingsError, get_email_notifier
 from ..services.webhook_notifier import (FORMATS as WEBHOOK_FORMATS, SIGNATURE_HEADER,
@@ -39,7 +39,7 @@ bp = Blueprint('notifications', __name__)
 
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
 
-daq_mgr = get_daq_manager(test_flag=TEST_FLAG)
+daq_mgr = board_domain.get_manager()
 zulip = get_zulip_notifier()
 email = get_email_notifier()
 webhook = get_webhook_notifier()

@@ -1,11 +1,10 @@
 """
-DigitizerContainer — persistent CAEN digitizer connections.
+The CAEN boards' probe connections, kept open between runs.
 
 Keeps the boards open (via the ctypes ``digitizer`` wrapper) so the app can probe
 them (board info, register reads, connectivity) without repeated open/close. The
-connections are released to caendaq during a run and reacquired afterwards.
-
-Extracted from daq_manager.py so that module stays focused on run/state control.
+connections are released to caendaq during a run and reacquired afterwards
+(CaenDriver.release / reacquire).
 """
 
 import time
@@ -13,7 +12,7 @@ import logging
 import threading
 from typing import Dict, List, Optional, Any
 
-from ..utils.dgtz import digitizer
+from ...utils.dgtz import digitizer
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +79,7 @@ class DigitizerContainer:
         )
 
         self.last_error = None
-        from ..utils import dgtz as dgtz_module
+        from ...utils import dgtz as dgtz_module
         if not dgtz_module.TEST_FLAG and dgtz_module.load_library() is None:
             self.last_error = dgtz_module.LIBRARY_ERROR
             self.logger.error(self.last_error)
@@ -156,31 +155,12 @@ class DigitizerContainer:
             self.logger.error(f"Error checking connection for board {board_id}: {e}")
             return False
 
-    def read_register(self, board_id: str, address: int) -> Optional[int]:
-        if self.test_flag:
-            return 0
-        dgtz = self.get_digitizer(board_id)
-        if dgtz is None:
-            return None
-        lock = self.get_connection_lock(board_id)
-        if lock is None:
-            return None
-        try:
-            with lock:
-                if dgtz.get_connected():
-                    return dgtz.read_register(address)
-                self.logger.warning(f"Board {board_id} not connected for register read")
-                return None
-        except Exception as e:
-            self.logger.error(f"Error reading register 0x{address:X} from board {board_id}: {e}")
-            return None
-
     def write_register(self, board_id: str, address: int, value: int) -> bool:
         """
         Write a register through the probe connection.
 
         Only usable between runs: during a run these handles are closed and the
-        boards belong to caendaq (see DAQManager.release_digitizers).
+        boards belong to caendaq (see CaenDriver.release).
         """
         if self.test_flag:
             self.logger.info(f"Test mode: pretending to write 0x{value:X} to 0x{address:X} "

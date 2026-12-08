@@ -10,7 +10,8 @@ build without one of them must cost that one counter, not the whole page.
 import unittest
 from unittest import mock
 
-from app.services.caen_acquisition import CaenAcquisition
+from app.boards.acquisition import Acquisition
+from app.boards.drivers.caen import CaenDriver
 
 COUNTERS = ('buffers_read', 'bytes_read', 'bytes_written', 'blocks_dropped',
             'comm_errors', 'events_decoded', 'board_failures')
@@ -34,12 +35,16 @@ class FakeDaq:
 
 
 def acquisition(daq, running=True, boards=(('0',), ('1',))):
-    acq = CaenAcquisition.__new__(CaenAcquisition)
-    acq.logger = mock.MagicMock()
-    acq.daq = daq
+    """A run of CAEN boards whose caendaq is `daq`."""
+    driver = CaenDriver.__new__(CaenDriver)
+    driver.daq = daq
+    driver._running = running
+    driver._boards = [{'id': b[0], 'name': 'V1730'} for b in boards]
+    driver._caendaq = mock.MagicMock()
+    acq = Acquisition()
+    acq._groups = [(driver, driver._boards)]
     acq._running = running
-    acq._boards = [{'id': b[0], 'name': 'V1730'} for b in boards]
-    acq._caendaq = mock.MagicMock()
+    acq._caendaq = driver._caendaq
     return acq
 
 

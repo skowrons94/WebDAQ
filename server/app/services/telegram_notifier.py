@@ -2,7 +2,7 @@
 TelegramNotifier — Telegram notification settings + delivery.
 
 Loads/saves conf/telegram_settings.json and sends messages (board-failure alerts,
-test messages) via the Telegram Bot API. Extracted from daq_manager.py; DAQManager
+test messages) via the Telegram Bot API. The board manager (boards/monitor.py)
 holds one instance and delegates its telegram methods to it.
 """
 

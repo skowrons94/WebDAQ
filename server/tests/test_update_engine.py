@@ -105,10 +105,11 @@ class VersionTests(InATemporaryFolder):
         self.assertEqual(webdaq_version.version_and_source(self.tmp), ('unknown', 'unknown'))
 
     def test_every_part_of_the_server_reports_the_same_version(self):
-        from app.services import backup, caen_acquisition, dataset, diagnostics, updates
+        from app import boards
+        from app.services import backup, dataset, diagnostics, updates
         os.environ['WEBDAQ_VERSION'] = 'v9.9.9'
         with mock.patch.object(updates, '_running_version', None):
-            answers = {updates.running_version(), caen_acquisition._webdaq_version(), backup._webdaq_version(),
+            answers = {updates.running_version(), boards.webdaq_version(), backup._webdaq_version(),
                        dataset._webdaq_version(), diagnostics.webdaq_version(live=False),
                        diagnostics.webdaq_version(live=True)}
         self.assertEqual(answers, {'v9.9.9'})

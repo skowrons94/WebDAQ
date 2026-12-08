@@ -366,7 +366,7 @@ def prune_attachment_store(folder: str) -> List[str]:
 
 def _webdaq_version() -> str:
     try:
-        from .caen_acquisition import _webdaq_version as version
+        from ..boards import webdaq_version as version
         return version()
     except Exception:
         return 'unknown'

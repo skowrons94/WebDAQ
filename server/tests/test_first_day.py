@@ -74,7 +74,7 @@ class SimulatedMonitor(unittest.TestCase):
 class ListModeToRoot(unittest.TestCase):
     def test_a_driver_run_converts_in_the_analysis_layout(self):
         import uproot
-        from app.hardware.daq import listmode
+        from app.boards.drivers import listmode
         with tempfile.TemporaryDirectory() as folder:
             writer = listmode.ListModeWriter(folder, {'run': 3, 'board': 1, 'board_name': 'Demo'})
             writer.write(listmode.events_array([10, 20, 30], [0, 1, 0], [100, 200, 300]))

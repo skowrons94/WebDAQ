@@ -1,24 +1,26 @@
-# app/routes/digitizer.py
+"""
+The routes of a CAEN board's register file (/digitizer/...): the register
+editor, the tuner, polarity and channel switches, and the board scan.
+"""
 import os
-import json
 from functools import wraps
 
 from flask import Blueprint, request, jsonify
 
 from ..utils.jwt_utils import jwt_required_custom
-from ..services.daq_manager import get_daq_manager
-from ..runs.state import needs_idle
 from ..services.board_scanner import get_board_scanner, detect_a4818_pids
 from ..utils.safe_registers import safe_register_names
 from ..utils import register_maps
-from ..utils.board_files import BOARD_FILE_LOCK, write_json_atomic
+from ..utils.board_files import BOARD_FILE_LOCK
+from .drivers.base import read_settings_file, write_settings_file
+from .manager import get_manager
+from .settings import needs_idle
 
 bp = Blueprint('digitizer', __name__)
 
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
 
-# Initialize DAQ manager
-daq_mgr = get_daq_manager(test_flag=TEST_FLAG)
+daq_mgr = get_manager(test_flag=TEST_FLAG)
 
 # Board discovery ("what is plugged in?"), shared process-wide: one scan at a time
 scanner = get_board_scanner(test_flag=TEST_FLAG)
@@ -27,7 +29,7 @@ scanner = get_board_scanner(test_flag=TEST_FLAG)
 # Every route that reads, changes and rewrites a board's JSON file holds
 # BOARD_FILE_LOCK (utils/board_files.py) for the whole read-modify-write: the
 # server runs several request threads, and two interleaved rewrites lose an
-# edit. Writes are atomic (write_json_atomic).
+# edit. Writes are atomic.
 
 
 def board_file_locked(fn):
@@ -40,30 +42,16 @@ def board_file_locked(fn):
 
 
 def load_board_config(board_id: str) -> dict:
-    """
-    Load configuration for a specific board.
-    
-    Args:
-        board_id: Board ID string
-        
-    Returns:
-        Board configuration dictionary
-    """
+    """A board's register file, or None."""
     board_info = daq_mgr.get_board_info(board_id)
     if not board_info:
         return None
-    
-    filename = f"conf/{board_info['name']}_{board_info['id']}.json"
-    try:
-        with open(filename, 'r') as f:
-            config = json.load(f)
-    except Exception:
-        return None
+    config = read_settings_file(board_info, None)
     # One key per register, reg_<address in hex>: older dumps named channel
     # 1 and up in decimal. Saved back in this form on the next change.
     if isinstance(config, dict) and isinstance(config.get('registers'), dict):
         config['registers'] = register_maps.normalise_keys(config['registers'])
-    return config
+    return config if isinstance(config, dict) else None
 
 
 def _register_key(registers: dict, setting: str) -> str:
@@ -82,24 +70,12 @@ def _register_key(registers: dict, setting: str) -> str:
     return setting
 
 def save_board_config(board_id: str, config: dict) -> bool:
-    """
-    Save configuration for a specific board.
-    
-    Args:
-        board_id: Board ID string
-        config: Configuration dictionary
-        
-    Returns:
-        True if successful, False otherwise
-    """
+    """Write a board's register file whole (a reader never sees half a file)."""
     board_info = daq_mgr.get_board_info(board_id)
     if not board_info:
         return False
-    
-    filename = f"conf/{board_info['name']}_{board_info['id']}.json"
     try:
-        # A complete copy swapped in: a reader never sees half a file.
-        write_json_atomic(filename, config, backup=True)
+        write_settings_file(board_info, config)
         return True
     except Exception:
         return False

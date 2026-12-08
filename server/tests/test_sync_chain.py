@@ -11,8 +11,8 @@ nowhere.
 import unittest
 from unittest import mock
 
-from app.services import caen_acquisition as acq
-from app.services.sync_chain import chain_status
+from app.boards.drivers import caen_registers as acq
+from app.boards.sync_chain import chain_status
 
 SW = acq.START_MODE_SW
 FIRST_TRIG = acq.START_MODE_FIRST_TRIG
@@ -35,7 +35,7 @@ class ChainTestCase(unittest.TestCase):
 
     def setUp(self):
         patcher = mock.patch.object(
-            acq, '_read_register',
+            acq, 'register_value',
             side_effect=lambda b, key: b.get(key, 0))
         patcher.start()
         self.addCleanup(patcher.stop)

@@ -18,7 +18,8 @@ reason.
 Which driver a board belongs to is the "driver" key of its entry in
 conf/settings.json. Entries written before drivers existed have none: they are
 CAEN boards, SIS3316 boards ("vendor": "sis3316") or simulated ones
-("simulated": true), and are read as such.
+("simulated": true), and are read as such. board_kind() is the one place that
+says which: everything else asks the board's driver.
 """
 
 import logging
@@ -28,8 +29,8 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from .. import plugins as plugin_files
-from ..current.base import SettingField
+from ...hardware import plugins as plugin_files
+from ...hardware.current.base import SettingField
 from .base import MAX_CHANNELS, DaqDriver
 
 logger = logging.getLogger(__name__)
@@ -112,7 +113,7 @@ def _check_schema(name: str, what: str, schema: Any) -> None:
 def _info_from_class(driver_class: Any, source: str, builtin: bool = False) -> DriverInfo:
     """What the registry needs, checked. ValueError says what the author got wrong."""
     if not (isinstance(driver_class, type) and issubclass(driver_class, DaqDriver)):
-        raise ValueError('it is not a subclass of app.hardware.daq.DaqDriver')
+        raise ValueError('it is not a subclass of app.boards.drivers.DaqDriver')
     name = driver_class.__name__
     key = driver_class.key
     if not isinstance(key, str) or not _KEY.match(key):
@@ -129,7 +130,7 @@ def _info_from_class(driver_class: Any, source: str, builtin: bool = False) -> D
         if getattr(driver_class, method) is getattr(DaqDriver, method):
             raise ValueError(f'{name} does not implement {method}() (derive from EventDriver to '
                              f'inherit the run lifecycle)')
-    from .base import EventDriver
+    from .events import EventDriver
     if issubclass(driver_class, EventDriver) and driver_class.read is EventDriver.read:
         raise ValueError(f'{name} does not implement read(), so it has no events to deliver')
     # Made here, once: a driver is one object for all its boards. A constructor
@@ -169,7 +170,7 @@ def register(driver_class: Any, source: str = 'registered in code') -> bool:
 
 def _register_all(found: Any, name: str, source: str) -> None:
     """Whatever a plug-in handed over: one class, several, or a module of them."""
-    from .base import EventDriver
+    from .events import EventDriver
     if isinstance(found, type):
         classes = [found]
     elif isinstance(found, (list, tuple)):
@@ -180,7 +181,7 @@ def _register_all(found: Any, name: str, source: str) -> None:
                    and value not in (DaqDriver, EventDriver)
                    and value.__module__ == getattr(found, '__name__', None)]
     if not classes:
-        _refuse(name, source, 'it defines no driver (a subclass of app.hardware.daq.DaqDriver '
+        _refuse(name, source, 'it defines no driver (a subclass of app.boards.drivers.DaqDriver '
                               'or EventDriver)')
     for driver_class in classes:
         register(driver_class, source)
@@ -210,8 +211,10 @@ def _load_entry_points() -> None:
 
 
 def _register_builtins() -> None:
-    from . import builtin
-    for driver_class in builtin.DRIVERS:
+    from .caen import CaenDriver
+    from .demo import DemoDriver
+    from .sis3316 import Sis3316Driver
+    for driver_class in (CaenDriver, Sis3316Driver, DemoDriver):
         try:
             info = _info_from_class(driver_class, 'built in', builtin=True)
         except ValueError as e:        # a mistake of ours; never the server's end
@@ -298,7 +301,7 @@ def why_unavailable(key: Any) -> Optional[str]:
     return None
 
 
-def driver_key(board: Optional[Dict[str, Any]]) -> str:
+def board_kind(board: Optional[Dict[str, Any]]) -> str:
     """Which driver a board of the list belongs to (see the module text for
     entries older than drivers)."""
     if not board:
@@ -313,21 +316,15 @@ def driver_key(board: Optional[Dict[str, Any]]) -> str:
     return CAEN
 
 
-def is_plugin_board(board: Optional[Dict[str, Any]]) -> bool:
-    """A board the core reaches only through the driver interface: every one
-    that is not a CAEN or SIS3316 board."""
-    return driver_key(board) not in (CAEN, SIS3316)
-
-
 def driver_for(board: Optional[Dict[str, Any]]) -> Optional[DaqDriver]:
     """The driver object of a board, or None when its driver is not there."""
-    info = get(driver_key(board))
+    info = get(board_kind(board))
     return info.driver if info is not None else None
 
 
 def missing_reason(board: Dict[str, Any]) -> str:
     """Why a board's driver cannot be used, in a sentence for the operator."""
-    key = driver_key(board)
+    key = board_kind(board)
     reason = why_unavailable(key)
     if reason:
         return (f'Board {board.get("id")} needs the driver "{key}", which could not be loaded: '
@@ -338,7 +335,7 @@ def missing_reason(board: Dict[str, Any]) -> str:
 
 def describe_board(board: Dict[str, Any]) -> Dict[str, Any]:
     """What the pages need to know about a board's driver, next to the board."""
-    key = driver_key(board)
+    key = board_kind(board)
     info = get(key)
     if info is None or info.driver is None:
         return {'driver': key, 'driver_label': key, 'driver_version': '', 'driver_available': False,

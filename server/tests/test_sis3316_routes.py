@@ -147,8 +147,8 @@ class Sis3316RouteTests(unittest.TestCase):
                              [('Beam charge', 'pC', 14)])
             self.assertAlmostEqual(counters[0]['total'], 10 * counters[0]['counts'])
             # The board loses hits: the run's notes must say so at the stop.
-            from app.services.sis3316_acquisition import get_sis3316_acquisition
-            acq = get_sis3316_acquisition()
+            from app.boards.drivers import registry
+            acq = registry.get('sis3316').driver
             dev = acq._daq.boards[acq.local_index(BOARD_ID)].dev
             dev._stats[2, 0] += 400
             dev._stats[2, 1] += 400
@@ -181,9 +181,9 @@ class Sis3316RouteTests(unittest.TestCase):
 
     def test_waveforms_cannot_be_switched_during_a_run(self):
         from unittest import mock
-        from app.services.sis3316_acquisition import get_sis3316_acquisition
+        from app.boards.drivers import registry
         before = self.get(f'/sis3316/{BOARD_ID}/settings').get_json()['settings']['board']['raw_samples']
-        with mock.patch.object(get_sis3316_acquisition(), 'is_running', return_value=True):
+        with mock.patch.object(registry.get('sis3316').driver, 'is_running', return_value=True):
             r = self.post(f'/waveforms/activate/{BOARD_ID}')
         if r.status_code == 404:
             self.skipTest('no per-board waveform route')
@@ -194,8 +194,8 @@ class Sis3316RouteTests(unittest.TestCase):
 
     def test_a_failed_stop_is_reported_and_keeps_the_boards_running(self):
         from unittest import mock
-        from app.services.sis3316_acquisition import get_sis3316_acquisition
-        sis = get_sis3316_acquisition()
+        from app.boards.drivers import registry
+        sis = registry.get('sis3316').driver
         sis._ensure_daq() if hasattr(sis, '_ensure_daq') else None
         if sis._daq is None:
             self.skipTest('no SIS3316 DAQ object outside a run')

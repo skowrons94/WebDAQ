@@ -145,8 +145,8 @@ class BoardScanRouteTests(RouteTestCase):
         self.assertIn('limit', response.get_json()['message'])
 
     def test_scanning_is_refused_during_a_run(self):
-        from app.services.daq_manager import get_daq_manager
-        daq = get_daq_manager(test_flag=True)
+        from app.boards.manager import get_manager
+        daq = get_manager(test_flag=True)
         daq.daq_state['running'] = True
         try:
             response = self.post('/digitizer/scan', {'usb': {'enabled': True, 'links': 1}})
@@ -497,8 +497,8 @@ class SaveDataRouteTests(RouteTestCase):
     """/experiment/set_save_data: only between runs (final review L5)."""
 
     def test_saving_cannot_change_during_a_run(self):
-        from app.services.daq_manager import get_daq_manager
-        daq = get_daq_manager(test_flag=True)
+        from app.boards.manager import get_manager
+        daq = get_manager(test_flag=True)
         before = daq.get_save_data()
         daq.daq_state['running'] = True
         try:
@@ -510,8 +510,8 @@ class SaveDataRouteTests(RouteTestCase):
             daq.daq_state['running'] = False
 
     def test_saving_changes_between_runs(self):
-        from app.services.daq_manager import get_daq_manager
-        daq = get_daq_manager(test_flag=True)
+        from app.boards.manager import get_manager
+        daq = get_manager(test_flag=True)
         before = daq.get_save_data()
         try:
             response = self.post('/experiment/set_save_data', {'value': not before})

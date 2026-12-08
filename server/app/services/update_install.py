@@ -295,7 +295,7 @@ def describe(status: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
 def _run_state():
     """(lock, whether a run is going) of this server's acquisition."""
     from ..runs import controller as run_controller, state as run_state
-    return run_state.run_lock(), bool(run_state.is_running() or run_controller.caen_acq.is_running())
+    return run_state.run_lock(), bool(run_state.is_running() or run_controller.acq.is_running())
 
 
 def _run_going() -> bool:

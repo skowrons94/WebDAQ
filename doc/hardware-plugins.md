@@ -215,7 +215,7 @@ behind the alerts and the automatic restart, reconnecting after a fault, the
 settings page — is inherited.
 
 ```python
-from app.hardware.daq import EventDriver, SettingField
+from app.boards.drivers import EventDriver, SettingField
 
 class MyDigitizer(EventDriver):
     key = 'mydigitizer'               # what conf/settings.json calls it
@@ -293,7 +293,7 @@ latest trace (`kind` is `'good'`, `'pileup'` or `'saturated'`).
 
 A device that is not a stream of events (a scope, an MCA that only returns
 histograms) derives from `DaqDriver` instead and implements the whole
-interface of `server/app/hardware/daq/base.py` itself: `open`, `configure`,
+interface of `server/app/boards/drivers/base.py` itself: `open`, `configure`,
 `arm`, `start`, `stop`, `close`, `health`, `stats`, `counters`, `spectrum`,
 `waveform`, `events`, `board_info`. The text at the top of that file is the
 reference. Set `spectra_by_event_class = True` only if your `spectrum()` also
@@ -324,7 +324,7 @@ has not finished loading within 10 s is given up on.
 ### 2.3 Capabilities
 
 ```python
-from app.hardware.daq import Capabilities
+from app.boards.drivers import Capabilities
 capabilities = Capabilities(waveforms=True, online_settings=True)
 ```
 
@@ -426,19 +426,19 @@ work as for any board. Conversion to ROOT (RUReader) is for CAEN data only.
 
 ### 2.6 Testing a driver: the conformance kit
 
-`server/app/hardware/daq/testing.py` walks a driver through what the server
+`server/app/boards/drivers/testing.py` walks a driver through what the server
 does with it and checks what comes back. Run it against the device (or its
 simulator) before you install the driver. In `server/`:
 
 ```
-python -m app.hardware.daq.testing path/to/my_digitizer.py address=192.168.0.20
+python -m app.boards.drivers.testing path/to/my_digitizer.py address=192.168.0.20
 ```
 
 (the `name=value` pairs are the values of `connection_schema`), or from a test
 of your own, where more can be said:
 
 ```python
-from app.hardware.daq.testing import conformance_case
+from app.boards.drivers.testing import conformance_case
 from my_digitizer import MyDigitizer
 
 class MyDigitizerConforms(conformance_case(
@@ -548,53 +548,25 @@ list-mode file per saved run.
 
 ---
 
-## 5. CAEN and SIS3316 behind the interface: where things stand
+## 5. CAEN and SIS3316 behind the interface
 
-The driver interface was drawn from what the two existing acquisition paths
-and the rest of the program need from "a board". The registry lists `caen`
-and `sis3316` next to the others, the pages ask the registry what each offers
-and which pages it has, and the conformance kit runs against both (on their
-mock sources). **Their acquisition code, however, was not moved**: the two
-built-in driver classes (`server/app/hardware/daq/builtin.py`) present
-`services/caen_acquisition.py` and `services/sis3316_acquisition.py` through
-the interface, while the core still calls that code directly for their boards.
-That code takes data at running laboratories; moving it is worth doing only
-with a run on hardware as its test.
+CAEN boards and the Struck SIS3316 are drivers like any other:
+`server/app/boards/drivers/caen.py` holds the `caendaq.DAQ` of a run and the
+probe connections kept between runs, `server/app/boards/drivers/sis3316.py`
+the one `sis3316daq.DAQ` of every SIS3316. The acquisition
+(`server/app/boards/acquisition.py`) walks the drivers of a run in one loop
+(open, configure, arm, start ... stop, close) and merges what they report, so
+no caller needs to know which board is which. What only a CAEN board does
+(registers written during a run, the hit stream for the coincidences, two
+traces and the digital probes) are methods of the interface that answer
+"nothing" by default; `start_order` puts a CAEN chain, which may wait for its
+start signal, last.
 
-How a run reaches a board today: routes and services talk to one front,
-`CaenAcquisition` (`get_caen_acquisition()`). It splits the board list three
-ways — CAEN boards to a `caendaq.DAQ` of its own, SIS3316 boards to
-`Sis3316Acquisition`, and **every other board to `services/driver_runs.py`,
-which reaches it through the driver interface alone** — and merges what the
-three report (`stats`, `board_health`, `board_diagnostics`, `board_info_all`,
-and the spy's arrays through `_MixedDaq`), so no caller needs to know which
-board is which.
+What remains:
 
-What remains to be moved, in the order it should be done:
-
-1. **`CaenAcquisition` → a neutral front.** Move its `caendaq` half
-   (`_construct_daq`, the `add_board` loop, register read/write, the scaling
-   of the lost-trigger rates, the energy warnings, the diagnostic counters)
-   into `CaenDriver.open/start/stop/stats/counters/...`, and its SIS3316 calls
-   into `Sis3316Driver` (which then owns `Sis3316Acquisition`). The front
-   keeps only the loop over the drivers of the run that `DriverRuns` already
-   is. Tests that reach into `acq.daq`, `acq._caendaq`, `acq._sis()`
-   (`test_board_diagnostics`, `test_coincidences`, `test_sis3316_routes`)
-   move with it.
-2. **`daq_manager`.** `add_board`, `remove_board`, `_repair_board_configs`,
-   `check_board_connectivity`, `refresh_board_connection`,
-   `release_digitizers`/`reacquire_digitizers` and the register snapshot still
-   branch on CAEN / SIS3316 / driver board. They become `board_added`,
-   `board_removed`, `connected`, `reconnect` and two new hooks (*before a
-   run*, *after a run*) of the two drivers; `DigitizerContainer` becomes
-   private to `CaenDriver`.
-3. **Hit streams.** `services/coincidences.py` takes hits from the vendor
-   objects (`take_hits`). An optional `hits(board)` on the interface would let
-   any driver feed coincidences within its own clock domain.
-4. **Rates to the metric store.** `caendaq` and `sis3316daq` push their own
+1. **Rates to the metric store.** `caendaq` and `sis3316daq` push their own
    rates to Carbon. A driver board's rates are shown live and kept in the
-   run's rate history, but are not pushed; a push from `DriverRuns` would
-   close that gap for every driver at once.
-5. **Vendor pages as driver pages.** `routes/digitizer.py`, `routes/sis3316.py`
-   and the board scanner stay CAEN- and SIS3316-specific blueprints; they
-   refuse boards of other drivers.
+   run's rate history, but are not pushed.
+2. **Vendor pages as driver pages.** `boards/routes_caen.py` (/digitizer),
+   `boards/routes_sis3316.py` (/sis3316) and the board scanner stay CAEN- and
+   SIS3316-specific; they refuse boards of other drivers.

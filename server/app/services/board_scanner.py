@@ -304,7 +304,7 @@ class BoardScanner:
             except ValueError:
                 vme = 0
             # The same coordinates a probe uses: link, NODE (not the id), VME.
-            from .digitizer_container import board_node
+            from ..boards.drivers.caen_probe import board_node
             key = (board.get('link_type'), str(board.get('link_num')), board_node(board), vme)
             known[key] = board
         return known
@@ -399,7 +399,7 @@ class BoardScanner:
             # A free id to suggest (filled in by _record): two boards behind
             # one VME bridge are both on node 0.
             'id': target['node'],
-            # daq_manager parses this with int(vme, 16), so keep it bare hex.
+            # The board manager parses this with int(vme, 16), so keep it bare hex.
             'vme': f"{target['vme']:X}",
             'already_configured': False,
         }
@@ -464,6 +464,12 @@ class BoardScanner:
 
 
 _scanner: Optional[BoardScanner] = None
+
+
+def scanning() -> bool:
+    """A scan opens boards one after another: no board is added and no run
+    starts meanwhile. (Made by the digitizer routes; never created here.)"""
+    return _scanner is not None and _scanner.is_running()
 
 
 def get_board_scanner(test_flag: bool = False) -> BoardScanner:

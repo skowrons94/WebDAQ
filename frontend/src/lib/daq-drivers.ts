@@ -1,6 +1,6 @@
 // Pure helpers for digitizer drivers (no React, no requests): which pages a
 // board has, what it can show, and the forms drawn from a driver's schemas.
-// The server (server/app/hardware/daq) says what each board's driver offers
+// The server (server/app/boards/drivers) says what each board's driver offers
 // in /daq/boards; these functions are the one place the pages ask.
 import type {
   DaqBoard, DaqCapabilities, DaqDriver, DaqField, DaqSettingsChange, DaqValues,

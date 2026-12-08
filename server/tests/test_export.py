@@ -196,7 +196,7 @@ class EstimateTests(ExportCase):
     def test_the_run_being_taken_is_left_out(self):
         with open(os.path.join('conf', 'settings.json'), 'w', encoding='utf-8') as f:
             json.dump({'running': True, 'run': 42, 'boards': []}, f)
-        with mock.patch('app.services.daq_manager.daq_manager', None):
+        with mock.patch('app.boards.manager._manager', None):
             response = self.client.post('/exports/estimate', headers=self.oleg,
                                         json={'selection': {'runs': [41, 42]}})
             self.assertEqual(response.get_json()['runs'], [41])

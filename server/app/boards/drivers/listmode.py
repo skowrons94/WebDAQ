@@ -1,7 +1,7 @@
 """
 The WebDAQ list-mode file: one record per event, readable in three lines.
 
-A driver built on EventDriver (hardware/daq/base.py) writes the events of a
+A driver built on EventDriver (boards/drivers/base.py) writes the events of a
 saved run in this format, whatever the hardware: the demo boards, the example
 driver, a laboratory's own digitizer. It is deliberately the simplest thing
 that keeps the data usable without this program:

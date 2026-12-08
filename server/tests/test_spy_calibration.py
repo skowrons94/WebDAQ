@@ -8,7 +8,7 @@ Mapping the bin count instead put the PSD axis at 1/32 of its range.
 
 import unittest
 
-from app.services.spy_manager import calibrate_x_axis
+from app.boards.spy import calibrate_x_axis
 
 
 class _Axis:

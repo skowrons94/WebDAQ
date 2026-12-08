@@ -137,8 +137,8 @@ def current_monitor_reading(monitor_id: str, channel: Optional[int] = None) -> O
 def live_rates() -> List[Dict[str, Any]]:
     """The boards' rates as the acquisition reports them; [] outside a run."""
     try:
-        from .caen_acquisition import get_caen_acquisition
-        return get_caen_acquisition().stats() or []
+        from .. import boards as board_domain
+        return board_domain.get_acquisition().stats() or []
     except Exception as e:
         logger.debug(f'alarms: no rates: {e}')
         return []
@@ -147,8 +147,8 @@ def live_rates() -> List[Dict[str, Any]]:
 def live_run_started_at() -> Optional[float]:
     try:
         from datetime import datetime
-        from .daq_manager import get_daq_manager
-        daq = get_daq_manager()
+        from .. import boards as board_domain
+        daq = board_domain.get_manager()
         started = daq.get_start_time()
         if not daq.is_running() or not started:
             return None
@@ -163,8 +163,8 @@ _run_type_cache: Dict[str, Any] = {'run': None, 'type': None}
 def live_run_type() -> Optional[str]:
     """The type of the run that is going (asked of the database once per run)."""
     try:
-        from .daq_manager import get_daq_manager
-        daq = get_daq_manager()
+        from .. import boards as board_domain
+        daq = board_domain.get_manager()
         if not daq.is_running():
             return None
         run = daq.get_run_number()
@@ -186,8 +186,8 @@ def live_run_type() -> Optional[str]:
 
 def live_board_connectivity() -> Optional[Dict[str, Dict[str, Any]]]:
     try:
-        from .daq_manager import get_daq_manager
-        return get_daq_manager().check_board_connectivity()
+        from .. import boards as board_domain
+        return board_domain.get_manager().check_board_connectivity()
     except Exception as e:
         logger.debug(f'alarms: board connectivity unknown: {e}')
         return None

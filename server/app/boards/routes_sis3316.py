@@ -7,43 +7,39 @@ CAEN boards keep using /digitizer/...; these routes refuse any board that is
 not an SIS3316.
 """
 
-import os
-
 import numpy as np
 from flask import Blueprint, jsonify, request
 
 from app.utils.jwt_utils import jwt_required_custom
 
-from ..services.daq_manager import get_daq_manager
-from ..services.sis3316_acquisition import (DEFAULT_HOST, VENDOR, get_sis3316_acquisition,
-                                            is_sis3316)
-from ..services.spy_manager import get_spy_manager
-from ..runs.state import is_running, not_during_transition
-
-TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
+from . import spy
+from .drivers import registry
+from .drivers.sis3316 import DEFAULT_HOST, VENDOR
+from .manager import get_manager
+from .settings import is_running, not_during_transition
 
 bp = Blueprint('sis3316', __name__)
 
-daq_mgr = get_daq_manager(test_flag=TEST_FLAG)
-spy_mgr = get_spy_manager(test_flag=TEST_FLAG)
-sis = get_sis3316_acquisition(test_flag=bool(TEST_FLAG))
+
+def _sis():
+    return registry.get(registry.SIS3316).driver
 
 STATISTIC_NAMES = ("internal", "hit", "deadtime", "pileup", "veto", "high_energy")
 
 
 def _board(board_id):
-    board = daq_mgr.find_board_with_id(board_id)
+    board = get_manager().get_board_info(board_id)
     if board is None:
         return None, (jsonify({'error': f'No board with id {board_id}'}), 404)
-    if not is_sis3316(board):
+    if registry.driver_for(board) is not _sis():
         return None, (jsonify({'error': f'Board {board_id} is not an SIS3316'}), 400)
     return board, None
 
 
 def _root_json(name, arr, empty_reason):
-    hist = spy_mgr.ru_spy._build(name, arr, nbins=(len(arr) if arr is not None and len(arr) else None),
-                                 empty_reason=empty_reason)
-    return spy_mgr.convert_histogram_to_json(hist)
+    hist = spy.build(name, arr, nbins=(len(arr) if arr is not None and len(arr) else None),
+                     empty_reason=empty_reason)
+    return spy.SpyManager.convert_histogram_to_json(hist)
 
 
 @bp.route('/sis3316/probe', methods=['POST'])
@@ -52,13 +48,14 @@ def _root_json(name, arr, empty_reason):
 def probe():
     """Identify the SIS3316 at an address without adding it."""
     host = str((request.get_json(silent=True) or {}).get('host') or DEFAULT_HOST).strip()
-    configured = next((b for b in daq_mgr.get_boards()
-                       if is_sis3316(b) and str(b.get('link_num')) == host), None)
+    sis = _sis()
+    configured = next((b for b in get_manager().get_boards()
+                       if registry.driver_for(b) is sis and str(b.get('link_num')) == host), None)
     if configured is None and is_running():
         return jsonify({'error': 'Cannot probe a new board while a run is in progress.'}), 409
     board = configured or {'id': -1, 'name': 'SIS3316', 'vendor': VENDOR, 'link_num': host}
     try:
-        info = sis.identify(board, daq_mgr.get_boards())
+        info = sis.identify(board)
     except Exception as e:
         return jsonify({'error': f'No SIS3316 answered at {host}: {e}'}), 404
     finally:
@@ -75,7 +72,7 @@ def info(board_id):
     if err:
         return err
     try:
-        return jsonify(sis.identify(board, daq_mgr.get_boards()))
+        return jsonify(_sis().identify(board))
     except Exception as e:
         return jsonify({'error': f'SIS3316 {board_id} did not answer: {e}'}), 503
 
@@ -88,7 +85,7 @@ def get_settings(board_id):
         return err
     import sis3316daq
     return jsonify({
-        'settings': sis.load_settings(board),
+        'settings': _sis().load_settings(board),
         'defaults': sis3316daq.default_settings(),
         'clock_choices': sorted(sis3316daq.settings.CLOCK_TABLE),
         'input_ranges': sorted(sis3316daq.settings.GAIN_CODES),
@@ -107,14 +104,14 @@ def set_settings(board_id):
     body = request.get_json(silent=True) or {}
     settings = body.get('settings', body)
     try:
-        clean = sis.apply_settings(board, settings, daq_mgr.get_boards())
+        clean = _sis().apply_settings(board, settings)
     except ValueError as e:
         status = 409 if 'while a run is running' in str(e) else 400
         return jsonify({'error': str(e)}), status
     except Exception as e:
         # Not reachable: the settings are still saved for the next run.
         try:
-            clean = sis.save_settings(board, settings)
+            clean = _sis().save_settings(board, settings)
         except ValueError as ve:
             return jsonify({'error': str(ve)}), 400
         return jsonify({'settings': clean, 'applied': False,
@@ -137,7 +134,7 @@ def onboard_histogram(board_id, channel):
         return jsonify({'error': 'channel must be 0-15'}), 400
     nbins = request.args.get('bins', default=16384, type=int)
     try:
-        arr = sis.onboard_histogram(board, channel, nbins, daq_mgr.get_boards())
+        arr = _sis().onboard_histogram(board, channel, nbins)
     except Exception as e:
         return jsonify({'error': f'Could not read the on-board histogram: {e}'}), 503
     if request.args.get('format') == 'json':
@@ -155,7 +152,7 @@ def clear_onboard_histograms(board_id):
         return err
     channels = (request.get_json(silent=True) or {}).get('channels')
     try:
-        sis.clear_onboard_histograms(board, channels, daq_mgr.get_boards())
+        _sis().clear_onboard_histograms(board, channels)
     except Exception as e:
         return jsonify({'error': f'Could not clear the on-board histograms: {e}'}), 503
     return jsonify({'message': 'On-board histograms cleared'})
@@ -174,12 +171,12 @@ def counters(board_id):
     if err:
         return err
     try:
-        run = sis.scalers(board, daq_mgr.get_boards())
+        run = _sis().scalers(board)
         if run is not None:
             rows = [{n: int(c[n]) for n in STATISTIC_NAMES} for c in run['channels']]
             return jsonify({'names': list(STATISTIC_NAMES), 'channels': rows,
                             'source': 'run', 'run': run})
-        data = sis.statistic_counters(board, daq_mgr.get_boards())
+        data = _sis().statistic_counters(board)
     except Exception as e:
         return jsonify({'error': f'Could not read the counters: {e}'}), 503
     return jsonify({'names': list(STATISTIC_NAMES), 'source': 'board', 'run': None,
@@ -194,8 +191,7 @@ def maw_trace(board_id, channel):
     board, err = _board(board_id)
     if err:
         return err
-    idx = sis.local_index(board['id'])
-    arr = sis.array(idx, 'maw', channel) if idx is not None else None
+    arr = _sis().maw(board['id'], channel)
     return _root_json(f"maw_b{board_id}_ch{channel}",
                       None if arr is None or not len(arr) else arr.astype(np.float64),
                       "No trapezoid trace — set a MAW test buffer length and start a run")

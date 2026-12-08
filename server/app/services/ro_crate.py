@@ -87,7 +87,7 @@ def _file_description(name: str, role: Optional[str]) -> str:
         return 'What the coincidence file holds: events, hits, and the hits that could not reach the gates'
     if name.endswith('.wdlm'):
         # Said in full: with this sentence the file can be read without WebDAQ.
-        from ..hardware.daq import listmode
+        from ..boards.drivers import listmode
         return listmode.DESCRIPTION
     if name.startswith('stats.csv.part'):
         return 'Earlier rows of the monitored quantities, from before the statistics were restarted'
@@ -110,7 +110,7 @@ _BOARD_PROPERTIES = (
     ('roc_firmware', 'ROC firmware'), ('amc_firmware', 'AMC firmware'), ('firmware', 'Firmware'),
     ('license', 'DPP licence'), ('configured_dpp', 'DPP firmware type'), ('link_type', 'Link'),
     ('channels', 'Channels'), ('adc_bits', 'ADC bits'),
-    # Which driver read the board (hardware/daq), and its version.
+    # Which driver read the board (boards/drivers), and its version.
     ('driver_label', 'WebDAQ driver'), ('driver', 'WebDAQ driver key'), ('driver_version', 'WebDAQ driver version'),
 )
 

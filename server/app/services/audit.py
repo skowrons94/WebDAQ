@@ -953,8 +953,8 @@ def _note_before():
         from flask import g, request
         endpoint = request.endpoint
         if endpoint == 'experiment.stop_run':
-            from .daq_manager import get_daq_manager
-            daq = get_daq_manager()
+            from .. import boards as board_domain
+            daq = board_domain.get_manager()
             if daq.is_running():
                 g.audit_run = _whole_number(daq.get_run_number())
         elif endpoint in ('auth.update_user', 'auth.delete_user', 'auth.approve_user'):
@@ -1108,8 +1108,8 @@ def _record_request(response):
         # After the view: the number the run really got (a start can move it
         # past a run that already has data).
         try:
-            from .daq_manager import get_daq_manager
-            run = _whole_number(get_daq_manager().get_run_number())
+            from .. import boards as board_domain
+            run = _whole_number(board_domain.get_manager().get_run_number())
         except Exception:
             run = None
     if endpoint in ('experiment.start_run', 'experiment.stop_run') and run is not None:

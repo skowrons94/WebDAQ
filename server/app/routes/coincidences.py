@@ -17,7 +17,7 @@ from app.utils.jwt_utils import jwt_required_custom
 
 from ..services import coincidences
 from ..services.coincidences import MATRIX_BINS, get_coincidence_builder
-from ..services.spy_manager import get_spy_manager
+from ..boards.spy import get_spy_manager
 
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
 
@@ -144,9 +144,9 @@ def spectrum(gate_id, board_id, channel):
         return _empty("Not part of the gates of this run")
     hist = _th1(f"coinc_{gate_id}_{board_id}_{channel}", "Gated spectrum", arr, 0, len(arr), "")
     spy = get_spy_manager(test_flag=TEST_FLAG)
-    from ..services.daq_manager import get_daq_manager
-    from ..services.spy_manager import calibrate_x_axis
-    boards = get_daq_manager().get_boards()
+    from .. import boards as board_domain
+    from ..boards.spy import calibrate_x_axis
+    boards = board_domain.get_manager().get_boards()
     name = next((str(b['name']) for b in boards if str(b['id']) == str(board_id)), None)
     if name:
         offset, slope = spy._read_calibration(name, str(board_id), int(channel))

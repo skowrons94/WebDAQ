@@ -10,6 +10,7 @@ page is told not to offer the switches.
 """
 
 import importlib.util
+import contextlib
 import json
 import os
 import time
@@ -22,11 +23,12 @@ import numpy as np
 os.environ.setdefault('TEST_FLAG', 'True')
 
 from app import create_app                      # noqa: E402
-from app.hardware.daq import listmode           # noqa: E402
-from app.hardware.daq.base import DaqDriver, EventDriver, _BoardRun  # noqa: E402
-from app.hardware.daq.builtin import DemoDriver  # noqa: E402
-from app.services.caen_acquisition import get_caen_acquisition  # noqa: E402
-from app.services.driver_runs import DriverRuns  # noqa: E402
+from app.boards.drivers import listmode           # noqa: E402
+from app.boards.acquisition import Acquisition, get_acquisition  # noqa: E402
+from app.boards.drivers import registry          # noqa: E402
+from app.boards.drivers.base import DaqDriver     # noqa: E402
+from app.boards.drivers.events import EventDriver, _BoardRun  # noqa: E402
+from app.boards.drivers.demo import DemoDriver  # noqa: E402
 from app.services.histogram_config import HistogramConfigStore, get_histogram_config  # noqa: E402
 from app.utils.jwt_utils import generate_token  # noqa: E402
 from tests import test_account                  # noqa: E402
@@ -159,9 +161,9 @@ class EventDriverTests(unittest.TestCase):
         class Plain(DaqDriver):
             def spectrum(self, board_id, channel, kind='energy'):
                 return np.ones(4, dtype=np.uint32)
-        runs = DriverRuns()
-        runs._by_board = {'7': Plain()}
-        self.assertEqual(int(runs.array('7', 'energy', 0, pileup=False, saturated=False).sum()), 4)
+        runs = Acquisition()
+        runs._boards, runs._by_board = [{'id': '7'}], {'7': Plain()}
+        self.assertEqual(int(runs.spectrum(0, 0, 'energy', pileup=False, saturated=False).sum()), 4)
 
     def test_the_demo_board_makes_pileup_and_saturated_events(self):
         driver = DemoDriver()
@@ -186,12 +188,16 @@ class RouteTests(unittest.TestCase):
             cls.token = generate_token(test_account())
         cls.client = cls.app.test_client()
         cls.auth = {'Authorization': f'Bearer {cls.token}'}
-        cls.acq = get_caen_acquisition()
+        cls.acq = get_acquisition()
 
+    @contextlib.contextmanager
     def backend(self, daq, module):
         """Board 0 (the CAEN board of the test set-up) answered by `daq`."""
-        return mock.patch.multiple(self.acq, get_daq=lambda: daq, board_index=lambda board_id: 0,
-                                   _caendaq=module)
+        caen = registry.get('caen').driver
+        board = {'id': '0', 'name': 'V1730', 'chan': 16, 'dpp': 'DPP-PSD'}
+        with mock.patch.multiple(caen, daq=daq, _boards=[board], _caendaq=module), \
+                mock.patch.multiple(self.acq, _boards=[board], _by_board={'0': caen}):
+            yield
 
     def spectrum(self, pileup, saturated, path='/histograms/0/0/energy'):
         query = {'raw': 1}

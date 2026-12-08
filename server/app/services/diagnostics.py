@@ -228,7 +228,7 @@ def check_plugins() -> List[Dict[str, Any]]:
     who installed one otherwise only sees that it is not offered. Also a
     board whose driver is not there: it cannot take data."""
     from ..hardware.current import registry as current_modules
-    from ..hardware.daq import registry as daq_drivers
+    from ..boards.drivers import registry as daq_drivers
     drivers = daq_drivers.drivers()
     modules = current_modules.modules()
     broken = [(f'digitizer driver "{i.key}"', i) for i in drivers if not i.available] + \
@@ -942,8 +942,8 @@ def check_boards(recovery_entry: Optional[Dict[str, Any]]) -> List[Dict[str, Any
     try:
         from ..utils import dgtz as dgtz_module
         from . import demo
-        from .sis3316_acquisition import is_sis3316
-        caen_boards = [b for b in boards if not b.get('driver') and not is_sis3316(b)]
+        from .. import boards as board_domain
+        caen_boards = [b for b in boards if board_domain.board_kind(b) == 'caen']
         library = dgtz_module.library_status()
         if caen_boards and not library['test_mode'] and not library['loaded'] and not demo.enabled():
             out.append(item('caen-library', 'acquisition', 'CAEN Digitizer library', BAD,
@@ -1038,9 +1038,9 @@ def check_instruments(live: bool = True) -> List[Dict[str, Any]]:
         out.append(item('stats', 'acquisition', 'Run statistics', OK, stats.get('detail', ''), ''))
 
     try:
-        from .daq_manager import get_daq_manager
-        at = getattr(get_daq_manager(), 'data_stopped_at', None)
-        if at and get_daq_manager().is_running():
+        from .. import boards as board_domain
+        at = getattr(board_domain.get_manager(), 'data_stopped_at', None)
+        if at and board_domain.get_manager().is_running():
             when = time.strftime('%H:%M:%S', time.localtime(at))
             out.append(item('data_written', 'acquisition', 'Data file', BAD,
                             f'The data file could not be written from {when} on: the run takes no more data.',

@@ -1,5 +1,5 @@
 """
-The conformance kit: does a driver keep the promises of hardware/daq/base.py?
+The conformance kit: does a driver keep the promises of boards/drivers/base.py?
 
 For the author of a driver. It walks the driver through what the server does
 with it — probe, a run, a second run, a stop that comes twice, a device that
@@ -9,7 +9,7 @@ saved run, and that nothing a web page waits for blocks.
 
 From a test file of your own:
 
-    from app.hardware.daq.testing import conformance_case
+    from app.boards.drivers.testing import conformance_case
     from my_digitizer import MyDigitizer
 
     class MyDigitizerConforms(conformance_case(
@@ -18,7 +18,7 @@ From a test file of your own:
 
 or straight from the command line, in the server directory:
 
-    python -m app.hardware.daq.testing path/to/my_digitizer.py address=192.168.0.20
+    python -m app.boards.drivers.testing path/to/my_digitizer.py address=192.168.0.20
 
 It needs the device (or its simulator) to be there: a driver is tested
 against what it drives. `break_device` and `missing_connection` let it also
@@ -39,7 +39,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import numpy as np
 
-from ..current.base import SettingField, changed_settings, default_settings
+from ...hardware.current.base import SettingField, changed_settings, default_settings
 from .base import (SPECTRUM_KINDS, Capabilities, DaqDriver, DataFormat, RunContext,
                    changed_board_settings, clean_board_settings)
 
@@ -432,8 +432,8 @@ def _main(argv: List[str]) -> int:
     if not argv or argv[0] in ('-h', '--help'):
         print(__doc__)
         return 2
-    from .. import plugins
-    from .base import EventDriver
+    from ...hardware import plugins
+    from .events import EventDriver
     path, pairs = argv[0], argv[1:]
     module = plugins.load_file(os.path.abspath(path), 'daq', 30.0)
     classes = [v for v in vars(module).values()

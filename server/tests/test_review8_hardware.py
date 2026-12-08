@@ -60,7 +60,7 @@ class TheCaenLibrary(unittest.TestCase):
             self.assertEqual(self.dgtz._library_candidates(), ['/opt/caen/libCAENDigitizer.so'])
 
     def test_the_container_says_why(self):
-        from app.services.digitizer_container import DigitizerContainer
+        from app.boards.drivers.caen_probe import DigitizerContainer
         dgtz = self.dgtz
         dgtz.TEST_FLAG, dgtz.libCAENDigitizer = False, None
         container = DigitizerContainer(test_flag=False)
@@ -71,7 +71,7 @@ class TheCaenLibrary(unittest.TestCase):
 
 class TheNode(unittest.TestCase):
     def test_rules_for_old_and_new_entries(self):
-        from app.services.digitizer_container import board_node
+        from app.boards.drivers.caen_probe import board_node
         self.assertEqual(board_node({'id': 3, 'node': 5, 'link_type': 'Optical'}), 5)
         self.assertEqual(board_node({'id': 3, 'link_type': 'Optical', 'vme': '0'}), 3)      # as probed before
         self.assertEqual(board_node({'id': 3, 'link_type': 'Optical', 'vme': '32100000'}), 0)  # behind a bridge
@@ -79,7 +79,7 @@ class TheNode(unittest.TestCase):
         self.assertEqual(board_node({'id': 12, 'link_type': 'A4818', 'vme': '0'}), 0)
 
     def test_the_probe_opens_the_node(self):
-        from app.services import digitizer_container
+        from app.boards.drivers import caen_probe as digitizer_container
         made = []
 
         class Fake:
@@ -194,7 +194,7 @@ class FilesAndLocks(unittest.TestCase):
             self.assertEqual(board_files._umask(), expected)
 
     def test_a_handle_is_closed_under_its_lock(self):
-        from app.services.digitizer_container import DigitizerContainer
+        from app.boards.drivers.caen_probe import DigitizerContainer
         container = DigitizerContainer(test_flag=False)
         lock = threading.Lock()
         closed = []
@@ -241,7 +241,7 @@ class FilesAndLocks(unittest.TestCase):
 
 class DriverRuns(unittest.TestCase):
     def _driver(self):
-        from app.hardware.daq import EventDriver
+        from app.boards.drivers import EventDriver
 
         class Box(EventDriver):
             key = 'review8box'
@@ -253,7 +253,7 @@ class DriverRuns(unittest.TestCase):
         return Box()
 
     def test_a_failed_start_leaves_no_file_open(self):
-        from app.hardware.daq import base, listmode
+        from app.boards.drivers import base, listmode
         made = []
 
         class Writer:
@@ -277,7 +277,7 @@ class DriverRuns(unittest.TestCase):
         self.assertFalse(driver.is_running())
 
     def test_a_late_read_of_a_stopped_run_keeps_nothing(self):
-        from app.hardware.daq import base
+        from app.boards.drivers import base
         driver = self._driver()
         release = threading.Event()
 
@@ -298,7 +298,7 @@ class DriverRuns(unittest.TestCase):
         self.assertEqual(int(state.events.sum()), 0)
 
     def test_the_read_in_flight_at_a_normal_stop_is_kept(self):
-        from app.hardware.daq import base
+        from app.boards.drivers import base
         driver = self._driver()
         release = threading.Event()
         calls = []
@@ -327,14 +327,14 @@ class DriverRuns(unittest.TestCase):
 
 class EventShapes(unittest.TestCase):
     def test_rows_in_a_tuple_are_rows(self):
-        from app.hardware.daq import listmode
+        from app.boards.drivers import listmode
         rows = ((10, 1, 500), (20, 2, 600), (30, 3, 700))
         events = listmode.as_events(rows)
         self.assertEqual(list(events['timestamp']), [10, 20, 30])
         self.assertEqual(list(events['channel']), [1, 2, 3])
 
     def test_columns_are_columns(self):
-        from app.hardware.daq import listmode
+        from app.boards.drivers import listmode
         events = listmode.as_events((np.array([10, 20, 30, 40]), np.array([1, 1, 2, 2]),
                                      np.array([5, 6, 7, 8])))
         self.assertEqual(list(events['energy']), [5, 6, 7, 8])

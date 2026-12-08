@@ -380,84 +380,17 @@ class HitSource:
         self.energy_bins = int(energy_bins)
 
 
-def _caen_lossless(daq):
-    """enable_hits(..., lossless=True) where the installed caendaq has it."""
-    if not hasattr(daq, "hits_stalled"):
-        return None
-    return lambda on, i: daq.enable_hits(i, True, 0, bool(on))
-
-
 def sources_for_run(acq) -> Dict[str, HitSource]:
     """The hit sources of the boards in the current run, by WebDAQ board id."""
-    from .sis3316_acquisition import is_sis3316
-
-    out: Dict[str, HitSource] = {}
-    domains = clock_domains(acq.get_boards())
-    for board in acq.get_boards():
-        bid = str(board["id"])
-        if is_sis3316(board):
-            sis = acq._sis()
-            idx = sis.local_index(bid)
-            daq = getattr(sis, "_daq", None)
-            if idx is None or daq is None or not hasattr(daq, "take_hits"):
-                continue
-            bins = int(daq.boards[idx].spectra.shape[1])
-            out[bid] = HitSource(
-                bid, f"board-{bid}",
-                take=lambda d=daq, i=idx: d.take_hits(i),
-                dropped=lambda d=daq, i=idx: d.hits_dropped(i),
-                enable=lambda on, d=daq, i=idx: d.enable_hits(i, on),
-                energy_bins=bins,
-                lossless=(lambda on, d=daq, i=idx: d.enable_hits(i, True, lossless=bool(on)))
-                if hasattr(daq, "hits_stalled") else None,
-                stalled=(lambda d=daq, i=idx: d.hits_stalled(i)) if hasattr(daq, "hits_stalled") else None,
-                untimed=(lambda d=daq, i=idx: d.hits_untimed(i)) if hasattr(daq, "hits_untimed") else None)
-        else:
-            daq = acq.daq
-            idx = acq.caen_index(bid)
-            if idx is None or daq is None or not hasattr(daq, "take_hits"):
-                continue
-            domain = domains.get(bid, f"board-{bid}")
-            bins = 65536 if str(board.get("dpp", "")).upper().endswith("PSD") else 32768
-            lossless = _caen_lossless(daq)
-            out[bid] = HitSource(
-                bid, domain,
-                take=lambda d=daq, i=idx: d.take_hits(i),
-                dropped=lambda d=daq, i=idx: d.hits_dropped(i),
-                enable=lambda on, d=daq, i=idx: d.enable_hits(i, on),
-                energy_bins=bins,
-                skipped=lambda d=daq, i=idx: d.decode_dropped(i),
-                lossless=(lambda on, f=lossless, i=idx: f(on, i)) if lossless else None,
-                stalled=(lambda d=daq, i=idx: d.hits_stalled(i)) if hasattr(daq, "hits_stalled") else None,
-                untimed=(lambda d=daq, i=idx: d.hits_untimed(i)) if hasattr(daq, "hits_untimed") else None)
-    return out
+    return {bid: HitSource(bid, **source) for bid, source in acq.hit_sources().items()}
 
 
 def clock_domains(boards: List[Dict[str, Any]]) -> Dict[str, str]:
-    """board id -> clock domain, for checking gates and for sorting hits.
-
-    CAEN boards share a time base when they are in a chain (started together,
-    0x8100 bits[1:0]) AND run on one oscillator: the ones taking their clock
-    from CLK-IN (0x8100 bit 6) plus the single one on its own clock that feeds
-    them. Two chained boards on their own oscillators start together but drift
-    apart, so each is a domain of its own, as is every SIS3316.
-    """
-    from .caen_acquisition import acquisition_control_of, is_synchronised
-    from .sis3316_acquisition import is_sis3316
-    out: Dict[str, str] = {}
-    chained = [b for b in boards if not is_sis3316(b) and is_synchronised(b)]
-    external = [b for b in chained if acquisition_control_of(b) & (1 << 6)]
-    internal = [b for b in chained if not acquisition_control_of(b) & (1 << 6)]
-    # Several boards on their own clock: which one feeds the others is not
-    # known, so none of them is put with the chain.
-    on_chain = external + (internal if len(internal) == 1 else [])
-    if len(on_chain) < 2:
-        on_chain = []
-    shared = {str(b["id"]) for b in on_chain}
-    for b in boards:
-        bid = str(b["id"])
-        out[bid] = "caen-chain" if bid in shared else f"board-{bid}"
-    return out
+    """board id -> clock domain, for checking gates and for sorting hits:
+    boards with one name share a time base (a CAEN chain on one oscillator);
+    every other board is a domain of its own (boards/drivers/caen_registers.py)."""
+    from .. import boards as board_domain
+    return board_domain.clock_domains(boards)
 
 
 def check_gates(cfg: Dict[str, Any], boards: List[Dict[str, Any]]) -> Dict[str, List[str]]:
@@ -1141,8 +1074,8 @@ class CoincidenceBuilder:
         boards = self._acq.get_boards() if self._acq is not None else None
         if boards is None:
             try:
-                from .daq_manager import get_daq_manager
-                boards = get_daq_manager().get_boards()
+                from .. import boards as board_domain
+                boards = board_domain.get_manager().get_boards()
             except Exception:
                 boards = []
         chans = {str(b["id"]): b.get("chan") for b in boards}
@@ -1199,8 +1132,8 @@ class CoincidenceBuilder:
         directory with their time, as register and calibration changes do:
         the copy taken at the start no longer describes the whole run."""
         try:
-            from .daq_manager import get_daq_manager
-            state = get_daq_manager().daq_state
+            from .. import boards as board_domain
+            state = board_domain.get_manager().daq_state
             run_dir = f"data/run{state.get('run')}"
             if not state.get('save') or not os.path.isdir(run_dir):
                 return
@@ -1702,9 +1635,9 @@ class CoincidenceBuilder:
             now = time.time()
             boards = self._acq.get_boards() if self._acq is not None else None
             if boards is None:
-                from .daq_manager import get_daq_manager
+                from .. import boards as board_domain
                 try:
-                    boards = get_daq_manager().get_boards()
+                    boards = board_domain.get_manager().get_boards()
                 except Exception:
                     boards = []
             losses = self._losses()

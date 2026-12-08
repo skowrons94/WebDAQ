@@ -108,9 +108,9 @@ Three modules, and the hand-off between them is the part to understand.
 
 | Module | Owns |
 |---|---|
-| `services/daq_manager.py` | The DAQ state — run number, saving, size limits, the board list, the run-state listeners, board-failure monitoring and auto-restart. Persists to `conf/settings.json`. |
-| `services/digitizer_container.py` | The persistent *probe* connections, through the ctypes wrapper in `utils/dgtz.py`, so the UI can read board info and registers between runs without opening and closing a board per request. |
-| `services/caen_acquisition.py` | The single in-process `caendaq.DAQ`: configure, start, stop, register access, rates, board diagnostics and the histogram arrays. |
+| `boards/manager.py` | The DAQ state — run number, saving, size limits, the board list, the run-state listeners, board-failure monitoring and auto-restart. Persists to `conf/settings.json`. |
+| `boards/drivers/caen_probe.py` | The persistent *probe* connections, through the ctypes wrapper in `utils/dgtz.py`, so the UI can read board info and registers between runs without opening and closing a board per request. |
+| `boards/drivers/caen.py` | The single in-process `caendaq.DAQ`: configure, start, stop, register access, rates, board diagnostics and the histogram arrays. |
 
 **A board can only be open once, so starting a run moves it.** `start_run` calls `daq_mgr.release_digitizers()` to close the probe connections, then `caen_acq.configure(...)` and `.start()`. Stopping does the reverse with `reacquire_digitizers()`, which retries three times a second apart — a CAEN link that was closed a moment ago is not always ready to reopen — and logs exactly which boards stayed shut, because those are the ones that will read "Disconnected" on the dashboard until *Reset acquisition* is used.
 
@@ -144,7 +144,7 @@ A request travels like this:
 
 ```
 GET /histograms/<board>/<channel>[/<type>]
-  → spy_manager.get_histogram()      pick the type from the board's DPP if not given
+  → boards/spy.py get_histogram()      pick the type from the board's DPP if not given
       → ru_spy.histogram()           numpy array from caendaq → ROOT TH1F (TH2F for PSD)
   ← apply calib/<name>_<id>.cal to the x-axis, then Rebin
   → TBufferJSON.ConvertToJSON()
@@ -204,7 +204,7 @@ If the server is restarted mid-run, the module picks the integration back up at 
 
 Which modules there are is answered by a registry, `app/hardware/current/registry.py`: the built-in ones as listed above, and a laboratory's own, found in `<installation directory>/plugins/current/` or installed as a package. `app/hardware/current/base.py` writes down the interface they share as a base class a plug-in derives from. [Adding your own hardware](hardware-plugins.md) is the guide.
 
-The digitizers have the same arrangement. `app/hardware/daq/registry.py` lists the drivers — CAEN, the Struck SIS3316 and the demo source built in, and a laboratory's own from `<installation directory>/plugins/daq/` or an installed package — and `app/hardware/daq/base.py` is the interface: what a driver declares (capabilities, settings schemas, the files it writes) and the lifecycle of a run (`open`, `configure`, `arm`, `start`, `stop`, `close`). The acquisition front (`services/caen_acquisition.py`) still reads CAEN and SIS3316 boards with its own code and hands every other board to `services/driver_runs.py`, which reaches it through that interface alone; the same guide says what remains to be moved.
+The digitizers have the same arrangement. `app/boards/drivers/registry.py` lists the drivers — CAEN, the Struck SIS3316 and the demo source built in, and a laboratory's own from `<installation directory>/plugins/daq/` or an installed package — and `app/hardware/daq/base.py` is the interface: what a driver declares (capabilities, settings schemas, the files it writes) and the lifecycle of a run (`open`, `configure`, `arm`, `start`, `stop`, `close`). The acquisition front (`boards/drivers/caen.py`) still reads CAEN and SIS3316 boards with its own code and hands every other board to `services/driver_runs.py`, which reaches it through that interface alone; the same guide says what remains to be moved.
 
 ---
 
@@ -314,7 +314,7 @@ All of them are JSON in `conf/`, relative to the working directory, written by t
 
 | File | Owner | Holds |
 |---|---|---|
-| `settings.json` | `daq_manager.py` | Run number, saving, size limits, the board list, auto-restart and its delay. |
+| `settings.json` | `boards/settings.py` | Run number, saving, size limits, the board list, auto-restart and its delay. |
 | `<name>_<id>.json` | `digitizer.py`, `dgtz.py`, `board_defaults.py` | One board's full register dump. The single source of truth for the board: the CAEN dashboard edits it, caendaq applies it, and Acquisition Control (0x8100) in it decides how a run starts. |
 | `histograms.json` | `histogram_config.py` | Histograms, ROIs, zooms, dashboard settings. |
 | `current.json` | `routes/current.py` | The current module in use, the Carbon ingest address, the lifetime charge. |

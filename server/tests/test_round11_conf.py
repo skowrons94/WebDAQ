@@ -67,7 +67,7 @@ class Latin1Files(InItsOwnExperiment):
     def test_daq_settings_survive(self):
         from app.utils import conf_files
         import logging
-        from app.services.daq_manager import DAQManager
+        from app.boards.manager import BoardManager
         path = os.path.join('conf', 'settings.json')
         with open(path) if os.path.exists(path) else open(os.devnull) as f:
             text = f.read()
@@ -76,7 +76,7 @@ class Latin1Files(InItsOwnExperiment):
         conf_files.save_json(path, good, indent=4)
         with open(path, 'wb') as f:
             f.write(LATIN1)
-        manager = DAQManager.__new__(DAQManager)
+        manager = BoardManager.__new__(BoardManager)
         manager.logger = logging.getLogger('test')
         manager._state_file_lock = threading.Lock()
         manager.daq_state = {}

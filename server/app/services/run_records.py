@@ -74,8 +74,8 @@ def report_problem(subject: str, failure: str, run_number=None, lines: Optional[
         if has_app_context():
             write()
         else:
-            from .daq_manager import get_daq_manager
-            app = getattr(get_daq_manager(), 'flask_app', None)
+            from .. import boards as board_domain
+            app = getattr(board_domain.get_manager(), 'flask_app', None)
             if app is None:
                 logger.error(f"No application to write the logbook entry '{subject}'")
                 return

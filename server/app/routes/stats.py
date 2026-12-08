@@ -6,7 +6,7 @@ from flask import Blueprint, jsonify, request
 from ..services.stats_manager import StatsManager
 from ..services.pinned_metrics import PinnedMetricError
 from ..services import metric_store, metrics
-from ..services.daq_manager import get_daq_manager
+from .. import boards as board_domain
 from ..utils.jwt_utils import jwt_required_custom
 from ..runs import controller as run_controller, records as run_records, state as run_state
 
@@ -17,7 +17,7 @@ stats_manager = StatsManager(graphite_host='localhost', graphite_port=80)
 
 # Initialize DAQ manager for accessing save flag
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
-daq_mgr = get_daq_manager(test_flag=TEST_FLAG)
+daq_mgr = board_domain.get_manager()
 
 DEBUG = os.getenv('DEBUG', False)
 
@@ -222,9 +222,8 @@ def set_graphite_config():
         # publisher retargets immediately: the Graphite server's Carbon port,
         # or the built-in store's listener on this computer.
         try:
-            from ..services.caen_acquisition import get_caen_acquisition
             host, port = metrics.push_target(stats_manager.stats_config)
-            get_caen_acquisition(TEST_FLAG).set_graphite(
+            board_domain.get_acquisition().set_graphite(
                 host, port=port, prefix=stats_manager.get_graphite_prefix())
         except Exception:
             pass
@@ -250,8 +249,7 @@ def get_sampling():
     try:
         sampling = stats_manager.get_sampling()
         try:
-            from ..services.caen_acquisition import get_caen_acquisition
-            sampling['active_interval_ms'] = get_caen_acquisition(TEST_FLAG).stats_interval()
+            sampling['active_interval_ms'] = board_domain.get_acquisition().stats_interval()
         except Exception:
             sampling['active_interval_ms'] = None
         return jsonify(sampling), 200
@@ -291,8 +289,7 @@ def set_sampling():
         active = None
         if interval is not None:
             try:
-                from ..services.caen_acquisition import get_caen_acquisition
-                active = get_caen_acquisition(TEST_FLAG).set_stats_interval(
+                active = board_domain.get_acquisition().set_stats_interval(
                     sampling['stats_interval_ms'])
             except Exception:
                 active = None
@@ -569,7 +566,7 @@ def recent_metrics_route():
     short trend each, leaving out this DAQ's own rates. ?refresh=1 skips the
     one-minute cache."""
     from ..services.metric_discovery import recent_metrics
-    from ..services.caen_acquisition import _graphite_from_stats
+    from ..boards import rate_target as _graphite_from_stats
     window = request.args.get('window', '-1h')
     if not window.startswith('-') or len(window) > 8:
         return jsonify({'error': 'window must look like -1h or -30min'}), 400

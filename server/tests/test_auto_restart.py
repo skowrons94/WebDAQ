@@ -21,7 +21,7 @@ from app import create_app, db                     # noqa: E402
 from app.models.run_metadata import RunMetadata    # noqa: E402
 from app.routes import current as current_routes, stats as stats_routes  # noqa: E402
 from app.runs import controller  # noqa: E402
-from app.services.daq_manager import DAQManager    # noqa: E402
+from app.boards.manager import BoardManager    # noqa: E402
 
 OLD_RUN = 100
 NEW_RUN = 101
@@ -108,8 +108,7 @@ class AutoRestartTests(unittest.TestCase):
             mock.patch.object(current_routes, 'running', True),
             mock.patch.object(current_routes, 'current_accumulating_run_number', OLD_RUN),
             mock.patch.object(stats_routes, 'stats_manager', self.stats),
-            mock.patch.object(controller, 'caen_acq', self.caen),
-            mock.patch.object(controller, 'spy_mgr', mock.MagicMock()),
+            mock.patch.object(controller, 'acq', self.caen),
             mock.patch.object(self.daq_mgr, 'stop_board_monitoring'),
             mock.patch.object(self.daq_mgr, 'start_board_monitoring'),
             mock.patch.object(self.daq_mgr, 'reacquire_digitizers', return_value={}),
@@ -227,10 +226,9 @@ class AutoRestartSettingTests(unittest.TestCase):
     """The setting outlives a server restart."""
 
     def make_manager(self, state):
-        mgr = DAQManager.__new__(DAQManager)
+        mgr = BoardManager.__new__(BoardManager)
         mgr.logger = mock.MagicMock()
         mgr.daq_state = state
-        mgr.digitizer_container = mock.MagicMock()
         mgr.monitor_thread = None
         mgr.monitor_stop_event = mock.MagicMock()
         mgr.board_status = {}
@@ -249,12 +247,11 @@ class AutoRestartSettingTests(unittest.TestCase):
     def test_setting_is_read_back_at_startup(self):
         state = {'running': False, 'run': 0, 'save': False, 'boards': [],
                  'auto_restart_enabled': True, 'auto_restart_delay': 45}
-        with mock.patch.object(DAQManager, '_load_or_create_state', return_value=state), \
-             mock.patch('app.services.daq_manager.DigitizerContainer'), \
-             mock.patch('app.services.daq_manager.TelegramNotifier'), \
-             mock.patch.object(DAQManager, '_repair_board_configs'), \
-             mock.patch.object(DAQManager, '_update_project'):
-            mgr = DAQManager(test_flag=True)
+        with mock.patch.object(BoardManager, '_load_or_create_state', return_value=state), \
+             mock.patch('app.boards.monitor.TelegramNotifier'), \
+             mock.patch.object(BoardManager, '_repair_board_configs'), \
+             mock.patch.object(BoardManager, '_update_project'):
+            mgr = BoardManager(test_flag=True)
 
         self.assertTrue(mgr.get_auto_restart_enabled())
         self.assertEqual(mgr.get_auto_restart_delay(), 45)
@@ -267,7 +264,7 @@ class RestartPendingTests(unittest.TestCase):
 
     def test_new_run_monitoring_clears_the_pending_restart(self):
         self.mgr.restart_pending = True
-        with mock.patch('app.services.daq_manager.threading.Thread'):
+        with mock.patch('app.boards.monitor.threading.Thread'):
             self.mgr.start_board_monitoring()
         self.assertFalse(self.mgr.restart_pending)
 

@@ -379,7 +379,7 @@ def _move_axis_objects(board_id: str, channel: int, old: Tuple[float, float],
         return
 
     # An uncalibrated axis shows bin k (energy value k) at k + 0.5, a
-    # calibrated one at offset + slope * k (spy_manager.calibrate_x_axis).
+    # calibrated one at offset + slope * k (boards/spy.py calibrate_x_axis).
     def to_value(axis: float, cal: Tuple[float, float]) -> float:
         return axis - 0.5 if cal == (0.0, 1.0) else (axis - cal[0]) / cal[1]
 

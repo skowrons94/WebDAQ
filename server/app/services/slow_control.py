@@ -818,8 +818,8 @@ def _poll(raw) -> float:
 
 def _run_going() -> bool:
     try:
-        from .daq_manager import get_daq_manager
-        return bool(get_daq_manager().is_running())
+        from .. import boards as board_domain
+        return bool(board_domain.get_manager().is_running())
     except Exception:
         return False
 

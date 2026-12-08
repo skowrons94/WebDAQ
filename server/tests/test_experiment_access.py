@@ -90,8 +90,7 @@ class EveryoneInEverything(InItsOwnExperiment):
              mock.patch.object(controller.daq_mgr, 'stop_board_monitoring'), \
              mock.patch.object(controller.daq_mgr, 'reacquire_digitizers'), \
              mock.patch.object(controller.daq_mgr, 'set_running_state'), \
-             mock.patch.object(controller.spy_mgr, 'stop_spy'), \
-             mock.patch.object(controller.caen_acq, 'stop'), \
+             mock.patch.object(controller.acq, 'stop'), \
              mock.patch('app.services.run_metadata_snapshot.sync_run_metadata_file'):
             r = self.client.post('/experiment/stop_run', headers=self.ana)
         self.assertEqual(r.status_code, 200, r.get_json())

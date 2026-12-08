@@ -75,8 +75,8 @@ class RebuiltBoards(InItsOwnExperiment):
     def _manager(self):
         import logging
         import threading
-        from app.services.daq_manager import DAQManager
-        manager = DAQManager.__new__(DAQManager)
+        from app.boards.manager import BoardManager
+        manager = BoardManager.__new__(BoardManager)
         manager.logger = logging.getLogger('test')
         manager._state_file_lock = threading.Lock()
         manager.daq_state = {}
@@ -84,7 +84,7 @@ class RebuiltBoards(InItsOwnExperiment):
         return manager
 
     def test_they_keep_their_vme_address_and_wait_for_a_person(self):
-        from app.routes import experiment
+        from app.boards import routes as board_routes
         with open(os.path.join('conf', 'V1725_1.json'), 'w') as f:
             json.dump({'dgtzs': {'BoardName': 'V1725', 'ConnectionType': '1', 'LinkNb': '0', 'VMEAddress': '32100000',
                                  'NbChannels': '16', 'AMCFirmware': '139.12'}, 'registers': {}}, f)
@@ -95,7 +95,7 @@ class RebuiltBoards(InItsOwnExperiment):
         board = state['boards'][0]
         self.assertEqual((board['vme'], board['vme_unknown'], board['rebuilt']), ('32100000', False, True))
         from app.runs import controller, routes as run_routes
-        with mock.patch.object(experiment, 'daq_mgr', manager), \
+        with mock.patch.object(board_routes, 'daq_mgr', lambda: manager), \
                 mock.patch.object(controller, 'daq_mgr', manager), \
                 mock.patch.object(run_routes, 'daq_mgr', manager), \
                 mock.patch.object(manager, 'is_running', return_value=False, create=True):

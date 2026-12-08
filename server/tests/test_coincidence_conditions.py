@@ -606,7 +606,7 @@ class CalibrationTests(unittest.TestCase):
                 st = run.b.gate("v")
                 self.assertEqual(st.cond_missing, ["0:4"])
                 self.assertEqual(sum(st.passed.values()), 0)
-                with mock.patch("app.services.daq_manager.get_daq_manager"):
+                with mock.patch("app.boards.get_manager"):
                     problems = run.b.status()["problems"]["v"]
                 self.assertTrue(any("calibrate" in p for p in problems), problems)
                 # In ADC the same gate needs no calibration and works.

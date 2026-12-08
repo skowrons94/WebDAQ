@@ -28,7 +28,7 @@ switches that cause them.
 
 from typing import Any, Dict, List
 
-from . import caen_acquisition as acq
+from .drivers import caen_registers as acq
 
 # Start modes (Acquisition Control 0x8100 bits[1:0]) that leave a board armed,
 # waiting for something outside itself. Anything but SW controlled.
@@ -80,8 +80,8 @@ def _register_ids() -> Dict[str, Any]:
     knowable while the boards are open, so this is best-effort.
     """
     try:
-        from .caen_acquisition import get_caen_acquisition
-        info = get_caen_acquisition().board_info_all()
+        from .acquisition import get_acquisition
+        info = get_acquisition().board_info_all()
     except Exception:
         return {}
     out = {}

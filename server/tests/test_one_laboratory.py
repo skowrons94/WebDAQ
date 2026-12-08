@@ -677,7 +677,7 @@ class TheStatsFile(InAScratchDirectory):
         manager = StatsManager(graphite_host='localhost', graphite_port=80)
         manager.add_path('lab.vacuum', 'Vacuum', 'mbar')
         with mock.patch.object(manager, '_collection_loop', lambda: None), \
-                mock.patch('app.services.daq_manager.get_daq_manager', side_effect=RuntimeError('no DAQ here')):
+                mock.patch('app.boards.get_manager', side_effect=RuntimeError('no DAQ here')):
             self.assertTrue(manager.start_run(7))
         manager.collecting = False
         with open(os.path.join('data', 'run7', 'stats.csv'), encoding='utf-8') as f:

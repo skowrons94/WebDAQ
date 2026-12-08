@@ -483,19 +483,19 @@ NO_RATES_AFTER_S = 60.0
 
 
 def _run_publishes_rates(daq) -> bool:
-    """Whether the run's boards send rates to the store: real CAEN boards and
-    SIS3316s do; plug-in driver boards do not, and simulated or demo boards
-    have their sending switched off on purpose."""
+    """Whether the run's boards send rates to the store: those whose driver
+    sends them (CAEN, SIS3316) do; plug-in driver boards do not, and simulated
+    or demo boards have their sending switched off on purpose."""
     try:
         from . import demo
+        from .. import boards
         if getattr(daq, 'test_flag', False) or demo.enabled():
             return False
-        from ..hardware.daq import registry as daq_drivers
-        from .sis3316_acquisition import is_sis3316
         for board in daq.get_boards():
             if board.get('simulated') or demo.is_simulated(board):
                 continue
-            if is_sis3316(board) or daq_drivers.driver_key(board) == daq_drivers.CAEN:
+            driver = boards.driver_for(board)
+            if driver is not None and driver.publishes_rates:
                 return True
     except Exception:
         return True
@@ -524,8 +524,8 @@ def receiving_problem() -> Optional[Dict[str, Any]]:
         return {'severe': True, 'message': f'The built-in store is not receiving rates: {why[:1].lower()}{why[1:]}',
                 'hint': 'Choose another port in Settings, Monitoring, or stop the program that holds it.'}
     try:
-        from .daq_manager import get_daq_manager
-        daq = get_daq_manager()
+        from .. import boards as board_domain
+        daq = board_domain.get_manager()
         if not daq.is_running() or not _run_publishes_rates(daq):
             return None
         started = daq.get_start_time()

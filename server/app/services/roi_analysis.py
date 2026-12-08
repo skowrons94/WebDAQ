@@ -27,9 +27,9 @@ import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from .daq_manager import get_daq_manager
+from .. import boards as board_domain
 from .histogram_config import get_histogram_config
-from .spy_manager import get_spy_manager
+from ..boards.spy import get_spy_manager
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +81,7 @@ def compute_integrals(visible_only: bool = True,
         return []
 
     spy_mgr = get_spy_manager(test_flag=TEST_FLAG)
-    daq_mgr = get_daq_manager(test_flag=TEST_FLAG)
+    daq_mgr = board_domain.get_manager()
     try:
         boards = daq_mgr.get_boards()
     except Exception as e:
@@ -198,7 +198,7 @@ def write_run_snapshot(run_number: int) -> Optional[str]:
 def _on_run_state_changed(running: bool) -> None:
     global _run_number_at_start
 
-    daq_mgr = get_daq_manager(test_flag=TEST_FLAG)
+    daq_mgr = board_domain.get_manager()
     if running:
         # Only a saved run gets a roi.json: an unsaved one shares its number
         # with the saved run before it, whose roi.json it would overwrite.
@@ -227,10 +227,10 @@ def register_run_hook() -> None:
     global _registered
     if _registered:
         return
-    get_daq_manager(test_flag=TEST_FLAG).add_run_state_listener(_on_run_state_changed)
+    board_domain.get_manager().add_run_state_listener(_on_run_state_changed)
     _registered = True
     # A server that restarts mid-run still knows which run to record at its end.
-    daq_mgr = get_daq_manager(test_flag=TEST_FLAG)
+    daq_mgr = board_domain.get_manager()
     if daq_mgr.is_running():
         try:
             globals()['_run_number_at_start'] = int(daq_mgr.get_run_number())

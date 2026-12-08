@@ -31,7 +31,7 @@ class ApiInputs(InItsOwnExperiment):
         super().setUp()
         # What these tests may change and other test modules share: the DAQ
         # manager's next-run settings and the saved page preferences.
-        from app.routes.experiment import daq_mgr
+        from app.runs.routes import daq_mgr
         from app.routes import ui
         self.daq = daq_mgr
         self._daq_state = (daq_mgr.get_run_number(), daq_mgr.get_save_data(),
@@ -286,7 +286,7 @@ class ApiInputs(InItsOwnExperiment):
 
     # ── a change at the same moment ────────────────────────────────────────
     def test_a_second_change_says_what_is_being_changed(self):
-        from app.runs import state
+        from app.boards import settings as state
         state.run_lock().acquire()
         state._changing = 'the run number'
         try:

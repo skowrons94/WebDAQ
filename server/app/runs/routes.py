@@ -1,20 +1,20 @@
 """
 The run routes: start, stop, reset, the next run's number and saving, the
 run records (notes, flag, labels) and the run lists. The URLs are under
-/experiment/, and the blueprint keeps the name 'experiment' (the audit trail
-names its endpoints so); the board routes of routes/experiment.py are added
-to it until they move to the boards package.
+/experiment/, on the blueprint 'experiment' of the board routes
+(boards/routes.py; the audit trail names the endpoints so).
 """
 import logging
 import os
 from datetime import datetime
 
-from flask import Blueprint, jsonify, request
+from flask import jsonify, request
 
 from app import db
 from . import controller, records, state
 from .directories import run_dir
 from .state import needs_idle
+from ..boards.routes import experiment as bp
 from ..models.run_metadata import RunMetadata
 from ..services import accounts, demo, experiment_info, run_fields
 from ..services.run_metadata_snapshot import sync_run_metadata_file
@@ -22,8 +22,6 @@ from ..utils.jwt_utils import jwt_required_custom, current_account, current_toke
 from ..utils.times import local_iso
 
 logger = logging.getLogger(__name__)
-
-bp = Blueprint('experiment', __name__)
 
 daq_mgr = state.daq()
 MAX_RUN_NUMBER = controller.MAX_RUN_NUMBER
@@ -90,7 +88,7 @@ def reset():
     # Stop that failed, says {"force": true}.
     body = request.get_json(silent=True)
     force = isinstance(body, dict) and body.get('force') is True
-    if (daq_mgr.is_running() or controller.caen_acq.is_running()) and not force:
+    if (daq_mgr.is_running() or controller.acq.is_running()) and not force:
         return jsonify({'message': 'A run is going: stop it first. After a Stop that failed, use Force reset.',
                         'code': 'running'}), 409
     return jsonify(0 if controller.reset() else -1)

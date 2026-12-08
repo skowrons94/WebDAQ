@@ -61,8 +61,6 @@ ROUTES_IMPORTED = {
 # 2. Settings files (conf/) are read and written through utils/conf_files.py:
 #    a last good copy, damaged files set aside and listed.
 CONF_DIRECT = {
-    # Board register files: moved into boards/ (phase 2).
-    'app/routes/digitizer.py', 'app/services/caen_acquisition.py', 'app/services/daq_manager.py',
     # Reads the raw text of a file that is no longer JSON to recover its identifier.
     'app/services/experiment_info.py',
 }
@@ -71,23 +69,24 @@ CONF_DIRECT = {
 END_TIME_WRITTEN = set()
 
 # 4. The kind of a board is asked in one place (the boards package).
-BOARD_KIND_ASKED = {
-    'app/routes/histograms.py', 'app/routes/sis3316.py', 'app/services/caen_acquisition.py',
-    'app/services/coincidences.py', 'app/services/daq_manager.py', 'app/services/spy_manager.py',
-    'app/services/sis3316_acquisition.py', 'app/services/diagnostics.py', 'app/services/metrics.py',
-}
-BOARD_KIND_HOME = ('app/hardware/daq/',)
+BOARD_KIND_ASKED = set()
+BOARD_KIND_HOME = ('app/boards/',)
 END_TIME_HOME = ('app/runs/close.py',)
 
 # 5. No file grows past 1000 lines; these are split by the restructuring.
 LONG_FILES = {
     'app/routes/current.py', 'app/services/alerting.py',
-    'app/services/audit.py', 'app/services/backup.py', 'app/services/caen_acquisition.py',
-    'app/services/coincidences.py', 'app/services/daq_manager.py', 'app/services/dataset.py',
+    'app/services/audit.py', 'app/services/backup.py',
+    'app/services/coincidences.py', 'app/services/dataset.py',
     'app/services/diagnostics.py', 'app/services/logbook.py', 'app/services/metric_store.py',
     'app/utils/rbd9103.py',
 }
 MAX_LINES = 1000
+
+# 6. The boards domain uses neither the runs domain nor a route module (nor the
+#    current readers, which are routes/current.py until phase 3).
+BOARDS_IMPORT = set()
+_NOT_FOR_BOARDS = ('app.runs', 'app.routes')
 
 _KIND_CHECK = re.compile(r"""is_sis3316\(|is_plugin_board\(|['"]sis3316['"]\s*(==|!=)|(==|!=)\s*['"]sis3316['"]""")
 _CONF_HOME = ('app/utils/conf_files.py', 'app/utils/board_files.py')
@@ -124,7 +123,7 @@ def _touches_conf(tree):
 
 
 def _measure():
-    found = {'routes': set(), 'conf': set(), 'end_time': set(), 'kind': set(), 'long': set()}
+    found = {'routes': set(), 'conf': set(), 'end_time': set(), 'kind': set(), 'long': set(), 'boards': set()}
     for rel, path in _files():
         text = _source(path)
         tree = ast.parse(text)
@@ -143,6 +142,9 @@ def _measure():
             found['kind'].add(rel)
         if text.count('\n') > MAX_LINES:
             found['long'].add(rel)
+        if rel.startswith('app/boards/') and any(
+                name == home or name.startswith(home + '.') for name in _imports(rel, tree) for home in _NOT_FOR_BOARDS):
+            found['boards'].add(rel)
     return found
 
 
@@ -173,6 +175,10 @@ class Architecture(unittest.TestCase):
 
     def test_no_file_grows_past_a_thousand_lines(self):
         self.check('long', LONG_FILES, f'A file is longer than {MAX_LINES} lines. Split it by what it does.')
+
+    def test_the_boards_use_neither_runs_nor_routes(self):
+        self.check('boards', BOARDS_IMPORT, 'A module of app/boards imports app.runs or a route module. '
+                                            'The runs use the boards, not the other way round.')
 
 
 

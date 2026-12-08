@@ -31,11 +31,12 @@ os.environ.setdefault('TEST_FLAG', 'True')
 
 from app import create_app                                   # noqa: E402
 from app.hardware import plugins as plugin_files             # noqa: E402
-from app.hardware.daq import (Capabilities, DaqDriver, EventDriver, SettingField,  # noqa: E402
+from app.boards.drivers import (Capabilities, DaqDriver, EventDriver, SettingField,  # noqa: E402
                               listmode)
-from app.hardware.daq import registry, testing               # noqa: E402
-from app.hardware.daq.base import RunContext, clean_board_settings   # noqa: E402
-from app.services import driver_runs                         # noqa: E402
+from app.boards.drivers import registry, testing               # noqa: E402
+from app.boards.drivers.base import RunContext, clean_board_settings   # noqa: E402
+from app.boards import acquisition as driver_runs            # noqa: E402
+from app.boards.drivers import base as driver_base            # noqa: E402
 from app.utils.jwt_utils import generate_token               # noqa: E402
 from tests import test_account                               # noqa: E402
 
@@ -184,12 +185,13 @@ class Registry(unittest.TestCase):
         self.assertIs(registry.get('demo').driver, registry.get('demo').driver)
 
     def test_entries_older_than_drivers_are_read_as_what_they_were(self):
-        self.assertEqual(registry.driver_key({'id': 0, 'dpp': 'DPP-PHA', 'link_type': 'USB'}), 'caen')
-        self.assertEqual(registry.driver_key({'id': 1, 'vendor': 'sis3316'}), 'sis3316')
-        self.assertEqual(registry.driver_key({'id': 2, 'simulated': True, 'name': 'V1730'}), 'demo')
-        self.assertEqual(registry.driver_key({'id': 3, 'driver': 'mine'}), 'mine')
-        self.assertFalse(registry.is_plugin_board({'id': 0}))
-        self.assertTrue(registry.is_plugin_board({'id': 2, 'simulated': True}))
+        self.assertEqual(registry.board_kind({'id': 0, 'dpp': 'DPP-PHA', 'link_type': 'USB'}), 'caen')
+        self.assertEqual(registry.board_kind({'id': 1, 'vendor': 'sis3316'}), 'sis3316')
+        self.assertEqual(registry.board_kind({'id': 2, 'simulated': True, 'name': 'V1730'}), 'demo')
+        self.assertEqual(registry.board_kind({'id': 3, 'driver': 'mine'}), 'mine')
+        # A CAEN board has the built-in pages; a simulated one the generic page of its driver.
+        self.assertTrue(registry.driver_for({'id': 0}).pages)
+        self.assertFalse(registry.driver_for({'id': 2, 'simulated': True}).pages)
         self.assertIsNone(registry.driver_for({'id': 3, 'driver': 'mine'}))
         self.assertIn('not installed', registry.missing_reason({'id': 3, 'driver': 'mine'}))
         described = registry.describe_board({'id': 3, 'driver': 'mine'})
@@ -225,7 +227,7 @@ class Registry(unittest.TestCase):
         self.plugin('badinit.py', MINIMAL.format(key='badinit', label='Box')
                     + '    def __init__(self):\n        raise OSError("no device")\n')
         self.plugin('good.py', MINIMAL.format(key='good', label='Good box'))
-        with self.assertLogs('app.hardware.daq.registry', level='ERROR'):
+        with self.assertLogs('app.boards.drivers.registry', level='ERROR'):
             registry.load_plugins()
         reasons = {info.key: info.error for info in registry.unavailable()}
         self.assertIn('ModuleNotFoundError', reasons['missing'])
@@ -248,7 +250,7 @@ class Registry(unittest.TestCase):
         self.plugin('z_good.py', MINIMAL.format(key='good', label='Good box'))
         started = time.monotonic()
         with unittest.mock.patch.object(registry, 'PLUGIN_LOAD_TIMEOUT_S', 0.5), \
-                self.assertLogs('app.hardware.daq.registry', level='ERROR'):
+                self.assertLogs('app.boards.drivers.registry', level='ERROR'):
             registry.load_plugins()
         self.assertLess(time.monotonic() - started, 10)
         self.assertIn('did not finish loading', registry.why_unavailable('hangs'))
@@ -258,7 +260,7 @@ class Registry(unittest.TestCase):
         self.plugin('a_first.py', MINIMAL.format(key='box', label='First'))
         self.plugin('b_second.py', MINIMAL.format(key='box', label='Second'))
         self.plugin('c_caen.py', MINIMAL.format(key='caen', label='My CAEN'))
-        with self.assertLogs('app.hardware.daq.registry', level='ERROR'):
+        with self.assertLogs('app.boards.drivers.registry', level='ERROR'):
             registry.load_plugins()
         self.assertEqual(registry.get('box').label, 'First')
         self.assertEqual(registry.get('caen').label, 'CAEN digitizer')
@@ -430,7 +432,7 @@ class ExampleFromASocket(testing.conformance_case(
         before = self.driver.events('0', 0)
         _line_server.start()
         deadline = time.monotonic() + 15
-        with unittest.mock.patch('app.hardware.daq.base.RECONNECT_EVERY_S', 0.3):
+        with unittest.mock.patch('app.boards.drivers.events.RECONNECT_EVERY_S', 0.3):
             while time.monotonic() < deadline and self.driver.events('0', 0) <= before:
                 time.sleep(0.2)
         self.assertGreater(self.driver.events('0', 0), before, 'no events after the device came back')
@@ -483,8 +485,8 @@ def _caen_files():
 
 
 def _core_idle():
-    from app.services.caen_acquisition import get_caen_acquisition
-    return not get_caen_acquisition(True).is_running()
+    from app.boards.acquisition import get_acquisition
+    return not get_acquisition(True).is_running()
 
 
 @unittest.skipUnless(importlib.util.find_spec('caendaq'), 'needs the caendaq module (its mock source)')
@@ -504,10 +506,9 @@ class CaenDriverConforms(testing.conformance_case(
 
 
 def _sis_files():
-    from app.services.sis3316_acquisition import get_sis3316_acquisition
-    sis = get_sis3316_acquisition(True)
+    sis = registry.get('sis3316').driver
     board = dict(SIS_BOARD)
-    sis.ensure_settings_file(board)
+    sis.ensure_settings(board)
     settings = sis.load_settings(board)
     settings['channels']['0'] = dict(settings['channels'].get('0', {}), enabled=True)
     settings['board']['readout_interval_ms'] = 50
@@ -527,8 +528,7 @@ class Sis3316DriverConforms(testing.conformance_case(
 
     @classmethod
     def tearDownClass(cls):
-        from app.services.sis3316_acquisition import get_sis3316_acquisition
-        get_sis3316_acquisition(True).forget(SIS_BOARD['id'])
+        registry.get('sis3316').driver.forget(SIS_BOARD['id'])
         if os.path.exists('conf/SIS3316_78.json'):
             os.remove('conf/SIS3316_78.json')
 
@@ -614,11 +614,11 @@ class MixingDrivers(unittest.TestCase):
         self.assertIn('Board 5 needs the driver "gone"', refusal)
 
     def test_a_driver_that_blocks_a_request_is_given_up_on(self):
-        with self.assertRaises(driver_runs.DriverTimeout):
-            driver_runs.guarded(lambda: time.sleep(5), 0.2, 'probe')
-        self.assertEqual(driver_runs.guarded(lambda: 7, 1, 'probe'), 7)
+        with self.assertRaises(driver_base.DriverTimeout):
+            driver_base.guarded(lambda: time.sleep(5), 0.2, 'probe')
+        self.assertEqual(driver_base.guarded(lambda: 7, 1, 'probe'), 7)
         with self.assertRaises(KeyError):
-            driver_runs.guarded(lambda: {}['x'], 1, 'probe')
+            driver_base.guarded(lambda: {}['x'], 1, 'probe')
 
     def test_a_driver_that_fails_to_open_leaves_the_others_closed(self):
         class Refuses(EventDriver):
@@ -631,7 +631,7 @@ class MixingDrivers(unittest.TestCase):
             def read(self, board):
                 return None
         registry.register(Refuses, 'this test')
-        runs = driver_runs.DriverRuns()
+        runs = driver_runs.Acquisition()
         out = tempfile.mkdtemp(prefix='webdaq-mixed-')
         self.addCleanup(shutil.rmtree, out, ignore_errors=True)
         # Registered after, so run before it: nothing is open when the
@@ -640,16 +640,16 @@ class MixingDrivers(unittest.TestCase):
         boards = [{'id': 40, 'driver': 'example_listmode', 'name': 'ListFile', 'chan': 2,
                    'connection': {'source': 'file', 'path': EVENTS_FILE, 'host': '', 'port': 1}},
                   {'id': 41, 'driver': 'refuses', 'name': 'Refuses', 'chan': 1, 'connection': {}}]
-        with self.assertLogs('app.services.driver_runs', level='ERROR') as logs:
-            self.assertFalse(runs.configure(boards, RunContext(run=1, out_dir=out, write=False)))
+        with self.assertLogs('app.boards.acquisition', level='ERROR') as logs:
+            self.assertFalse(runs.configure(boards, 1, out, write=False))
         self.assertIn('unplugged', '\n'.join(logs.output))
-        self.assertEqual(runs.boards(), [])
+        self.assertEqual(runs.get_boards(), [])
         self.assertFalse(registry.get('example_listmode').driver.is_running())
         # And the good one alone runs.
-        self.assertTrue(runs.configure(boards[:1], RunContext(run=1, out_dir=out, write=False)))
+        self.assertTrue(runs.configure(boards[:1], 1, out, write=False))
         self.assertTrue(runs.start())
         self.assertTrue(runs.is_running())
-        self.assertEqual(list(runs.health()), ['40'])
+        self.assertEqual(list(runs.board_health()), ['40'])
         self.assertTrue(runs.stop())
         self.assertEqual(runs.stats(), [])
 
@@ -914,7 +914,7 @@ class DriverRoutes(unittest.TestCase):
         self.assertEqual(diagnostics.check_plugins()[0]['status'], diagnostics.OK)
         with open(os.path.join(self.plugins, 'typo.py'), 'w') as f:
             f.write('class Box(:\n')
-        with self.assertLogs('app.hardware.daq.registry', level='ERROR'):
+        with self.assertLogs('app.boards.drivers.registry', level='ERROR'):
             registry.load_plugins()
         check = diagnostics.check_plugins()[0]
         self.assertEqual(check['status'], diagnostics.WARN)

@@ -56,15 +56,13 @@ def copy_settings(run_number: int, boards) -> None:
     """Everything the data cannot be interpreted without goes with it: each
     board's settings, its energy calibration, the coincidence gates and the
     histogram setup (RUReader stores these in the ROOT file too)."""
-    from ..services.caen_acquisition import ensure_recording_bits
-    from ..hardware.daq import registry as daq_drivers
+    from .. import boards as board_domain
     directory = claim(run_number)
+    # Fixed before the copy, so the run keeps the settings it ran with.
+    board_domain.get_manager().prepare_settings(boards)
     files = []
     for board in boards:
-        # Fixed before the copy, so the run keeps the settings it ran with.
-        if daq_drivers.driver_key(board) == daq_drivers.CAEN:
-            ensure_recording_bits(board, logger)
-        files.append(f"conf/{board['name']}_{board['id']}.json")
+        files.append(board_domain.settings_path(board))
         files.append(f"calib/{board['name']}_{board['id']}.cal")
     files += ['conf/coincidences.json', 'conf/histograms.json']
     for path in files:

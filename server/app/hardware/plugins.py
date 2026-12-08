@@ -1,7 +1,7 @@
 """
 What the two kinds of plug-in have in common: finding and loading them.
 
-A current module (hardware/current) and a digitizer driver (hardware/daq) are
+A current module (hardware/current) and a digitizer driver (boards/drivers) are
 found in the same two places — Python entry points of an installed package,
 and ``*.py`` files in ``<installation directory>/plugins/<kind>/`` — and are
 loaded with the same care: in a thread that is not waited for beyond a limit,

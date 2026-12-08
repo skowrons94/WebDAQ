@@ -47,7 +47,7 @@ def _size(path: str) -> int:
 
 
 # The event files the built-in acquisition writes: CAEN aggregates, the
-# SIS3316's HDF5, the list-mode file of a driver board (hardware/daq), and the
+# SIS3316's HDF5, the list-mode file of a driver board (boards/drivers), and the
 # coincidence file (services/coincidence_file.py).
 RAW_DATA_SUFFIXES = (".caendat", ".h5", ".wdlm", ".wdqc")
 
@@ -63,7 +63,7 @@ def is_raw_data(name: str) -> bool:
         return False                # never taken for data, whatever a driver claims
     try:
         import fnmatch
-        from ..hardware.daq import registry
+        from ..boards.drivers import registry
         return any(fnmatch.fnmatch(name, pattern)
                    for info in registry.drivers() if info.driver is not None
                    for pattern in info.driver.run_file_patterns()

@@ -81,35 +81,31 @@ class FoundInTheCoreReview(InItsOwnExperiment):
 
     # 3 ────────────────────────────────────────────────────────────────────
     def _acquisition(self):
-        from app.services.caen_acquisition import get_caen_acquisition
-        acq = get_caen_acquisition()
-        sis, drv = mock.MagicMock(), mock.MagicMock()
-        patches = [mock.patch.object(type(acq), '_sis_boards', new_callable=mock.PropertyMock, return_value=[{'id': 's'}]),
-                   mock.patch.object(type(acq), '_driver_boards', new_callable=mock.PropertyMock, return_value=[{'id': 'd'}]),
-                   mock.patch.object(acq, '_sis', return_value=sis), mock.patch.object(acq, '_drv', return_value=drv),
-                   mock.patch.object(acq, '_finish_coincidences')]
-        for p in patches:
-            p.start()
-            self.addCleanup(p.stop)
-        return acq, sis, drv
+        """An acquisition of three drivers: CAEN boards (started last), SIS3316
+        boards and a plug-in's."""
+        from app.boards.acquisition import Acquisition
+        acq = Acquisition()
+        caen, sis, drv = (mock.MagicMock(label=label, start_order=order)
+                          for label, order in (('CAEN', 2), ('SIS3316', 1), ('Driver', 0)))
+        acq._groups = [(drv, [{'id': 'd'}]), (sis, [{'id': 's'}]), (caen, [{'id': 'c'}])]
+        patch = mock.patch.object(acq, '_finish_coincidences')
+        patch.start()
+        self.addCleanup(patch.stop)
+        return acq, caen, sis, drv
 
     def test_a_backend_that_does_not_stop_does_not_keep_the_others_going(self):
-        acq, sis, drv = self._acquisition()
-        daq = mock.MagicMock()
-        daq.stop.side_effect = RuntimeError('link lost')
-        with mock.patch.object(acq, 'daq', daq):
-            self.assertFalse(acq.stop())
+        acq, caen, sis, drv = self._acquisition()
+        caen.stop.side_effect = RuntimeError('link lost')
+        self.assertFalse(acq.stop())
         sis.stop.assert_called_once()
         drv.stop.assert_called_once()
         acq._finish_coincidences.assert_called_once()
         self.assertIn('CAEN boards', acq.last_stop_error)
 
     def test_a_failed_start_stops_what_had_started(self):
-        acq, sis, drv = self._acquisition()
-        daq = mock.MagicMock()
-        daq.start.side_effect = RuntimeError('no sync')
-        sis.start.return_value = drv.start.return_value = True
-        with mock.patch.object(acq, 'daq', daq), mock.patch.object(acq, '_start_coincidences'), \
+        acq, caen, sis, drv = self._acquisition()
+        caen.start.side_effect = RuntimeError('no sync')
+        with mock.patch.object(acq, '_start_coincidences'), \
                 mock.patch.object(acq, '_coincidence_file_open', return_value=True):
             self.assertFalse(acq.start())
         sis.stop.assert_called_once()
@@ -120,14 +116,13 @@ class FoundInTheCoreReview(InItsOwnExperiment):
         from app.routes import experiment
         from app.runs import controller
         problems = []
-        with mock.patch.object(controller.caen_acq, 'is_running', return_value=True), \
-                mock.patch.object(controller.caen_acq, 'stop', return_value=False), \
-                mock.patch.object(controller.caen_acq, 'last_stop_error', 'SIS3316 boards (timeout)', create=True), \
+        with mock.patch.object(controller.acq, 'is_running', return_value=True), \
+                mock.patch.object(controller.acq, 'stop', return_value=False), \
+                mock.patch.object(controller.acq, 'last_stop_error', 'SIS3316 boards (timeout)', create=True), \
                 mock.patch.object(controller.daq_mgr, 'get_save_data', return_value=False), \
                 mock.patch.object(controller.daq_mgr, 'stop_board_monitoring'), \
                 mock.patch.object(controller.daq_mgr, 'reacquire_digitizers', return_value={}), \
                 mock.patch.object(controller.daq_mgr, 'set_running_state'), \
-                mock.patch.object(controller.spy_mgr, 'stop_spy'), \
                 mock.patch.object(controller, 'report_problem', side_effect=lambda *a, **k: problems.append(a)):
             response = self.post('/experiment/stop_run')
         self.assertEqual(response.status_code, 200, response.get_json())
@@ -211,8 +206,7 @@ class FoundInTheCoreReview(InItsOwnExperiment):
                 mock.patch.object(controller.daq_mgr, 'reacquire_digitizers', return_value={}), \
                 mock.patch.object(controller.daq_mgr, 'set_running_state'), \
                 mock.patch.object(controller, '_refusal', return_value=({'message': 'refused'}, 409)), \
-                mock.patch.object(controller.spy_mgr, 'stop_spy'), \
-                mock.patch.object(controller.caen_acq, 'stop', return_value=True), \
+                mock.patch.object(controller.acq, 'stop', return_value=True), \
                 mock.patch('time.sleep'), \
                 mock.patch.object(controller, 'report_problem', side_effect=lambda *a, **k: problems.append(a)):
             controller.auto_restart('0', 'PLL lock loss')

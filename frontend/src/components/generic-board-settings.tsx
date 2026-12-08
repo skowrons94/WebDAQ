@@ -2,7 +2,7 @@
 
 // The settings of a board whose driver has no page of its own (a
 // laboratory's plug-in, or the simulated board of demo mode). Everything is
-// drawn from what the driver declares (server/app/hardware/daq/base.py): the
+// drawn from what the driver declares (server/app/boards/drivers/base.py): the
 // board's fields under their headings, one row of fields per channel, and
 // the files the board writes. A new driver needs no change here.
 import { useCallback, useEffect, useState } from 'react'

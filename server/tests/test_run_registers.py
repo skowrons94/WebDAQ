@@ -16,7 +16,7 @@ os.environ.setdefault('TEST_FLAG', 'True')
 from app import create_app                      # noqa: E402
 from app.utils.jwt_utils import generate_token  # noqa: E402
 from tests import test_account  # noqa: E402
-from app.services.daq_manager import get_daq_manager  # noqa: E402
+from app.boards.manager import get_manager  # noqa: E402
 
 
 class RunRegistersTests(unittest.TestCase):
@@ -33,14 +33,14 @@ class RunRegistersTests(unittest.TestCase):
         if not isinstance(regs, dict) or not regs:
             self.skipTest('no simulated board register file')
         key = sorted(regs)[0]
-        daq = get_daq_manager()
+        daq = get_manager()
 
         r = client.get('/digitizer/0/run_registers', headers=self.auth).get_json()
         self.assertEqual(r['source'], 'saved')
 
         self.assertTrue(client.post(f'/digitizer/0/setting/{key}', headers=self.auth, json={'value': 11}).get_json()['saved'])
         with mock.patch.object(daq, 'is_running', return_value=True):
-            daq._snapshot_run_registers()
+            daq.snapshot_run_registers()
             # Edited during the run: the run keeps the value it started with.
             self.assertTrue(client.post(f'/digitizer/0/setting/{key}', headers=self.auth, json={'value': 22}).get_json()['saved'])
             r = client.get('/digitizer/0/run_registers', headers=self.auth).get_json()
@@ -62,7 +62,7 @@ class RunRegistersTests(unittest.TestCase):
         a write of the value already there, or of a field off the energy
         scale, does not count."""
         client = self.app.test_client()
-        daq = get_daq_manager()
+        daq = get_manager()
         # A DPP-PHA snapshot of its own: the simulated board may be a PSD one.
         fg0, algo1 = 0x1000, 0x30A
         fake = {
@@ -73,7 +73,7 @@ class RunRegistersTests(unittest.TestCase):
         }
         by_addr = {0x10C4: 'reg_10C4', 0x1180: 'reg_1180'}
         with mock.patch.object(daq, 'is_running', return_value=True):
-            daq._snapshot_run_registers()
+            daq.snapshot_run_registers()
             daq._run_start_registers['0'] = fake
             r = client.get('/digitizer/0/run_registers', headers=self.auth).get_json()
             self.assertEqual(r['scale_changed'], {})
@@ -99,7 +99,7 @@ class RunRegistersTests(unittest.TestCase):
                                                   '1': ['Trapezoid Rescaling']})
 
             # The next run starts clean.
-            daq._snapshot_run_registers()
+            daq.snapshot_run_registers()
             r = client.get('/digitizer/0/run_registers', headers=self.auth).get_json()
             self.assertEqual(r['scale_changed'], {})
 

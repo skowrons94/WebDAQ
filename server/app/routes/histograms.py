@@ -1,24 +1,23 @@
 import math
 # app/routes/histograms.py
 import os
-from ..services.spy_manager import WaveformsBusy
+from ..boards.spy import WaveformsBusy, pulse_shape
 from flask import Blueprint, request, jsonify
 from app.utils.jwt_utils import jwt_required_custom
 
-from ..services.daq_manager import get_daq_manager
-from ..services.spy_manager import get_spy_manager
+from .. import boards as board_domain
+from ..boards.spy import get_spy_manager
 from ..utils.hist import ROOT, thin_json
 from ..services import roi_analysis, roi_history
 from ..services.histogram_config import StaleRoi, get_histogram_config
 
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
 
-from ..hardware.daq import registry as daq_drivers
 
 bp = Blueprint('histograms', __name__)
 
 # Initialize managers
-daq_mgr = get_daq_manager(test_flag=TEST_FLAG)
+daq_mgr = board_domain.get_manager()
 spy_mgr = get_spy_manager(test_flag=TEST_FLAG)
 histogram_config = get_histogram_config()
 
@@ -42,8 +41,7 @@ def get_dashboard_config():
     and saturated events out — the page offers the switches only there. Not
     part of the stored configuration (a PUT drops it)."""
     config = histogram_config.get_config()
-    from ..services.caen_acquisition import get_caen_acquisition
-    acq = get_caen_acquisition()
+    acq = board_domain.get_acquisition()
     classes = {}
     for board in daq_mgr.get_boards():
         try:
@@ -730,9 +728,7 @@ def get_all_boards_summary():
                 'channels': board.get('chan', 0),
                 'dpp_type': board.get('dpp'),
                 'link_type': board.get('link_type'),
-                'available_histograms': (['energy'] if board.get('dpp') in ('DPP-PHA', 'SIS3316')
-                                         or daq_drivers.is_plugin_board(board)
-                                         else ['qlong', 'qshort', 'psd']),
+                'available_histograms': ['qlong', 'qshort', 'psd'] if pulse_shape(board) else ['energy'],
                 'waveforms_available': True
             }
             summary.append(board_summary)

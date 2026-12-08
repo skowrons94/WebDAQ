@@ -14,7 +14,7 @@ from ..utils.no_current import NoCurrentController
 from ..hardware.current import registry as current_modules
 from ..hardware.current import monitors as current_monitors
 from ..hardware.current.base import SettingError, changed_settings
-from ..services.daq_manager import get_daq_manager
+from .. import boards as board_domain
 from ..services import graphite_reader
 from ..services import monitoring
 from ..runs import files as run_files, records as run_records, directories as run_directories
@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
 
 # Initialize DAQ manager for accessing save flag
-daq_mgr = get_daq_manager(test_flag=TEST_FLAG)
+daq_mgr = board_domain.get_manager()
 
 # Default settings
 # The run the charge being integrated belongs to; None when it belongs to none.

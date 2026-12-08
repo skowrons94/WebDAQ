@@ -186,8 +186,8 @@ class AlertSources:
 
 def _live_board_diagnostics() -> Dict[str, Dict[str, Any]]:
     try:
-        from .caen_acquisition import get_caen_acquisition
-        return get_caen_acquisition().board_diagnostics()
+        from .. import boards as board_domain
+        return board_domain.get_acquisition().board_diagnostics()
     except Exception as e:
         logger.debug(f"alerting: no board diagnostics: {e}")
         return {}
@@ -195,16 +195,16 @@ def _live_board_diagnostics() -> Dict[str, Dict[str, Any]]:
 
 def _live_is_running() -> bool:
     try:
-        from .daq_manager import get_daq_manager
-        return bool(get_daq_manager().is_running())
+        from .. import boards as board_domain
+        return bool(board_domain.get_manager().is_running())
     except Exception:
         return False
 
 
 def _live_run_number() -> Optional[int]:
     try:
-        from .daq_manager import get_daq_manager
-        return get_daq_manager().get_run_number()
+        from .. import boards as board_domain
+        return board_domain.get_manager().get_run_number()
     except Exception:
         return None
 
@@ -307,8 +307,8 @@ def _experiment_title() -> str:
 
 
 def _flask_app():
-    from .daq_manager import get_daq_manager
-    return get_daq_manager().flask_app
+    from .. import boards as board_domain
+    return board_domain.get_manager().flask_app
 
 
 def _live_logbook(alarm: Dict[str, Any]) -> Optional[str]:
@@ -457,12 +457,12 @@ class AlertManager:
     # ---------------------------------------------------------------- transports
     def transports(self) -> Dict[str, Any]:
         if self._transports is None:
-            from .daq_manager import get_daq_manager
+            from .. import boards as board_domain
             from .zulip_notifier import get_zulip_notifier
             from .email_notifier import get_email_notifier
             from .webhook_notifier import get_webhook_notifier
             self._transports = {
-                'telegram': get_daq_manager().telegram,
+                'telegram': board_domain.get_manager().telegram,
                 'zulip': get_zulip_notifier(),
                 'email': get_email_notifier(),
                 'webhook': get_webhook_notifier(),

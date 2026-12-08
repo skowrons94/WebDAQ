@@ -12,7 +12,7 @@ import numpy as np
 from flask import Blueprint, jsonify, request
 
 from ..services import calibration
-from ..services.daq_manager import get_daq_manager
+from .. import boards as board_domain
 from ..utils.jwt_utils import jwt_required_custom
 
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
@@ -21,7 +21,7 @@ bp = Blueprint('calib', __name__)
 
 
 def _board(board_id):
-    for b in get_daq_manager(test_flag=TEST_FLAG).get_boards():
+    for b in board_domain.get_manager().get_boards():
         if str(b['id']) == str(board_id):
             return b
     return None
@@ -34,7 +34,7 @@ def _channels(board):
 def _run_dir():
     """The directory of the run being saved, where changes are logged; None
     when no run is recording."""
-    state = get_daq_manager(test_flag=TEST_FLAG).daq_state
+    state = board_domain.get_manager().daq_state
     if state.get('running') and state.get('save'):
         path = f"data/run{state.get('run')}"
         return path if os.path.isdir(path) else None
@@ -46,7 +46,7 @@ def _run_dir():
 def status():
     """Every channel's coefficients, for the badges on the histogram cards."""
     out = {}
-    for b in get_daq_manager(test_flag=TEST_FLAG).get_boards():
+    for b in board_domain.get_manager().get_boards():
         table = calibration.read_table(str(b['name']), str(b['id']), _channels(b))
         out[str(b['id'])] = [{'offset': o, 'slope': s, 'calibrated': calibration.is_calibrated(o, s)}
                              for o, s in table]
@@ -112,14 +112,13 @@ def fit(board_id, channel):
     except (KeyError, TypeError, ValueError):
         return jsonify({'error': 'xmin and xmax must be numbers', 'message': 'xmin and xmax must be numbers'}), 400
 
-    from ..services.caen_acquisition import get_caen_acquisition
-    acq = get_caen_acquisition()
-    daq, index = acq.get_daq(), acq.board_index(board_id)
-    if daq is None or index is None:
+    acq = board_domain.get_acquisition()
+    index = acq.board_index(board_id)
+    if index is None:
         return jsonify({'error': 'No spectrum: start a run with this board', 'message': 'No spectrum: start a run with this board'}), 409
     kind = 'qlong' if str(board.get('dpp', '')).upper().endswith('PSD') else 'energy'
     try:
-        spectrum = np.asarray(getattr(daq, kind)(index, channel))
+        spectrum = np.asarray(acq.spectrum(index, channel, kind))
         return jsonify(calibration.fit_peak(spectrum, xmin, xmax)), 200
     except ValueError as e:
         return jsonify({'error': str(e), 'message': str(e)}), 422
