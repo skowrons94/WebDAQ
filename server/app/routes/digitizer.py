@@ -7,6 +7,7 @@ from flask import Blueprint, request, jsonify
 
 from ..utils.jwt_utils import jwt_required_custom
 from ..services.daq_manager import get_daq_manager
+from ..runs.state import needs_idle
 from ..services.board_scanner import get_board_scanner, detect_a4818_pids
 from ..utils.safe_registers import safe_register_names
 from ..utils import register_maps
@@ -124,6 +125,7 @@ def get_board_connectivity():
 
 @bp.route('/digitizer/scan', methods=['POST'])
 @jwt_required_custom
+@needs_idle('the boards')
 def start_board_scan():
     """
     Scan the links for digitizers.
@@ -132,19 +134,8 @@ def start_board_scan():
     running the boards belong to caendaq, and a probe would either fail or
     disturb the acquisition.
     """
-    if daq_mgr.is_running():
-        return jsonify({'message': 'Cannot scan for boards while a run is in progress. '
-                                   'Stop the run first.'}), 409
-
     options = request.get_json(silent=True) or {}
-
-    # Not while a run is starting or stopping either: the run lock is held then.
-    if not daq_mgr.run_lock.acquire(blocking=False):
-        return jsonify({'message': 'A run is starting or stopping: scan once it has.'}), 409
     try:
-        if daq_mgr.is_running():
-            return jsonify({'message': 'Cannot scan for boards while a run is in progress. '
-                                       'Stop the run first.'}), 409
         status = scanner.start(options, daq_mgr.get_boards())
     except ValueError as e:
         # Bad options (an impossible VME range, nothing enabled) — the message
@@ -152,8 +143,6 @@ def start_board_scan():
         return jsonify({'message': str(e)}), 400
     except RuntimeError as e:
         return jsonify({'message': str(e)}), 409
-    finally:
-        daq_mgr.run_lock.release()
 
     return jsonify(status), 202
 

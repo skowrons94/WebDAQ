@@ -46,7 +46,8 @@ from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import quote
 
-from . import citation, experiment_info, ro_crate, run_data
+from . import citation, experiment_info, ro_crate
+from ..runs import files as runfiles, convert as run_convert
 from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
@@ -147,15 +148,15 @@ def classify(name: str) -> Optional[str]:
     lower = name.lower()
     if name.startswith('.') or lower.endswith(('.tmp', '.part')):
         return None
-    if name in (run_data.METADATA_FILE, run_data.CRATE_FILE):
+    if name in (runfiles.METADATA_FILE, runfiles.CRATE_FILE):
         return None
-    if run_data.is_raw_data(name):
+    if runfiles.is_raw_data(name):
         return 'raw'
     if lower.endswith('.root'):
         return 'converted'
     if lower.endswith('.cal') or name == 'calib_history.jsonl':
         return 'calibration'
-    if (name in (run_data.CURRENT_FILE, run_data.STATS_FILE, run_data.ROI_HISTORY_FILE)
+    if (name in (runfiles.CURRENT_FILE, runfiles.STATS_FILE, runfiles.ROI_HISTORY_FILE)
             or name.startswith('stats.csv.part') or _MONITOR_LOG.match(name)):
         # current_<label>.txt: the log of another current monitor, written by
         # the acquisition like current.txt.
@@ -170,7 +171,7 @@ _ROLES = {'raw': 'raw-data', 'converted': 'root', 'configuration': 'board-config
 
 def _role(name: str, category: str) -> str:
     if category == 'monitoring':
-        return 'beam-current' if (name == run_data.CURRENT_FILE or _MONITOR_LOG.match(name)) else 'statistics'
+        return 'beam-current' if (name == runfiles.CURRENT_FILE or _MONITOR_LOG.match(name)) else 'statistics'
     return _ROLES.get(category, 'other')
 
 
@@ -349,7 +350,7 @@ _REPORT_ESTIMATE = 3 * 1024
 
 def _converting(run_number: int) -> bool:
     try:
-        return run_data.get_conversion_manager().converting(run_number)
+        return run_convert.get_conversion_manager().converting(run_number)
     except Exception:
         return False
 
@@ -370,7 +371,7 @@ def plan(selection: Dict[str, Any], contents: List[str]) -> Dict[str, Any]:
             # Its files are still growing: a copy would be of half a run.
             skipped.append({'run_number': number, 'reason': 'still being taken'})
             continue
-        directory = run_data.run_dir(number)
+        directory = runfiles.run_dir(number)
         files = []
         try:
             names = sorted(os.listdir(directory)) if os.path.isdir(directory) else []
@@ -389,7 +390,7 @@ def plan(selection: Dict[str, Any], contents: List[str]) -> Dict[str, Any]:
             if category == 'converted' and converting:
                 continue
             if category is None:
-                if (name not in (run_data.METADATA_FILE, run_data.CRATE_FILE) and not name.startswith('.')
+                if (name not in (runfiles.METADATA_FILE, runfiles.CRATE_FILE) and not name.startswith('.')
                         and not name.lower().endswith(('.tmp', '.part'))):
                     left_out += 1
                 continue
@@ -1430,8 +1431,8 @@ def _exported_snapshot(snapshot: Dict[str, Any], copied: List[Dict[str, Any]], a
         'Statistics': by_role.get('statistics', []),
         'ROOT': by_role.get('root', []),
         'Other': by_role.get('other', []),
-        'Metadata': run_data.METADATA_FILE if with_records else None,
-        'RO-Crate': run_data.CRATE_FILE if with_records else None,
+        'Metadata': runfiles.METADATA_FILE if with_records else None,
+        'RO-Crate': runfiles.CRATE_FILE if with_records else None,
         'Total Artifact Bytes': sum(item['bytes'] for item in copied),
         'Manifest': manifest,
         # Files of the run that exist where the data were taken and were not
@@ -1500,15 +1501,15 @@ def build(planned: Dict[str, Any], sink, meta: Optional[Dict[str, Any]] = None, 
                 logger.exception('The report of run %s could not be written', number)
         exported = _exported_snapshot(snapshot, copied, about, 'metadata' in contents)
         if 'metadata' in contents:
-            result = _put(sink, prefix + run_data.METADATA_FILE, json.dumps(
+            result = _put(sink, prefix + runfiles.METADATA_FILE, json.dumps(
                 exported, indent=4, ensure_ascii=False) + '\n', progress)
-            written[prefix + run_data.METADATA_FILE] = {'role': 'metadata', **result}
+            written[prefix + runfiles.METADATA_FILE] = {'role': 'metadata', **result}
             in_crate = {item['name']: item for item in copied}
-            in_crate[run_data.METADATA_FILE] = result
+            in_crate[runfiles.METADATA_FILE] = result
             # The run's crate lists what metadata.json lists, plus that file.
             document = with_checksums(ro_crate.build(exported), in_crate)
-            result = _put(sink, prefix + run_data.CRATE_FILE, document, progress)
-            written[prefix + run_data.CRATE_FILE] = {'role': 'metadata', **result}
+            result = _put(sink, prefix + runfiles.CRATE_FILE, document, progress)
+            written[prefix + runfiles.CRATE_FILE] = {'role': 'metadata', **result}
         run_files[number] = copied
         exported_snapshots.append(exported)
 

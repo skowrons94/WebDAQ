@@ -262,7 +262,7 @@ class WhatAPlugInInheritsTests(unittest.TestCase):
             self.module.add_sample('strong')
 
     def test_the_run_log_is_the_file_every_module_writes(self):
-        from app.services import run_data
+        from app.runs import files as run_data
         folder = os.path.join(self.tmp, 'run12') + os.sep
         self.module.set_save_data(True, folder)
         self.module.add_sample(4.0, 1000.5)
@@ -691,7 +691,7 @@ class ThroughTheRoutes(InAScratchInstallation):
         folder = os.path.join('data', f'run{run}')
         try:
             with mock.patch.object(self.current.daq_mgr, 'get_save_data', return_value=True), \
-                    mock.patch.object(self.current.daq_mgr, 'claim_run_directory'):
+                    mock.patch.object(self.current.run_directories, 'claim'):
                 response = self.post(f'/current/start/{run}')
                 self.assertEqual(response.get_json(), {'message': 'Acquisition started'})
                 path = os.path.join(folder, 'current.txt')

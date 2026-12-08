@@ -22,7 +22,7 @@ reopening boards mid-run, no restarting statistics without a run).
 import logging
 import os
 from typing import Any, Callable, Dict, List, Optional
-from .daq_manager import BUSY_MESSAGE, outside_start_and_stop
+from ..runs.state import BUSY_MESSAGE, not_during_transition
 
 logger = logging.getLogger(__name__)
 
@@ -161,7 +161,7 @@ def _graphite_state() -> Dict[str, Any]:
 
 # ── actions: the fix ─────────────────────────────────────────────────────────
 
-@outside_start_and_stop(lambda: {'success': False, 'message': BUSY_MESSAGE})
+@not_during_transition(busy=lambda: {'success': False, 'message': BUSY_MESSAGE})
 def _reopen_boards() -> Dict[str, Any]:
     daq = _daq()
     if daq.is_running():
@@ -184,13 +184,8 @@ def _reopen_boards() -> Dict[str, Any]:
 
 
 def _reset_acquisition() -> Dict[str, Any]:
-    daq = _daq()
-    try:
-        from .spy_manager import get_spy_manager
-        get_spy_manager(test_flag=TEST_FLAG).stop_spy()
-    except Exception as e:
-        logger.debug(f"recovery: spy stop: {e}")
-    if daq.reset_acquisition():
+    from ..runs import controller as run_controller
+    if run_controller.reset():
         return {'success': True,
                 'message': 'Acquisition reset: the boards are closed, reopened and idle.'}
     return {'success': False,

@@ -8,7 +8,8 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 import numpy as np
-from app.services import analysis as a, run_data
+from app.services import analysis as a
+from app.runs import files as run_data, convert as run_convert, directories as run_dirs
 
 
 def workflow(runs='1,2'):
@@ -75,7 +76,7 @@ class RootAnalysisTests(unittest.TestCase):
     def setUp(self):
         import uproot
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
-        p = patch.object(run_data, 'DATA_DIR', self.tmp.name); p.start(); self.addCleanup(p.stop)
+        p = patch.object(run_dirs, 'DATA_DIR', self.tmp.name); p.start(); self.addCleanup(p.stop)
         self.metadata = {}
         for run in (1, 2):
             directory = Path(run_data.run_dir(run)); directory.mkdir()
@@ -150,7 +151,7 @@ class RootAnalysisTests(unittest.TestCase):
 
     def test_conversion_in_progress_or_failed(self):
         for state in ('running', 'failed'):
-            with patch.object(run_data.get_conversion_manager(), 'status', return_value={'state': state}):
+            with patch.object(run_convert.get_conversion_manager(), 'status', return_value={'state': state}):
                 with self.assertRaisesRegex(a.AnalysisError, 'successful conversion'):
                     a.execute(workflow('1'), self.metadata)
 
@@ -187,7 +188,7 @@ class AnalysisRoutesTests(unittest.TestCase):
         from app.routes import analysis as routes
         self.routes = routes
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
-        for p in (patch.object(run_data, 'DATA_DIR', self.tmp.name),
+        for p in (patch.object(run_dirs, 'DATA_DIR', self.tmp.name),
                   patch.object(routes, 'library_path', return_value=Path(self.tmp.name) / 'analysis-workflows.json')):
             p.start(); self.addCleanup(p.stop)
         routes._jobs.clear(); routes._batch.update(state='idle', runs=[])
@@ -297,7 +298,7 @@ class AnalysisRoutesTests(unittest.TestCase):
         manager = Mock()
         manager.available.return_value = '/test/RUReader'; manager.start.return_value = (True, 'Started')
         manager.status.return_value = {'state': 'done', 'log': ['converted']}
-        with patch.object(run_data, 'get_conversion_manager', return_value=manager):
+        with patch.object(run_convert, 'get_conversion_manager', return_value=manager):
             for existing in (False, True):
                 if existing: (Path(run_data.run_dir(1)) / 'run1.root').write_bytes(b'keep')
                 manager.start.reset_mock()
@@ -311,7 +312,7 @@ class AnalysisRoutesTests(unittest.TestCase):
             self.assertEqual(self.client.post('/analysis/conversions', headers=self.auth, json={'runs': [2]}).status_code, 400)
 
     def test_unavailable_converter_and_conflict(self):
-        with patch.object(run_data.get_conversion_manager(), 'available', return_value=None):
+        with patch.object(run_convert.get_conversion_manager(), 'available', return_value=None):
             self.assertEqual(self.client.post('/analysis/conversions', headers=self.auth, json={'runs': [1]}).status_code, 409)
         self.routes._batch['state'] = 'running'
         self.assertEqual(self.client.post('/analysis/execute', headers=self.auth, json=workflow()).status_code, 409)
@@ -346,7 +347,7 @@ class AnalysisRoutesTests(unittest.TestCase):
         manager = Mock()
         manager.available.return_value = '/test/RUReader'; manager.start.return_value = (True, 'Started')
         manager.status.return_value = {'state': 'done', 'log': ['converted']}
-        with patch.object(run_data, 'get_conversion_manager', return_value=manager):
+        with patch.object(run_convert, 'get_conversion_manager', return_value=manager):
             self.assertEqual(self.client.post('/analysis/conversions', headers=self.auth, json={'runs': [1, 3]}).status_code, 202)
             for _ in range(300):
                 if self.routes._batch['state'] != 'running': break

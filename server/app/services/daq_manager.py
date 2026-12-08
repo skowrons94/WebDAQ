@@ -49,24 +49,6 @@ class BoardConfigError(ValueError):
 
 
 
-def _requester():
-    """Who asked, when a person's request does this (a reset from the page)."""
-    try:
-        from flask import has_request_context
-        if not has_request_context():
-            return None
-        from ..utils.jwt_utils import current_account
-        account = current_account()
-        return account.username if account else None
-    except Exception:
-        return None
-
-
-def overwrite_marker(run_number: int) -> str:
-    """Written while run N is being overwritten (data/runN.overwriting.json)."""
-    return os.path.join('data', f'run{int(run_number)}.overwriting.json')
-
-
 class DAQManager:
     """
     Centralized manager for DAQ system state and operations.
@@ -113,7 +95,7 @@ class DAQManager:
                 "conf/settings.json says a run was in progress, but the acquisition "
                 "cannot survive a restart — clearing that flag. Run "
                 f"{self.daq_state.get('run')} ended when the server stopped.")
-            # Closed properly by close_run_left_open(), once there is a database.
+            # Closed properly by runs/recovery.py, once there is a database.
             run_at_load = getattr(self, '_running_run_at_load', None)
             self._run_left_open = (run_at_load if run_at_load is not None else self.daq_state.get('run'),
                                    bool(self.daq_state.get('save')))
@@ -134,15 +116,10 @@ class DAQManager:
         self.auto_restart_delay = max(5, int(self.daq_state.get('auto_restart_delay', 30)))
         self.restart_pending = False  # Flag to indicate restart is in progress
         self.last_restart_info = None  # Info about the last auto-restart event
-        self._claimed_run: Optional[int] = None   # see claim_run_directory
         # Why the last add_board() answered False, when a driver said why.
         self.last_add_error: Optional[str] = None
         # Held while a run is started, stopped, restarted or reset.
         self.run_lock = threading.Lock()
-        # Held by every read-modify-write of a run's notes (editor, quick
-        # notes, the charge and auto-restart notes), so none is lost.
-        self.notes_lock = threading.Lock()
-        self._claim_lock = threading.Lock()
         self.restart_callback = None  # Callback function to trigger restart
 
         # Flask app reference for background threads that need app context
@@ -243,7 +220,7 @@ class DAQManager:
                                   "Check their connection settings on the Boards page.")
         # The run that was going when the server stopped is the one this file
         # (or its last good copy) names: kept before the floor below moves the
-        # number on, so close_run_left_open closes that run, not the next.
+        # number on, so the startup recovery closes that run, not the next.
         if state.get('running'):
             try:
                 self._running_run_at_load = int(state.get('run'))
@@ -1058,211 +1035,6 @@ class DAQManager:
             self.logger.error(f"Error removing board: {e}")
             return False
     
-    def check_run_directory(self) -> bool:
-        """Whether a saved start under the current number would replace a run
-        (the page's overwrite question): the same rule as Start's refusal."""
-        return self.run_exists(int(self.daq_state['run']))
-
-    def run_exists(self, run_number: int) -> bool:
-        """A run is there when its directory holds run files (not only the
-        settings a failed start copied) or its record is finished. Needs an
-        application context."""
-        from .run_data import holds_run_files
-        from ..models.run_metadata import RunMetadata
-        directory = f"data/run{run_number}"
-        if os.path.isdir(directory) and holds_run_files(directory):
-            return True
-        record = RunMetadata.query.filter_by(run_number=run_number).first()
-        return record is not None and record.end_time is not None
-    
-    def claim_run_directory(self, run_number: int) -> None:
-        """Called by every step that writes into data/run<N> at a start (the
-        current log, stats.csv and the acquisition, in whichever order the
-        start sequence runs them): the first one sets an old directory aside,
-        the others find it already theirs. The claim ends when the run stops."""
-        with self._claim_lock:
-            if self._claimed_run == run_number:
-                return
-            self._set_aside_old_run(run_number)
-            os.makedirs(f"data/run{run_number}", exist_ok=True)
-            self._claimed_run = run_number
-
-    def overwrite_done(self, run_number: int) -> None:
-        """The overwritten run's record now describes the new run."""
-        try:
-            os.remove(overwrite_marker(run_number))
-        except OSError:
-            pass
-
-    def adopt_overwritten_record(self, row) -> bool:
-        """At the stop of an overwriting run whose start could not make the
-        record its own (record_run_start failed, its marker is still here):
-        the record is made this run's now, before the stop writes its end,
-        charge and notes, so that nothing of the earlier run describes these
-        data and nothing written for this run is erased later. The earlier
-        run's notes go to the log. The caller commits, then calls
-        overwrite_done(). True when it did something."""
-        number = int(row.run_number)
-        try:
-            with open(overwrite_marker(number), encoding='utf-8') as f:
-                info = json.load(f)
-            marked_at = datetime.fromisoformat(info['at']) if info.get('at') else None
-        except (OSError, ValueError, KeyError, TypeError):
-            return False
-        if marked_at is not None and row.start_time is not None and row.start_time >= marked_at:
-            return False                     # already this run's (the marker's removal failed)
-        from . import run_data
-        if row.notes:
-            self.logger.warning(f"Run {number}: its record was still the earlier run's; "
-                                f"its notes were: {row.notes!r}")
-        run_data.reset_record(row)
-        started = None
-        try:
-            started = datetime.fromisoformat(self.daq_state.get('start_time')).astimezone().replace(tzinfo=None)
-        except (TypeError, ValueError):
-            pass
-        row.start_time = started or marked_at or datetime.now()
-        aside = str(info.get('aside') or 'nowhere (not found)')
-        row.notes = (f"[This run's record could not be made at its start over an earlier run {number}: "
-                     f"its stop made it this run's. The earlier run is kept as {aside}.]\n")
-        return True
-
-    def abandon_run_start(self, run_number: int) -> None:
-        """A start that failed before acquiring: its claim on data/run<N> ends,
-        and the settings it copied there are removed (an empty directory goes
-        too), so a retry does not find "run N already exists" and a restart
-        does not make a record for it. Anything else in the directory stays."""
-        from .run_data import holds_run_files
-        with self._claim_lock:
-            if self._claimed_run == run_number:
-                self._claimed_run = None
-            run_dir = f"data/run{run_number}"
-            marker = overwrite_marker(run_number)
-            if os.path.isdir(run_dir) and holds_run_files(run_dir):
-                if not os.path.exists(marker):
-                    return
-                # An overwrite whose start wrote files and then failed: those
-                # are kept beside, and the earlier run comes back (left as it
-                # was, the crash recovery took them for the new run and wiped
-                # the earlier run's record).
-                try:
-                    with open(marker, encoding='utf-8') as f:
-                        aside = json.load(f).get('aside')
-                    if aside and os.path.isdir(aside):
-                        failed = f"{run_dir}.failed-start-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
-                        os.rename(run_dir, failed)
-                        os.rename(aside, run_dir)
-                        self.logger.warning(f"Run {run_number} did not start: its files are in {failed}, "
-                                            f"the earlier run is back")
-                    os.remove(marker)
-                except (OSError, ValueError) as e:
-                    self.logger.warning(f"Run {run_number} did not start; the earlier run could not be put back: {e}")
-                return
-            try:
-                if os.path.isdir(run_dir):
-                    for name in os.listdir(run_dir):
-                        os.unlink(os.path.join(run_dir, name))
-                    os.rmdir(run_dir)
-                    self.logger.info(f"Run {run_number} did not start: its directory was removed")
-                # An overwrite that did not happen: the earlier run comes back.
-                if os.path.exists(marker):
-                    with open(marker, encoding='utf-8') as f:
-                        aside = json.load(f).get('aside')
-                    if aside and os.path.isdir(aside):
-                        os.rename(aside, run_dir)
-                        self.logger.info(f"Run {run_number} did not start: the earlier run is back")
-                    os.remove(marker)
-            except (OSError, ValueError) as e:
-                self.logger.warning(f"Run {run_number} did not start; its directory could not be put right: {e}")
-
-    def _set_aside_old_run(self, run_number: int) -> Optional[str]:
-        """A run started under a number whose directory already holds data (an
-        overwrite, a run left unfinished by a crash) must not share it: the
-        acquisition writes its files next to the old ones (run_N_0000_1…),
-        RUReader converts them all as one run, and the old ROOT file, ROI and
-        history files would pass for the new run's. The old directory is
-        moved aside, never deleted. Returns where it went, or None."""
-        run_dir = f"data/run{run_number}"
-        if not os.path.isdir(run_dir):
-            return None
-        try:
-            entries = os.listdir(run_dir)
-        except OSError:
-            return None
-        if not entries:
-            return None
-        stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
-        target = f"{run_dir}.overwritten-{stamp}"
-        n = 1
-        while os.path.exists(target):
-            n += 1
-            target = f"{run_dir}.overwritten-{stamp}-{n}"
-        # Said before it is done: a crash between the move and the new run's
-        # record must not leave the old record over new (or no) data. Startup
-        # (crash_recovery.finish_overwrites) reads this and puts things right.
-        try:
-            with open(overwrite_marker(run_number), 'w', encoding='utf-8') as f:
-                json.dump({'run': run_number, 'aside': target, 'at': datetime.now().isoformat()}, f)
-        except OSError as e:
-            self.logger.warning(f"Run {run_number}: the overwrite could not be noted: {e}")
-        os.rename(run_dir, target)
-        self.logger.warning(f"Run {run_number} started again: its earlier files were moved to {target}")
-        return target
-
-    def prepare_run_start(self) -> bool:
-        """
-        Prepare for run start (create directories, copy configs).
-        
-        Returns:
-            True if preparation successful
-        """
-        try:
-            run_number = self.daq_state['run']
-            save = self.daq_state['save']
-            
-            # Check if directory exists before starting DAQ
-            data_dir = "data/"
-            if not os.path.exists(data_dir):
-                os.makedirs(data_dir)
-            
-            self._snapshot_run_registers()
-
-            # If save is enabled, create the run directory
-            if save:
-                run_dir = f"data/run{run_number}/"
-                self.claim_run_directory(run_number)
-                
-                # Everything the data cannot be interpreted without goes with
-                # it: each board's settings, its energy calibration, and the
-                # coincidence gates and time offsets the online spectra used.
-                # RUReader stores these files in the ROOT file too.
-                import shutil
-                from .caen_acquisition import ensure_recording_bits
-                from .sis3316_acquisition import is_sis3316
-                files = []
-                for board in self.daq_state['boards']:
-                    # Fixed before the copy, so the run keeps the settings it ran with.
-                    if daq_drivers.driver_key(board) == daq_drivers.CAEN:
-                        ensure_recording_bits(board, self.logger)
-                    files.append(f"conf/{board['name']}_{board['id']}.json")
-                    files.append(f"calib/{board['name']}_{board['id']}.cal")
-                files.append("conf/coincidences.json")
-                files.append("conf/histograms.json")   # ROIs, ranges, rebinning
-                for path in files:
-                    if os.path.exists(path):
-                        try:
-                            shutil.copy2(path, run_dir)
-                        except OSError as e:
-                            self.logger.warning(f"Could not copy {path} into {run_dir}: {e}")
-                # ensure_recording_bits may have changed the files just copied.
-                self._snapshot_run_registers()
-            
-            return True
-            
-        except Exception as e:
-            self.logger.error(f"Error preparing run start: {e}")
-            return False
-    
     def set_running_state(self, running: bool, start_time: Optional[str] = None) -> None:
         """
         Set DAQ running state.
@@ -1287,11 +1059,6 @@ class DAQManager:
             self.daq_state['start_time'] = start_time
         else:
             self.daq_state['start_time'] = None
-            # A marker still here means the start did not make the record the
-            # new run's (record_run_start removes it when it does): it stays,
-            # and the next startup does it, keeping what this stop wrote
-            # (crash_recovery.finish_overwrites).
-            self._claimed_run = None
 
         self._update_project()
 
@@ -1589,178 +1356,6 @@ class DAQManager:
                       "new run is started.")
         return results
 
-    def reset_acquisition(self) -> bool:
-        """
-        Reset the acquisition: stop board monitoring, tear down the caendaq DAQ,
-        return the boards to the probe layer, and clear the running flag. Used by
-        the 'Reset acquisition' button to recover from a stuck state.
-        """
-        # Never alongside a start, stop or auto-restart: two of them closing
-        # and reopening the boards at once leave the state out of step with
-        # the hardware (a run writing while the page says stopped).
-        if not self.run_lock.acquire(timeout=60):
-            self.logger.error("Reset refused: a start or stop has held the run for a minute")
-            return False
-        try:
-            return self._reset_acquisition_locked()
-        finally:
-            self.run_lock.release()
-
-    def _reset_acquisition_locked(self) -> bool:
-        was_running = self.is_running()
-        try:
-            self.stop_board_monitoring()
-        except Exception as e:
-            self.logger.debug(f"reset: stop monitoring: {e}")
-        try:
-            from .caen_acquisition import get_caen_acquisition
-            get_caen_acquisition(self.test_flag).stop()
-        except Exception as e:
-            self.logger.warning(f"reset: error stopping acquisition: {e}")
-        if was_running:
-            self.end_interrupted_run('a reset of the acquisition')
-        try:
-            self.reacquire_digitizers()
-        except Exception as e:
-            self.logger.debug(f"reset: reacquire: {e}")
-        self.set_running_state(False)
-        return True
-
-    def close_run_left_open(self) -> Optional[int]:
-        """
-        Finish the records of runs the server did not get to stop: it was
-        killed, or the computer lost power. Returns the highest such run, or
-        None.
-
-        Closed by what the database says (a record with a start and no end),
-        not only by the run settings.json names: a damaged settings file may
-        name another number. The end time is that of the last thing written
-        to the run's directory, which is when the data stopped; the charge is
-        integrated from its current.txt. The next run number then goes above
-        every run closed here. Needs an application context. Called once, at
-        startup (nothing is acquiring then).
-        """
-        left, self._run_left_open = getattr(self, '_run_left_open', None), None
-        try:
-            from app import db
-            from ..models.run_metadata import RunMetadata
-            from . import run_data
-            from .run_metadata_snapshot import sync_run_metadata_file
-            rows = {r.run_number: r for r in RunMetadata.query.filter(RunMetadata.end_time.is_(None)).all()}
-            if left and left[0] is not None and left[1]:
-                number = int(left[0])
-                if number not in rows:
-                    row = RunMetadata.query.filter_by(run_number=number).first()
-                    if row is not None and row.end_time is None:
-                        rows[number] = row
-            closed = []
-            for run_number, row in sorted(rows.items()):
-                directory = run_data.run_dir(run_number)
-                last_write = None
-                if os.path.isdir(directory):
-                    times = [os.path.getmtime(os.path.join(directory, name)) for name in os.listdir(directory)]
-                    last_write = max(times) if times else None
-                row.end_time = datetime.fromtimestamp(last_write) if last_write else datetime.now()
-                row.stopped_by = row.stopped_by or 'server'
-                note = '[The DAQ server stopped without closing this run; the end time is that of its last data.]'
-                if row.accumulated_charge is None:
-                    try:
-                        from ..routes import current as current_routes
-                        channel = current_routes._charge_channel_index()
-                    except Exception:
-                        channel = 0
-                    charge = run_data.charge_from_current_file(run_number, channel)
-                    if charge is not None:
-                        row.accumulated_charge = charge
-                        note += ' [Its charge was integrated from its current.txt.]'
-                row.notes = f"{row.notes.rstrip()}\n\n{note}\n" if row.notes else f"{note}\n"
-                closed.append(row)
-            if closed:
-                db.session.commit()
-                for row in closed:
-                    try:
-                        sync_run_metadata_file(row)
-                    except Exception as e:
-                        self.logger.error(f"Run {row.run_number}: metadata.json not written again: {e}")
-            numbers = [r.run_number for r in closed]
-            if left and left[0] is not None and left[1]:
-                numbers.append(int(left[0]))
-            if not numbers:
-                return None
-            highest = max(numbers)
-            try:
-                current = int(self.daq_state.get('run') or 0)
-            except (TypeError, ValueError):
-                current = 0
-            if current <= highest:
-                self.daq_state['run'] = highest + 1
-                self._update_project()
-            self.logger.warning(f"Run(s) {', '.join(str(n) for n in sorted(set(numbers)))} were left open by a "
-                                f"server that did not stop cleanly: closed now; the next run is "
-                                f"{self.daq_state.get('run')}.")
-            return highest
-        except Exception as e:
-            self.logger.error(f"Runs left open by the last server could not be closed: {e}")
-            return None
-
-    def end_interrupted_run(self, why: str) -> None:
-        """A run interrupted by a reset or a server shutdown ends as a Stop would, in the
-        same order: its end time, the next run number (when it was saved), the
-        stopped state (which ends the charge integration: the boards' reopening
-        below is no part of the run), then its stats.csv and current log."""
-        run_number, saved = self.daq_state.get('run'), self.daq_state.get('save')
-        if saved:
-            try:
-                from app import db
-                from ..models.run_metadata import RunMetadata
-                from .run_metadata_snapshot import sync_run_metadata_file
-                from ..routes.experiment import _note_data_stopped
-                row = RunMetadata.query.filter_by(run_number=run_number).first()
-                adopted = row is not None and self.adopt_overwritten_record(row)
-                if row is not None and row.end_time is None:
-                    row.end_time = datetime.now()
-                    row.stopped_by = _requester() or 'server'
-                    # Why, and when its data stopped, as the other closes say.
-                    note = f'[Ended by {why}.]'
-                    row.notes = f"{row.notes.rstrip()}\n\n{note}\n" if row.notes else f"{note}\n"
-                    try:
-                        from .caen_acquisition import get_caen_acquisition
-                        _note_data_stopped(row, get_caen_acquisition(self.test_flag).writer_failure())
-                    except Exception as e:
-                        self.logger.debug(f"run {run_number}: writer failure not read: {e}")
-                    db.session.commit()
-                    if adopted:
-                        self.overwrite_done(run_number)
-                    sync_run_metadata_file(row)
-            except Exception as e:
-                self.logger.error(f"reset: run {run_number} end time not recorded: {e}")
-                try:
-                    db.session.rollback()
-                except Exception:
-                    pass
-            self.increment_run_number()
-        self.set_running_state(False)
-        try:
-            from ..routes.stats import stats_manager
-            if stats_manager.collecting:
-                stats_manager.stop_run()
-        except Exception as e:
-            self.logger.error(f"reset: closing stats.csv failed: {e}")
-        try:
-            from ..routes import current as current_routes
-            if current_routes.is_recording_run():
-                current_routes.stop_run_recording()
-        except Exception as e:
-            self.logger.error(f"reset: closing the current log failed: {e}")
-        # Its record files that could not be written are reported, as at Stop.
-        if saved:
-            try:
-                from ..routes.experiment import _report_run_records
-                _report_run_records(run_number)
-            except Exception as e:
-                self.logger.error(f"run {run_number}: unwritten files not reported: {e}")
-        self.logger.warning(f"Run {run_number} ended by {why}")
-    
     def get_board_info(self, board_id: str) -> Optional[Dict[str, Any]]:
         """
         Get information for a specific board.
@@ -2354,30 +1949,4 @@ def get_daq_manager(test_flag: bool = False) -> DAQManager:
         daq_manager = DAQManager(test_flag=test_flag)
     return daq_manager
 
-BUSY_MESSAGE = 'A run is starting or stopping: try again once it has.'
 
-
-def outside_start_and_stop(busy=None):
-    """For a call that touches the boards: it holds the run lock, so no start,
-    stop or auto-restart runs alongside it. A start in progress reads "not
-    running" (is_running()) for seconds, which the callers' own run checks
-    did not see. busy() is answered while one is under way (a route's 409 by
-    default)."""
-    import functools
-    if busy is None:
-        def busy():
-            from flask import jsonify
-            return jsonify({'message': BUSY_MESSAGE, 'code': 'busy'}), 409
-
-    def wrap(fn):
-        @functools.wraps(fn)
-        def guarded(*args, **kwargs):
-            lock = get_daq_manager().run_lock
-            if not lock.acquire(blocking=False):
-                return busy()
-            try:
-                return fn(*args, **kwargs)
-            finally:
-                lock.release()
-        return guarded
-    return wrap

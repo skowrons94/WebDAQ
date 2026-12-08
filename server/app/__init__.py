@@ -169,9 +169,11 @@ def create_app(config_class=Config):
     from app.routes import backup as backup_routes
     app.register_blueprint(backup_routes.bp)
 
-    from app.routes import auth, experiment, stats, calib, current, digitizer, histograms, data, elog, grafana, notifications, sis3316, coincidences, monitoring, analysis
+    # routes/experiment.py adds the board routes to the run routes' blueprint.
+    from app.routes import auth, experiment, stats, calib, current, digitizer, histograms, data, elog, grafana, notifications, sis3316, coincidences, monitoring, analysis  # noqa: F401
+    from app.runs import routes as run_routes
     app.register_blueprint(auth.bp)
-    app.register_blueprint(experiment.bp)
+    app.register_blueprint(run_routes.bp)
     app.register_blueprint(stats.bp)
     app.register_blueprint(calib.bp)
     app.register_blueprint(current.bp)
@@ -272,7 +274,8 @@ def create_app(config_class=Config):
     from app.services import audit as audit_trail
     audit_trail.init_app(app)
 
-    # Pass Flask app reference to experiment module for background threads (auto-restart)
-    experiment.set_flask_app(app)
+    # For the threads that start and stop runs without a request (auto-restart).
+    from app.runs import controller as run_controller
+    run_controller.set_flask_app(app)
 
     return app

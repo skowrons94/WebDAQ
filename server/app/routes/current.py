@@ -15,14 +15,11 @@ from ..hardware.current import registry as current_modules
 from ..hardware.current import monitors as current_monitors
 from ..hardware.current.base import SettingError, changed_settings
 from ..services.daq_manager import get_daq_manager
-from ..services.run_metadata_snapshot import sync_run_metadata_file
 from ..services import graphite_reader
 from ..services import monitoring
-from ..services import run_data
+from ..runs import files as run_files, records as run_records, directories as run_directories
 from ..services import demo
 
-from app import db
-from ..models.run_metadata import RunMetadata
 from ..utils.jwt_utils import jwt_required_custom
 from ..utils import platform_hints
 
@@ -330,7 +327,7 @@ def _on_run_state_changed(running: bool) -> None:
         # its own (Monitors._append).
         if running and daq_mgr.get_save_data():
             run = daq_mgr.get_run_number()
-            daq_mgr.claim_run_directory(run)
+            run_directories.claim(run)
             monitors.start_run(f"./data/run{run}/")
         else:
             monitors.stop_run()
@@ -370,8 +367,9 @@ def _on_run_state_changed(running: bool) -> None:
             # is gone by the time it ends. A run no module measured has no
             # charge (None), not a charge of 0.
             measured = _run_charge_measured or _measures()
-            _persist_run_charge(current_accumulating_run_number,
-                                controller.get_accumulated_charge() if measured else None)
+            run_records.set_charge(daq_mgr.flask_app, current_accumulating_run_number,
+                                   controller.get_accumulated_charge() if measured else None,
+                                   float(getattr(controller, "uncovered_s", 0.0) or 0.0))
             # Nothing owns the charge until the next run starts.
             current_accumulating_run_number = None
             # The readings stop belonging to the run with it. Leaving this to
@@ -393,48 +391,6 @@ def _measures() -> bool:
         return bool(controller is not None and controller.is_connected())
     except Exception:
         return False
-
-
-def _persist_run_charge(run_number: int, charge) -> None:
-    """Store the run's accumulated charge in its metadata row, if it has one.
-
-    Time during which the current monitor gave no reading is not in the charge
-    (see MAX_GAP_S in the controllers); the run's notes say how much, so the
-    number is not mistaken for the full run."""
-    app = daq_mgr.flask_app
-    if run_number is None or app is None:
-        return
-    uncovered = float(getattr(controller, "uncovered_s", 0.0) or 0.0)
-    # A busy database (a backup holding it, say) refuses a write for a moment:
-    # try again before giving up, and say so in the log when it is given up —
-    # the run's charge is what its yields are divided by.
-    for attempt in range(3):
-        try:
-            # The note is a read-modify-write of the notes: under their lock.
-            with app.app_context(), daq_mgr.notes_lock:
-                run_metadata = RunMetadata.query.filter_by(run_number=int(run_number)).first()
-                if run_metadata:
-                    run_metadata.accumulated_charge = charge
-                    note = (f"[charge] The beam current monitor gave no reading for "
-                            f"{uncovered:.0f} s of this run: that time is not in the "
-                            f"accumulated charge.")
-                    if charge is not None and uncovered >= 1.0 and note not in (run_metadata.notes or ''):
-                        logger.warning(f"Run {run_number}: {note}")
-                        run_metadata.notes = f"{run_metadata.notes}\n{note}" if run_metadata.notes else note
-                    db.session.commit()
-                    sync_run_metadata_file(run_metadata)
-            return
-        except Exception as e:
-            try:
-                with app.app_context():
-                    db.session.rollback()
-            except Exception:
-                pass
-            if attempt == 2:
-                logger.error(f"Run {run_number}: the accumulated charge ({charge} µC) could not be stored: {e}. "
-                             f"It can be integrated again from the run's current.txt.")
-            else:
-                time.sleep(0.5 * (attempt + 1))
 
 
 daq_mgr.add_run_state_listener(_on_run_state_changed)
@@ -545,9 +501,7 @@ def start_run_recording(run_number):
 
     # Only save data if save data is enabled in DAQ settings
     if daq_mgr.get_save_data():
-        # The first writer of a start claims the directory (an old run's files
-        # are moved aside, see DAQManager.claim_run_directory).
-        daq_mgr.claim_run_directory(run)
+        run_directories.claim(run)
         controller.set_save_data(True, "./data/run{}/".format(run))
     else:
         controller.set_save_data(False, "./")
@@ -557,10 +511,10 @@ def start_run_recording(run_number):
 
 def stop_run_recording():
     """
-    Stop writing current readings to the run and store its charge. Returns
-    (message, HTTP status). Needs an application context (it writes the DB).
+    Stop writing current readings to the run. Returns (message, HTTP status).
+    The charge is stored when the run stops (_on_run_state_changed).
     """
-    global running, current_accumulating_run_number
+    global running
     if controller is None:
         return "TetrAMM not connected", 200
     # Close the log before anything that needs the device: closing it only
@@ -570,22 +524,36 @@ def stop_run_recording():
     running = False
     if not controller.is_connected():
         return "TetrAMM not connected", 200
-    run_number = current_accumulating_run_number
-    if run_number is None:
-        # The run has already ended, and its charge was stored when it did
-        # (_on_run_state_changed): there is no run left to write it to.
-        return "Acquisition stopped", 200
-    run_metadata = RunMetadata.query.filter_by(run_number=run_number).first()
-    if run_metadata and (_run_charge_measured or _measures()):
-        run_metadata.accumulated_charge = controller.get_accumulated_charge()
-        db.session.commit()
-        sync_run_metadata_file(run_metadata)
     return "Acquisition stopped", 200
+
+
+def _run_recording_started(run_number):
+    """The current log of a saved run that has just started (runs/controller.py):
+    what did not start, in words, or None. Not opened twice for one run."""
+    if running and current_accumulating_run_number == int(run_number):
+        return None
+    message, status = start_run_recording(run_number)
+    logger.info(f'Beam current for run {run_number}: {message}')
+    if status >= 400 or (message != 'Acquisition started' and (settings or {}).get('module_type', 'tetramm') != 'none'):
+        return 'beam current is not recorded'
+    return None
+
+
+def _run_recording_ended():
+    if running:
+        stop_run_recording()
 
 
 def is_recording_run() -> bool:
     """Whether the current readings are being recorded for a run."""
     return running
+
+
+# The current log follows each saved run; the startup recovery integrates on
+# the charge channel.
+from ..runs import controller as run_controller  # noqa: E402
+run_controller.add_recording(_run_recording_started, _run_recording_ended)
+run_records.charge_channel = lambda: _charge_channel_index()
 
 
 @bp.route('/current/start/<int:run_number>', methods=['POST'])
@@ -599,6 +567,10 @@ def start_acquisition(run_number):
             return jsonify({"message": "Already recording this run"}), 200
         return jsonify({"message": f"Run {daq_mgr.get_run_number()} is going: its current recording "
                                    "is started and stopped with the run.", "code": "run_going"}), 409
+    # Between runs: never into a run that exists (its current.txt would be overwritten).
+    if daq_mgr.get_save_data() and run_records.run_exists(run_number):
+        return jsonify({"message": f"Run {run_number} already exists: its current log is kept.",
+                        "code": "run_exists"}), 409
     message, status = start_run_recording(run_number)
     return jsonify({"message": message}), status
 
@@ -685,7 +657,7 @@ _run_start_current = None
 
 def _first_logged_current(run_number: int, column: int):
     """The first reading of a run's current log (data/run<N>/current.txt), or None."""
-    path = os.path.join(run_data.run_dir(run_number), run_data.CURRENT_FILE)
+    path = os.path.join(run_files.run_dir(run_number), run_files.CURRENT_FILE)
     try:
         with open(path, "r") as f:
             for n, line in enumerate(f):
@@ -960,7 +932,7 @@ def get_current_history():
     if buffer_misses_start and source != "graphite":
         # No Graphite (unreachable, or the metric is not archived): fall back to
         # the run's own log. Correct, just expensive.
-        recorded = run_data.read_current(
+        recorded = run_files.read_current(
             daq_mgr.get_run_number(), max_points=MAX_RAW_HISTORY_POINTS if bins else max_points)
         if recorded.get("available") and recorded.get("start_time"):
             try:

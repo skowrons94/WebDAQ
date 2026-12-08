@@ -19,7 +19,8 @@ import tests  # noqa: F401  (scratch installation directory and run database)
 from app import db                                           # noqa: E402
 from app.models.run_metadata import RunMetadata              # noqa: E402
 from app.routes import analysis as analysis_routes           # noqa: E402
-from app.services import analysis_reports, audit, run_data   # noqa: E402
+from app.services import analysis_reports, audit   # noqa: E402
+from app.runs import files as run_data   # noqa: E402
 from tests.test_api_tokens import WithTokens                 # noqa: E402
 
 

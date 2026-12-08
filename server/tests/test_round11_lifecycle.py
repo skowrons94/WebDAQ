@@ -48,10 +48,10 @@ class Lifecycle(Signed):
         self.assertEqual(refused.status_code, 409, refused.get_json())
         switch.assert_not_called()
 
-    # 2 ── a start that fails while preparing gives the run directory back ────
-    def test_a_failed_prepare_puts_the_overwritten_run_back(self):
-        from app.routes import experiment
-        from app.services.daq_manager import overwrite_marker
+    # 2 ── a start that fails after the archive keeps the earlier run archived ─
+    def test_a_failed_start_after_the_archive_keeps_the_earlier_run_archived(self):
+        import glob
+        from app.runs import controller
         number = 9104
         run_dir = os.path.join('data', f'run{number}')
         os.makedirs(run_dir)
@@ -59,19 +59,21 @@ class Lifecycle(Signed):
         self.addCleanup(remove_run_dirs, number)
         board = [{'id': '0', 'name': 'V1730', 'link_type': 'USB', 'dpp': 'DPP-PHA'}]
         # The second register snapshot (after the old run was set aside) fails.
-        with mock.patch.object(experiment.daq_mgr, 'is_running', return_value=False), \
-                mock.patch.dict(experiment.daq_mgr.daq_state, {'run': number, 'save': True, 'boards': board}), \
-                mock.patch.object(experiment.demo, 'run_refusal', return_value=None), \
-                mock.patch.object(experiment.driver_runs, 'run_refusal', return_value=None), \
-                mock.patch.object(experiment.caen_acq, 'coincidences_only_refusal', return_value=None), \
-                mock.patch.object(experiment.daq_mgr, '_update_project'), \
-                mock.patch.object(experiment.daq_mgr, '_snapshot_run_registers',
+        with mock.patch.object(controller.daq_mgr, 'is_running', return_value=False), \
+                mock.patch.dict(controller.daq_mgr.daq_state, {'run': number, 'save': True, 'boards': board}), \
+                mock.patch.object(controller.demo, 'run_refusal', return_value=None), \
+                mock.patch.object(controller.driver_runs, 'run_refusal', return_value=None), \
+                mock.patch.object(controller.caen_acq, 'coincidences_only_refusal', return_value=None), \
+                mock.patch.object(controller.daq_mgr, '_update_project'), \
+                mock.patch.object(controller.daq_mgr, '_snapshot_run_registers',
                                   side_effect=[None, OSError('disk')]):
             failed = self.post('/experiment/start_run', {'overwrite': True})
         self.assertEqual(failed.status_code, 500, failed.get_json())
-        self.assertTrue(os.path.isfile(os.path.join(run_dir, f'run_{number}_0000.caendat')))
-        self.assertFalse(os.path.exists(overwrite_marker(number)))
-        self.assertIsNone(experiment.daq_mgr._claimed_run)
+        archived = glob.glob(os.path.join('data', f'run{number}.overwritten-*'))
+        self.assertEqual(len(archived), 1)
+        self.assertTrue(os.path.isfile(os.path.join(archived[0], f'run_{number}_0000.caendat')))
+        self.assertIn(os.path.basename(archived[0]), failed.get_json()['message'])
+        self.assertFalse(os.path.exists(run_dir))          # its copied settings went with the failed start
 
 
 def remove_run_dirs(number):
@@ -98,14 +100,14 @@ for _name in [n for n in dir(_ar.AutoRestartTests) if n.startswith('test_')]:
 
 class AutoRestartLifecycle(Restarted):
     def _restart(self):
-        from app.routes import experiment
-        with mock.patch.object(self.daq_mgr, 'abandon_run_start',
-                               wraps=self.daq_mgr.abandon_run_start) as abandon:
-            experiment.perform_auto_restart('0', 'PLL lock loss')
+        from app.runs import controller, directories
+        with mock.patch.object(directories, 'abandon', wraps=directories.abandon) as abandon:
+            controller.auto_restart('0', 'PLL lock loss')
         return abandon
 
     def test_a_restart_that_cannot_prepare_gives_its_directory_back(self):
-        with mock.patch.object(self.daq_mgr, 'prepare_run_start', return_value=False):
+        from app.runs import directories
+        with mock.patch.object(directories, 'copy_settings', side_effect=OSError('disk')):
             abandon = self._restart()
         abandon.assert_called_with(_ar.NEW_RUN)
 
@@ -120,27 +122,26 @@ class AutoRestartLifecycle(Restarted):
         self.assertIn('stopped being written', self.run_meta(_ar.OLD_RUN).notes)
 
     def test_the_old_runs_unwritten_files_are_reported(self):
-        from app.routes import experiment
+        from app.runs import controller
         from app.services import run_records
         run_records.failed(_ar.OLD_RUN, 'roi.json', 'disk full')
-        with mock.patch.object(experiment, '_daq_problem') as problem:
+        with mock.patch.object(controller, 'report_problem') as problem:
             self._restart()
         subjects = [c.args[0] for c in problem.call_args_list]
         self.assertIn(f'Run {_ar.OLD_RUN}: files not written', subjects)
         self.assertEqual(run_records.pending(_ar.OLD_RUN), {})
 
     def _reset(self):
-        from app.services import caen_acquisition as caen_module
-        with mock.patch.object(caen_module, 'get_caen_acquisition', return_value=self.caen), \
-                self.app.app_context():
-            self.daq_mgr.reset_acquisition()
+        from app.runs import controller
+        with self.app.app_context():
+            controller.reset()
 
     def test_a_reset_closes_the_run_like_a_stop(self):
-        from app.routes import experiment
+        from app.runs import controller
         from app.services import run_records
         self.caen.writer_failure.return_value = 1_700_000_000
         run_records.failed(_ar.OLD_RUN, 'roi.json', 'disk full')
-        with mock.patch.object(experiment, '_daq_problem') as problem:
+        with mock.patch.object(controller, 'report_problem') as problem:
             self._reset()
         notes = self.run_meta(_ar.OLD_RUN).notes
         self.assertIn('Ended by a reset of the acquisition', notes)
@@ -168,16 +169,16 @@ class DriverStop(unittest.TestCase):
 # 5 ── one charge reset per start, as the integration starts ───────────────────
 class OneChargeReset(Restarted):
     def test_a_restart_resets_the_charge_once(self):
-        from app.routes import experiment
-        experiment.perform_auto_restart('0', 'PLL lock loss')
+        from app.runs import controller
+        controller.auto_restart('0', 'PLL lock loss')
         self.assertEqual(self.controller.reset_accumulated_charge.call_count, 1)
 
     def test_a_restart_opens_the_new_runs_records_after_its_acquisition(self):
-        from app.routes import experiment
+        from app.runs import controller
         order = []
         self.caen.start.side_effect = lambda: order.append('acquisition') or True
         self.controller.set_save_data.side_effect = lambda on, path: on and order.append('current')
-        experiment.perform_auto_restart('0', 'PLL lock loss')
+        controller.auto_restart('0', 'PLL lock loss')
         self.assertEqual(order, ['acquisition', 'current'])
         self.assertEqual(self.stats.started, [_ar.NEW_RUN])
 
@@ -220,7 +221,7 @@ class OneRunExistsRule(Signed):
         self.assertTrue(self.asks())
 
 
-# R2, R3, R6 ── overwrite markers and the crash recovery ───────────────────────
+# R6 ── the startup recovery ───────────────────────────────────────────────────
 class Recovery(Signed):
     N = 4
 
@@ -237,116 +238,11 @@ class Recovery(Signed):
         from app.models.run_metadata import RunMetadata
         with self.app.app_context():
             row = RunMetadata.query.filter_by(run_number=self.N).first()
-            return {c: getattr(row, c) for c in ('notes', 'terminal_voltage', 'user_id', 'username',
-                                                  'board_info', 'software_versions', 'sync_mode',
-                                                  'target_name', 'accumulated_charge')}
-
-    def _marker(self, at, with_data=True):
-        import json
-        from app.services.daq_manager import overwrite_marker
-        aside = os.path.join('data', f'run{self.N}.overwritten-1')
-        os.makedirs(aside)
-        open(os.path.join(aside, f'run_{self.N}_0000.caendat'), 'wb').close()
-        os.makedirs(os.path.join('data', f'run{self.N}'))
-        if with_data:
-            open(os.path.join('data', f'run{self.N}', f'run_{self.N}_0000.caendat'), 'wb').close()
-        with open(overwrite_marker(self.N), 'w') as f:
-            json.dump({'run': self.N, 'aside': aside, 'at': at}, f)
-        return aside
-
-    def test_r2_a_recovered_overwrite_resets_the_record_like_a_start(self):
-        from app.services import crash_recovery
-        self._row(terminal_voltage=400.0, user_id=7, username='old', board_info='[{"id": 0}]',
-                  software_versions='{"x": 1}', sync_mode='daisy-chain', target_name='Ta')
-        self._marker('2026-03-15T08:00:00')
-        with self.app.app_context():
-            crash_recovery.finish_overwrites()
-        row = self._read()
-        for field in ('terminal_voltage', 'user_id', 'username', 'board_info', 'software_versions',
-                      'sync_mode', 'target_name'):
-            self.assertIsNone(row[field], field)
-
-    def test_r3_a_marker_older_than_the_record_leaves_the_record(self):
-        from app.services import crash_recovery
-        from app.services.daq_manager import overwrite_marker
-        self._row(notes='good run', accumulated_charge=3.0)
-        self._marker('2026-03-14T07:00:00')                    # before the record's start
-        with self.app.app_context():
-            crash_recovery.finish_overwrites()
-        row = self._read()
-        self.assertEqual((row['notes'], row['accumulated_charge']), ('good run', 3.0))
-        self.assertFalse(os.path.exists(overwrite_marker(self.N)))
-
-    def test_r3_a_stop_keeps_the_marker_of_a_record_never_made(self):
-        # r12 review: removing it at stop left the earlier run's identifier,
-        # DOI and labels on the new data for good.
-        from app.services.daq_manager import overwrite_marker
-        self._marker('2026-03-15T08:00:00')
-        with mock.patch.object(self.daq, '_update_project'), \
-                mock.patch.object(self.daq, '_notify_run_state'), \
-                mock.patch.dict(self.daq.daq_state, {'running': True}):
-            self.daq._claimed_run = self.N
-            self.daq.set_running_state(False)
-        self.assertTrue(os.path.exists(overwrite_marker(self.N)))
-
-    def test_r13_its_stop_makes_the_record_the_new_runs(self):
-        # r13 review: keeping the marker until a later startup erased what
-        # was written for the new run meanwhile. The stop does it at once.
-        from datetime import datetime
-        from app import db
-        from app.models.run_metadata import RunMetadata
-        from app.services.daq_manager import overwrite_marker
-        self._row(notes='beam tuning notes', accumulated_charge=3.0, target_name='old target', flag='good')
-        with self.app.app_context():
-            old_identifier = RunMetadata.query.filter_by(run_number=self.N).first().identifier
-        self._marker('2026-03-15T08:00:00')
-        state = {'run': self.N, 'save': True, 'running': True, 'start_time': '2026-03-15T08:00:01+00:00'}
-        with self.app.app_context(), mock.patch.dict(self.daq.daq_state, state), \
-                mock.patch.object(self.daq, 'increment_run_number'), \
-                mock.patch.object(self.daq, 'set_running_state'), \
-                self.assertLogs(self.daq.logger, 'WARNING') as said:
-            self.daq.end_interrupted_run('a test')
-            row = RunMetadata.query.filter_by(run_number=self.N).first()
-            self.assertNotEqual(row.identifier, old_identifier)
-            self.assertIsNone(row.target_name)
-            self.assertEqual(row.flag, 'unknown')
-            self.assertIsNone(row.accumulated_charge)          # the earlier run's charge is not this run's
-            self.assertNotIn('beam tuning notes', row.notes)
-            self.assertIn('[Ended by a test.]', row.notes)
-            self.assertIsNotNone(row.end_time)
-            self.assertGreater(row.start_time, datetime(2026, 3, 15))
-        self.assertIn('beam tuning notes', '\n'.join(said.output))   # kept in the log
-        self.assertFalse(os.path.exists(overwrite_marker(self.N)))
-
-    def test_r12_a_marker_whose_earlier_run_is_already_back_leaves_the_record(self):
-        # r12crash: a power cut after the earlier run was renamed back but
-        # before the marker was removed; or before it was moved aside at all.
-        import shutil
-        from app.services import crash_recovery
-        from app.services.daq_manager import overwrite_marker
-        self._row(notes='shifter note', flag='good', accumulated_charge=3.0)
-        aside = self._marker('2026-03-15T08:00:00')
-        shutil.rmtree(os.path.join('data', f'run{self.N}'))
-        os.rename(aside, os.path.join('data', f'run{self.N}'))          # the earlier run is back
-        with self.app.app_context():
-            crash_recovery.finish_overwrites()
-        row = self._read()
-        self.assertEqual((row['notes'], row['accumulated_charge']), ('shifter note', 3.0))
-        self.assertFalse(os.path.exists(overwrite_marker(self.N)))
-
-    def test_r3_a_start_that_wrote_files_and_failed_puts_the_earlier_run_back(self):
-        import glob
-        from app.services.daq_manager import overwrite_marker
-        aside = self._marker('2026-03-15T08:00:00')
-        self.daq.abandon_run_start(self.N)
-        self.assertFalse(os.path.exists(overwrite_marker(self.N)))
-        self.assertFalse(os.path.exists(aside))
-        self.assertTrue(os.path.isfile(os.path.join('data', f'run{self.N}', f'run_{self.N}_0000.caendat')))
-        self.assertEqual(len(glob.glob(os.path.join('data', f'run{self.N}.failed-start-*'))), 1)
+            return {c: getattr(row, c) for c in ('notes', 'accumulated_charge')}
 
     @unittest.skipIf(os.name == 'nt', 'Windows ignores the read-only bit on folders')
     def test_r6_a_read_only_archive_run_is_not_written(self):
-        from app.services import crash_recovery
+        from app.runs import recovery
         directory = os.path.join('data', f'run{self.N}')
         os.makedirs(directory)
         with open(os.path.join(directory, 'current.txt'), 'w') as f:
@@ -355,8 +251,8 @@ class Recovery(Signed):
         os.chmod(directory, 0o555)
         self.addCleanup(os.chmod, directory, 0o755)
         with self.app.app_context(), \
-                mock.patch('app.services.run_data.charge_from_current_file', return_value=2.0):
-            crash_recovery.finish_interrupted_runs()          # no exception
+                mock.patch('app.runs.files.charge_from_current_file', return_value=2.0):
+            recovery.finish_interrupted_runs()          # no exception
         self.assertEqual(self._read()['accumulated_charge'], 2.0)
         self.assertNotIn('metadata.json', os.listdir(directory))
         from app.services import run_records

@@ -139,7 +139,7 @@ class RunOwnershipTests(unittest.TestCase):
         """Just enough of DAQManager for the run-state listener."""
         def __init__(self, run_number=0, save=True):
             self.run_number, self.save = run_number, save
-            self.flask_app = None                 # keeps _persist_run_charge inert
+            self.flask_app = None
             self.listeners = []
         def get_run_number(self):  return self.run_number
         def get_save_data(self):   return self.save
@@ -161,17 +161,20 @@ class RunOwnershipTests(unittest.TestCase):
         self.mod = current_routes
         self.saved = (current_routes.daq_mgr, current_routes.controller,
                       current_routes.current_accumulating_run_number,
-                      current_routes._persist_run_charge)
+                      current_routes.run_records, current_routes.run_directories, current_routes.monitors)
         self.stored = []
         self.daq = self.FakeDaq()
         self.controller = self.FakeController()
         current_routes.daq_mgr = self.daq
         current_routes.controller = self.controller
-        current_routes._persist_run_charge = lambda n, c: self.stored.append((n, c))
+        # The one charge writer (runs/records.py), and no run directory made.
+        current_routes.run_records = mock.Mock(set_charge=lambda app, n, c, uncovered=0.0: self.stored.append((n, c)))
+        current_routes.run_directories = mock.Mock()
+        current_routes.monitors = mock.Mock()
 
     def tearDown(self):
-        (self.mod.daq_mgr, self.mod.controller,
-         self.mod.current_accumulating_run_number, self.mod._persist_run_charge) = self.saved
+        (self.mod.daq_mgr, self.mod.controller, self.mod.current_accumulating_run_number,
+         self.mod.run_records, self.mod.run_directories, self.mod.monitors) = self.saved
 
     def run_cycle(self, run_number, save, charge):
         self.daq.run_number, self.daq.save = run_number, save
@@ -253,7 +256,7 @@ class LiveAndFileChargeAgreeTests(unittest.TestCase):
 
     def test_rbd9103_live_charge_equals_the_file_integral(self):
         from unittest import mock
-        from app.services.run_data import integrate_current
+        from app.runs.files import integrate_current
         from app.utils import rbd9103
 
         ctrl = rbd9103.RBD9103Controller()      # not opened: no serial port is touched
@@ -281,7 +284,7 @@ class LiveAndFileChargeAgreeTests(unittest.TestCase):
         self.assertGreater(file_charge, readings_only)
 
     def test_file_integral_without_a_window_is_unchanged(self):
-        from app.services.run_data import integrate_current
+        from app.runs.files import integrate_current
         r = integrate_current([0.0, 1.0, 2.0], [[1.0], [3.0], [3.0]], ["I"])
         self.assertAlmostEqual(r["channels"][0]["charge_uC"], 2.0 + 3.0)
         self.assertEqual(r["span"], "readings")
@@ -291,7 +294,7 @@ class LiveAndFileChargeAgreeTests(unittest.TestCase):
         hour: the charge is the 1000 uC measured, not 360 000 uC, live and in
         the file alike, and the silent time is reported."""
         from unittest import mock
-        from app.services.run_data import integrate_current
+        from app.runs.files import integrate_current
         from app.utils import rbd9103
         ctrl = rbd9103.RBD9103Controller()
         t0 = 2_000_000.0
@@ -314,7 +317,7 @@ class LiveAndFileChargeAgreeTests(unittest.TestCase):
 
     def test_negative_current_keeps_its_sign_live_and_offline(self):
         from unittest import mock
-        from app.services.run_data import integrate_current
+        from app.runs.files import integrate_current
         from app.utils import rbd9103
         ctrl = rbd9103.RBD9103Controller()
         clock = mock.Mock()
@@ -331,7 +334,7 @@ class LiveAndFileChargeAgreeTests(unittest.TestCase):
         self.assertAlmostEqual(offline["channels"][0]["charge_uC"], -6.0, places=9)
 
     def test_readings_outside_the_run_count_only_inside_it(self):
-        from app.services.run_data import integrate_current
+        from app.runs.files import integrate_current
         # A line from 0 uA at t=0 to 10 uA at t=10, run from 5 to 10: 5*(5+10)/2.
         r = integrate_current([0.0, 10.0], [[0.0], [10.0]], ["I"], window=(5.0, 10.0))
         self.assertAlmostEqual(r["channels"][0]["charge_uC"], 37.5)
@@ -360,8 +363,8 @@ class RunZeroTests(unittest.TestCase):
                 self.assertEqual(RunMetadata.query.filter_by(run_number=0).first().accumulated_charge, 11.0)
                 # And run 0 itself gets its own charge stored.
                 current_routes.current_accumulating_run_number = 0
-                with mock.patch.object(current_routes.daq_mgr, 'flask_app', app):
-                    current_routes._persist_run_charge(0, 3.5)
+                from app.runs import records
+                records.set_charge(app, 0, 3.5)
                 db.session.expire_all()
                 self.assertEqual(RunMetadata.query.filter_by(run_number=0).first().accumulated_charge, 3.5)
             finally:

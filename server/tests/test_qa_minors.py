@@ -28,8 +28,9 @@ class SmallThings(InItsOwnExperiment):
 
     def test_a_stop_with_no_run_going_says_so(self):
         from app.routes import experiment
-        with mock.patch.object(experiment.daq_mgr, 'is_running', return_value=False), \
-                mock.patch.object(experiment.caen_acq, 'is_running', return_value=False):
+        from app.runs import controller
+        with mock.patch.object(controller.daq_mgr, 'is_running', return_value=False), \
+                mock.patch.object(controller.caen_acq, 'is_running', return_value=False):
             response = self.post('/experiment/stop_run')
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.get_json()['code'], 'not_running')
@@ -63,10 +64,10 @@ class SmallThings(InItsOwnExperiment):
                     {'wave_select': {'0': 3}}, {'wave_select': {'99': 1}}):
             response = self.post('/data/runs/4/convert', bad)
             self.assertEqual(response.status_code, 400, bad)
-        from app.services import run_data
+        from app.runs import convert as run_convert
         for good in ({}, {'compression': 9, 'ts_unit': 'ns', 'algo': 'zstd', 'buffer_mb': 64},
                      {'compression': '', 'source': 'coincidences', 'wave_select': {'0': 2}}):
-            self.assertIsNone(run_data.check_options(good), good)
+            self.assertIsNone(run_convert.check_options(good), good)
 
     def test_the_same_analysis_saved_twice_adds_no_version(self):
         from app.services import analysis_reports

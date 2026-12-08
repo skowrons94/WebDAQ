@@ -12,7 +12,8 @@ import tempfile
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from . import demo, run_data
+from . import demo
+from ..runs import files as run_files
 from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
@@ -39,13 +40,13 @@ def _isoformat(value: Optional[datetime]) -> Optional[str]:
 
 
 def _artifact_role(name: str) -> str:
-    if run_data.is_raw_data(name):   # .caendat, the SIS3316's .h5, a driver's files
+    if run_files.is_raw_data(name):   # .caendat, the SIS3316's .h5, a driver's files
         return "raw-data"
     if name.endswith(".root"):
         return "root"
-    if name == run_data.CURRENT_FILE:
+    if name == run_files.CURRENT_FILE:
         return "beam-current"
-    if name in ("stats.csv", run_data.ROI_HISTORY_FILE):
+    if name in ("stats.csv", run_files.ROI_HISTORY_FILE):
         return "statistics"
     if name.endswith(".json"):
         return "board-configuration"
@@ -185,7 +186,7 @@ def _logbook_entries(run_metadata) -> List[Dict[str, Any]]:
 
 def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -> Dict[str, Any]:
     """Build the complete, versioned metadata document for one run."""
-    directory = directory or run_data.run_dir(run_metadata.run_number)
+    directory = directory or run_files.run_dir(run_metadata.run_number)
     artifacts = _artifact_manifest(directory)
 
     by_role: Dict[str, List[str]] = {}
@@ -275,7 +276,7 @@ def sync_run_metadata_file(run_metadata) -> bool:
     dataset.  ``os.replace`` ensures readers see either the previous complete
     JSON document or the new one, never a half-written file.
     """
-    directory = run_data.run_dir(run_metadata.run_number)
+    directory = run_files.run_dir(run_metadata.run_number)
     if not os.path.isdir(directory):
         logger.warning(
             "Cannot update metadata.json for run %s: %s does not exist",

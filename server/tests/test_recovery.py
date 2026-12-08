@@ -27,7 +27,9 @@ class RecoveryTestCase(unittest.TestCase):
         self.daq.get_run_number.return_value = 12
         self.daq.get_boards.return_value = [{'id': '0'}, {'id': '1'}]
         self.daq.refresh_board_connection.return_value = True
-        self.daq.reset_acquisition.return_value = True
+        from app.runs import controller as run_controller
+        self.reset = mock.patch.object(run_controller, 'reset', return_value=True).start()
+        self.addCleanup(mock.patch.stopall)
         self.daq.check_board_connectivity.return_value = {
             '0': {'connected': True, 'ready': True, 'failed': False},
             '1': {'connected': True, 'ready': True, 'failed': False},
@@ -187,7 +189,7 @@ class RunningThemTests(RecoveryTestCase):
     def test_resetting_the_acquisition_reports_the_outcome(self):
         self.assertTrue(recovery.run_action('acquisition')['success'])
 
-        self.daq.reset_acquisition.return_value = False
+        self.reset.return_value = False
         self.assertFalse(recovery.run_action('acquisition')['success'])
 
     def test_reconnecting_the_current_monitor(self):
@@ -277,7 +279,7 @@ class RunningThemTests(RecoveryTestCase):
 
     def test_what_was_done_lands_in_the_history(self):
         recovery.run_action('acquisition')
-        self.daq.reset_acquisition.return_value = False
+        self.reset.return_value = False
         recovery.run_action('acquisition')
 
         events = self.log.list_events()

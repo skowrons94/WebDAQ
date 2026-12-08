@@ -117,25 +117,27 @@ class StartingOntoAnExistingRun(InItsOwnExperiment):
         self.ana = self.login('ana')
 
     def test_needs_overwrite(self):
-        from app.routes import experiment
+        from app.runs import controller
         number = 4
         os.makedirs(os.path.join('data', f'run{number}'))
         open(os.path.join('data', f'run{number}', 'run_4_0000.caendat'), 'wb').close()
         board = [{'id': '0', 'name': 'V1730', 'link_type': 'USB', 'dpp': 'DPP-PHA'}]
-        with mock.patch.object(experiment.daq_mgr, 'is_running', return_value=False), \
-                mock.patch.object(experiment.daq_mgr, 'get_run_number', return_value=number), \
-                mock.patch.object(experiment.daq_mgr, 'get_save_data', return_value=True), \
-                mock.patch.object(experiment.daq_mgr, 'get_boards', return_value=board), \
-                mock.patch.object(experiment.demo, 'run_refusal', return_value=None), \
-                mock.patch.object(experiment.driver_runs, 'run_refusal', return_value=None), \
-                mock.patch.object(experiment.caen_acq, 'coincidences_only_refusal', return_value=None), \
-                mock.patch.object(experiment.daq_mgr, 'prepare_run_start', return_value=False):
+        with mock.patch.object(controller.daq_mgr, 'is_running', return_value=False), \
+                mock.patch.object(controller.daq_mgr, 'get_run_number', return_value=number), \
+                mock.patch.object(controller.daq_mgr, 'get_save_data', return_value=True), \
+                mock.patch.object(controller.daq_mgr, 'get_boards', return_value=board), \
+                mock.patch.object(controller.demo, 'run_refusal', return_value=None), \
+                mock.patch.object(controller.driver_runs, 'run_refusal', return_value=None), \
+                mock.patch.object(controller.caen_acq, 'coincidences_only_refusal', return_value=None), \
+                mock.patch.object(controller.directories, 'copy_settings', side_effect=OSError('disk')):
             refused = self.client.post('/experiment/start_run', headers=self.ana)
             confirmed = self.client.post('/experiment/start_run', json={'overwrite': True}, headers=self.ana)
         self.assertEqual(refused.status_code, 409)
         self.assertEqual(refused.get_json()['code'], 'run_exists')
-        # Confirmed: past the refusal (here it stops at the prepare step).
+        # Confirmed: past the refusal, the earlier run archived (here the
+        # start stops at the prepare step).
         self.assertEqual(confirmed.status_code, 500)
+        self.assertIn('run4.overwritten-', confirmed.get_json()['message'])
 
 
 class DataThatStopsBeingWritten(unittest.TestCase):
@@ -207,7 +209,7 @@ class AtStart(InItsOwnExperiment):
             return None if row is None else (row.accumulated_charge, row.notes or '', row.stopped_by)
 
     def test_what_a_stop_or_a_start_cut_short_left_is_finished(self):
-        from app.services import crash_recovery
+        from app.runs import recovery as crash_recovery
         for n in (5, 6, 7, 9):
             os.makedirs(os.path.join('data', f'run{n}'))
         # 5: the end time stored, not the charge.
@@ -259,6 +261,41 @@ class AtStart(InItsOwnExperiment):
         self.assertEqual(os.listdir(folder), ['kept.zip'])
 
 
+class SeveralRunsWithoutTheirCharge(AtStart):
+    def test_each_gets_its_charge_and_only_then_its_note(self):
+        import time
+        from app.runs import recovery
+        for n in (5, 6, 7):
+            os.makedirs(os.path.join('data', f'run{n}'))
+            self._row(n)
+            with open(os.path.join('data', f'run{n}', 'current.txt'), 'w') as f:
+                f.write(CURRENT)
+        started = time.monotonic()
+        with self.app.app_context():
+            recovery.finish_interrupted_runs()
+        self.assertLess(time.monotonic() - started, 5)            # no wait on a locked database
+        for n in (5, 6, 7):
+            charge, notes, _ = self._get(n)
+            self.assertAlmostEqual(charge, 20.0, places=3)
+            self.assertIn(recovery.NO_CHARGE_NOTE, notes)
+
+    def test_a_charge_not_stored_gets_no_note(self):
+        from app.runs import recovery, records
+        os.makedirs(os.path.join('data', 'run5'))
+        self._row(5)
+        with open(os.path.join('data', 'run5', 'current.txt'), 'w') as f:
+            f.write(CURRENT)
+        with self.app.app_context(), mock.patch.object(records, 'set_charge', return_value=False):
+            recovery.finish_interrupted_runs()
+        charge, notes, _ = self._get(5)
+        self.assertIsNone(charge)
+        self.assertNotIn(recovery.NO_CHARGE_NOTE, notes)
+
+
+for _name in [n for n in dir(AtStart) if n.startswith('test_')]:
+    setattr(SeveralRunsWithoutTheirCharge, _name, None)
+
+
 class Round10(InItsOwnExperiment):
     """The r10crash findings."""
 
@@ -295,8 +332,9 @@ class Round10(InItsOwnExperiment):
         # settings.json damaged, no good copy: it names run 3 and no run.
         manager = self._manager({'run': 3, 'save': False, 'running': False, 'boards': []})
         manager._run_left_open = None
+        from app.runs import recovery
         with self.app.app_context():
-            self.assertEqual(manager.close_run_left_open(), 12)
+            self.assertEqual(recovery.close_left_open(manager), 12)
         row = self._row(12)
         self.assertIsNotNone(row['end_time'])
         self.assertEqual(row['stopped_by'], 'server')
@@ -342,44 +380,43 @@ class Round10(InItsOwnExperiment):
         os.remove(experiment_info._FILE)
         self.assertEqual(experiment_info.load()['identifier'], first)
 
-    def _overwrite_left(self, number, with_data):
-        from app.services.daq_manager import overwrite_marker
-        aside = os.path.join('data', f'run{number}.overwritten-1')
-        os.makedirs(aside)
-        open(os.path.join(aside, f'run_{number}_0000.caendat'), 'wb').close()
-        os.makedirs(os.path.join('data', f'run{number}'))
-        open(os.path.join('data', f'run{number}', 'V1730_0.json'), 'w').close()   # copied at the start
-        if with_data:
-            open(os.path.join('data', f'run{number}', f'run_{number}_0000.caendat'), 'wb').close()
-        with open(overwrite_marker(number), 'w') as f:
-            json.dump({'run': number, 'aside': aside}, f)
-        return aside
-
-    def test_an_overwrite_that_took_no_data_puts_the_earlier_run_back(self):
-        from app.services import crash_recovery
-        self._overwrite_left(4, with_data=False)
-        with self.app.app_context():
-            self.assertEqual(len(crash_recovery.finish_overwrites()), 1)
+    def test_an_overwrite_note_of_an_older_version_is_removed_and_nothing_else(self):
+        from app.runs import recovery
+        os.makedirs(os.path.join('data', 'run4.overwritten-1'))
+        os.makedirs(os.path.join('data', 'run4'))
+        open(os.path.join('data', 'run4', 'run_4_0000.caendat'), 'wb').close()
+        with open(os.path.join('data', 'run4.overwriting.json'), 'w') as f:
+            json.dump({'run': 4, 'aside': 'data/run4.overwritten-1'}, f)
+        self.assertEqual(len(recovery._legacy_overwrite_notes()), 1)
+        self.assertEqual(sorted(os.listdir('data')), ['run4', 'run4.overwritten-1'])
         self.assertEqual(os.listdir(os.path.join('data', 'run4')), ['run_4_0000.caendat'])
-        self.assertFalse(os.path.exists(os.path.join('data', 'run4.overwritten-1')))
-        self.assertFalse(os.path.exists(os.path.join('data', 'run4.overwriting.json')))
 
-    def test_an_overwrite_that_took_data_is_recorded_as_the_new_run(self):
-        from app.services import crash_recovery
-        self._open_row(4, end_time=datetime(2026, 3, 14, 9), stopped_by='ana', accumulated_charge=5.0,
-                       identifier='old')
-        aside = self._overwrite_left(4, with_data=True)
+    def test_an_orphan_with_its_metadata_json_gets_its_record_back(self):
+        from app.models.run_metadata import RunMetadata
+        from app.runs import recovery
+        from app.services.run_metadata_snapshot import build_run_metadata_snapshot
+        os.makedirs(os.path.join('data', 'run11'))
+        open(os.path.join('data', 'run11', 'run_11_0000.caendat'), 'wb').close()
+        old = RunMetadata(run_number=11, start_time=datetime(2026, 3, 14, 8), end_time=datetime(2026, 3, 14, 9),
+                          identifier='0b5d1f8e-7c2a-4f6e-9a1b-3c4d5e6f7a8b', notes='beam on target', flag='good',
+                          target_name='Ta', accumulated_charge=4.5, stopped_by='ana', user_id=3, username='ana')
+        old.parameters = json.dumps({'energy': {'value': 400, 'label': 'Energy', 'type': 'number', 'unit': 'keV'}})
         with self.app.app_context():
-            crash_recovery.finish_overwrites()
-        row = self._row(4)
-        self.assertEqual(row['stopped_by'], 'server')
-        self.assertIsNone(row['accumulated_charge'])
-        self.assertNotEqual(row['identifier'], 'old')
-        self.assertIn(aside, row['notes'])
-        self.assertTrue(os.path.isdir(aside))                 # the earlier run is kept
+            snapshot = build_run_metadata_snapshot(old, os.path.join('data', 'run11'))
+        with open(os.path.join('data', 'run11', 'metadata.json'), 'w') as f:
+            json.dump(snapshot, f)
+        with self.app.app_context():
+            recovery.finish_interrupted_runs()
+            row = RunMetadata.query.filter_by(run_number=11).first()
+            self.assertEqual((row.identifier, row.flag, row.target_name, row.accumulated_charge, row.stopped_by,
+                              row.username, row.start_time, row.end_time),
+                             (old.identifier, 'good', 'Ta', 4.5, 'ana', 'ana', old.start_time, old.end_time))
+            self.assertIn('beam on target', row.notes)
+            self.assertIn(recovery.REBUILT_NOTE, row.notes)
+            self.assertEqual(json.loads(row.parameters)['energy']['unit'], 'keV')
 
     def test_an_orphan_starts_with_its_data_not_its_copied_settings(self):
-        from app.services import crash_recovery
+        from app.runs import recovery as crash_recovery
         os.makedirs(os.path.join('data', 'run3'))
         os.makedirs(os.path.join('data', 'run5'))
         copied = os.path.join('data', 'run3', 'V1730_0.json')
@@ -399,7 +436,7 @@ class Round10(InItsOwnExperiment):
     def test_a_metadata_json_cut_short_is_written_again(self):
         from app import db
         from app.models.run_metadata import RunMetadata
-        from app.services import crash_recovery
+        from app.runs import recovery as crash_recovery
         os.makedirs(os.path.join('data', 'run6'))
         os.makedirs(os.path.join('data', 'run7'))                 # an archive run: none, left so
         with open(os.path.join('data', 'run6', 'metadata.json'), 'w') as f:
@@ -458,13 +495,13 @@ class Round10(InItsOwnExperiment):
         self.assertTrue(manager.daq_state['save'])
 
     def test_a_start_is_refused_while_the_settings_are_unconfirmed(self):
-        from app.routes import experiment
+        from app.runs import controller
         self.make('ana', 'admin')
         ana = self.login('ana')
-        with mock.patch.object(experiment.daq_mgr, 'settings_unconfirmed', return_value=True), \
-                mock.patch.object(experiment.daq_mgr, 'unconfirmed_boards', return_value=[]), \
-                mock.patch.object(experiment.demo, 'run_refusal', return_value=None), \
-                mock.patch.object(experiment.driver_runs, 'run_refusal', return_value=None):
+        with mock.patch.object(controller.daq_mgr, 'settings_unconfirmed', return_value=True), \
+                mock.patch.object(controller.daq_mgr, 'unconfirmed_boards', return_value=[]), \
+                mock.patch.object(controller.demo, 'run_refusal', return_value=None), \
+                mock.patch.object(controller.driver_runs, 'run_refusal', return_value=None):
             answer = self.client.post('/experiment/start_run', headers=ana)
         self.assertEqual(answer.status_code, 409)
         self.assertEqual(answer.get_json()['code'], 'settings_unconfirmed')

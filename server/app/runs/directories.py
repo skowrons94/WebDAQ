@@ -1,0 +1,141 @@
+"""
+Run directories: data/run<N>, claimed at a start, and archived by an overwrite.
+
+An overwrite archives the earlier run before the new one starts: its
+metadata.json is written into its folder, the folder is renamed
+runN.overwritten-<time>, then its record is deleted and the logbook says where
+it went. Each step can be repeated: a crash between two leaves what the same
+step, done again by the next overwrite of that number, finishes.
+"""
+import glob
+import logging
+import os
+import re
+import shutil
+from datetime import datetime
+from typing import Optional
+
+logger = logging.getLogger(__name__)
+
+DATA_DIR = 'data'
+
+# What a start copies into data/run<N> before anything is acquired: the
+# board settings and calibrations, the gates and the histogram setup.
+COPIED_AT_START = re.compile(r'^(?:[A-Za-z0-9.+-]+_\d+\.(?:json|cal)|coincidences\.json|histograms\.json)$')
+
+
+def run_dir(run_number: int) -> str:
+    return os.path.join(DATA_DIR, f'run{int(run_number)}')
+
+
+def holds_run_files(directory: str) -> bool:
+    """Whether a run directory holds anything besides what a start copies into
+    it (a start that failed before acquiring leaves only those)."""
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return False
+    return any(not COPIED_AT_START.match(name) for name in names)
+
+
+def claim(run_number: int) -> str:
+    """The directory a saved run writes into (made if missing)."""
+    directory = run_dir(run_number)
+    os.makedirs(directory, exist_ok=True)
+    return directory
+
+
+def copy_settings(run_number: int, boards) -> None:
+    """Everything the data cannot be interpreted without goes with it: each
+    board's settings, its energy calibration, the coincidence gates and the
+    histogram setup (RUReader stores these in the ROOT file too)."""
+    from ..services.caen_acquisition import ensure_recording_bits
+    from ..hardware.daq import registry as daq_drivers
+    directory = claim(run_number)
+    files = []
+    for board in boards:
+        # Fixed before the copy, so the run keeps the settings it ran with.
+        if daq_drivers.driver_key(board) == daq_drivers.CAEN:
+            ensure_recording_bits(board, logger)
+        files.append(f"conf/{board['name']}_{board['id']}.json")
+        files.append(f"calib/{board['name']}_{board['id']}.cal")
+    files += ['conf/coincidences.json', 'conf/histograms.json']
+    for path in files:
+        if os.path.exists(path):
+            try:
+                shutil.copy2(path, directory)
+            except OSError as e:
+                logger.warning(f'Could not copy {path} into {directory}: {e}')
+
+
+def abandon(run_number: int) -> None:
+    """A start that failed before acquiring: the settings it copied are
+    removed and an empty directory goes too, so a retry does not find "run N
+    already exists". A directory with run files stays as it is."""
+    directory = run_dir(run_number)
+    if not os.path.isdir(directory) or holds_run_files(directory):
+        return
+    try:
+        for name in os.listdir(directory):
+            os.unlink(os.path.join(directory, name))
+        os.rmdir(directory)
+        logger.info(f'Run {run_number} did not start: its directory was removed')
+    except OSError as e:
+        logger.warning(f'Run {run_number} did not start; its directory could not be removed: {e}')
+
+
+def _archive_name(directory: str) -> str:
+    target = f"{directory}.overwritten-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+    base, n = target, 1
+    while os.path.exists(target):
+        n += 1
+        target = f'{base}-{n}'
+    return target
+
+
+def _archive_of(directory: str, row) -> Optional[str]:
+    """The archive an interrupted archive of this record made: the one whose
+    metadata.json names the record (step 1 wrote it before the rename)."""
+    import json
+    for path in sorted(glob.glob(f'{directory}.overwritten-*'), key=os.path.getmtime, reverse=True):
+        try:
+            with open(os.path.join(path, 'metadata.json'), encoding='utf-8') as f:
+                named = json.load(f).get('Identifier')
+        except (OSError, ValueError, AttributeError):
+            continue
+        if row.identifier and named == f'urn:uuid:{row.identifier}':
+            return path
+    return None
+
+
+def archive(run_number: int) -> Optional[str]:
+    """Archive run N before a run overwrites it. Answers where its files went
+    (None when it had none). Needs an application context."""
+    from app import db
+    from ..models.run_metadata import RunMetadata
+    from ..services.run_metadata_snapshot import sync_run_metadata_file
+    directory = run_dir(run_number)
+    row = RunMetadata.query.filter_by(run_number=int(run_number)).first()
+    target, existed = None, os.path.isdir(directory)
+    if existed and os.listdir(directory):
+        if row is not None:
+            sync_run_metadata_file(row)                      # 1. the folder describes itself
+        target = _archive_name(directory)
+        os.rename(directory, target)                         # 2. set aside, never deleted
+        logger.warning(f'Run {run_number} is overwritten: its files were moved to {target}')
+    elif os.path.isdir(directory):
+        os.rmdir(directory)
+    if row is not None:
+        where = target or (None if existed else _archive_of(directory, row))
+        db.session.delete(row)                               # 3. the number is free
+        db.session.commit()
+        from ..services import logbook
+        text = (f'Run {run_number} was overwritten. Its files and metadata.json are in {where}.' if where
+                else f'Run {run_number} was overwritten. It had no files.')
+        try:
+            logbook.automatic_entry(None, 'note', 'Note', f'Run {run_number} archived', text, tags=['daq'])
+        except Exception as e:
+            db.session.rollback()
+            logger.error(f'Run {run_number}: the logbook entry of its archive was not written: {e}')
+        return where
+    return target

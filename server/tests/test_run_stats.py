@@ -15,7 +15,7 @@ import unittest
 
 os.environ.setdefault('TEST_FLAG', 'True')
 
-from app.services import run_data  # noqa: E402
+from app.runs import files as run_data  # noqa: E402
 
 STATS = """\
 # LUNA DAQ statistics

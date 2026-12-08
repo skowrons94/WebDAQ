@@ -166,13 +166,13 @@ def write_run_snapshot(run_number: int) -> Optional[str]:
     Write data/run<N>/roi.json. Returns the path, or None if there was nothing
     to write or the run has no directory (a run that saved no data).
     """
-    from . import run_data
+    from ..runs import files as run_files
 
     snapshot = build_snapshot(run_number)
     if not snapshot["histograms"]:
         return None
 
-    directory = run_data.run_dir(run_number)
+    directory = run_files.run_dir(run_number)
     if not os.path.isdir(directory):
         logger.info(f"Run {run_number} has no data directory; not writing {ROI_FILE}")
         return None

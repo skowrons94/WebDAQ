@@ -552,8 +552,8 @@ class RestartFromTheSystemPage(unittest.TestCase):
         self.going_mock = self.going.start()
         self.addCleanup(self.going.stop)
         self.addCleanup(server_restart.configure, None)
-        from app.routes.experiment import _run_lock
-        self.lock = _run_lock
+        from app.runs.state import run_lock
+        self.lock = run_lock()
 
         def free():
             if self.lock.locked():

@@ -11,7 +11,7 @@ import time
 
 import numpy as np
 
-from . import run_data
+from ..runs import files as run_files, convert as run_convert, directories
 
 
 class AnalysisError(ValueError):
@@ -278,14 +278,14 @@ def _same_file(name, filename):
 def root_paths(run, filename='', every=False):
     """The ROOT files a job reads. No file named: the run's conversion, not
     its coincidence file (run<N>_coinc.root), which holds the same hits again."""
-    base = Path(run_data.run_dir(run)).resolve()
-    if base.parent != Path(run_data.DATA_DIR).resolve():
+    base = Path(run_files.run_dir(run)).resolve()
+    if base.parent != Path(directories.DATA_DIR).resolve():
         raise AnalysisError('Run directories must be inside the experiment data directory (no external symlinks).')
-    files = run_data.list_files(run)
+    files = run_files.list_files(run)
     if filename:
         names = [f['name'] for f in files['root'] if _same_file(f['name'], filename)]
     else:
-        names = [f['name'] for f in (files['root'] if every else run_data.converted_root(files))]
+        names = [f['name'] for f in (files['root'] if every else run_files.converted_root(files))]
     if not names:
         raise AnalysisError(f'Run {run}: no matching ROOT file. Convert this run first.')
     paths = [base / name for name in names]
@@ -410,7 +410,7 @@ def board_calibration(run, board, job):
     if key in job.cache:
         return job.cache[key]
     from .calibration import read_table_file
-    directory = Path(run_data.run_dir(run))
+    directory = Path(run_files.run_dir(run))
     matches = sorted(directory.glob(f'*_{board}.cal'))
     if len(matches) > 1:
         raise AnalysisError(f'Run {run}: several calibration files for board {board} ({", ".join(m.name for m in matches)}).')
@@ -515,7 +515,7 @@ def chunks(events, job, with_time=False):
 def run_format(run):
     """'caendat', 'hdf5' (a SIS3316 run), 'mixed', 'coincidences' (only a
     coincidence file), 'listmode' or None: what raw data the run directory holds."""
-    names = [f['name'] for f in run_data.list_files(run)['data']]
+    names = [f['name'] for f in run_files.list_files(run)['data']]
     caen = any(n.endswith('.caendat') for n in names); h5 = any(n.endswith('.h5') for n in names)
     if not caen and not h5 and any(n.endswith('.wdqc') for n in names):
         return 'coincidences'        # saved as coincidences only: converted with uproot
@@ -561,10 +561,10 @@ def execute(graph, metadata, progress=lambda _: None, should_stop=None):
                 for run in runs:
                     if run not in metadata or not metadata[run]['complete']:
                         raise AnalysisError(f'Run {run} is missing or not completed.')
-                    state = run_data.get_conversion_manager().status(run)['state']
+                    state = run_convert.get_conversion_manager().status(run)['state']
                     if state in ('running', 'failed'):
                         raise AnalysisError(f'Run {run}: conversion is {state}; finish a successful conversion first.')
-                    if not run_data.converted_root(run_data.list_files(run)) and run_format(run) in ('hdf5', 'listmode'):
+                    if not run_files.converted_root(run_files.list_files(run)) and run_format(run) in ('hdf5', 'listmode'):
                         reason = SIS3316_REASON if run_format(run) == 'hdf5' else LISTMODE_REASON
                         raise AnalysisError(f'Run {run} is not analysable here: {reason}')
                     paths = tuple(root_paths(run, p['file']))
@@ -673,7 +673,7 @@ def execute(graph, metadata, progress=lambda _: None, should_stop=None):
             raise AnalysisError(f'{ident} ({CATALOG[kind]["label"]}): {exc}') from exc
     for run, source in provenance.items():
         for file in source['files']:
-            path = Path(run_data.run_dir(int(run))) / file['name']
+            path = Path(run_files.run_dir(int(run))) / file['name']
             stat = path.stat()
             if stat.st_size != file['bytes'] or stat.st_mtime_ns != file['mtime_ns']:
                 raise AnalysisError(f'Run {run}: ROOT input changed during analysis; run again when conversion finishes.')

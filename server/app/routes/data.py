@@ -15,11 +15,11 @@ import os
 from flask import Blueprint, jsonify, request
 
 from ..models.run_metadata import RunMetadata
-from .experiment import _username
 from ..utils.jwt_utils import jwt_required_custom
-from ..services import run_data, run_fields, experiment_info
+from ..services import accounts, run_fields, experiment_info
+from ..runs import files as run_files, convert as run_convert
 from ..utils.times import local_iso
-from ..services.run_data import get_conversion_manager
+from ..runs.convert import get_conversion_manager
 
 bp = Blueprint('data', __name__)
 logger = logging.getLogger(__name__)
@@ -33,7 +33,7 @@ def _iso(value):
 
 def _summary(run: RunMetadata) -> dict:
     """The row shown in the run list — cheap enough to build for every run."""
-    files = run_data.list_files(run.run_number)
+    files = run_files.list_files(run.run_number)
     duration = None
     if run.start_time and run.end_time:
         duration = round((run.end_time - run.start_time).total_seconds(), 3)
@@ -53,7 +53,7 @@ def _summary(run: RunMetadata) -> dict:
         # On-disk state, so the list can show what is actually available.
         'has_data': bool(files['data']),
         'has_current': files['current'] is not None,
-        'converted': bool(run_data.converted_root(files)),
+        'converted': bool(run_files.converted_root(files)),
         'n_data_files': len(files['data']),
         'total_bytes': files['total_bytes'],
         # A run still being taken has no end time yet.
@@ -86,7 +86,7 @@ def run_detail(run_number):
     detail.update({
         'probe_voltage': run.probe_voltage,
         'user_id': run.user_id,
-        'username': _username(run),
+        'username': accounts.run_username(run),
         'stopped_by': run.stopped_by,
         'identifier': experiment_info.urn(experiment_info.run_identifier(run)),
         'doi': run.doi,
@@ -96,8 +96,8 @@ def run_detail(run_number):
         # the acquisition registers each board actually ran with.
         'board_info': run.get_board_info(),
         'software_versions': run.get_software_versions(),
-        'files': run_data.list_files(run_number),
-        'directory': run_data.run_dir(run_number),
+        'files': run_files.list_files(run_number),
+        'directory': run_files.run_dir(run_number),
     })
 
     # The full per-board register dumps copied into the run directory at start.
@@ -122,7 +122,7 @@ def _cited(run: RunMetadata) -> dict:
 def _read_board_configs(run_number: int, files: dict) -> list:
     """Register dumps stored alongside the data, one entry per board."""
     out = []
-    directory = run_data.run_dir(run_number)
+    directory = run_files.run_dir(run_number)
     for entry in files['board_config']:
         path = os.path.join(directory, entry['name'])
         try:
@@ -150,13 +150,13 @@ def run_current(run_number):
     `max_points` bounds what is sent for plotting; the integral is always
     computed on every sample regardless.
     """
-    if not run_data.run_exists(run_number):
+    if not os.path.isdir(run_files.run_dir(run_number)):
         return jsonify({'message': f'Run {run_number} has no data directory'}), 404
     try:
         max_points = max(100, min(20000, int(request.args.get('max_points', 2000))))
     except (TypeError, ValueError):
         max_points = 2000
-    return jsonify(run_data.read_current(run_number, max_points=max_points, with_monitors=True))
+    return jsonify(run_files.read_current(run_number, max_points=max_points, with_monitors=True))
 
 
 @bp.route('/data/runs/<int:run_number>/stats', methods=['GET'])
@@ -168,13 +168,13 @@ def run_stats(run_number):
     Same shape and same `max_points` bound as the current log, so the two plot
     side by side: the beam the run saw, and the machine that delivered it.
     """
-    if not run_data.run_exists(run_number):
+    if not os.path.isdir(run_files.run_dir(run_number)):
         return jsonify({'message': f'Run {run_number} has no data directory'}), 404
     try:
         max_points = max(100, min(20000, int(request.args.get('max_points', 2000))))
     except (TypeError, ValueError):
         max_points = 2000
-    return jsonify(run_data.read_stats(run_number, max_points=max_points))
+    return jsonify(run_files.read_stats(run_number, max_points=max_points))
 
 
 def _boards_of(run_number: int) -> list:
@@ -194,7 +194,7 @@ def _boards_of(run_number: int) -> list:
             return boards
 
     out = []
-    for entry in run_data.list_files(run_number)['board_config']:
+    for entry in run_files.list_files(run_number)['board_config']:
         stem = entry['name'][:-len('.json')]
         name, _, board_id = stem.rpartition('_')
         if name and board_id.isdigit():
@@ -216,7 +216,7 @@ def start_conversion(run_number):
     options = request.get_json(silent=True) or {}
     if not isinstance(options, dict):
         return jsonify({'message': 'Send the options as a JSON object.'}), 400
-    problem = run_data.check_options(options)
+    problem = run_convert.check_options(options)
     if problem:
         return jsonify({'message': problem}), 400
     # An older RUReader needs the boards named explicitly (-d name id). The run

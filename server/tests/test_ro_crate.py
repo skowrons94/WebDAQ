@@ -24,7 +24,8 @@ from urllib.parse import unquote
 
 import tests  # noqa: F401  (scratch installation directory and run database)
 
-from app.services import experiment_info, ro_crate, run_data                 # noqa: E402
+from app.services import experiment_info, ro_crate                 # noqa: E402
+from app.runs import files as run_data                 # noqa: E402
 from app.services.run_metadata_snapshot import (                              # noqa: E402
     build_run_metadata_snapshot, sync_run_metadata_file)
 

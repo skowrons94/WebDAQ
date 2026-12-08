@@ -688,7 +688,7 @@ class TheStatsFile(InAScratchDirectory):
         self.assertIsNotNone(datetime.fromisoformat(start).utcoffset())
         self.assertLess(abs(datetime.fromisoformat(start).timestamp() - datetime.now().timestamp()), 60)
         # And it is read back as before, with either first line.
-        from app.services import run_data
+        from app.runs import files as run_data
         recorded = run_data.read_stats(7) if hasattr(run_data, 'read_stats') else None
         if recorded is not None and recorded.get('available'):
             self.assertEqual(recorded.get('start_time'), start)

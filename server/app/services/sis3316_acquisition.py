@@ -338,27 +338,12 @@ class Sis3316Acquisition:
 
 
 def append_run_note(run_number: int, note: str) -> bool:
-    """Append one line to a saved run's notes, as the charge note of
-    routes/current.py does: under the DAQ manager's notes lock, since every
-    notes write is a read-modify-write of one text field."""
+    """Append one line to a saved run's notes (runs/records.py)."""
     from .daq_manager import get_daq_manager
-    daq_mgr = get_daq_manager()
-    app = getattr(daq_mgr, "flask_app", None)
+    from ..runs import records
     logger.warning(f"Run {run_number}: {note}")
-    if not run_number or app is None:
-        return False
     try:
-        from app import db
-        from ..models.run_metadata import RunMetadata
-        from .run_metadata_snapshot import sync_run_metadata_file
-        with app.app_context(), daq_mgr.notes_lock:
-            row = RunMetadata.query.filter_by(run_number=int(run_number)).first()
-            if row is None:
-                return False
-            row.notes = f"{row.notes}\n{note}" if row.notes else note
-            db.session.commit()
-            sync_run_metadata_file(row)
-        return True
+        return records.append_note(getattr(get_daq_manager(), "flask_app", None), run_number, note)
     except Exception as e:
         logger.error(f"Could not add the SIS3316 note to run {run_number}: {e}")
         return False

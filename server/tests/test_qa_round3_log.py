@@ -98,7 +98,8 @@ class FoundInRoundThree(InItsOwnExperiment):
         self.assertEqual(logbook._charge(334.6), '334.60 µC')
 
     def test_roi_edges_carry_their_unit(self):
-        from app.services import run_data, run_report
+        from app.services import run_report
+        from app.runs import files as run_data
         os.makedirs(run_data.run_dir(9), exist_ok=True)
         with open(os.path.join(run_data.run_dir(9), 'V1730_0.cal'), 'w') as f:
             f.write('2.0 0.5\n0.0 1.0\n')

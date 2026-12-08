@@ -18,7 +18,7 @@ from ..hardware.daq import registry
 from ..services import demo, driver_runs
 from ..services.daq_manager import get_daq_manager
 from ..utils.jwt_utils import jwt_required_custom
-from ..services.daq_manager import outside_start_and_stop
+from ..runs.state import is_running, not_during_transition
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +57,7 @@ def list_drivers():
 
 @bp.route('/daq/drivers/<key>/scan', methods=['POST'])
 @jwt_required_custom
-@outside_start_and_stop()
+@not_during_transition
 def scan(key):
     """What the driver finds without being told where."""
     info, refusal = _driver_or_refusal(key)
@@ -67,7 +67,7 @@ def scan(key):
     if not driver.capabilities.scan or driver.pages:
         return jsonify({'message': f'{info.label} cannot look for boards by itself: '
                                    f'fill in how the board is reached.'}), 400
-    if _manager().is_running():
+    if is_running():
         return jsonify({'message': 'A run is going: boards can be looked for once it has stopped.'}), 409
     try:
         found = driver_runs.guarded(driver.scan, driver.probe_timeout_s, 'scan') or []
@@ -85,7 +85,7 @@ def scan(key):
 
 @bp.route('/daq/drivers/<key>/probe', methods=['POST'])
 @jwt_required_custom
-@outside_start_and_stop()
+@not_during_transition
 def probe(key):
     """Ask the driver what is at an address, without adding it."""
     info, refusal = _driver_or_refusal(key)
@@ -147,13 +147,12 @@ def _generic_board(board_id):
 
 def _settings_body(board, info):
     driver = info.driver
-    manager = _manager()
     return {
         'board': dict(board, **registry.describe_board(board)),
         'board_schema': [f.to_dict() for f in driver.board_schema],
         'channel_schema': [f.to_dict() for f in driver.channel_schema],
         'settings': driver_runs.load_settings(driver, board),
-        'running': bool(manager.is_running()),
+        'running': is_running(),
         'online': bool(driver.capabilities.online_settings),
         'data_formats': [f.describe() for f in driver.data_formats],
     }
@@ -178,7 +177,7 @@ def set_board_settings(board_id):
         return refusal
     try:
         result = driver_runs.apply_changes(info.driver, board, request.get_json(silent=True),
-                                           running=bool(_manager().is_running()))
+                                           running=is_running())
     except SettingError as e:
         return jsonify({'message': str(e)}), 400
     body = _settings_body(board, info)

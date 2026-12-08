@@ -7,7 +7,8 @@ import time
 import unittest
 from unittest.mock import patch
 import numpy as np
-from app.services import analysis as a, run_data
+from app.services import analysis as a
+from app.runs import files as run_data, directories as run_dirs
 from app.services.analysis_nodes import run_node, CATALOG, duration
 from app.services.analysis_examples import examples
 
@@ -90,7 +91,7 @@ class SpectrumNodesTests(unittest.TestCase):
 class TimeNodesTests(unittest.TestCase):
     def test_timestamp_scaling_current_and_yield(self):
         import uproot
-        with TemporaryDirectory() as tmp, patch.object(run_data,'DATA_DIR',tmp):
+        with TemporaryDirectory() as tmp, patch.object(run_dirs,'DATA_DIR',tmp):
             path=Path(tmp)/'run1'; path.mkdir()
             with uproot.recreate(path/'events.root') as f:
                 f.mktree('Data',{'Energy':'float64','Timestamp':'uint64','Channel':'uint16','Board':'uint16'})
@@ -130,7 +131,7 @@ class ReviewFixesTests(unittest.TestCase):
         import uproot
         self.uproot = uproot
         self.tmp = TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
-        p = patch.object(run_data, 'DATA_DIR', self.tmp.name); p.start(); self.addCleanup(p.stop)
+        p = patch.object(run_dirs, 'DATA_DIR', self.tmp.name); p.start(); self.addCleanup(p.stop)
         self.dir = Path(self.tmp.name)/'run5'; self.dir.mkdir()
 
     def write(self, unit=None, energy=(100, 100, 200, 300), stamps=None, boards=None):

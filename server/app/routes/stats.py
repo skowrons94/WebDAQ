@@ -8,6 +8,7 @@ from ..services.pinned_metrics import PinnedMetricError
 from ..services import metric_store, metrics
 from ..services.daq_manager import get_daq_manager
 from ..utils.jwt_utils import jwt_required_custom
+from ..runs import controller as run_controller, records as run_records, state as run_state
 
 bp = Blueprint('stats', __name__)
 
@@ -19,6 +20,24 @@ TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'ye
 daq_mgr = get_daq_manager(test_flag=TEST_FLAG)
 
 DEBUG = os.getenv('DEBUG', False)
+
+
+def _run_recording_started(run_number):
+    """stats.csv of a saved run that has just started (runs/controller.py):
+    what did not start, in words, or None. Not opened twice for one run."""
+    if stats_manager.collecting and stats_manager.current_run_number == int(run_number):
+        return None
+    if not stats_manager.start_run(int(run_number)):
+        return 'metrics are not recorded'
+    return None
+
+
+def _run_recording_ended():
+    if stats_manager.collecting:
+        stats_manager.stop_run()
+
+
+run_controller.add_recording(_run_recording_started, _run_recording_ended)
 
 
 def _client():
@@ -413,12 +432,16 @@ def start_stats_run(run_number):
         if not daq_mgr.get_save_data():
             return jsonify({'error': 'Cannot start stats collection when save data is disabled'}), 400
         # During a run: only for that run, and a second start is not a restart.
-        if daq_mgr.is_running():
+        if run_state.is_running():
             if int(run_number) != int(daq_mgr.get_run_number()):
                 message = f'Run {daq_mgr.get_run_number()} is going: stats.csv cannot be started for run {run_number}.'
                 return jsonify({'error': message, 'message': message}), 409
             if stats_manager.collecting and stats_manager.current_run_number == int(run_number):
                 return jsonify({'message': 'Already collecting for this run', 'run_number': run_number}), 200
+        elif run_records.run_exists(run_number):
+            # Between runs: never into a run that exists (its stats.csv would be overwritten).
+            message = f'Run {run_number} already exists: its stats.csv is kept.'
+            return jsonify({'error': message, 'message': message, 'code': 'run_exists'}), 409
 
         if stats_manager.start_run(run_number):
             return jsonify({

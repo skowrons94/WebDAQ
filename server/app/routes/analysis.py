@@ -10,7 +10,6 @@ experiment's directory, so each experiment keeps its own.
 import copy
 import hashlib
 import json
-import os
 from pathlib import Path
 import threading
 import time
@@ -20,17 +19,17 @@ from flask import Blueprint, current_app, jsonify, request
 
 from ..models.run_metadata import RunMetadata
 from ..utils.jwt_utils import jwt_required_custom
-from ..services import analysis, run_data, analysis_workflows, run_fields
-from ..services.daq_manager import get_daq_manager
+from ..services import analysis, analysis_workflows, run_fields
+from ..runs import files as run_files, convert as run_convert
+from ..runs.state import is_running
 from .data import _boards_of
 
-TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
 RUN_ACTIVE = 'A run is in progress: analysis and batch conversion wait until it stops, so they never compete with the acquisition.'
 RUN_STARTED = 'Stopped: a run started. Run it again when the run has ended.'
 
 
 def run_active():
-    return get_daq_manager(test_flag=TEST_FLAG).is_running()
+    return is_running()
 
 
 def stop_reason():
@@ -129,7 +128,7 @@ def run_formats():
     out = {}
     for record in RunMetadata.query.all():
         kind = analysis.run_format(record.run_number)
-        converted = bool(run_data.converted_root(run_data.list_files(record.run_number)))
+        converted = bool(run_files.converted_root(run_files.list_files(record.run_number)))
         reason = None
         if kind == 'hdf5' and not converted:
             reason = analysis.SIS3316_REASON
@@ -190,7 +189,7 @@ def schema(run):
     record = RunMetadata.query.filter_by(run_number=run).first()
     if not record or not record.end_time:
         raise analysis.AnalysisError('Select a completed run.')
-    if run_data.get_conversion_manager().status(run)['state'] in ('running', 'failed'):
+    if run_convert.get_conversion_manager().status(run)['state'] in ('running', 'failed'):
         return jsonify({'message': 'Finish a successful conversion before inspecting this run.'}), 409
     try:
         return jsonify({'files': analysis.inspect_run(run)})
@@ -259,13 +258,13 @@ def convert_batch():
     body = payload()
     runs = analysis.parse_runs(body.get('runs', []))
     metadata = metadata_snapshot()
-    manager = run_data.get_conversion_manager()
+    manager = run_convert.get_conversion_manager()
     # Coincidence files are converted without RUReader.
     if not manager.available() and any(analysis.run_format(r) not in ('coincidences', 'listmode') for r in runs):
         return jsonify({'message': 'RUReader is unavailable. Install it or set RUREADER_BIN.'}), 409
     rows, options = [], {}
     for run in runs:
-        files = run_data.list_files(run)
+        files = run_files.list_files(run)
         if run not in metadata or not metadata[run]['complete'] or not files['data']:
             raise analysis.AnalysisError(f'Run {run}: conversion requires a completed run with raw data.')
         if analysis.run_format(run) == 'hdf5':
@@ -274,7 +273,7 @@ def convert_batch():
         state = manager.status(run)['state']
         if state in ('running', 'failed'):
             raise analysis.AnalysisError(f'Run {run}: conversion is {state}. Check its logbook conversion tab before batching.')
-        done = run_data.converted_root(files)
+        done = run_files.converted_root(files)
         rows.append({'run': run, 'state': 'skipped' if done else 'queued',
                      'message': 'Existing ROOT output preserved.' if done else ''})
         options[run] = {'boards': _boards_of(run)}

@@ -100,13 +100,14 @@ class AuditedInstallation(_FreshInstallation):
 class WhatIsRecordedTests(AuditedInstallation):
     def test_starting_and_stopping_a_run_say_who_and_which_run(self):
         from app.routes import experiment
+        from app.runs import controller
         with self.app.app_context():
             pass
-        ok = lambda: (experiment.jsonify({'message': 'done'}), 200)
-        with mock.patch.object(experiment, '_start_run', side_effect=ok), \
-                mock.patch.object(experiment, '_stop_run', side_effect=ok), \
-                mock.patch.object(experiment.daq_mgr, 'get_run_number', return_value=412), \
-                mock.patch.object(experiment.daq_mgr, 'is_running', return_value=True):
+        ok = lambda *args, **kwargs: ({'message': 'done'}, 200)
+        with mock.patch.object(controller, 'start', side_effect=ok), \
+                mock.patch.object(controller, 'stop', side_effect=ok), \
+                mock.patch.object(controller.daq_mgr, 'get_run_number', return_value=412), \
+                mock.patch.object(controller.daq_mgr, 'is_running', return_value=True):
             self.assertEqual(self.client.post('/experiment/start_run', headers=self.oleg).status_code, 200)
             self.assertEqual(self.client.post('/experiment/stop_run', headers=self.ana,
                                               environ_base={'REMOTE_ADDR': '10.0.0.7'}).status_code, 200)
@@ -123,8 +124,9 @@ class WhatIsRecordedTests(AuditedInstallation):
 
     def test_stopping_when_nothing_runs_names_no_run(self):
         from app.routes import experiment
-        with mock.patch.object(experiment.daq_mgr, 'is_running', return_value=False), \
-                mock.patch.object(experiment.caen_acq, 'is_running', return_value=False):
+        from app.runs import controller
+        with mock.patch.object(controller.daq_mgr, 'is_running', return_value=False), \
+                mock.patch.object(controller.caen_acq, 'is_running', return_value=False):
             self.client.post('/experiment/stop_run', headers=self.oleg)
         (entry,) = self.experiment()
         self.assertIsNone(entry['run'])

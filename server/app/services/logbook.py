@@ -877,9 +877,9 @@ def sync_runs(run_numbers: Iterable[Optional[int]]) -> None:
     for number in {n for n in run_numbers if n is not None}:
         try:
             from .run_metadata_snapshot import sync_run_metadata_file
-            from . import run_data
+            from ..runs import files as run_files
             run = RunMetadata.query.filter_by(run_number=number).first()
-            if run is not None and os.path.isdir(run_data.run_dir(number)):
+            if run is not None and os.path.isdir(run_files.run_dir(number)):
                 sync_run_metadata_file(run)
         except Exception:
             logger.exception('The record of run %s could not be updated with its logbook entries', number)

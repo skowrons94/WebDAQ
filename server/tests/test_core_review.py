@@ -57,23 +57,23 @@ class FoundInTheCoreReview(InItsOwnExperiment):
 
     # 2 ────────────────────────────────────────────────────────────────────
     def test_a_conversion_takes_the_boards_of_the_run_record_only(self):
-        from app.services import run_data
+        from app.runs import files as run_data, convert as run_convert
         os.makedirs(os.path.join('data', 'run4'))
         with open(os.path.join('data', 'run4', 'run4.caendat'), 'wb') as f:
             f.write(b'\0' * 64)
-        manager = run_data.get_conversion_manager()
+        manager = run_convert.get_conversion_manager()
         with mock.patch.object(manager, 'start', return_value=(True, 'started')) as start:
             self.post('/data/runs/4/convert', {'boards': [{'name': '-o', 'id': '/tmp/x.root'}]})
         options = start.call_args.args[1]
         self.assertNotIn({'name': '-o', 'id': '/tmp/x.root'}, options['boards'])
         for bad in ({'name': '-o', 'id': 1}, {'name': 'V1730', 'id': '/tmp/x'}, {'name': 'V1730', 'id': 99}, 'x'):
             with self.assertRaises(ValueError):
-                run_data._board_argument(bad)
-        self.assertEqual(run_data._board_argument({'name': 'V1730', 'id': 0}), ('V1730', '0'))
+                run_convert._board_argument(bad)
+        self.assertEqual(run_convert._board_argument({'name': 'V1730', 'id': 0}), ('V1730', '0'))
 
     def test_a_job_that_fails_while_its_command_is_built_ends_as_failed(self):
-        from app.services import run_data
-        manager = run_data.get_conversion_manager()
+        from app.runs import files as run_data, convert as run_convert
+        manager = run_convert.get_conversion_manager()
         manager._jobs[5] = {'state': 'running', 'started_at': time.time()}
         with mock.patch.object(manager, '_convert_job', side_effect=KeyError('name')):
             manager._convert(5, '/bin/true', {'boards': 'x'})
@@ -118,16 +118,17 @@ class FoundInTheCoreReview(InItsOwnExperiment):
 
     def test_a_stop_that_was_not_complete_ends_the_run_with_a_warning(self):
         from app.routes import experiment
+        from app.runs import controller
         problems = []
-        with mock.patch.object(experiment.caen_acq, 'is_running', return_value=True), \
-                mock.patch.object(experiment.caen_acq, 'stop', return_value=False), \
-                mock.patch.object(experiment.caen_acq, 'last_stop_error', 'SIS3316 boards (timeout)', create=True), \
-                mock.patch.object(experiment.daq_mgr, 'get_save_data', return_value=False), \
-                mock.patch.object(experiment.daq_mgr, 'stop_board_monitoring'), \
-                mock.patch.object(experiment.daq_mgr, 'reacquire_digitizers', return_value={}), \
-                mock.patch.object(experiment.daq_mgr, 'set_running_state'), \
-                mock.patch.object(experiment.spy_mgr, 'stop_spy'), \
-                mock.patch.object(experiment, '_daq_problem', side_effect=lambda *a, **k: problems.append(a)):
+        with mock.patch.object(controller.caen_acq, 'is_running', return_value=True), \
+                mock.patch.object(controller.caen_acq, 'stop', return_value=False), \
+                mock.patch.object(controller.caen_acq, 'last_stop_error', 'SIS3316 boards (timeout)', create=True), \
+                mock.patch.object(controller.daq_mgr, 'get_save_data', return_value=False), \
+                mock.patch.object(controller.daq_mgr, 'stop_board_monitoring'), \
+                mock.patch.object(controller.daq_mgr, 'reacquire_digitizers', return_value={}), \
+                mock.patch.object(controller.daq_mgr, 'set_running_state'), \
+                mock.patch.object(controller.spy_mgr, 'stop_spy'), \
+                mock.patch.object(controller, 'report_problem', side_effect=lambda *a, **k: problems.append(a)):
             response = self.post('/experiment/stop_run')
         self.assertEqual(response.status_code, 200, response.get_json())
         self.assertIn('SIS3316', response.get_json()['warnings'][0])
@@ -136,7 +137,8 @@ class FoundInTheCoreReview(InItsOwnExperiment):
     # 4 ────────────────────────────────────────────────────────────────────
     def test_settings_of_the_next_run_wait_for_a_start_or_stop(self):
         from app.routes import experiment
-        with experiment._run_lock:
+        from app.runs import controller
+        with controller.daq_mgr.run_lock:
             for path, body in (('/experiment/set_run_number', {'value': 3}),
                                ('/experiment/set_save_data', {'value': True}),
                                ('/experiment/set_limit_data_size', {'value': True}),
@@ -147,10 +149,11 @@ class FoundInTheCoreReview(InItsOwnExperiment):
 
     # 5 ────────────────────────────────────────────────────────────────────
     def test_a_running_run_keeps_its_charge_and_its_stats(self):
-        from app.routes import current, experiment
-        with mock.patch.object(experiment.daq_mgr, 'is_running', return_value=True), \
-                mock.patch.object(experiment.daq_mgr, 'get_run_number', return_value=7), \
-                mock.patch.object(experiment.daq_mgr, 'get_save_data', return_value=True), \
+        from app.routes import current
+        from app.runs import controller
+        with mock.patch.object(controller.daq_mgr, 'is_running', return_value=True), \
+                mock.patch.object(controller.daq_mgr, 'get_run_number', return_value=7), \
+                mock.patch.object(controller.daq_mgr, 'get_save_data', return_value=True), \
                 mock.patch.object(current, 'start_run_recording') as recording:
             self.assertEqual(self.post('/current/start/8').status_code, 409)
             self.assertEqual(self.post('/stats/run/8/start').status_code, 409)
@@ -170,7 +173,8 @@ class FoundInTheCoreReview(InItsOwnExperiment):
     # 7 ────────────────────────────────────────────────────────────────────
     def test_a_restarted_board_monitor_does_not_run_beside_the_old_one(self):
         from app.routes import experiment
-        mgr = experiment.daq_mgr
+        from app.runs import controller
+        mgr = controller.daq_mgr
         with mock.patch.object(type(mgr), '_monitor_boards_thread', lambda self, stop: stop.wait(10)):
             mgr.start_board_monitoring()
             first = mgr.monitor_stop_event
@@ -198,19 +202,20 @@ class FoundInTheCoreReview(InItsOwnExperiment):
     # 8 ────────────────────────────────────────────────────────────────────
     def test_an_automatic_restart_that_leaves_no_run_says_so(self):
         from app.routes import experiment
+        from app.runs import controller
         problems = []
-        with mock.patch.object(experiment.daq_mgr, 'is_running', return_value=True), \
-                mock.patch.object(experiment.daq_mgr, 'get_last_restart_info', return_value={}), \
-                mock.patch.object(experiment.daq_mgr, 'get_save_data', return_value=False), \
-                mock.patch.object(experiment.daq_mgr, 'stop_board_monitoring'), \
-                mock.patch.object(experiment.daq_mgr, 'reacquire_digitizers', return_value={}), \
-                mock.patch.object(experiment.daq_mgr, 'set_running_state'), \
-                mock.patch.object(experiment.daq_mgr, 'prepare_run_start', return_value=False), \
-                mock.patch.object(experiment.spy_mgr, 'stop_spy'), \
-                mock.patch.object(experiment.caen_acq, 'stop', return_value=True), \
+        with mock.patch.object(controller.daq_mgr, 'is_running', return_value=True), \
+                mock.patch.object(controller.daq_mgr, 'get_last_restart_info', return_value={}), \
+                mock.patch.object(controller.daq_mgr, 'get_save_data', return_value=False), \
+                mock.patch.object(controller.daq_mgr, 'stop_board_monitoring'), \
+                mock.patch.object(controller.daq_mgr, 'reacquire_digitizers', return_value={}), \
+                mock.patch.object(controller.daq_mgr, 'set_running_state'), \
+                mock.patch.object(controller, '_refusal', return_value=({'message': 'refused'}, 409)), \
+                mock.patch.object(controller.spy_mgr, 'stop_spy'), \
+                mock.patch.object(controller.caen_acq, 'stop', return_value=True), \
                 mock.patch('time.sleep'), \
-                mock.patch.object(experiment, '_daq_problem', side_effect=lambda *a, **k: problems.append(a)):
-            experiment.perform_auto_restart('0', 'PLL lock loss')
+                mock.patch.object(controller, 'report_problem', side_effect=lambda *a, **k: problems.append(a)):
+            controller.auto_restart('0', 'PLL lock loss')
         self.assertEqual(len(problems), 1)
         self.assertIn('no run is going', problems[0][0])
 
@@ -235,13 +240,13 @@ class FoundInTheCoreReview(InItsOwnExperiment):
                 raise RuntimeError('database is locked')
             return real()
 
-        with mock.patch.object(current.daq_mgr, 'flask_app', self.app), \
-                mock.patch.object(db.session, 'commit', side_effect=busy_once), mock.patch('time.sleep'):
-            current._persist_run_charge(11, 123.0)
+        from app.runs import records
+        with mock.patch.object(db.session, 'commit', side_effect=busy_once), mock.patch('time.sleep'):
+            records.set_charge(self.app, 11, 123.0)
         self.assertEqual(self._charge(11), 123.0)
 
     def test_a_crashed_run_gets_its_charge_from_its_current_log(self):
-        from app.services import run_data
+        from app.runs import files as run_data, convert as run_convert
         os.makedirs(os.path.join('data', 'run12'))
         with open(os.path.join('data', 'run12', 'current.txt'), 'w') as f:
             f.write(CURRENT)
@@ -251,11 +256,12 @@ class FoundInTheCoreReview(InItsOwnExperiment):
     # 10 ───────────────────────────────────────────────────────────────────
     def test_the_automatic_restart_setting_takes_sane_values_only(self):
         from app.routes import experiment
-        before = experiment.daq_mgr.get_auto_restart_enabled()
+        from app.runs import controller
+        before = controller.daq_mgr.get_auto_restart_enabled()
         for body in ({'enabled': 'false'}, {'enabled': True, 'delay': 'x'}, {'enabled': True, 'delay': 1},
                      {'enabled': True, 'delay': True}):
             self.assertEqual(self.post('/experiment/set_auto_restart', body).status_code, 400, body)
-        self.assertEqual(experiment.daq_mgr.get_auto_restart_enabled(), before)
+        self.assertEqual(controller.daq_mgr.get_auto_restart_enabled(), before)
         response = self.post('/experiment/set_auto_restart', {'enabled': before, 'delay': 30})
         self.assertEqual(response.status_code, 200)
 
@@ -309,8 +315,9 @@ class FoundByTheAdministratorTest(InItsOwnExperiment):
 
     def test_a_plain_reset_during_a_run_is_refused_a_forced_one_is_not(self):
         from app.routes import experiment
-        with mock.patch.object(experiment.daq_mgr, 'is_running', return_value=True), \
-                mock.patch.object(experiment.daq_mgr, 'reset_acquisition', return_value=True) as reset:
+        from app.runs import controller
+        with mock.patch.object(controller.daq_mgr, 'is_running', return_value=True), \
+                mock.patch.object(controller, 'reset', return_value=True) as reset:
             self.assertEqual(self.client.post('/experiment/reset', json={}, headers=self.olek).status_code, 409)
             reset.assert_not_called()
             forced = self.client.post('/experiment/reset', json={'force': True}, headers=self.olek)

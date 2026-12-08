@@ -646,10 +646,10 @@ class WhatACriticalAlarmDoesToTheRunTests(AlarmRoutesCase):
         self.assertEqual(alerting._live_run_action('mark_run', {'run_number': None}), '')
 
     def test_stopping_stops_the_run_the_alarm_belongs_to_and_no_other(self):
-        from app.routes import experiment
+        from app.runs import controller
         from app.services.daq_manager import get_daq_manager
         daq = get_daq_manager()
-        with mock.patch.object(experiment, '_stop_run') as stop:
+        with mock.patch.object(controller, 'stop') as stop:
             # Nothing is going: nothing to stop.
             self.assertEqual(alerting._live_run_action('stop_run', {'run_number': 12}), '')
             with mock.patch.object(daq, 'is_running', lambda: True), \

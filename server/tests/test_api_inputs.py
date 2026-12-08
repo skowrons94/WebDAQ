@@ -286,13 +286,13 @@ class ApiInputs(InItsOwnExperiment):
 
     # ── a change at the same moment ────────────────────────────────────────
     def test_a_second_change_says_what_is_being_changed(self):
-        from app.routes import experiment
-        experiment._run_lock.acquire()
-        experiment._changing = 'the run number'
+        from app.runs import state
+        state.run_lock().acquire()
+        state._changing = 'the run number'
         try:
             response = self.send('POST', '/experiment/set_run_number', {'value': 5})
         finally:
-            experiment._changing = None
-            experiment._run_lock.release()
+            state._changing = None
+            state.run_lock().release()
         self.assertEqual(response.status_code, 409)
         self.assertIn('Another change (the run number)', response.get_json()['message'])

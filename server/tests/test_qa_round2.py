@@ -40,7 +40,8 @@ class FoundInRoundTwo(InItsOwnExperiment):
             open(os.path.join('data', f'run{run}', name), 'wb').close()
 
     def test_the_analysis_reads_the_run_not_its_coincidence_file_too(self):
-        from app.services import analysis, run_data
+        from app.services import analysis
+        from app.runs import files as run_data
         self._root(1, 'run1.root', 'run1_coinc.root')
         self._root(2, 'run2.root', 'run2_coinc.root')
         names = lambda run, **kw: [p.name for p in analysis.root_paths(run, **kw)]
@@ -64,8 +65,9 @@ class FoundInRoundTwo(InItsOwnExperiment):
 
     def test_no_run_starts_above_the_highest_number(self):
         from app.routes import experiment
-        with mock.patch.object(experiment.daq_mgr, 'is_running', return_value=False), \
-                mock.patch.object(experiment.daq_mgr, 'get_run_number', return_value=experiment.MAX_RUN_NUMBER + 1):
+        from app.runs import controller
+        with mock.patch.object(controller.daq_mgr, 'is_running', return_value=False), \
+                mock.patch.object(controller.daq_mgr, 'get_run_number', return_value=controller.MAX_RUN_NUMBER + 1):
             response = self.post('/experiment/start_run', {})
         self.assertEqual(response.status_code, 409)
         self.assertIn('Set a lower one', response.get_json()['message'])

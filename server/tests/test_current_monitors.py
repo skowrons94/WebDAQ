@@ -179,7 +179,7 @@ class CurrentMonitors(_Setup):
         self.assertNotIn('current.slit_a', paths())
 
     def test_the_run_page_lists_the_monitor_logs(self):
-        from app.services import run_data
+        from app.runs import files as run_data
         self.rbd('Collimator left', '/dev/ttyUSB1')
         folder = run_data.run_dir(77)
         os.makedirs(folder, exist_ok=True)
@@ -370,7 +370,7 @@ class BrowserFindings(_Setup):
 
     def test_the_run_names_its_charge_source(self):
         import tempfile
-        from app.services import run_data
+        from app.runs import files as run_data
         folder = tempfile.mkdtemp()
         self.current.monitors.start_run(folder)
         self.current.monitors.stop_run()
@@ -516,7 +516,7 @@ class BrowserRoundFive(_Setup):
 
     def test_a_monitor_counts_from_its_first_reading(self):
         import tempfile
-        from app.services import run_data
+        from app.runs import files as run_data
         folder = tempfile.mkdtemp()
         self.addCleanup(lambda: __import__('shutil').rmtree(folder, ignore_errors=True))
         path = os.path.join(folder, 'current_slit.txt')

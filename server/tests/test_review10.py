@@ -94,7 +94,10 @@ class RebuiltBoards(InItsOwnExperiment):
         state = manager._load_or_create_state()
         board = state['boards'][0]
         self.assertEqual((board['vme'], board['vme_unknown'], board['rebuilt']), ('32100000', False, True))
+        from app.runs import controller, routes as run_routes
         with mock.patch.object(experiment, 'daq_mgr', manager), \
+                mock.patch.object(controller, 'daq_mgr', manager), \
+                mock.patch.object(run_routes, 'daq_mgr', manager), \
                 mock.patch.object(manager, 'is_running', return_value=False, create=True):
             refused = self.client.post('/experiment/start_run', headers=self.ana)
             self.assertEqual(refused.status_code, 409)
@@ -106,11 +109,8 @@ class RebuiltBoards(InItsOwnExperiment):
 
 class AFailedStart(unittest.TestCase):
     def test_leaves_no_run_behind(self):
-        import logging
         import tempfile
-        import threading
-        from app.services import run_data
-        from app.services.daq_manager import DAQManager
+        from app.runs import directories as run_dirs
         with tempfile.TemporaryDirectory() as folder:
             here = os.getcwd()
             os.chdir(folder)
@@ -118,19 +118,14 @@ class AFailedStart(unittest.TestCase):
                 os.makedirs(os.path.join('data', 'run3'))
                 for name in ('V1730_0.json', 'V1730_0.cal', 'coincidences.json', 'histograms.json'):
                     open(os.path.join('data', 'run3', name), 'w').close()
-                self.assertFalse(run_data.holds_run_files(os.path.join('data', 'run3')))
-                manager = DAQManager.__new__(DAQManager)
-                manager.logger = logging.getLogger('test')
-                manager._claim_lock = threading.Lock()
-                manager._claimed_run = 3
-                manager.abandon_run_start(3)
+                self.assertFalse(run_dirs.holds_run_files(os.path.join('data', 'run3')))
+                run_dirs.abandon(3)
                 self.assertFalse(os.path.exists(os.path.join('data', 'run3')))
-                self.assertIsNone(manager._claimed_run)
                 # A directory with data is never emptied.
                 os.makedirs(os.path.join('data', 'run4'))
                 open(os.path.join('data', 'run4', 'run_4_0000.caendat'), 'w').close()
-                self.assertTrue(run_data.holds_run_files(os.path.join('data', 'run4')))
-                manager.abandon_run_start(4)
+                self.assertTrue(run_dirs.holds_run_files(os.path.join('data', 'run4')))
+                run_dirs.abandon(4)
                 self.assertTrue(os.path.exists(os.path.join('data', 'run4', 'run_4_0000.caendat')))
             finally:
                 os.chdir(here)
@@ -162,7 +157,7 @@ class AtStart(InItsOwnExperiment):
 
     def test_a_run_nothing_measured_and_a_run_without_rois_are_left_alone(self):
         from app.models.run_metadata import RunMetadata
-        from app.services import crash_recovery
+        from app.runs import recovery as crash_recovery
         for n in (11, 12):
             os.makedirs(os.path.join('data', f'run{n}'))
         # 11: no module measured: a current.txt with no readings, charge None on purpose.

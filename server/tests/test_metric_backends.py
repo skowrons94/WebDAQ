@@ -28,7 +28,8 @@ import unittest
 from datetime import datetime
 from unittest import mock
 
-from app.services import graphite_reader, metric_store, metrics, run_data, site
+from app.services import graphite_reader, metric_store, metrics, site
+from app.runs import files as run_data
 from app.services.metric_store import MetricStore
 from app.services.stats_manager import StatsManager
 from app.utils.graphite import GraphiteClient

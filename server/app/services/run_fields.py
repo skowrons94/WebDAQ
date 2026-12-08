@@ -431,13 +431,6 @@ def apply_valid(run, given: Dict[str, Any], fields: Optional[List[Dict[str, Any]
     return refused
 
 
-def clear(run) -> None:
-    """Forget every parameter of a run (its number is being reused)."""
-    run.parameters = None
-    for key in LEGACY_COLUMNS:
-        setattr(run, key, None)
-
-
 def carried_over(run, fields: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """What the run continuing this one starts with: the carry-over parameters."""
     fields = load() if fields is None else fields

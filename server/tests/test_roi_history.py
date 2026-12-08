@@ -25,7 +25,8 @@ os.environ.setdefault('TEST_FLAG', 'True')
 import tests  # noqa: F401,E402  (scratch installation directory and run database)
 
 from app import create_app                                   # noqa: E402
-from app.services import dataset, ro_crate, roi_history as RH, run_data  # noqa: E402
+from app.services import dataset, ro_crate, roi_history as RH  # noqa: E402
+from app.runs import files as run_data  # noqa: E402
 from app.services import run_metadata_snapshot               # noqa: E402
 from app.services.histogram_config import get_histogram_config  # noqa: E402
 from app.utils.jwt_utils import generate_token               # noqa: E402

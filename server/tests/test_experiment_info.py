@@ -242,8 +242,11 @@ class RunIdentifierTests(InAScratchDirectory):
                                 json={'run_number': RUN, **body})
 
     def start(self, run=RUN):
+        # As a start does: an earlier run under the number is archived first.
+        from app.runs import directories, records
         with self.app.app_context():
-            experiment.record_run_start(run, [])
+            directories.archive(run)
+            records.create_record(run, provenance=([], {}, None))
 
     def stored(self, run=RUN):
         with self.app.app_context():

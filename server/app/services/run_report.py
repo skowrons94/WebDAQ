@@ -27,7 +27,7 @@ import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
-from . import run_data
+from ..runs import files as run_files
 
 from . import run_fields
 
@@ -161,7 +161,7 @@ def read_stats(run_number: int) -> Dict[str, Any]:
     earlier rows in stats.csv.part1, part2, … Every piece is read, oldest first,
     so the report describes the whole run rather than the slice after the restart.
     """
-    run_dir = run_data.run_dir(run_number)
+    run_dir = run_files.run_dir(run_number)
     out: Dict[str, Any] = {"available": False, "metrics": [], "n_samples": 0}
     paths = _stats_pieces(run_dir)
     if not paths:
@@ -241,11 +241,11 @@ def _roi_unit(run_number: int, board_id: Any, channel: Any) -> str:
     """keV where the run's calibration file of that board calibrates the
     channel (a line other than "0 1"), else ADC: the unit of its ROI edges."""
     try:
-        names = sorted(n for n in os.listdir(run_data.run_dir(run_number))
+        names = sorted(n for n in os.listdir(run_files.run_dir(run_number))
                        if n.endswith(f"_{board_id}.cal"))
         if not names:
             return "ADC"
-        with open(os.path.join(run_data.run_dir(run_number), names[0])) as f:
+        with open(os.path.join(run_files.run_dir(run_number), names[0])) as f:
             rows = [line.split() for line in f if line.strip()]
         intercept, slope = (float(x) for x in rows[int(channel)][:2])
         return "ADC" if (intercept, slope) == (0.0, 1.0) else "keV"
@@ -255,7 +255,7 @@ def _roi_unit(run_number: int, board_id: Any, channel: Any) -> str:
 
 def read_rois(run_number: int) -> Dict[str, Any]:
     """Regions of interest defined for the run, with their counts."""
-    path = os.path.join(run_data.run_dir(run_number), ROI_FILE)
+    path = os.path.join(run_files.run_dir(run_number), ROI_FILE)
     out: Dict[str, Any] = {"available": False, "regions": []}
     if not os.path.isfile(path):
         return out
@@ -289,7 +289,7 @@ def read_rois(run_number: int) -> Dict[str, Any]:
 
 def read_run_metadata_file(run_number: int) -> Dict[str, Any]:
     """The metadata.json snapshot written when the run stopped."""
-    path = os.path.join(run_data.run_dir(run_number), run_data.METADATA_FILE)
+    path = os.path.join(run_files.run_dir(run_number), run_files.METADATA_FILE)
     if not os.path.isfile(path):
         return {}
     try:
@@ -430,7 +430,7 @@ def _build_text(run, facts: Dict[str, Any]) -> str:
         lines.append("")
 
     from . import site
-    lines.append(f"-- drafted by {site.name()} from {run_data.run_dir(facts['run_number'])}")
+    lines.append(f"-- drafted by {site.name()} from {run_files.run_dir(facts['run_number'])}")
     return "\n".join(lines)
 
 
@@ -573,13 +573,13 @@ def build_draft(run_number: int, fields: Optional[Sequence[Dict[str, Any]]] = No
     from ..models.run_metadata import RunMetadata
 
     run = RunMetadata.query.filter_by(run_number=run_number).first()
-    directory_exists = run_data.run_exists(run_number)
+    directory_exists = os.path.isdir(run_files.run_dir(run_number))
     if run is None and not directory_exists:
         raise LookupError(f"Run {run_number} has neither a database record nor a directory")
 
     snapshot = read_run_metadata_file(run_number)
-    files = run_data.list_files(run_number)
-    current = run_data.read_current(run_number, max_points=100) if files.get("current") else {}
+    files = run_files.list_files(run_number)
+    current = run_files.read_current(run_number, max_points=100) if files.get("current") else {}
     stats = read_stats(run_number)
     rois = read_rois(run_number)
 

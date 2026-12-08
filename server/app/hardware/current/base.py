@@ -64,7 +64,7 @@ HISTORY_SAMPLES = 100000    # timestamped readings kept for the plots
 
 # The longest a reading is taken to hold for (s): past it the instrument is
 # considered silent and that time is not counted as charge. The same limit is
-# applied to current.txt on the Data page (services/run_data.py), so the charge
+# applied to current.txt on the Data page (runs/files.py), so the charge
 # shown during a run and the one computed from its log agree. An instrument
 # read less often than this gets five of its own intervals instead.
 MAX_GAP_S = 10.0
@@ -474,7 +474,7 @@ class CurrentModule:
     @property
     def max_gap_s(self) -> float:
         # The run's current log is integrated again when it is read back
-        # (services/run_data.py), by the same rule — there from the spacing of
+        # (runs/files.py), by the same rule — there from the spacing of
         # the readings in the file — so that the two figures agree.
         return max(MAX_GAP_S, 5.0 * self.acquisition_interval)
 

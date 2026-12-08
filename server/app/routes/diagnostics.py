@@ -117,8 +117,8 @@ def make_bundle():
 # server knows that something starts it again (services/server_restart.py).
 
 def _run_going() -> bool:
-    from .experiment import caen_acq, daq_mgr
-    return bool(daq_mgr.is_running() or caen_acq.is_running())
+    from ..runs import controller as run_controller, state as run_state
+    return bool(run_state.is_running() or run_controller.caen_acq.is_running())
 
 
 @bp.route('/diagnostics/restart', methods=['GET'])
@@ -137,7 +137,8 @@ def restart_server():
     is closed properly first, as by any clean stop. The server answers, stops
     and is started again by its supervisor; sessions stay valid.
     """
-    from .experiment import _run_lock
+    from ..runs.state import run_lock
+    _run_lock = run_lock()
     body = request.get_json(silent=True)
     confirmed = isinstance(body, dict) and body.get('confirm_run') is True
     # Held from the check until the server is gone, so that no run is started

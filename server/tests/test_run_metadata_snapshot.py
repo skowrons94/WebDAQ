@@ -11,7 +11,7 @@ os.environ.setdefault("TEST_FLAG", "True")
 
 from app import create_app, db  # noqa: E402
 from app.models.run_metadata import RunMetadata  # noqa: E402
-from app.routes.current import _persist_run_charge  # noqa: E402
+from app.runs.records import set_charge  # noqa: E402
 from app.services.run_metadata_snapshot import sync_run_metadata_file  # noqa: E402
 from app.utils.jwt_utils import generate_token  # noqa: E402
 from tests import test_account  # noqa: E402
@@ -198,7 +198,7 @@ class MetadataMutationRouteTests(unittest.TestCase):
         self.assertEqual(metadata["Run Type"], "physics")
 
     def test_persisted_charge_refreshes_the_file(self):
-        _persist_run_charge(self.RUN_NUMBER, 149.75)
+        set_charge(self.app, self.RUN_NUMBER, 149.75)
         self.assertEqual(self.metadata()["Accumulated Charge"], 149.75)
 
 

@@ -204,12 +204,12 @@ def get(ident: str, version: Optional[int] = None) -> Dict[str, Any]:
 def out_of_date(result: Dict[str, Any]) -> List[str]:
     """Why this result no longer matches the data: files changed or gone, run
     records changed. Empty when it still does."""
-    from . import run_data
+    from ..runs import files as run_files
     from ..models.run_metadata import RunMetadata
     reasons: List[str] = []
     for run, source in (result.get('provenance') or {}).items():
         try:
-            folder = Path(run_data.run_dir(int(run)))
+            folder = Path(run_files.run_dir(int(run)))
         except (TypeError, ValueError):
             continue
         for f in source.get('files') or []:

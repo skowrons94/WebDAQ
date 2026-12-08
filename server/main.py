@@ -266,7 +266,7 @@ def ensure_schema_current(flask_app) -> None:
 # It is invoked from __main__ instead, so it only runs when actually serving.
 
 # Store app reference for use in background threads (e.g., auto-restart)
-from app.routes.experiment import set_flask_app
+from app.runs.controller import set_flask_app
 set_flask_app(app)
 
 @app.cli.command("create-user")
@@ -342,33 +342,33 @@ def cleanup_on_shutdown(signum=None, frame=None):
             # again would wait the whole timeout).
             locked = False if _caller_holds_run_lock else daq_mgr.run_lock.acquire(timeout=30)
 
-            # In the order of a Stop: the board monitor (it would take the
-            # stopping boards for failed ones and restart the run), the spy,
-            # then the acquisition.
-            try:
-                daq_mgr.stop_board_monitoring()
-            except Exception as e:
-                logger.debug(f"board monitoring stop: {e}")
-            try:
-                get_spy_manager().stop_spy()
-            except Exception as e:
-                logger.debug(f"spy stop: {e}")
-            try:
-                from app.services.caen_acquisition import get_caen_acquisition
-                logger.info("Stopping acquisition...")
-                get_caen_acquisition().stop()
-            except Exception as e:
-                logger.debug(f"acquisition stop: {e}")
-
-            # A run cut short by the shutdown gets its end time and moves the
-            # run number on, so the next Start does not land on it.
+            # A run going is stopped as by Stop (its record closed, the run
+            # number moved on). Otherwise in the order of a Stop: the board
+            # monitor (it would take the stopping boards for failed ones), the
+            # spy, then the acquisition.
             if daq_mgr.is_running():
                 try:
+                    from app.runs import controller as run_controller
                     with app.app_context():
-                        daq_mgr.end_interrupted_run('a shutdown of the DAQ server')
+                        run_controller.stop('shutdown', by='server', note='[Ended by a shutdown of the DAQ server.]')
                 except Exception as e:
                     logger.error(f"Could not close the interrupted run: {e}")
                     daq_mgr.set_running_state(False)
+            else:
+                try:
+                    daq_mgr.stop_board_monitoring()
+                except Exception as e:
+                    logger.debug(f"board monitoring stop: {e}")
+                try:
+                    get_spy_manager().stop_spy()
+                except Exception as e:
+                    logger.debug(f"spy stop: {e}")
+                try:
+                    from app.services.caen_acquisition import get_caen_acquisition
+                    logger.info("Stopping acquisition...")
+                    get_caen_acquisition().stop()
+                except Exception as e:
+                    logger.debug(f"acquisition stop: {e}")
 
             # Cleanup digitizer connections
             logger.info("Cleaning up digitizer connections...")
@@ -646,22 +646,17 @@ if __name__ == '__main__':
     except Exception as e:
         logger.error(f"Calibrations made before WebDAQ 5.0 could not be checked: {e}")
 
-    # A run the last server did not get to stop (it was killed, the computer
-    # lost power) is closed now, and the run number moved on.
+    # What the last server left half done (it was killed, the computer lost
+    # power): runs left open are closed, run folders without a record get one
+    # (runs/recovery.py); a backup's or a settings save's temporary files go
+    # (services/crash_recovery.py).
     try:
-        from app.services.daq_manager import get_daq_manager
-        with app.app_context():
-            get_daq_manager().close_run_left_open()
-    except Exception as e:
-        logger.error(f"A run left open by the last server could not be closed: {e}")
-    # And what else a stop or a start cut short can leave half done (a charge
-    # or a record not stored, a run directory with no record, a metadata.json
-    # cut short, a backup's temporary files): services/crash_recovery.py.
-    try:
+        from app.runs import recovery as run_recovery
         from app.services import crash_recovery
         from app.services.daq_manager import get_daq_manager
         with app.app_context():
-            crash_recovery.repair_after_start(get_daq_manager())
+            run_recovery.recover(get_daq_manager())
+        crash_recovery.repair_after_start()
     except Exception as e:
         logger.error(f"What the last server left half done could not be checked: {e}")
 

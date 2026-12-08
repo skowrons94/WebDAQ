@@ -52,22 +52,22 @@ class FoundInRoundOne(InItsOwnExperiment):
         self.assertEqual(self.client.put(f'{path}/{roi}', json={'enabled': False}, headers=self.ana).status_code, 200)
 
     def test_a_run_being_written_is_not_converted(self):
-        from app.services import run_data
+        from app.runs import files as run_data, convert as run_convert
         os.makedirs(os.path.join('data', 'run3'))
         with open(os.path.join('data', 'run3', 'run3.caendat'), 'wb') as f:
             f.write(b'\0' * 64)
-        with mock.patch.object(run_data, '_recording', side_effect=lambda n: n == 3):
+        with mock.patch.object(run_convert, '_recording', side_effect=lambda n: n == 3):
             response = self.post('/data/runs/3/convert', {})
         self.assertEqual(response.status_code, 409)
         self.assertIn('still recording', response.get_json()['message'])
 
     def test_conversion_options_cannot_name_the_files(self):
-        from app.services import run_data
-        manager = run_data.get_conversion_manager()
+        from app.runs import files as run_data, convert as run_convert
+        manager = run_convert.get_conversion_manager()
         os.makedirs(os.path.join('data', 'run4'))
         with mock.patch.object(manager, '_convert') as convert, \
                 mock.patch.object(manager, 'available', return_value='/bin/true'), \
-                mock.patch.object(run_data, 'list_files',
+                mock.patch.object(run_convert, 'list_files',
                                   return_value={'data': [{'name': 'run4.caendat'}], 'root': []}), \
                 mock.patch('threading.Thread') as thread:
             manager.start(4, {'_input': '/etc/passwd', '_output': '/tmp/x.root', 'ts_unit': 'ns'})
@@ -76,7 +76,7 @@ class FoundInRoundOne(InItsOwnExperiment):
         self.assertEqual(options, {'ts_unit': 'ns'})
 
     def test_a_stats_file_without_metrics_says_so(self):
-        from app.services import run_data
+        from app.runs import files as run_data, convert as run_convert
         os.makedirs(os.path.join('data', 'run5'))
         with open(os.path.join('data', 'run5', 'stats.csv'), 'w') as f:
             f.write('# Start time: 2026-12-07 02:00:00\ntime\n0\n1\n')

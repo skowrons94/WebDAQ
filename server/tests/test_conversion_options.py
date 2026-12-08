@@ -15,8 +15,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from app.services import run_data
-from app.services.run_data import ConversionManager, _clamp_int, _wave_selection
+from app.runs import convert as run_convert
+from app.runs.convert import ConversionManager, _clamp_int, _wave_selection
 
 
 ALL_CAPS = {
@@ -98,8 +98,8 @@ class CommandLineTests(unittest.TestCase):
         # skips the thread but has to leave the same record.
         self.manager._jobs[7] = {"state": "running", "started_at": 0.0,
                                  "output": None, "log": [], "returncode": None}
-        with mock.patch.object(run_data.subprocess, "run", side_effect=fake_run), \
-             mock.patch.object(run_data.shutil, "which", return_value="/usr/bin/RUReader"):
+        with mock.patch.object(run_convert.subprocess, "run", side_effect=fake_run), \
+             mock.patch.object(run_convert.shutil, "which", return_value="/usr/bin/RUReader"):
             self.manager._convert(7, "/usr/bin/RUReader", options)
         return recorded["cmd"]
 
@@ -185,9 +185,9 @@ class CoincidenceRunConversionTests(unittest.TestCase):
             def start(self):
                 pass
 
-        with mock.patch.object(run_data, "run_exists", return_value=True), \
-             mock.patch.object(run_data, "list_files", return_value=files), \
-             mock.patch.object(run_data.threading, "Thread", Thread), \
+        with mock.patch.object(run_convert, "run_dir", return_value="."), \
+             mock.patch.object(run_convert, "list_files", return_value=files), \
+             mock.patch.object(run_convert.threading, "Thread", Thread), \
              mock.patch.object(ConversionManager, "available", return_value=rureader), \
              mock.patch.object(ConversionManager, "capabilities", return_value={"wdqc": wdqc}):
             started, _ = mgr.start(5)

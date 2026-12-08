@@ -7,7 +7,6 @@ import {
   appendRunNoteApi,
   getSaveData,
   reset,
-  setRunNumber,
   stopAcquisitionCurrent,
   stopRun,
   stopStatsRun,
@@ -116,7 +115,7 @@ export function forceResetText(runNumber: number | null): string[] {
 
 export interface ForceResetResult {
   warnings: string[]
-  /** The run number the next Start will use, when it was advanced. */
+  /** The run number the next Start will use, as the server says after the reset. */
   nextRun: number | null
 }
 
@@ -125,8 +124,7 @@ export interface ForceResetResult {
  * tears the CAEN acquisition down and clears the running flag whatever state
  * it is in. Then, as a Stop does: close the current log and stats.csv, pause
  * the auto-managed Grafana alerts, put back data saving after a Tuner run.
- * The reset does not advance the run number the way a Stop with saving does,
- * so it is advanced here: the next Start must not land on the partial run.
+ * The server closes the run and moves the run number on, as a Stop does.
  */
 export async function forceResetSequence(runNumber: number | null, saveData?: boolean): Promise<ForceResetResult> {
   const warnings: string[] = []
@@ -147,16 +145,12 @@ export async function forceResetSequence(runNumber: number | null, saveData?: bo
   if (saving && runNumber !== null) {
     try {
       const current = await getCurrentRunNumber()
-      // Advance only if the server has not already moved past the run.
-      if (current === runNumber) {
-        await setRunNumber(runNumber + 1)
-        nextRun = runNumber + 1
-        useRunControlStore.getState().setRunNumber(nextRun)
-      } else if (typeof current === 'number') {
+      if (typeof current === 'number') {
         nextRun = current
+        useRunControlStore.getState().setRunNumber(current)
       }
     } catch {
-      warnings.push(`the run number was not advanced: set it before the next Start, or run ${runNumber} is offered for overwriting`)
+      warnings.push('the next run number could not be read: check it before the next Start')
     }
   }
   return { warnings, nextRun }

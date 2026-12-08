@@ -218,9 +218,9 @@ class RoiHistory:
 
     # ── the file ───────────────────────────────────────────────────────────
     def path(self, run_number: Optional[int] = None) -> Optional[str]:
-        from . import run_data
+        from ..runs import files as run_files
         number = self.run_number if run_number is None else run_number
-        return None if number is None else os.path.join(run_data.run_dir(number), HISTORY_FILE)
+        return None if number is None else os.path.join(run_files.run_dir(number), HISTORY_FILE)
 
     def _header(self) -> str:
         lines = [
@@ -405,10 +405,10 @@ def run_series(run_number: int) -> Optional[Dict[str, Any]]:
 
 def _snapshot_colours(run_number: int) -> Dict[Any, str]:
     """The ROI colours of a finished run, from its roi.json."""
-    from . import run_data
+    from ..runs import files as run_files
     from .roi_analysis import ROI_FILE
     try:
-        with open(os.path.join(run_data.run_dir(run_number), ROI_FILE), encoding="utf-8") as f:
+        with open(os.path.join(run_files.run_dir(run_number), ROI_FILE), encoding="utf-8") as f:
             snapshot = json.load(f)
         return {(h.get("id"), r.get("id")): r.get("color")
                 for h in snapshot.get("histograms", []) for r in h.get("rois", []) if r.get("color")}

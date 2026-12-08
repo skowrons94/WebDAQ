@@ -198,8 +198,6 @@ class ValueTests(InAScratchDirectory):
         self.assertEqual((self.run.terminal_voltage, self.run.probe_voltage), (250.0, 12.5))
         run_fields.apply(self.run, {'probe_voltage': None}, self.fields)
         self.assertIsNone(self.run.probe_voltage)
-        run_fields.clear(self.run)
-        self.assertEqual((self.run.terminal_voltage, self.run.parameters), (None, None))
 
     def test_a_run_from_before_the_list_reports_its_voltages_with_their_unit(self):
         old = RunMetadata(run_number=RUN, terminal_voltage=380.0)
@@ -366,8 +364,10 @@ class RouteTests(InAScratchDirectory):
 
     def test_a_reused_run_number_starts_without_the_old_parameters(self):
         self.label(parameters={'terminal_voltage': 380})
+        from app.runs import directories, records
         with self.app.app_context():
-            experiment.record_run_start(RUN, [])
+            directories.archive(RUN)                  # as a start that overwrites does
+            records.create_record(RUN, provenance=([], {}, None))
         self.assertEqual(self.record()['parameters'], {})
 
     def test_a_restarted_run_continues_with_the_carry_over_parameters(self):
@@ -376,7 +376,8 @@ class RouteTests(InAScratchDirectory):
         with self.app.app_context():
             old = RunMetadata.query.filter_by(run_number=RUN).first()
             carry = {'target_name': 'same target', 'parameters': run_fields.carried_over(old)}
-            experiment.record_run_start(RUN + 1, [], carry_over=carry)
+            from app.runs import records
+            records.create_record(RUN + 1, provenance=([], {}, None), carry_over=carry)
             try:
                 new = RunMetadata.query.filter_by(run_number=RUN + 1).first()
                 self.assertEqual(run_fields.values(new), {'gas_pressure': 0.35})   # beam is not carried

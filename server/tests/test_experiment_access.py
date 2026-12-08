@@ -80,18 +80,19 @@ class EveryoneInEverything(InItsOwnExperiment):
 
     def test_a_run_records_who_started_and_who_stopped_it(self):
         from app.routes import experiment
+        from app.runs import controller
         with self.app.app_context():
             db.session.add(RunMetadata(run_number=5, username='olga'))
             db.session.commit()
-        with mock.patch.object(experiment.daq_mgr, 'is_running', return_value=True), \
-             mock.patch.object(experiment.daq_mgr, 'get_save_data', return_value=True), \
-             mock.patch.object(experiment.daq_mgr, 'get_run_number', return_value=5), \
-             mock.patch.object(experiment.daq_mgr, 'stop_board_monitoring'), \
-             mock.patch.object(experiment.daq_mgr, 'reacquire_digitizers'), \
-             mock.patch.object(experiment.daq_mgr, 'set_running_state'), \
-             mock.patch.object(experiment.spy_mgr, 'stop_spy'), \
-             mock.patch.object(experiment.caen_acq, 'stop'), \
-             mock.patch.object(experiment, 'sync_run_metadata_file'):
+        with mock.patch.object(controller.daq_mgr, 'is_running', return_value=True), \
+             mock.patch.object(controller.daq_mgr, 'get_save_data', return_value=True), \
+             mock.patch.object(controller.daq_mgr, 'get_run_number', return_value=5), \
+             mock.patch.object(controller.daq_mgr, 'stop_board_monitoring'), \
+             mock.patch.object(controller.daq_mgr, 'reacquire_digitizers'), \
+             mock.patch.object(controller.daq_mgr, 'set_running_state'), \
+             mock.patch.object(controller.spy_mgr, 'stop_spy'), \
+             mock.patch.object(controller.caen_acq, 'stop'), \
+             mock.patch('app.services.run_metadata_snapshot.sync_run_metadata_file'):
             r = self.client.post('/experiment/stop_run', headers=self.ana)
         self.assertEqual(r.status_code, 200, r.get_json())
         with self.app.app_context():

@@ -612,10 +612,10 @@ class RouteTests(access_base.InItsOwnExperiment):
         self.assertIn('A run is going', response.get_json()['message'])
         self.assertFalse(restarted.is_set())
         self.assertIsNone(choice.chosen())
-        self.assertFalse(run_routes._run_lock.locked(), 'a refusal leaves runs startable')
+        self.assertFalse(run_routes.daq_mgr.run_lock.locked(), 'a refusal leaves runs startable')
 
         # While a start or a stop holds the run, it waits its turn.
-        with run_routes._run_lock:
+        with run_routes.daq_mgr.run_lock:
             self.assertEqual(self.client.post(url, headers=self.ana).status_code, 409)
 
     def test_opening_restarts_the_server_and_no_run_can_start_meanwhile(self):
@@ -623,13 +623,13 @@ class RouteTests(access_base.InItsOwnExperiment):
         second = self.create()
         restarted = threading.Event()
         experiments.configure(restarted.set, None)
-        self.addCleanup(lambda: run_routes._run_lock.locked() and run_routes._run_lock.release())
+        self.addCleanup(lambda: run_routes.daq_mgr.run_lock.locked() and run_routes.daq_mgr.run_lock.release())
         response = self.client.post(f"/experiments/{second['id']}/open", headers=self.ana)
         self.assertEqual(response.status_code, 202, response.get_json())
         self.assertTrue(response.get_json()['restarting'])
         self.assertTrue(restarted.wait(10))
         self.assertTrue(os.path.samefile(choice.chosen(), second['directory']))
-        self.assertTrue(run_routes._run_lock.locked())
+        self.assertTrue(run_routes.daq_mgr.run_lock.locked())
         self.assertEqual(self.client.post('/experiment/start_run', headers=self.ana).status_code, 409)
 
     def test_the_audit_trail_names_the_experiment(self):

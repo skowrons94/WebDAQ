@@ -53,12 +53,9 @@ def _imports(rel, tree):
 # 1. Routes are the outside of the server: only app/__init__.py registers them.
 #    Logic that another module needs lives in a service or a domain package.
 ROUTES_IMPORTED = {
-    'app/hardware/current/monitors.py', 'app/routes/analysis.py', 'app/routes/data.py',
-    'app/routes/diagnostics.py', 'app/routes/experiment.py', 'app/routes/experiments.py',
-    'app/routes/setup.py', 'app/services/alarm_rules.py', 'app/services/alarm_sources.py',
-    'app/services/alerting.py', 'app/services/crash_recovery.py', 'app/services/daq_manager.py',
-    'app/services/deposits.py', 'app/services/recovery.py', 'app/services/roi_history.py',
-    'app/services/slow_control.py', 'app/services/update_install.py',
+    'app/hardware/current/monitors.py', 'app/routes/analysis.py', 'app/routes/setup.py',
+    'app/services/alarm_rules.py', 'app/services/alarm_sources.py', 'app/services/alerting.py',
+    'app/services/recovery.py', 'app/services/roi_history.py', 'app/services/slow_control.py',
 }
 
 # 2. Settings files (conf/) are read and written through utils/conf_files.py:
@@ -71,10 +68,7 @@ CONF_DIRECT = {
 }
 
 # 3. Only one place ends a run (writes its end time).
-END_TIME_WRITTEN = {
-    'app/routes/experiment.py', 'app/services/crash_recovery.py', 'app/services/daq_manager.py',
-    'app/services/run_data.py',
-}
+END_TIME_WRITTEN = set()
 
 # 4. The kind of a board is asked in one place (the boards package).
 BOARD_KIND_ASKED = {
@@ -87,11 +81,11 @@ END_TIME_HOME = ('app/runs/close.py',)
 
 # 5. No file grows past 1000 lines; these are split by the restructuring.
 LONG_FILES = {
-    'app/routes/current.py', 'app/routes/experiment.py', 'app/services/alerting.py',
+    'app/routes/current.py', 'app/services/alerting.py',
     'app/services/audit.py', 'app/services/backup.py', 'app/services/caen_acquisition.py',
     'app/services/coincidences.py', 'app/services/daq_manager.py', 'app/services/dataset.py',
     'app/services/diagnostics.py', 'app/services/logbook.py', 'app/services/metric_store.py',
-    'app/services/run_data.py', 'app/utils/rbd9103.py',
+    'app/utils/rbd9103.py',
 }
 MAX_LINES = 1000
 

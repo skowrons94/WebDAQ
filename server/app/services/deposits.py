@@ -800,11 +800,8 @@ def _drop_export(deposit: Dict[str, Any]) -> None:
 
 
 def _metadata_lock():
-    try:
-        from ..routes.experiment import _metadata_lock as lock
-        return lock
-    except Exception:
-        return threading.Lock()
+    from ..runs import records
+    return records.lock
 
 
 def write_back(run_numbers: List[int], doi: Optional[str], only_if: Optional[str] = None) -> Dict[str, Any]:
@@ -830,10 +827,10 @@ def write_back(run_numbers: List[int], doi: Optional[str], only_if: Optional[str
 def _sync_runs(run_numbers: List[int]) -> None:
     from ..models.run_metadata import RunMetadata
     from .run_metadata_snapshot import sync_run_metadata_file
-    from . import run_data
+    from ..runs import files as run_files
     for number in run_numbers:
         run = RunMetadata.query.filter_by(run_number=number).first()
-        if run is not None and os.path.isdir(run_data.run_dir(number)):
+        if run is not None and os.path.isdir(run_files.run_dir(number)):
             sync_run_metadata_file(run)
 
 

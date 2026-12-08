@@ -354,14 +354,13 @@ def _live_run_action(action: str, alarm: Dict[str, Any]) -> str:
                 logger.debug(f'run {run} metadata file not updated: {e}')
         return f'Run {run} was flagged bad.'
     if action == 'stop_run':
-        from ..routes import experiment as experiment_routes
-        with experiment_routes._run_lock, app.app_context():
-            from .daq_manager import get_daq_manager
-            daq = get_daq_manager()
+        from ..runs import controller as run_controller, state as run_state
+        with run_state.run_lock(), app.app_context():
+            daq = run_state.daq()
             # The alarm belongs to a run: never stop a later one in its name.
             if not daq.is_running() or (run is not None and daq.get_run_number() != run):
                 return ''
-            experiment_routes._stop_run()
+            run_controller.stop('alarm', by='server')
         return f'Run {run} was stopped.' if run is not None else 'The run was stopped.'
     return ''
 

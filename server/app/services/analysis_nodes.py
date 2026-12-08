@@ -145,14 +145,14 @@ def time_edges(start: float, stop: float, width: float) -> np.ndarray:
 def charge_per_bin(t, v, edges, lo, hi):
     """Charge (µC) and time with readings (s) in each [edges[i], edges[i+1]].
 
-    The rule of run_data.integrate_current, which the live accumulators and
+    The rule of run_files.integrate_current, which the live accumulators and
     RUReader also follow, cut at the bin edges instead of only at the run's
     start and stop: readings joined by straight lines; a step longer than
     MAX_GAP_S carries no charge (the monitor was silent); before the first
     reading the first one is held back to ``lo``, after the last the last one
     up to ``hi``, each only when that is at most MAX_GAP_S. Nothing counts
     outside [lo, hi]. The bins of a run therefore add up to the run's charge."""
-    from .run_data import MAX_GAP_S
+    from ..runs.files import MAX_GAP_S
     t = np.asarray(t, dtype=float); v = np.asarray(v, dtype=float); edges = np.asarray(edges, dtype=float)
     dt = np.diff(t)
     # The same gap as integrate_current: ten seconds, or five of the
@@ -193,7 +193,7 @@ def charge_per_bin(t, v, edges, lo, hi):
 
 def run_node(kind, p, args, ident, metadata, deadline, provenance):
     from .analysis import chunks, as_job, count_error, ZERO_COUNT_ERROR
-    from . import run_data
+    from ..runs import files as run_files
     job = as_job(deadline)
     plots = []
     if kind == 'apply_calibration':
@@ -331,12 +331,12 @@ def run_node(kind, p, args, ident, metadata, deadline, provenance):
         if not p['column'].strip(): raise AnalysisError('Choose a recorded current column (for example Ch0(uA) or Current(uA)).')
         rows = {}
         for run in args['events'].runs:
-            path = Path(run_data.run_dir(run)) / 'current.txt'
-            if path.resolve().parent != Path(run_data.run_dir(run)).resolve() or not path.is_file():
+            path = Path(run_files.run_dir(run)) / 'current.txt'
+            if path.resolve().parent != Path(run_files.run_dir(run)).resolve() or not path.is_file():
                 raise AnalysisError(f'Run {run}: missing or external current log.')
             if path.stat().st_size > 64_000_000: raise AnalysisError('Current log exceeds 64 MB.')
             stat = path.stat(); provenance[str(run)]['files'].append(dict(name='current.txt',bytes=stat.st_size,mtime_ns=stat.st_mtime_ns))
-            data = run_data.read_current(run, max_points=10_000_000)
+            data = run_files.read_current(run, max_points=10_000_000)
             if p['column'] not in data['columns'][1:]: raise AnalysisError(f'Run {run}: choose one of {data["columns"][1:]}')
             col = data['columns'].index(p['column']); samples = np.asarray(data['samples'])
             if len(samples) and np.isfinite(samples).all():
@@ -350,7 +350,7 @@ def run_node(kind, p, args, ident, metadata, deadline, provenance):
             # acquisition start, which is the run's Start Time. run_window
             # gives the run's start and stop in the log's time, so shifting by
             # the start puts both on the run's clock.
-            run_span = run_data.run_window(run, data['start_time'])
+            run_span = run_files.run_window(run, data['start_time'])
             if run_span:
                 offset, span = run_span[0], (0.0, run_span[1] - run_span[0])
             else:

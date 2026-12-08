@@ -48,9 +48,9 @@ The layering is conventional — routes validate and translate, services hold st
 
 ## 3. The application factory
 
-`app/__init__.py` is `create_app()`: config, SQLAlchemy, Flask-Migrate, JWT, CORS, eleven blueprints, one `after_request` hook, and `experiment.set_flask_app(app)`.
+`app/__init__.py` is `create_app()`: config, SQLAlchemy, Flask-Migrate, JWT, CORS, eleven blueprints, one `after_request` hook, and `run_controller.set_flask_app(app)`.
 
-That last line matters. Background threads — the auto-restart, the run-state listeners, the charge persistence — touch the database from outside a request, so they need an app to open a context against. The reference is handed to `app/routes/experiment.py`, and `main.py` sets it again for the case where the app is created there.
+That last line matters. Background threads — the auto-restart, the run-state listeners, the charge persistence — touch the database from outside a request, so they need an app to open a context against. The reference is handed to `app/runs/controller.py` (`set_flask_app()`), and `main.py` sets it again for the case where the app is created there.
 
 **The `after_request` hook gzips large JSON and text responses.** One energy spectrum is 32768 bins of JSON, a PSD map is the same again, and the dashboard fetches that for every channel on display every couple of seconds. The payload is mostly zeros and short repeated numbers, so it compresses by one to two orders of magnitude — the difference between a usable and an unusable connection over the VPN. Responses under 4 kB are left alone, compression level is 5 rather than 9 because this runs on the machine that is also taking the data, and `Vary: Accept-Encoding` is added so caches behave.
 
@@ -130,7 +130,7 @@ The count of failing aggregates is all there is to report, and the code says so.
 
 A first failure sends the board-failure notification and, when auto-restart is enabled, schedules the restart after the configured delay (minimum five seconds, stored in `conf/settings.json` so it survives a restart). The delay is interruptible: stopping the monitoring cancels it.
 
-`perform_auto_restart()` in `app/routes/experiment.py` is registered as the DAQ manager's restart callback, and it does by hand what the Stop and Start buttons do together — which is why it is long. It notes which side channels were live, flags the failed run `bad` with an explanatory note, closes its current recording and its `stats.csv`, increments the run number, waits, then points both side channels at the new run *before* the acquisition starts, configures and starts caendaq, re-enables the spy and the monitoring, and records the new run with the failed one's parameters carried over. If the new acquisition fails to start it closes the recordings it just opened, because no run follows them.
+`auto_restart()` in `app/runs/controller.py` is registered as the DAQ manager's restart callback. It is the one stop sequence followed by the one start sequence: `stop('auto-restart', flag='bad')` closes the failed run with a note naming the board and the failure, then, after two seconds, `start()` begins the next run with the failed one's labels and carry-over parameters. If the new run does not start, a Problem entry and an alert say that no run is going.
 
 `/experiment/board_diagnostics` and `/experiment/get_board_status` expose the counters caendaq keeps per board for the run — blocks read, bytes read and written, blocks the write queue refused, CAEN read errors, events decoded, aggregates with the FAIL flag — which is what the dashboard's Board Health tab shows and what the stall rule in section 13 watches. They are cumulative for the run and empty outside one, and a counter that the installed caendaq build does not provide reads `None` rather than failing the whole request.
 
@@ -275,7 +275,7 @@ The watcher is normally started by `main.py`. `POST /notifications/watcher` exis
 
 ## 15. Completed runs and conversion
 
-`services/run_data.py` is the read side: it turns `data/run<N>/` into a file inventory, the current as a time series, an integrated charge, and a RUReader conversion to ROOT. It only reads, and writes ROOT output; the acquisition path is untouched.
+`app/runs/files.py` is the read side: it turns `data/run<N>/` into a file inventory, the current as a time series and an integrated charge. `app/runs/convert.py` runs the RUReader conversion to ROOT. Neither touches the acquisition.
 
 `ConversionManager` runs RUReader as a subprocess, one conversion per run at a time, writing `run<N>.root` next to the data it was made from. A large run takes minutes, so the request only starts the job and the dashboard polls `status`.
 
@@ -289,20 +289,20 @@ Two details are there because of the binary rather than the data. **The installe
 
 Starting a run is partly orchestrated by the client, and it is worth knowing which parts.
 
-The browser (`components/run-control-buttons.tsx`) pushes the acquisition settings, then starts `/stats/run/<run>/start` (only when data is being saved), then calls `/experiment/start_run`, which starts the beam-current recording itself (`/current/start`, `/current/stop` and `/current/reset` are refused during a run), then writes the run metadata and activates the auto-managed Grafana alerts. **The side channels may not stop the run.** They were once awaited bare, so a picoammeter that was connected but not sampling answered 4xx, threw, and the DAQ was never started at all: the operator saw "Failed to start the run" and lost beam time to a monitor. They are now caught, and the toast says which one did not start.
+The browser (`components/run-control-buttons.tsx`) pushes the acquisition settings, then calls `/experiment/start_run`, which starts the beam-current recording and `stats.csv` itself (`/current/start`, `/current/stop` and `/current/reset` are refused during a run), then writes the run metadata and activates the auto-managed Grafana alerts. **The side channels may not stop the run.** They were once awaited bare, so a picoammeter that was connected but not sampling answered 4xx, threw, and the DAQ was never started at all: the operator saw "Failed to start the run" and lost beam time to a monitor. They are now caught, and the toast says which one did not start.
 
-`POST /experiment/start_run` then does this, in order:
+`POST /experiment/start_run` calls `runs/controller.start()`, which does this, in order:
 
-1. Refuse if a run is already in progress or no boards are configured.
-2. `prepare_run_start()` — create `data/`, and when saving, `data/run<N>/`, and copy each board's `conf/<name>_<id>.json` into it. **Only the board configurations are copied. Calibration files are not** — `calib/*.cal` is read live from the working directory, so a run directory carries the settings it was taken with but not the calibration it was displayed with.
-3. `release_digitizers()`, then `caen_acq.configure(boards, run, out_dir, max_file_bytes, write=save)` and `caen_acq.start()`. A failure at either step reacquires the probe connections before returning, so a failed start does not leave the boards closed.
-4. `set_running_state(True)` — which stamps a timezone-aware ISO 8601 start time (without the offset the browser parsed it ambiguously and the run timer could start negative) and **notifies the run-state listeners**.
-5. Enable the on-demand spy and start board-failure monitoring.
-6. Record the run in the database, if saving.
+1. Refuse if a run is going, no boards are configured, the boards or settings wait for confirmation, or the number already holds a run and the overwrite was not confirmed (`code: run_exists`).
+2. On a confirmed overwrite, archive the earlier run (`runs/directories.archive`): its `metadata.json` into its folder, the folder renamed `run<N>.overwritten-<time>`, its record deleted and a logbook entry naming the archive. A start that fails later leaves it archived, and the answer says where.
+3. When saving, make `data/run<N>/` and copy each board's settings and calibration, the coincidence gates and the histogram setup into it.
+4. `release_digitizers()`, then `caen_acq.configure(...)` and `caen_acq.start()`. A failure at either step reacquires the probe connections and removes the copied settings.
+5. `set_running_state(True)`, which stamps a timezone-aware start time and **notifies the run-state listeners**; then the spy and board-failure monitoring.
+6. When saving, the run record, then the recordings registered with `controller.add_recording` (the current log, `stats.csv`).
 
 `set_save_data(false)` is a real mode: `configure(write=False)` runs decode-only, so spectra, rates and charge all work and nothing is written.
 
-`POST /experiment/stop_run` unwinds it — stop monitoring, stop the spy, stop the acquisition, reacquire the digitizers, write the end time, increment the run number if data was saved, and `set_running_state(False)`. The listeners do the rest: the charge is persisted and the current log closed by `current.py`, `roi.json` is written by `roi_analysis.py`. Metadata failures are logged and never fail the stop, but they *are* logged — a silent `pass` there once hid a missing migration.
+`POST /experiment/stop_run` calls `controller.stop()`, the one stop sequence also used by the auto-restart, a reset and a shutdown: stop monitoring, the spy and the acquisition, close the record (`runs/close.py`, the only place that writes an end time), move the run number on if data was saved, `set_running_state(False)` (the charge is stored by the listener in `current.py` through `runs/records.set_charge`), close the recordings, reacquire the digitizers, and report record files that could not be written.
 
 **The run-state listeners are the extension point for anything that must follow a run.** Register with `daq_mgr.add_run_state_listener(fn)` rather than adding a step to the route: a listener fires for a run stopped by the auto-restart and for a run whose browser has gone away, and a route step does not.
 
@@ -364,7 +364,7 @@ A short list of things that are easy to get wrong here.
 | Adding an endpoint | Put it in the blueprint that owns the subject, decorate with `@jwt_required_custom`, and add the call to `frontend/src/lib/api.ts`. A new blueprint also needs registering in `create_app()`. |
 | Needing a service | Call its `get_*()`. Never construct a second instance. |
 | Needing to react to a run | Register a run-state listener, not a step in the start or stop route. |
-| Touching the database off a request | Open a context on the app reference handed to `app/routes/experiment.py` by `set_flask_app()`. |
+| Touching the database off a request | Open a context on the app reference handed to `app/runs/controller.py` by `set_flask_app()`. |
 | Opening a file | Relative paths are relative to the working directory. Anything that must follow the *installation* has to be anchored to `__file__`, as `main.py` does for `migrations/`. |
 | Writing a config file | Temporary file plus `os.replace`, under a lock. Background threads write these too. |
 | A side effect at run start | It must not be able to fail the run. Catch it, let the run proceed, and say which part did not start. |

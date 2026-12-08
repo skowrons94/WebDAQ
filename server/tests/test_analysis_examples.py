@@ -6,7 +6,8 @@ import importlib.util
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
 import numpy as np
-from app.services import analysis as a, run_data
+from app.services import analysis as a
+from app.runs import files as run_data, directories as run_dirs
 from app.services.analysis_examples import examples
 from app.services.analysis_workflows import validate_draft
 
@@ -34,7 +35,7 @@ class ExamplePortabilityTests(TestCase):
     def test_all_templates_execute_with_non_demo_inputs(self):
         import uproot
         rng = np.random.default_rng(2026)
-        with TemporaryDirectory() as tmp, patch.object(run_data, 'DATA_DIR', tmp):
+        with TemporaryDirectory() as tmp, patch.object(run_dirs, 'DATA_DIR', tmp):
             metadata = {}
             for run, seconds in ((7, 30), (42, 60)):
                 path = Path(tmp) / f'run{run}'; path.mkdir()

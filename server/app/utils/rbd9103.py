@@ -71,7 +71,7 @@ def list_serial_ports() -> list:
 
 # The longest a beam-current reading is taken to hold for (s): beyond it the
 # monitor is considered silent and that time is not counted as charge. The
-# same limit applies to current.txt on the Data page (run_data.py) and in
+# same limit applies to current.txt on the Data page (runs/files.py) and in
 # RUReader, so the three charges agree.
 MAX_GAP_S = 10.0
 

@@ -18,7 +18,7 @@ from ..services.daq_manager import get_daq_manager
 from ..services.sis3316_acquisition import (DEFAULT_HOST, VENDOR, get_sis3316_acquisition,
                                             is_sis3316)
 from ..services.spy_manager import get_spy_manager
-from ..services.daq_manager import outside_start_and_stop
+from ..runs.state import is_running, not_during_transition
 
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
 
@@ -48,13 +48,13 @@ def _root_json(name, arr, empty_reason):
 
 @bp.route('/sis3316/probe', methods=['POST'])
 @jwt_required_custom
-@outside_start_and_stop()
+@not_during_transition
 def probe():
     """Identify the SIS3316 at an address without adding it."""
     host = str((request.get_json(silent=True) or {}).get('host') or DEFAULT_HOST).strip()
     configured = next((b for b in daq_mgr.get_boards()
                        if is_sis3316(b) and str(b.get('link_num')) == host), None)
-    if configured is None and daq_mgr.is_running():
+    if configured is None and is_running():
         return jsonify({'error': 'Cannot probe a new board while a run is in progress.'}), 409
     board = configured or {'id': -1, 'name': 'SIS3316', 'vendor': VENDOR, 'link_num': host}
     try:
@@ -92,7 +92,7 @@ def get_settings(board_id):
         'defaults': sis3316daq.default_settings(),
         'clock_choices': sorted(sis3316daq.settings.CLOCK_TABLE),
         'input_ranges': sorted(sis3316daq.settings.GAIN_CODES),
-        'running': daq_mgr.is_running(),
+        'running': is_running(),
     })
 
 
@@ -120,7 +120,7 @@ def set_settings(board_id):
         return jsonify({'settings': clean, 'applied': False,
                         'warning': f'Saved, but the board was not reached: {e}'}), 200
     return jsonify({'settings': clean, 'applied': True,
-                    'online': daq_mgr.is_running()})
+                    'online': is_running()})
 
 
 @bp.route('/sis3316/<board_id>/onboard_histogram/<int:channel>', methods=['GET'])
