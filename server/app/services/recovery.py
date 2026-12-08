@@ -61,6 +61,9 @@ def _boards_state() -> Dict[str, Any]:
     if closed:
         return {'ok': False,
                 'detail': f"Board(s) {', '.join(sorted(closed))} are disconnected."}
+    acquiring = [bid for bid, s in connectivity.items() if s.get('acquiring', False) is not False]
+    if acquiring and not daq.is_running():
+        return {'ok': False, 'detail': f"Board(s) {', '.join(sorted(acquiring))} still acquiring or not answering."}
     if failed:
         # The flags belong to the run that raised them; between runs they are
         # history, not a problem with the boards right now.
@@ -162,34 +165,17 @@ def _graphite_state() -> Dict[str, Any]:
 # ── actions: the fix ─────────────────────────────────────────────────────────
 
 @not_during_transition(busy=lambda: {'success': False, 'message': BUSY_MESSAGE})
-def _reopen_boards() -> Dict[str, Any]:
+def _reset_boards() -> Dict[str, Any]:
     daq = _daq()
     if daq.is_running():
-        return {'success': False,
-                'message': 'A run is in progress. Stop it before reopening the boards.'}
+        return {'success': False, 'message': 'A run is in progress. Stop it before resetting the boards.'}
     boards = daq.get_boards()
     if not boards:
         return {'success': False, 'message': 'No boards are configured.'}
-    reopened, failed = 0, []
-    for board in boards:
-        if daq.refresh_board_connection(str(board['id'])):
-            reopened += 1
-        else:
-            failed.append(str(board['id']))
+    failed = [str(board['id']) for board in boards if not daq.reset_board(str(board['id']))]
     if failed:
-        return {'success': False,
-                'message': f"Reopened {reopened}/{len(boards)} board(s); "
-                           f"board(s) {', '.join(failed)} stayed shut."}
-    return {'success': True, 'message': f'Reopened {reopened} board connection(s).'}
-
-
-def _acquisition_state() -> Dict[str, Any]:
-    from ..boards.settings import still_acquiring
-    if _daq().is_running():
-        return {'ok': False, 'detail': 'A run is in progress.'}
-    if still_acquiring():
-        return {'ok': False, 'detail': 'Boards still acquiring.'}
-    return {'ok': True, 'detail': 'Idle.'}
+        return {'success': False, 'message': f"Board(s) {', '.join(failed)} did not answer the reset."}
+    return {'success': True, 'message': f'{len(boards)} board(s) reset.'}
 
 
 def _reset_acquisition() -> Dict[str, Any]:
@@ -197,10 +183,6 @@ def _reset_acquisition() -> Dict[str, Any]:
     if run_controller.reset():
         return {'success': True,
                 'message': 'Acquisition reset: the boards are closed, reopened and idle.'}
-    if run_controller.acq.is_running():
-        return {'success': False,
-                'message': f'{run_controller.acq.last_stop_error or "Not every board stopped"}. '
-                           'Try again, or use Force reset on the Overview to let go of them.'}
     return {'success': False,
             'message': 'The acquisition could not be reset: a start or stop is under way. Try again.'}
 
@@ -318,19 +300,21 @@ def _mark_set_aside_seen() -> Dict[str, Any]:
 # name -> (label, what it does, when it is offered, state probe, action)
 _ACTIONS: Dict[str, Dict[str, Any]] = {
     'boards': {
-        'label': 'Reopen the boards',
-        'description': 'Close and reopen every digitizer connection. Use after a link '
-                       'glitch or when a board reads as disconnected.',
+        'label': 'Reset the boards',
+        'description': 'Close and reopen every board connection; CAEN boards also get a software '
+                       'reset (their registers are written again at the next run start). Use when '
+                       'a board is disconnected or still acquiring.',
         'available_while_running': False,
         'state': _boards_state,
-        'run': _reopen_boards,
+        'run': _reset_boards,
     },
     'acquisition': {
         'label': 'Reset the acquisition',
         'description': 'Stop whatever the acquisition is doing and bring the boards back '
                        'to idle. Use after a failed or wedged run.',
         'available_while_running': False,
-        'state': _acquisition_state,
+        'state': lambda: {'ok': not _daq().is_running(),
+                          'detail': 'A run is in progress.' if _daq().is_running() else 'Idle.'},
         'run': _reset_acquisition,
     },
     'current': {

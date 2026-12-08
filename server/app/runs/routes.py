@@ -85,27 +85,13 @@ def stop_run():
 @jwt_required_custom
 def reset():
     # During a run only on purpose: the page's Force reset, offered after a
-    # Stop or a reset that failed, says {"force": true}. Boards still
-    # acquiring with no run (a Stop that did not stop them) are what the
-    # plain reset is for; when they still do not stop, Force reset lets go
-    # of them.
+    # Stop that failed, says {"force": true}.
     body = request.get_json(silent=True)
     force = isinstance(body, dict) and body.get('force') is True
     if daq_mgr.is_running() and not force:
         return jsonify({'message': 'A run is going: stop it first. After a Stop that failed, use Force reset.',
                         'code': 'running'}), 409
-    before = list(controller.acq.let_go)
-    if controller.reset(force=force):
-        released = [board for board in controller.acq.let_go if board not in before]
-        if released:
-            return jsonify({'message': 'Acquisition reset', 'warnings': [
-                controller.unstopped_text(controller.acq.last_stop_error, released).rstrip('.')]})
-        return jsonify(0)
-    if controller.acq.is_running():
-        return jsonify({'message': f'{controller.acq.last_stop_error or "Not every board stopped"}. '
-                                   'Try again, or use Force reset to let go of them.',
-                        'code': 'reset_failed'}), 500
-    return _busy()
+    return jsonify(0) if controller.reset() else _busy()
 
 
 # ── the next run ─────────────────────────────────────────────────────────────
@@ -200,8 +186,7 @@ def check_run_directory():
 # stops the server. Says nothing more than the run bar of the login page.
 @bp.route('/experiment/run_active', methods=['GET'])
 def run_active():
-    return jsonify({'running': state.is_running(), 'run': daq_mgr.get_run_number(),
-                    'acquiring': state.still_acquiring(), 'let_go': list(controller.acq.let_go)})
+    return jsonify({'running': state.is_running(), 'run': daq_mgr.get_run_number()})
 
 
 @bp.route('/experiment/get_run_status', methods=['GET'])

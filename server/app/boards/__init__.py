@@ -17,7 +17,7 @@ What other packages use:
     settings_path(board) where a board's settings file is
     clock_domains(boards)  which boards share a time base
     run_refusal(boards), mixed_notice(boards)   mixing drivers in one run
-    rate_target(), webdaq_version(), boards_phrase()
+    rate_target(), webdaq_version()
     BoardConfigError, DriverError
 
 Imported function by function: importing this package starts nothing.
@@ -67,16 +67,11 @@ def rate_target():
     return target()
 
 
-def boards_phrase(names) -> str:
-    from .acquisition import boards_phrase as phrase
-    return phrase(names)
-
-
 def webdaq_version() -> str:
     from .acquisition import webdaq_version as version
     return version()
 
 
-__all__ = ['BoardConfigError', 'DriverError', 'board_kind', 'boards_phrase', 'clock_domains', 'driver_for', 'get_acquisition',
+__all__ = ['BoardConfigError', 'DriverError', 'board_kind', 'clock_domains', 'driver_for', 'get_acquisition',
            'get_manager', 'get_spy_manager', 'mixed_notice', 'rate_target', 'run_refusal', 'settings_path',
            'webdaq_version']

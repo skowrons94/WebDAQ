@@ -52,10 +52,10 @@ If the run does not stop, a red box says **The run did not stop.** Press **Stop
 run** once more. If it still fails, press **Force reset acquisition** in that
 box, then start a new run.
 
-If the run ended but a board did not stop, the run shows **Still acquiring** and
-**Reset acquisition** takes the place of Start. If the reset fails too, press
-**Force reset acquisition**: the board is let go of, and the logbook says to
-check it or switch it off and on.
+If a board did not stop, the run ends all the same: the Stop message and the
+run's notes say so ("V1730 0 still acquiring"), read from the board, and its card
+shows **Still acquiring**. Press **Reset** on that board's card (Boards page), or
+**Reset** next to **Reset the boards** on Troubleshoot.
 
 ## While a run is going
 
@@ -193,7 +193,7 @@ that board in red. No run can read it.
 
 1. Check that the crate is powered and the optical or USB link is plugged in.
 2. If a run is going, stop it.
-3. On **Troubleshoot**, press **Reopen** next to **Reopen the boards**.
+3. On **Troubleshoot**, press **Reset** next to **Reset the boards**.
 
 If the board stays disconnected, tell whoever looks after the hardware. The
 [troubleshooting chapter](troubleshooting.md) has more.
@@ -203,7 +203,7 @@ If the board stays disconnected, tell whoever looks after the hardware. The
 Two pages answer the question "is something wrong?".
 
 - **Troubleshoot** is for the run in front of you. It lists the recovery
-  actions (**Reopen the boards**, **Reset the acquisition**, **Reconnect the
+  actions (**Reset the boards**, **Reset the acquisition**, **Reconnect the
   current monitor**, **Restart the statistics**, **Re-check the trend store**) and the
   history of every alert. Nothing there runs by itself; you press what you want
   to happen.

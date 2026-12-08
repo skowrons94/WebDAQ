@@ -61,8 +61,6 @@ def _refusal(number, save, overwrite):
                            'then start.', 'code': 'settings_unconfirmed'}, 409
     if daq_mgr.is_running():
         return {'message': 'A run is already going'}, 409
-    if acq.is_running():
-        return {'message': state.ACQUIRING_MESSAGE, 'code': 'acquiring'}, 409
     if int(number) > MAX_RUN_NUMBER:
         return {'message': f'The run number is above {MAX_RUN_NUMBER}. Set a lower one.'}, 409
     boards = daq_mgr.get_boards()
@@ -106,8 +104,6 @@ def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, no
             return {'message': f'Run {number} could not be archived ({plain_error(e)}). Nothing was started.'}, 500
 
     def failed(message):
-        if acq.is_running():
-            message += f'. {acq.last_stop_error}: use Reset acquisition'
         if save:
             try:
                 set_aside = directories.abandon(number)
@@ -120,7 +116,6 @@ def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, no
                 daq_mgr.set_run_number(records.next_free_run(number + 1))
             if archived:
                 message += f'. Run {number} was archived as {os.path.basename(archived)}'
-        if save or acq.is_running():
             _log_failed_start(number, message)
         return {'message': message + '.'}, 500
 
@@ -158,9 +153,7 @@ def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, no
         except Exception as e:
             # A run without a record is invisible: it does not start.
             _undo_start()
-            why = f'its record could not be stored ({plain_error(e)})'
-            return failed(f'Run {number} did not start: {why}' if acq.is_running() else
-                          f'Run {number} was stopped at once: {why}')
+            return failed(f'Run {number} was stopped at once: its record could not be stored ({plain_error(e)})')
         for begin, _end in _recordings:
             try:
                 said = begin(int(number))
@@ -173,11 +166,7 @@ def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, no
 
 
 def _log_failed_start(number, message) -> None:
-    """A saved start that failed, in the logbook (the page's message goes);
-    with boards left acquiring, also alerted, as a stop that failed."""
-    if acq.is_running():
-        report_problem(f'Run {number} did not start', message + '.', run_number=number)
-        return
+    """A saved start that failed, in the logbook (the page's message goes)."""
     try:
         from .. import logbook
         logbook.automatic_entry(None, 'problem', 'Problem', f'Run {number} did not start', message + '.',
@@ -223,10 +212,11 @@ def _report_run_records(stopped_run) -> str:
     return run_records.describe(missing) if missing else ''
 
 
-def stop(reason, *, by, flag=None, note=None, force=False):
+def stop(reason, *, by, flag=None, note=None):
     """End the run: `reason` for the log, `by` who stopped it (an account
-    name or 'server'), `note` and `flag` for its record. force: a board that
-    does not stop is let go of (Force reset, the auto-restart, a shutdown)."""
+    name or 'server'), `note` and `flag` for its record. A board that did not
+    stop does not keep the run going: it is said in the answer's warnings and
+    the run's notes (no alarm: whoever stopped the run is at the page)."""
     from app import db
     from ..models.run_metadata import RunMetadata
     was_running = daq_mgr.is_running()
@@ -234,18 +224,10 @@ def stop(reason, *, by, flag=None, note=None, force=False):
         return {'message': 'No run is going', 'code': 'not_running'}, 409
     number, save = daq_mgr.get_run_number(), daq_mgr.get_save_data() and was_running
     daq_mgr.stop_board_monitoring()
-    # A driver that did not stop is reported, and the run is still ended:
-    # its record closed and the number moved on, so the next run cannot
-    # write into this run's directory.
-    problem = '' if acq.stop() else (acq.last_stop_error or 'unknown error')
-    released = acq.release() if force and acq.is_running() else []
-    if problem:
-        report_problem(f'Run {number} did not stop cleanly', unstopped_text(problem, released), run_number=number)
-    unstopped = released or (acq.unstopped_boards() if acq.is_running() else [])
+    failed = '' if acq.stop() else (acq.last_stop_error or 'a board did not stop')
     data_stopped_at = acq.writer_failure()
-    # What a driver found missing from the run's files, in its notes; a board
-    # that did not stop goes on writing into them.
-    for line in (list(acq.stop_notes) + ([board_note(unstopped)] if unstopped else [])) if save else ():
+    # What a driver found missing from the run's files, in its notes.
+    for line in acq.stop_notes if save else ():
         try:
             records.append_note(daq_mgr.flask_app, number, line)
         except Exception as e:
@@ -267,9 +249,9 @@ def stop(reason, *, by, flag=None, note=None, force=False):
                 unclosed = plain_error(e)
                 time.sleep(0.5 * (attempt + 1))
         if unclosed:
-            # As a board that did not stop: the run is ended all the same (the
-            # number moves on, its folder stays its own), said loudly, and the
-            # next start of the server closes the record.
+            # The run is ended all the same (the number moves on, its folder
+            # stays its own), said loudly, and the next start of the server
+            # closes the record.
             report_problem(f'Run {number}: its record was not closed',
                            f'The end of run {number} (stopped by {by}) could not be stored: {unclosed}. '
                            f'Check the disk; the record is closed when the server starts again.',
@@ -289,21 +271,28 @@ def stop(reason, *, by, flag=None, note=None, force=False):
     if still_closed:
         logger.warning(f"Run stopped, but board(s) {', '.join(still_closed)} did not reopen. "
                        "They will show as disconnected until 'Reset acquisition' is used.")
-    warnings = []
-    if unclosed:
-        warnings.append(f'its record was not closed ({unclosed})')
-    if problem:
-        warnings.append(unstopped_text(problem, released).rstrip('.'))
-    if data_stopped_at:
-        warnings.append('its data stopped being written at '
-                        f'{datetime.fromtimestamp(data_stopped_at).strftime("%H:%M:%S")} '
-                        '(the data file could not be written: is the disk full?)')
+    # Whether the boards really stopped, read from them.
+    not_stopped = '; '.join(filter(None, [failed] + daq_mgr.still_acquiring()))
+    if not_stopped:
+        not_stopped += ': use Reset board'
+        logger.error(f'Run {number}: {not_stopped}')
+        if save:
+            try:
+                records.append_note(daq_mgr.flask_app, number, f'At its stop: {not_stopped}.')
+            except Exception as e:
+                logger.error(f'Could not add a note to run {number}: {e}')
+    warnings = [text for text in (
+        not_stopped,
+        f'its record was not closed ({unclosed})' if unclosed else '',
+        'its data stopped being written at '
+        f'{datetime.fromtimestamp(data_stopped_at).strftime("%H:%M:%S")} '
+        '(the data file could not be written: is the disk full?)' if data_stopped_at else '') if text]
     said = _report_run_records(number) if save else ''
     if said:
         warnings.append(f'these files could not be written: {said}')
     logger.info(f'Run {number} stopped ({reason})')
     if warnings:
-        message = ('Run stopped, but not every board stopped.' if unstopped else
+        message = ('Run stopped, but not every board stopped.' if not_stopped else
                    'Run stopped, but its record was not closed.' if unclosed else 'Run stopped, with problems.')
         return {'message': message, 'warnings': warnings}, 200
     return {'message': 'Run stopped successfully!'}, 200
@@ -322,78 +311,37 @@ def _requester():
         return None
 
 
-def board_note(boards) -> str:
-    """The note of a run whose stop left these boards acquiring."""
-    return (f'{board_domain.boards_phrase(boards)} did not stop at the end of this run: '
-            f'{"its file" if len(boards) == 1 else "their files"} may hold data recorded after the stop time.')
-
-
-def unstopped_text(problem: str, released) -> str:
-    """What a stop that failed says: what did not stop, and what to do."""
-    if released:
-        them = 'it' if len(released) == 1 else 'them'
-        return (f'{problem}. {"It was" if len(released) == 1 else "They were"} let go of and may still be '
-                f'acquiring: check {them} or switch {them} off and on.')
-    return f'{problem}. Use Reset acquisition before the next run.' if acq.is_running() else f'{problem}.'
-
-
-def reset(by=None, force=False) -> bool:
-    """Reset the acquisition: a run going is stopped as by Stop, the boards
-    are stopped again (also after a Stop that failed), closed, reopened and
-    idle. False when it waited for the run lock in vain or a board still did
-    not stop. force (Force reset): a board that still does not stop is let go
-    of anyway and reported (let_go), and the acquisition is idle."""
+def reset(by=None) -> bool:
+    """Reset the acquisition: a run going is stopped as by Stop, then the
+    boards are closed, reopened and idle. False when a start or stop held
+    the run lock for a minute."""
     lock = state.run_lock()
     if not lock.acquire(timeout=60):
         logger.error('Reset refused: a start or stop has held the run for a minute')
         return False
     try:
         if daq_mgr.is_running():
-            stop('reset', by=by or _requester() or 'server', note='[Ended by a reset of the acquisition.]',
-                 force=force)
-        for step in (daq_mgr.stop_board_monitoring, let_go if force else acq.stop):
+            stop('reset', by=by or _requester() or 'server', note='[Ended by a reset of the acquisition.]')
+        for step in (daq_mgr.stop_board_monitoring, acq.stop, daq_mgr.reacquire_digitizers):
             try:
                 step()
             except Exception as e:
                 logger.warning(f'reset: {e}')
-        if not acq.is_running():
-            try:
-                daq_mgr.reacquire_digitizers()
-            except Exception as e:
-                logger.warning(f'reset: {e}')
         daq_mgr.set_running_state(False)
-        return not acq.is_running()
+        return True
     finally:
         lock.release()
 
 
-def let_go() -> str:
-    """The way out of boards that do not stop with no run going: one more
-    stop, then those that still did not are let go of anyway, as a Problem
-    of the run whose files they were writing. Answers what was said ('' when
-    every board stopped)."""
-    boards = acq.release()
-    if not boards:
-        return ''
-    said = unstopped_text(acq.last_stop_error or f'{board_domain.boards_phrase(boards)} did not stop', boards)
-    files = acq.run_files or {}
-    report_problem('Boards let go of without stopping', said,
-                   run_number=files.get('run') if files.get('save') else None)
-    return said
-
-
-def shutdown() -> str:
-    """The server stops: a run going is stopped as by Stop, boards still
-    acquiring are stopped once more; what still does not stop is let go of,
-    as a Problem. Answers the boards let go of ('' when every board stopped)."""
-    before = list(acq.let_go)
+def shutdown() -> None:
+    """The server stops: a run going is stopped as by Stop; otherwise, in the
+    order of a Stop, the board monitor (it would take the stopping boards for
+    failed ones), then the acquisition."""
     if daq_mgr.is_running():
-        stop('shutdown', by='server', note='[Ended by a shutdown of the DAQ server.]', force=True)
+        stop('shutdown', by='server', note='[Ended by a shutdown of the DAQ server.]')
     else:
         daq_mgr.stop_board_monitoring()
-        let_go()
-    return ', '.join(f"{b.get('name', 'board')} {b['id']}" for b in acq.get_boards()
-                     if str(b['id']) in acq.let_go and str(b['id']) not in before)
+        acq.stop()
 
 
 def auto_restart(board_id: str, failure_type: str) -> None:
@@ -415,9 +363,8 @@ def auto_restart(board_id: str, failure_type: str) -> None:
         new, save = None, daq_mgr.get_save_data()
         try:
             carry_over, by = records.carried_over(old)
-            # A board that did not stop must not keep the beam on with nothing
-            # taking data: let go of, said, and the next run starts.
-            stop('auto-restart', by='server', flag='bad', force=True,
+            # A board that did not stop is noted on the run (stop()); the next run starts.
+            stop('auto-restart', by='server', flag='bad',
                  note=f'[AUTO-RESTART] Run stopped due to {failure_type} on board {board_id}')
             time.sleep(2)
             new = daq_mgr.get_run_number()

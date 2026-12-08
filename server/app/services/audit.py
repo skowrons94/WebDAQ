@@ -411,7 +411,7 @@ _RUN_ENDPOINTS = frozenset({
 })
 _BOARD_ENDPOINTS = frozenset({
     'experiment.add_caen', 'experiment.remove_caen', 'experiment.refresh_board_connections',
-    'experiment.confirm_boards',
+    'experiment.reset_board', 'experiment.confirm_boards',
 })
 KINDS = ('run', 'logbook', 'boards', 'current', 'calibration', 'histograms', 'settings', 'analysis',
          'export', 'accounts', 'installation', 'backup', 'server')
@@ -629,6 +629,7 @@ SENTENCES: Dict[str, Any] = {
     'experiment.add_caen': 'Added board {id} ({name})',
     'experiment.remove_caen': 'Removed board {id}',
     'experiment.refresh_board_connections': 'Reopened the connections to the boards',
+    'experiment.reset_board': 'Reset board {id}',
     'digitizer.set_setting_online': 'Set register {setting} of board {id} to {value}',
     'digitizer.set_full_config': 'Replaced the configuration of board {id}',
     'digitizer.set_polarity': 'Set the polarity of board {id} channel {channel} to {value}',

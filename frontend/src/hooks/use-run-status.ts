@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react'
 import {
-  getRunActive,
+  getCurrentRunNumber,
   getExperimentStats,
   getRunMetadataIfAny,
   getRunStatus,
@@ -112,8 +112,7 @@ async function pollOnce(): Promise<void> {
   const [running, start, runNumber, saving] = await Promise.all([
     settle(getRunStatus()),
     settle(getStartTime()),
-    // The run's number, and whether boards still acquire with no run.
-    settle(getRunActive()),
+    settle(getCurrentRunNumber()),
     // A run that saves nothing does not use up its number: the run bar and the
     // overview say "not saved" so a reused number is no surprise.
     settle(getSaveData()),
@@ -129,13 +128,7 @@ async function pollOnce(): Promise<void> {
   if (!isRunning) patch.startTime = null
   else if (start.ok && typeof start.v === 'string') patch.startTime = start.v
   // (a failed start-time read during a run keeps the previous value)
-  if (runNumber.ok && typeof runNumber.v?.run === 'number') patch.runNumber = runNumber.v.run
-  if (runNumber.ok) patch.acquiring = !isRunning && Boolean(runNumber.v?.acquiring)
-  if (runNumber.ok) {
-    const letGo = (runNumber.v?.let_go ?? []).map(String)
-    // A new array only when it changed: the board cards select it.
-    if (letGo.join() !== store.letGo.join()) patch.letGo = letGo
-  }
+  if (runNumber.ok && typeof runNumber.v === 'number') patch.runNumber = runNumber.v
   if (saving.ok && saving.v !== null && saving.v !== undefined) patch.saving = Boolean(saving.v)
 
   // Rates only while a run is on: /experiment/stats carries every channel of

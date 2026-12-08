@@ -12,6 +12,10 @@ export const addBoard = (boardData: any) =>
 export const removeBoard = (boardId: string) =>
     api.post('/experiment/remove_board', { id: boardId });
 
+/** Reset board: its connection reopened; a CAEN board also gets a software reset. Not during a run. */
+export const resetBoard = (boardId: string) =>
+    api.post('/experiment/reset_board', { id: boardId });
+
 /** The boards rebuilt from their register files after a damaged settings file were checked. */
 export const confirmBoards = () =>
     api.post('/experiment/confirm_boards').then(res => res.data as { confirmed: number });
@@ -412,8 +416,7 @@ export const getExperimentStats = () =>
     live.get('/experiment/stats', {}, { maxAgeMs: 1000 }).then(r => r.data as any);
 
 // Reset the acquisition
-/** `force`: the Force reset after a failed Stop, the only reset allowed during a run.
- *  Rejects with the server's message when the boards did not stop. */
+/** `force`: the Force reset after a failed Stop, the only reset allowed during a run. */
 export const reset = (force = false) =>
     api.post('/experiment/reset', force ? { force: true } : {}).then(res => res.data);
 

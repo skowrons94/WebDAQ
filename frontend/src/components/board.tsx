@@ -3,7 +3,6 @@
 import { StatusBadge } from '@/components/ui/status-badge'
 import { ConfirmAction } from '@/components/ui/confirm-action'
 import { useRunStatus } from '@/hooks/use-run-status'
-import { LET_GO_LABEL, LET_GO_TITLE, STILL_ACQUIRING_LABEL } from '@/hooks/use-run-badge'
 import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -14,11 +13,11 @@ import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import * as z from "zod"
 import {
-  getBoardConfiguration, getDaqBoards, getDaqDrivers, addBoard, removeBoard, confirmBoards, getBoardConnectivity,
+  getBoardConfiguration, getDaqBoards, getDaqDrivers, addBoard, removeBoard, resetBoard, confirmBoards, getBoardConnectivity,
   type DaqBoard, type DaqDriver, type DiscoveredBoard,
 } from '@/lib/api'
 import { useToast } from "@/components/ui/use-toast"
-import { Cpu, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { Cpu, Plus, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { GenericAddBoard } from '@/components/generic-add-board'
 import { Label } from "@/components/ui/label"
 import { brokenDrivers, connectionRows, driverLine, hasPage, isGeneric, offeredDrivers } from '@/lib/daq-drivers'
@@ -67,15 +66,13 @@ const KNOWN_DRIVERS: DaqDriver[] = [
   available: true, error: null, offered: true, pages: pages as string[], generic: false,
 }))
 
-type Connectivity = { connected: boolean; ready: boolean; failed: boolean }
+/** acquiring, between runs: the board still acquires (true) or did not answer (null). */
+type Connectivity = { connected: boolean; ready: boolean; failed: boolean; acquiring?: boolean | null }
 
 export function Board() {
   // Removing a board mid-run would pull it out from under the acquisition.
   // Unknown (no answer yet) counts as running.
   const runActive = useRunStatus((st) => st.isRunning || !st.known || st.unreachable)
-  // Boards a Stop did not stop, or a Force reset let go of: never "Connected".
-  const stillAcquiring = useRunStatus((st) => st.acquiring && !st.isRunning)
-  const letGo = useRunStatus((st) => st.letGo)
   // A viewer sees the boards, not the buttons the server would refuse; nor
   // does anyone while the role is still loading (it may be a viewer).
   const viewer = !useAccount().canOperate
@@ -231,6 +228,16 @@ export function Board() {
     })
   }
 
+  async function handleResetBoard(boardId: string) {
+    try {
+      await resetBoard(boardId)
+      fetchConnectivity()
+      toast({ title: "Board reset" })
+    } catch (error) {
+      toast({ title: "Board not reset", description: serverSaid(error, ""), variant: "destructive" })
+    }
+  }
+
   async function handleRemoveBoard(boardId: string) {
     try {
       await removeBoard(boardId)
@@ -312,12 +319,12 @@ export function Board() {
                     the sidebar takes 208 px, so at 1024 px three were too narrow. */}
                 {boards.map((board) => {
                   const conn = connectivity[String(board.id)]
-                  const status = stillAcquiring
-                    ? { label: STILL_ACQUIRING_LABEL, state: "warning" as const }
-                    : letGo.includes(String(board.id)) && !runActive
-                    ? { label: LET_GO_LABEL, state: "warning" as const, title: LET_GO_TITLE }
-                    : conn?.failed
+                  const status = conn?.failed
                     ? { label: "Failed", state: "error" as const }
+                    : conn?.connected && conn.acquiring
+                      ? { label: "Still acquiring", state: "warning" as const }
+                    : conn?.connected && conn.acquiring === null
+                      ? { label: "No answer", state: "error" as const }
                     : conn?.connected
                       ? { label: "Connected", state: "ready" as const }
                       : { label: "Disconnected", state: "off" as const }
@@ -353,7 +360,7 @@ export function Board() {
                       )}
                       <dl className="mt-3 grid grid-cols-[max-content_1fr] items-center gap-x-3 gap-y-1.5 text-sm">
                         <dt className="text-muted-foreground">Connection</dt>
-                        <dd className="justify-self-end"><StatusBadge state={status.state} label={status.label} title={'title' in status ? status.title : undefined} /></dd>
+                        <dd className="justify-self-end"><StatusBadge state={status.state} label={status.label} /></dd>
                         {channels != null && (<>
                           <dt className="text-muted-foreground">Channels</dt>
                           <dd className="justify-self-end tabular-nums">{channels}</dd>
@@ -390,6 +397,24 @@ export function Board() {
                             </Link>
                           </Button>
                         )}
+                      {!viewer && !board.simulated && <ConfirmAction
+                        trigger={
+                          <Button variant="ghost" size="sm" disabled={runActive}
+                                  title={runActive ? "Stop the run first" : "Reopen its connection and reset it"}>
+                            <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                            Reset
+                          </Button>
+                        }
+                        title={`Reset ${boardLabel(board)}?`}
+                        description={
+                          <p>
+                            Reopens its connection. A CAEN board is also reset: its registers go to their
+                            defaults until the next run start writes its settings.
+                          </p>
+                        }
+                        confirmLabel={`Reset ${boardLabel(board)}`}
+                        onConfirm={() => handleResetBoard(board.id)}
+                      />}
                       {!viewer && <ConfirmAction
                         trigger={
                           <Button

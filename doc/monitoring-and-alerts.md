@@ -429,7 +429,7 @@ now:
 
 | Action | Use it when |
 |---|---|
-| **Reopen the boards** | a board reads as disconnected after a link glitch (not during a run) |
+| **Reset the boards** | a board reads as disconnected after a link glitch (not during a run) |
 | **Reset the acquisition** | a run failed or the boards are wedged (not during a run) |
 | **Reconnect the current monitor** | the beam current reads as disconnected, or stops updating |
 | **Restart the statistics** | `stats.csv` stopped being written mid-run. What was already collected is kept as `stats.csv.part1` |

@@ -118,7 +118,7 @@ def make_bundle():
 
 def _run_going() -> bool:
     from ..runs import state as run_state
-    return run_state.anything_going()
+    return run_state.is_running()
 
 
 @bp.route('/diagnostics/restart', methods=['GET'])

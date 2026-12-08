@@ -392,6 +392,18 @@ def refresh_board_connections():
         return jsonify({'message': f'Error refreshing board connections: {str(e)}'}), 500
 
 
+@experiment.route("/experiment/reset_board", methods=['POST'])
+@jwt_required_custom
+@needs_idle('the boards')
+def reset_board():
+    """Reset board: its connection closed and reopened; a CAEN board also gets
+    a software reset (its registers are written again at the next run start)."""
+    board_id = str((request.get_json(silent=True) or {}).get('id', ''))
+    if daq_mgr().reset_board(board_id):
+        return jsonify({'message': f'Board {board_id} reset'}), 200
+    return jsonify({'message': f'Board {board_id} did not answer the reset'}), 500
+
+
 # Auto-restart on board failure routes
 
 @experiment.route("/experiment/get_auto_restart", methods=['GET'])

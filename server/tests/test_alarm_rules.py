@@ -525,8 +525,7 @@ class MeasurementRuleTests(ManagerCase):
         saved = self.add(severity='critical', repeat_seconds=600, on_critical='stop_run',
                          params={'hysteresis': 0.5, 'message': 'Über 5 µA'})
         again = self.manager().get_rules()
-        # With the Run problem rule every set of rules has (round 16, M11).
-        self.assertEqual([r for r in again if r['type'] != 'run_problem'], [saved])
+        self.assertEqual(again, [saved])
 
 
 class AlarmStateTests(ManagerCase):
@@ -1092,9 +1091,7 @@ class RuleFilesFromBeforeTests(unittest.TestCase):
         self.assertEqual(self.mgr.load_error, '')
         self.assertFalse(self.mgr.notify_recovery)
         loaded = self.mgr.get_rules()
-        # And the Run problem rule (round 16, M11), sent where the board failures go.
-        self.assertEqual(len(loaded), 5)
-        self.assertEqual((loaded[4]['id'], loaded[4]['transports']), ('run_problem', loaded[0]['transports']))
+        self.assertEqual(len(loaded), 4)
         for before, after in zip(self.TODAY['rules'], loaded):
             for key in ('id', 'type', 'name', 'enabled', 'transports', 'params'):
                 self.assertEqual(after[key], before[key], (before['name'], key))
@@ -1103,7 +1100,7 @@ class RuleFilesFromBeforeTests(unittest.TestCase):
         by_type = {rule['type']: rule for rule in self.mgr.get_rules()}
         self.assertEqual({kind: rule['severity'] for kind, rule in by_type.items()},
                          {BOARD_FAILURE: 'critical', STALLED_BUFFERS: 'critical',
-                          BEAM_CURRENT: 'warning', GRAPHITE_METRIC: 'warning', 'run_problem': 'critical'})
+                          BEAM_CURRENT: 'warning', GRAPHITE_METRIC: 'warning'})
         for rule in by_type.values():
             self.assertEqual((rule['repeat_seconds'], rule['on_critical']), (0, 'none'))
 
@@ -1132,7 +1129,7 @@ class RuleFilesFromBeforeTests(unittest.TestCase):
         self.mgr.update_rule('aa11bb22cc33', {'severity': 'critical', 'repeat_seconds': 300})
         with open('conf/alerts.json', encoding='utf-8') as f:
             stored = json.load(f)
-        self.assertEqual([r['id'] for r in stored['rules']], [r['id'] for r in self.TODAY['rules']] + ['run_problem'])
+        self.assertEqual([r['id'] for r in stored['rules']], [r['id'] for r in self.TODAY['rules']])
         self.assertEqual(stored['rules'][2]['severity'], 'critical')
         self.assertEqual(stored['rules'][3]['params'], self.TODAY['rules'][3]['params'])
         again = AlertManager(sources=self.mgr.sources, transports={}, clock=lambda: self.now)
@@ -1142,7 +1139,7 @@ class RuleFilesFromBeforeTests(unittest.TestCase):
         with open('conf/alerts.json', 'w', encoding='utf-8-sig') as f:
             json.dump(self.TODAY, f)
         again = AlertManager(sources=self.mgr.sources, transports={}, clock=lambda: self.now)
-        self.assertEqual(len(again.get_rules()), 5)
+        self.assertEqual(len(again.get_rules()), 4)
         self.assertEqual(again.load_error, '')
 
     def test_an_alert_log_from_before_still_reads(self):

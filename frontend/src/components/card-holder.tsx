@@ -1,8 +1,6 @@
 'use client'
 
 import { useAccount } from '@/hooks/use-account'
-import { useRunStatus } from '@/hooks/use-run-status'
-import { LET_GO_LABEL, LET_GO_TITLE, STILL_ACQUIRING_LABEL } from '@/hooks/use-run-badge'
 import { hasWaveformSwitch, isGeneric, type DriverBoard } from '@/lib/daq-drivers'
 import {
   useState,
@@ -70,6 +68,8 @@ type BoardConnectivity = {
   connected: boolean;
   ready: boolean;
   failed: boolean;
+  /** Between runs: the board still acquires (true), or did not answer (null). */
+  acquiring?: boolean | null;
 }
 
 type BoardInfo = {
@@ -142,15 +142,19 @@ const LEGACY_STATUS_PANEL_STORAGE_KEY = 'overview-status-panel-height-v3'
 // unless folded on this device (the choice is remembered there).
 const PHONE_CARDS_OPEN_KEY = 'overview-phone-status-open-v2'
 
+/** A connected board between runs: its Acquisition Status as the server read it. */
+export function idleBadge(acquiring: boolean | null | undefined): { state: StatusState; label: string } {
+  if (acquiring) return { state: "warning", label: "Still acquiring" }
+  if (acquiring === null) return { state: "error", label: "No answer" }
+  return { state: "ready", label: "Ready" }
+}
+
 export function CardHolder({
   isRunning,
   expandForBeam = false,
 }: CardHolderProps) {
   const { toast } = useToast()
   const viewer = !useAccount().canOperate
-  // No run, but a Stop did not stop the boards: never "Ready".
-  const stillAcquiring = useRunStatus((st) => st.acquiring) && !isRunning
-  const letGo = useRunStatus((st) => st.letGo)
   const { settings } = useVisualizationStore()
   // Treat a missing flag (older persisted settings) as enabled.
   const currentEnabled = settings.currentEnabled !== false
@@ -595,18 +599,15 @@ export function CardHolder({
     const summary = boardSummaries[board.id]
 
     // Running and connected: Running. A FAIL during the run: error.
-    // Stopped and connected: Ready. Not connected: error.
-    const badge: { state: StatusState; label: string; title?: string } = stillAcquiring
-      ? { state: "warning", label: STILL_ACQUIRING_LABEL }
-      : letGo.includes(String(board.id)) && !isRunning
-      ? { state: "warning", label: LET_GO_LABEL, title: LET_GO_TITLE }
-      : !isConnected
+    // Stopped and connected: Ready, unless the board says it still acquires
+    // (or does not answer that). Not connected: error.
+    const badge: { state: StatusState; label: string } = !isConnected
       ? { state: "error", label: "Disconnected" }
       : isRunning
         // The server reports only that the board set its FAIL flag, and in
         // how many data blocks — there is no failure type to decode.
         ? (!isOk ? { state: "error", label: "Board failure" } : { state: "running", label: "Running" })
-        : { state: "ready", label: "Ready" }
+        : idleBadge(connectivity?.acquiring)
 
     const waveformsOn = boardWaveforms[board.id] ?? false
 
@@ -630,7 +631,7 @@ export function CardHolder({
                 : [board.dpp, `${board.chan} ch`, board.link_type]).filter(Boolean).join(' · ')}
             </p>
           </div>
-          <StatusBadge state={badge.state} label={badge.label} title={badge.title} />
+          <StatusBadge state={badge.state} label={badge.label} />
         </div>
         {isRunning && summary && (
           <>
@@ -764,10 +765,9 @@ export function CardHolder({
                       <Fragment key={`phone-board-${b.id}`}>
                         <dt className="truncate text-muted-foreground">{boardLabel(b)}</dt>
                         <dd className={cn('text-right font-semibold tabular-nums', !connected && 'text-destructive')}>
-                          {stillAcquiring ? STILL_ACQUIRING_LABEL
-                            : letGo.includes(String(b.id)) && !isRunning ? LET_GO_LABEL
-                            : !connected ? 'Disconnected'
-                            : isRunning ? (rate !== undefined ? formatHz(rate) : 'Running') : 'Ready'}
+                          {!connected ? 'Disconnected'
+                            : isRunning ? (rate !== undefined ? formatHz(rate) : 'Running')
+                            : idleBadge(boardConnectivity[b.id]?.acquiring).label}
                         </dd>
                       </Fragment>
                     )

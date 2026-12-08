@@ -16,6 +16,8 @@ source) and from what the pages actually read:
                   attach(board)          a board of the list, at start: what is kept open between runs
                   connected(board)       between runs: does it answer
                   reconnect(board)       try to get it back
+                  reset_board(board)     reconnect and reset it (Reset board)
+                  still_acquiring(board) after a stop: does it still acquire
                   release() / reacquire()   let go of what attach() keeps, for a run, and take it back
     a run         open(boards, run)      take the boards for a run (a RunContext says where to write)
                   configure(settings)    program them from the stored settings
@@ -328,6 +330,17 @@ class DaqDriver:
         """Try to get a board back between runs ("Refresh connections")."""
         return self.connected(board)
 
+    def reset_board(self, board: Dict[str, Any]) -> bool:
+        """"Reset board", between runs: reconnect, and whatever reset the
+        hardware has (CAEN: a software reset)."""
+        return self.reconnect(board)
+
+    def still_acquiring(self, board: Dict[str, Any]) -> Optional[bool]:
+        """Between runs: whether the board still acquires (a stop that did
+        not reach it); None when it does not answer. CAEN reads it from the
+        board; by default the driver's own is_running()."""
+        return self.is_running()
+
     def attach(self, board: Dict[str, Any]) -> None:
         """A board of the list, when the server starts: open what the driver
         keeps open between runs (nothing, here)."""
@@ -367,9 +380,7 @@ class DaqDriver:
         raise NotImplementedError
 
     def close(self) -> None:
-        """Let go of the boards of the run. As forgiving as stop(). Not called
-        after a stop that raised, except by a Force reset: then let go of
-        everything anyway (the boards may still be acquiring)."""
+        """Let go of the boards of the run. As forgiving as stop()."""
 
     def is_running(self) -> bool:
         return False

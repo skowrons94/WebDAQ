@@ -105,7 +105,7 @@ def open_experiment(experiment_id):
     if not _run_lock.acquire(blocking=False):
         raise experiments.ExperimentError('A run is being started or stopped. Try again in a moment.', 409)
     try:
-        entry = experiments.prepare_open(experiment_id, run_going=run_state.anything_going())
+        entry = experiments.prepare_open(experiment_id, run_going=run_state.is_running())
         from flask import current_app
         current_app.logger.warning(f"Opening the experiment in {entry['directory']} (asked by "
                                    f"{current_account().username}): the server restarts there")

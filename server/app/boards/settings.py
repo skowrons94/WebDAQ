@@ -21,7 +21,6 @@ logger = logging.getLogger(__name__)
 
 SETTINGS_FILE = 'conf/settings.json'
 BUSY_MESSAGE = 'A run is starting or stopping: try again once it has.'
-ACQUIRING_MESSAGE = 'Boards are still acquiring: use Reset acquisition.'
 
 
 class RunSettings:
@@ -376,12 +375,6 @@ def is_running() -> bool:
     return bool(_manager().is_running())
 
 
-def still_acquiring() -> bool:
-    """The boards acquire with no run going: a Stop that did not stop them all."""
-    from . import get_acquisition
-    return not is_running() and bool(get_acquisition().is_running())
-
-
 def _answer(message, code):
     from flask import jsonify
     return jsonify({'message': message, 'code': code}), 409
@@ -394,9 +387,8 @@ def _run_going(what):
 def needs_idle(what: str):
     """For a route that changes what the next run is (its number, saving, the
     boards): refused while a run is going (run_going) and while a start, stop
-    or another such change is under way (busy), and while the boards still
-    acquire after a Stop that did not stop them (acquiring). The view runs
-    holding the run lock, so no start begins under it."""
+    or another such change is under way (busy). The view runs holding the
+    run lock, so no start begins under it."""
     def wrap(view):
         @functools.wraps(view)
         def guarded(*args, **kwargs):
@@ -411,8 +403,6 @@ def needs_idle(what: str):
             try:
                 if is_running():
                     return _run_going(what)
-                if still_acquiring():
-                    return _answer(ACQUIRING_MESSAGE, 'acquiring')
                 _changing = what
                 return view(*args, **kwargs)
             finally:

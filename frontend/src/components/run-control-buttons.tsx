@@ -181,9 +181,6 @@ export function RunControlButtons({
   const startTime = useRunStatus((st) => st.startTime)
   const unsavedRun = useRunStatus((st) => st.unsavedRun)
   const leftoverRun = useRunStatus((st) => st.leftoverRun)
-  // No run, but boards a Stop did not stop: Reset acquisition stands in for
-  // Start, and Force reset lets go of them.
-  const acquiring = useRunStatus((st) => st.acquiring) && !isRunning
   const runBadge = useRunBadge()
   const checking = !known || unreachable
 
@@ -731,7 +728,6 @@ export function RunControlButtons({
    * The current log and stats.csv are closed too, as a Stop would.
    */
   const handleForceReset = async () => {
-    const withoutRun = !isRunning
     try {
       const { warnings, nextRun } = await forceResetSequence(runNumber, saveData)
       onIsRunningChange(false)
@@ -740,7 +736,7 @@ export function RunControlButtons({
       toast({
         title: 'Acquisition reset',
         description: [
-          withoutRun ? '' : `Run ${runNumber ?? ''} may be incomplete. Check it in the Logbook.`,
+          `Run ${runNumber ?? ''} may be incomplete. Check it in the Logbook.`,
           nextRun !== null ? `Next run is ${nextRun}.` : '',
           warnings.length ? `Also: ${warnings.join('; ')}.` : '',
         ].filter(Boolean).join(' '),
@@ -940,12 +936,7 @@ export function RunControlButtons({
               </span>
             )}
           </div>
-          {viewer ? null : acquiring ? (
-            <Button onClick={handleReset} variant="destructiveOutline" className="min-w-32">
-              <AlertTriangle className="mr-2 h-4 w-4" />
-              Reset acquisition
-            </Button>
-          ) : isRunning ? stopConfirm(
+          {viewer ? null : isRunning ? stopConfirm(
             <Button variant="destructive" className="min-w-32" disabled={stopping}>
               <StopCircle className="mr-2 h-4 w-4" />
               Stop run
@@ -961,13 +952,11 @@ export function RunControlButtons({
           )}
         </div>
 
-        {((stopFailed && isRunning) || acquiring) && !viewer && (
+        {stopFailed && isRunning && !viewer && (
           <div className="rounded-md border border-destructive bg-destructive/10 p-3" role="alert">
-            <p className="mb-2 text-sm font-semibold text-destructive">
-              {isRunning ? 'The run did not stop.' : 'The boards did not stop.'}
-            </p>
+            <p className="mb-2 text-sm font-semibold text-destructive">The run did not stop.</p>
             <p className="mb-3 text-xs text-muted-foreground">
-              {isRunning ? 'Try Stop run again first.' : 'Try Reset acquisition first.'}
+              Try Stop run again first.
             </p>
             <ConfirmAction
               trigger={
@@ -977,7 +966,7 @@ export function RunControlButtons({
                 </Button>
               }
               title="Force reset the acquisition?"
-              description={<>{forceResetText(runNumber, !isRunning).map((line) => <p key={line}>{line}</p>)}</>}
+              description={<>{forceResetText(runNumber).map((line) => <p key={line}>{line}</p>)}</>}
               confirmLabel="Force reset acquisition"
               onConfirm={handleForceReset}
             />

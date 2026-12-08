@@ -160,7 +160,7 @@ class DriverStop(unittest.TestCase):
         acq._groups = [(driver, [{'id': '5'}])]
         with mock.patch.object(Acquisition, '_finish_coincidences'):
             self.assertFalse(acq.stop())
-        self.assertEqual(acq.last_stop_error, 'Board board 5 did not stop')
+        self.assertEqual(acq.last_stop_error, 'board 5 did not stop (did not stop)')
 
 
 # 5 ── one charge reset per start, as the integration starts ───────────────────
@@ -389,17 +389,20 @@ class HardwareDuringAStart(Signed):
         self.assertTrue(self.daq.run_lock.acquire(blocking=False))
         try:
             with mock.patch.object(self.daq, 'is_running', return_value=False), \
-                    mock.patch.object(self.daq, 'refresh_board_connection') as touched:
+                    mock.patch.object(self.daq, 'refresh_board_connection') as touched, \
+                    mock.patch.object(self.daq, 'reset_board') as reset:
                 answers = {path: self.post(path, body).status_code for path, body in (
                     ('/experiment/refresh_board_connections', {}),
+                    ('/experiment/reset_board', {'id': '0'}),
                     ('/experiment/confirm_boards', {}),
                     ('/sis3316/probe', {'host': '10.0.0.9'}),
                     ('/experiment/demo', None),
                 )}
                 answers['/experiment/demo'] = self.client.put(
                     '/experiment/demo', json={'enabled': True}, headers=self.ana).status_code
-                boards = recovery._reopen_boards()
+                boards = recovery._reset_boards()
             touched.assert_not_called()
+            reset.assert_not_called()
         finally:
             self.daq.run_lock.release()
         self.assertEqual(set(answers.values()), {409}, answers)
@@ -418,8 +421,8 @@ class Shutdown(Signed):
         import main                                   # makes its own app: put back above
         from app.runs import controller
         order = []
-        acq = mock.Mock(let_go=[], get_boards=mock.Mock(return_value=[]))
-        acq.release.side_effect = lambda: order.append('acquisition') or []
+        acq = mock.Mock()
+        acq.stop.side_effect = lambda: order.append('acquisition') or True
         try:
             with mock.patch.object(self.daq, 'stop_board_monitoring', side_effect=lambda: order.append('monitor')), \
                     mock.patch.object(self.daq, 'is_running', return_value=False), \

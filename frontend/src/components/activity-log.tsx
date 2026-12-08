@@ -38,7 +38,7 @@ const POLL_MS = 10000
 
 /** The verb on each recovery button ("Run" was ambiguous in a DAQ). */
 const ACTION_VERBS: Record<string, string> = {
-  boards: 'Reopen',
+  boards: 'Reset',
   acquisition: 'Reset',
   current: 'Reconnect',
   stats: 'Restart',

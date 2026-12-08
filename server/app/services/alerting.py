@@ -62,21 +62,20 @@ _CONFIG_FILE = 'conf/alerts.json'
 DEFAULT_TICK_S = 2.0
 
 BOARD_FAILURE = 'board_failure'
-RUN_PROBLEM = 'run_problem'       # pushed in by run_records.report_problem()
 STALLED_BUFFERS = 'stalled_buffers'
 BEAM_CURRENT = 'beam_current'
 GRAPHITE_METRIC = 'graphite_metric'
 # The general rule: a source, a condition, a duration (alarm_rules.py).
 MEASUREMENT = 'measurement'
 
-RULE_TYPES = (BOARD_FAILURE, RUN_PROBLEM, STALLED_BUFFERS, BEAM_CURRENT, GRAPHITE_METRIC, MEASUREMENT)
+RULE_TYPES = (BOARD_FAILURE, STALLED_BUFFERS, BEAM_CURRENT, GRAPHITE_METRIC, MEASUREMENT)
 TRANSPORTS = ('telegram', 'zulip', 'email', 'webhook')
 COMPARISONS = ('below', 'above')
 SEVERITIES = alarm_rules.SEVERITIES
 
 # What a rule that names no severity is: a board that fails or stops costs
 # data, a value out of range is something to look at.
-DEFAULT_SEVERITY = {BOARD_FAILURE: 'critical', RUN_PROBLEM: 'critical', STALLED_BUFFERS: 'critical',
+DEFAULT_SEVERITY = {BOARD_FAILURE: 'critical', STALLED_BUFFERS: 'critical',
                     BEAM_CURRENT: 'warning', GRAPHITE_METRIC: 'warning', MEASUREMENT: 'warning'}
 
 # What a critical alarm may do to the run besides telling people.
@@ -89,12 +88,6 @@ RULE_DEFAULTS: Dict[str, Dict[str, Any]] = {
     BOARD_FAILURE: {
         'name': 'Board failure',
         'description': 'A board sets its FAIL flag during a run.',
-        'params': {},
-    },
-    RUN_PROBLEM: {
-        'name': 'Run problem',
-        'description': 'A stop that did not stop the boards, a record not closed, files not written. '
-                       'On until acknowledged.',
         'params': {},
     },
     STALLED_BUFFERS: {
@@ -149,7 +142,6 @@ class AlertSources:
     def __init__(self,
                  board_diagnostics: Optional[Callable[[], Dict[str, Dict[str, Any]]]] = None,
                  is_running: Optional[Callable[[], bool]] = None,
-                 acquiring: Optional[Callable[[], bool]] = None,
                  run_number: Optional[Callable[[], Optional[int]]] = None,
                  beam_current: Optional[Callable[[], Optional[float]]] = None,
                  metric_value: Optional[Callable[[str], Optional[float]]] = None,
@@ -163,7 +155,6 @@ class AlertSources:
                  read: Optional[Callable[[Dict[str, Any], float], Optional[alarm_rules.Reading]]] = None):
         self.board_diagnostics = board_diagnostics or _live_board_diagnostics
         self.is_running = is_running or _live_is_running
-        self.acquiring = acquiring or _live_acquiring
         self.run_number = run_number or _live_run_number
         self.beam_current = beam_current or _live_beam_current
         self.metric_value = metric_value or _live_metric_value
@@ -202,19 +193,16 @@ def _live_board_diagnostics() -> Dict[str, Dict[str, Any]]:
         return {}
 
 
+def _is_problem(alarm: Dict[str, Any]) -> bool:
+    """A problem (AlertManager.problem) rather than a board's FAIL flag: its
+    subject is its message's first line."""
+    return bool(alarm.get('lines')) and alarm['lines'][0] == alarm.get('subject')
+
+
 def _live_is_running() -> bool:
     try:
         from .. import boards as board_domain
         return bool(board_domain.get_manager().is_running())
-    except Exception:
-        return False
-
-
-def _live_acquiring() -> bool:
-    """Boards still acquiring with no run (a Stop that did not stop them)."""
-    try:
-        from ..boards.settings import still_acquiring
-        return still_acquiring()
     except Exception:
         return False
 
@@ -509,7 +497,8 @@ class AlertManager:
             # that makes sense and report the rest, rather than silently
             # falling back to the defaults and losing a shift's work.
             self.rules, self.rejected_rules = [], []
-            for raw in conf.get('rules', []):
+            # A "Run problem" rule (an earlier build wrote one) is dropped: its problems are board failures.
+            for raw in [r for r in conf.get('rules', []) if not (isinstance(r, dict) and r.get('type') == 'run_problem')]:
                 try:
                     self.rules.append(self._normalise(raw))
                 except AlertConfigError as e:
@@ -525,7 +514,6 @@ class AlertManager:
                 self.load_error = ('The alert rules file was damaged: the last good copy was restored. '
                                    'The damaged file is kept (System status).')
             self.notify_recovery = bool(conf.get('notify_recovery', True))
-            self._add_run_problem_rule()        # in memory: kept with the next edit
             if self.load_error and not conf.get('load_error'):
                 self._save()        # said again after a restart, until the rules are edited
             self.logger.info(f"Loaded {len(self.rules)} alert rule(s)"
@@ -539,22 +527,8 @@ class AlertManager:
         # Telegram about board failures — so an upgrade changes nothing silently.
         self.rules = [self._normalise({
             'type': BOARD_FAILURE, 'enabled': True, 'transports': ['telegram']})]
-        self._add_run_problem_rule()
         self.notify_recovery = True
         self._save()
-
-    def _add_run_problem_rule(self) -> bool:
-        """Rules saved before the Run problem rule get one, sent where the
-        board failures go; always the same id, so its alarms are its own after
-        a restart. It cannot be deleted (delete_rule)."""
-        if any(rule['type'] == RUN_PROBLEM for rule in self.rules):
-            return False
-        board = next((rule for rule in self.rules if rule['type'] == BOARD_FAILURE), {})
-        self.rules.append(self._normalise({'id': RUN_PROBLEM, 'type': RUN_PROBLEM,
-                                           'enabled': board.get('enabled', True),
-                                           'transports': board.get('transports', ['telegram']),
-                                           'repeat_seconds': board.get('repeat_seconds', 0)}))
-        return True
 
     def _save(self, edited: bool = False) -> None:
         """Write the rules. Rules that could not be read are written back as
@@ -712,8 +686,6 @@ class AlertManager:
 
     def delete_rule(self, rule_id: str) -> None:
         with self._lock:
-            if any(r['id'] == rule_id and r['type'] == RUN_PROBLEM for r in self.rules):
-                raise AlertConfigError('The Run problem rule cannot be deleted: switch it off instead.')
             before = len(self.rules)
             self.rules = [r for r in self.rules if r['id'] != rule_id]
             if len(self.rules) == before:
@@ -1037,13 +1009,13 @@ class AlertManager:
                 self._forget(rule['id'])
             elif key not in latched:
                 reason = 'it no longer applies'
-            elif rule['type'] == BOARD_FAILURE and not running and not self.sources.acquiring():
+            elif rule['type'] == BOARD_FAILURE and not running and not _is_problem(alarm):
                 # The flag belongs to the run that raised it (the latch stays,
-                # so the same board is not announced again in the same run);
-                # boards still acquiring after it are not an ended run.
+                # so the same board is not announced again in the same run).
                 reason = 'the run ended'
-            elif rule['type'] == RUN_PROBLEM and alarm.get('state') == ACKNOWLEDGED:
-                # Nothing measures it going away: taken, it is over (and can come again).
+            elif rule['type'] == BOARD_FAILURE and not running and alarm.get('state') == ACKNOWLEDGED:
+                # A problem (problem()): nothing measures it going away; taken,
+                # it is over (and can come again). Otherwise the next run ends it.
                 reason = 'acknowledged'
                 with self._lock:
                     self.state.pop(key, None)
@@ -1307,7 +1279,7 @@ class AlertManager:
                  'title': title, 'lines': lines, 'recovery': True, 'results': results,
                  'severity': rule.get('severity')}]
 
-    # --- board failure (pushed in by the board monitor), run problems -----------
+    # --- board failure (pushed in by the board monitor), problems -------------
     def board_failure(self, board_id: str, failure_type: str,
                       run_number: Optional[int] = None,
                       extra_lines: Optional[List[str]] = None) -> List[Dict[str, Any]]:
@@ -1320,25 +1292,26 @@ class AlertManager:
                  'The data from that point may be incomplete.'] + list(extra_lines or [])
         # Nobody asked to be told: a board raising its FAIL flag is the event
         # this whole system exists for, and the history keeps it all the same.
-        return self._pushed(BOARD_FAILURE, str(board_id), lines, failure_type, 'Board failure', run_number)
+        return self._pushed(str(board_id), lines, failure_type, 'Board failure', run_number)
 
-    def run_problem(self, subject: str, text: str, run_number: Optional[int] = None,
-                    extra_lines: Optional[List[str]] = None) -> List[Dict[str, Any]]:
-        """Something left a run or the boards in a state nobody chose (a stop
-        that did not stop them, files not written): under the Run problem
-        rules, the problem in the message, once per subject until acknowledged."""
+    def problem(self, subject: str, text: str, run_number: Optional[int] = None,
+                extra_lines: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+        """Something left a run or the boards in a state nobody chose (a board
+        that did not stop, files not written): under the board-failure rules,
+        the subject as the message's first line (_is_problem), on until
+        acknowledged or the next run starts."""
         lines = [subject, text, self._run_line_of(run_number)] + list(extra_lines or [])
-        return self._pushed(RUN_PROBLEM, subject, lines, text, subject, run_number)
+        return self._pushed(subject, lines, text, subject, run_number)
 
     def _run_line_of(self, run_number: Optional[int]) -> str:
         return (f"During run {run_number}" if run_number is not None
                 else self._run_line(bool(self.sources.is_running())))
 
-    def _pushed(self, kind: str, subject: str, lines: List[str], value: Any, unheard: str,
+    def _pushed(self, subject: str, lines: List[str], value: Any, unheard: str,
                 run: Optional[int]) -> List[Dict[str, Any]]:
         now = self.clock()
         with self._lock:
-            rules = [r for r in self.rules if r['enabled'] and r['type'] == kind]
+            rules = [r for r in self.rules if r['enabled'] and r['type'] == BOARD_FAILURE]
         sent = []
         for rule in rules:
             if not self._state_for(rule, subject)['latched']:
@@ -1347,7 +1320,7 @@ class AlertManager:
                     sent.append(alert)
         if not rules:
             self._record_event('alert', f"{unheard} (no alert configured)", lines,
-                               rule_id='', rule_type=kind, subject=subject, results={}, run=run)
+                               rule_id='', rule_type=BOARD_FAILURE, subject=subject, results={}, run=run)
         return sent
 
     def has_enabled_rule(self, kind: str) -> bool:

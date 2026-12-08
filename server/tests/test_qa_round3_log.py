@@ -42,7 +42,7 @@ class OddStoredValues(AlertTestCase):
             json.dump(stored, f)
 
         fresh = AlertManager(sources=self.sources, transports={'telegram': self.telegram})
-        self.assertEqual([r['type'] for r in fresh.get_rules()], [BEAM_CURRENT, 'run_problem'])
+        self.assertEqual([r['type'] for r in fresh.get_rules()], [BEAM_CURRENT])
         self.assertEqual([r['rule'] for r in fresh.rejected_rules], ['not a rule'])
         self.assertTrue(os.path.exists(path))
         # An edit of another rule keeps the unreadable one in the file.

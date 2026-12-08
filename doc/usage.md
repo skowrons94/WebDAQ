@@ -482,7 +482,7 @@ A short list of the places WebDAQ says no, so the refusal is not a surprise:
 | Overwrite a run directory | Always asked first. |
 | Change the run number, saving, the size limit, the run name, type or voltages | While a run is in progress. |
 | Refresh the board connections | While a run is in progress. |
-| Reopen the boards, reset the acquisition | While a run is in progress (from Troubleshoot). |
+| Reset the boards, reset the acquisition | While a run is in progress (from Troubleshoot). |
 | Scan for boards | While a run is in progress. |
 | Switch the current module | While the current module is acquiring. |
 | Restart the statistics | With no run active, or when the run saves no data, or when the existing `stats.csv` cannot be moved aside. |

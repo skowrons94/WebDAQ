@@ -381,6 +381,11 @@ class Digitizer:
             self.logger.error(f"Failed to read register 0x{address:X}: {e}")
             raise
     
+    def reset(self) -> None:
+        """Software reset (CAEN_DGTZ_Reset): every register to its default."""
+        if not TEST_FLAG:
+            check_error_code(_library().CAEN_DGTZ_Reset(self.get_handle()))
+
     def set_board_id(self) -> None:
         """
         Set the board ID in the hardware register.

@@ -155,34 +155,35 @@ class DigitizerContainer:
             self.logger.error(f"Error checking connection for board {board_id}: {e}")
             return False
 
-    def write_register(self, board_id: str, address: int, value: int) -> bool:
-        """
-        Write a register through the probe connection.
+    def _on_board(self, board_id: str, call, what: str):
+        """call(digitizer) on the open probe connection, under its lock: its
+        answer, or None when the board is not open or the call failed. Only
+        between runs: during a run these handles are closed and the boards
+        belong to caendaq (see CaenDriver.release)."""
+        dgtz, lock = self.get_digitizer(board_id), self.get_connection_lock(board_id)
+        if dgtz is None or lock is None:
+            return None
+        try:
+            with lock:
+                return call(dgtz) if dgtz.get_connected() else None
+        except Exception as e:
+            self.logger.error(f"Board {board_id}: {what} failed: {e}")
+            return None
 
-        Only usable between runs: during a run these handles are closed and the
-        boards belong to caendaq (see CaenDriver.release).
-        """
+    def write_register(self, board_id: str, address: int, value: int) -> bool:
         if self.test_flag:
             self.logger.info(f"Test mode: pretending to write 0x{value:X} to 0x{address:X} "
                              f"on board {board_id}")
             return True
-        dgtz = self.get_digitizer(board_id)
-        if dgtz is None:
-            return False
-        lock = self.get_connection_lock(board_id)
-        if lock is None:
-            return False
-        try:
-            with lock:
-                if not dgtz.get_connected():
-                    self.logger.warning(f"Board {board_id} not connected for register write")
-                    return False
-                dgtz.write_register(address, value)
-                return True
-        except Exception as e:
-            self.logger.error(f"Error writing 0x{value:X} to register 0x{address:X} "
-                              f"on board {board_id}: {e}")
-            return False
+        return self._on_board(board_id, lambda d: d.write_register(address, value) or True,
+                              f"writing 0x{value:X} to 0x{address:X}") is True
+
+    def read_register(self, board_id: str, address: int) -> Optional[int]:
+        return self._on_board(board_id, lambda d: d.read_register(address), f"reading 0x{address:X}")
+
+    def reset(self, board_id: str) -> bool:
+        """The board's software reset (CAEN_DGTZ_Reset)."""
+        return self._on_board(board_id, lambda d: d.reset() or True, "the software reset") is True
 
     def refresh_board_connection(self, board_id: str, board_config: Dict[str, Any]) -> bool:
         """Close and reopen a board's connection."""

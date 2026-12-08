@@ -354,6 +354,23 @@ class CaenDriver(DaqDriver):
     def reconnect(self, board) -> bool:
         return self.probes.refresh_board_connection(str(board['id']), board)
 
+    def still_acquiring(self, board) -> Optional[bool]:
+        """Bit 2 (Run) of the Acquisition Status register 0x8104, read through
+        the probe connection: 1 = acquisition running, the front-panel RUN LED
+        (UM5678 x725/x730 DPP-PHA p. 45, UM4380 x725/x730 DPP-PSD p. 48,
+        UM6769 x724 DPP-PHA p. 50). None: the board does not answer."""
+        if _test_flag():
+            return False
+        value = self.probes.read_register(str(board['id']), 0x8104)
+        return None if value is None else bool(value & 0x4)
+
+    def reset_board(self, board) -> bool:
+        """Its connection closed and reopened, then a software reset
+        (CAEN_DGTZ_Reset): the registers go back to their defaults until the
+        next run start writes the board's settings file (caendaq's
+        applyRegisterDump)."""
+        return _test_flag() or (self.reconnect(board) and self.probes.reset(str(board['id'])))
+
     def release(self) -> None:
         """Close the probe connections so caendaq can open the boards for a
         run. Best-effort; a no-op when nothing is connected."""
@@ -521,22 +538,15 @@ class CaenDriver(DaqDriver):
         self._keep_daq = True
 
     def stop(self) -> None:
-        """Running until caendaq says it stopped: a stop that failed is
-        tried again by the next one, on the same DAQ."""
+        self._running = False
         if self.daq is not None and self.daq.stop() is False:
             raise DriverError('caendaq did not stop')
-        self._running = False
 
     def close(self) -> None:
         """The first close after a run that took data keeps its DAQ, whose
         spectra stay to be seen (caendaq closed the boards at its stop); any
         other drops it: after a failed start, before the probe connections
-        reopen the boards, at the next configure of any run, and at a Force
-        reset after a stop that failed (the boards are let go of anyway)."""
-        if self._running:
-            self._running = self._keep_daq = False
-            self.daq = None
-            return
+        reopen the boards, and at the next configure of any run."""
         if self._keep_daq:
             self._keep_daq = False
             return

@@ -295,7 +295,7 @@ def describe(status: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
 def _run_state():
     """(lock, whether a run is going) of this server's acquisition."""
     from ..runs import state as run_state
-    return run_state.run_lock(), run_state.anything_going()
+    return run_state.run_lock(), run_state.is_running()
 
 
 def _run_going() -> bool:

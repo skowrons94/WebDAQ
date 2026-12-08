@@ -26,7 +26,7 @@ class RecoveryTestCase(unittest.TestCase):
         self.daq.get_save_data.return_value = True
         self.daq.get_run_number.return_value = 12
         self.daq.get_boards.return_value = [{'id': '0'}, {'id': '1'}]
-        self.daq.refresh_board_connection.return_value = True
+        self.daq.reset_board.return_value = True
         from app.runs import controller as run_controller
         self.reset = mock.patch.object(run_controller, 'reset', return_value=True).start()
         self.addCleanup(mock.patch.stopall)
@@ -162,29 +162,29 @@ class WhatIsOfferedTests(RecoveryTestCase):
 
 
 class RunningThemTests(RecoveryTestCase):
-    def test_reopening_the_boards_reports_how_many_came_back(self):
+    def test_resetting_the_boards_reports_how_many_came_back(self):
         result = recovery.run_action('boards')
 
         self.assertTrue(result['success'])
         self.assertIn('2 board', result['message'])
-        self.assertEqual(self.daq.refresh_board_connection.call_count, 2)
+        self.assertEqual(self.daq.reset_board.call_count, 2)
 
     def test_a_board_that_stays_shut_is_named_and_not_called_a_success(self):
-        self.daq.refresh_board_connection.side_effect = lambda bid: bid != '1'
+        self.daq.reset_board.side_effect = lambda bid: bid != '1'
 
         result = recovery.run_action('boards')
 
         self.assertFalse(result['success'])
         self.assertIn('1', result['message'])
 
-    def test_reopening_the_boards_is_refused_during_a_run(self):
+    def test_resetting_the_boards_is_refused_during_a_run(self):
         self.daq.is_running.return_value = True
 
         result = recovery.run_action('boards')
 
         self.assertFalse(result['success'])
         self.assertIn('not available while a run', result['message'])
-        self.daq.refresh_board_connection.assert_not_called()
+        self.daq.reset_board.assert_not_called()
 
     def test_resetting_the_acquisition_reports_the_outcome(self):
         self.assertTrue(recovery.run_action('acquisition')['success'])

@@ -1,8 +1,6 @@
 """
 Round 14: what the crash and shift tests and the code review found.
 
-* S1 a board that did not stop keeps the acquisition running with no run:
-  Start and the next run's settings are refused, the plain reset stops it;
 * S2 a metadata.json that could not be written at the stop is said, and the
   startup writes again one that is older than its record;
 * S3 a run's charge from its current.txt counts the time with no reading;
@@ -58,51 +56,6 @@ class Signed(InItsOwnExperiment):
         with self.app.app_context():
             row = RunMetadata.query.filter_by(run_number=number).first()
             return None if row is None else {c: getattr(row, c) for c in ('notes', 'accumulated_charge')}
-
-
-# S1 ── the acquisition that a Stop did not stop ───────────────────────────────
-class AcquisitionLeftRunning(unittest.TestCase):
-    def test_a_driver_that_did_not_stop_keeps_the_acquisition_running(self):
-        from app.boards.acquisition import Acquisition
-        acq = Acquisition()
-        driver = mock.Mock(label='CAEN', start_order=0, notes=mock.Mock(return_value=[]))
-        driver.stop.side_effect = RuntimeError('link lost')
-        acq._groups, acq._running = [(driver, [{'id': '0'}])], True
-        with mock.patch.object(Acquisition, '_finish_coincidences'):
-            self.assertFalse(acq.stop())
-            self.assertTrue(acq.is_running())
-            driver.stop.side_effect = None
-            self.assertTrue(acq.stop())
-        self.assertFalse(acq.is_running())
-
-
-class AcquiringWithoutARun(Signed):
-    def acquiring(self):
-        from app.runs import controller
-        return mock.patch.object(controller.acq, 'is_running', return_value=True)
-
-    def test_start_and_the_next_runs_settings_are_refused(self):
-        with self.acquiring():
-            for path, body in (('/experiment/start_run', {}), ('/experiment/set_run_number', {'value': 3}),
-                               ('/experiment/set_save_data', {'value': True})):
-                answer = self.post(path, body)
-                self.assertEqual((answer.status_code, answer.get_json().get('code')), (409, 'acquiring'), path)
-                self.assertIn('Reset acquisition', answer.get_json()['message'])
-
-    def test_the_plain_reset_stops_it(self):
-        from app.runs import controller
-        with self.acquiring(), mock.patch.object(controller, 'reset', return_value=True) as reset:
-            answer = self.post('/experiment/reset')
-        self.assertEqual(answer.status_code, 200, answer.get_json())
-        reset.assert_called_once()
-
-    def test_a_reset_that_fails_says_why(self):
-        from app.runs import controller
-        with self.acquiring(), mock.patch.object(controller, 'reset', return_value=False), \
-                mock.patch.object(controller.acq, 'last_stop_error', 'CAEN boards (link lost)', create=True):
-            answer = self.post('/experiment/reset')
-        self.assertNotEqual(answer.status_code, 200)
-        self.assertIn('CAEN boards (link lost)', answer.get_json()['message'])
 
 
 # S2 ── metadata.json judged by whether it was written ─────────────────────────
@@ -290,21 +243,21 @@ class RunFilesProblem(unittest.TestCase):
                 mock.patch('app.logbook.automatic_entry'):
             run_records.report_problem('Run 4: files not written', 'These files of run 4 could not be written.',
                                        run_number=4)
-        self.assertEqual(manager.run_problem.call_args.args[0], 'Run 4: files not written')
+        self.assertEqual(manager.problem.call_args.args[0], 'Run 4: files not written')
 
     def test_the_alarm_says_it_in_its_message_and_names_no_board(self):
         from app.services.alerting import AlertManager
         manager = AlertManager.__new__(AlertManager)
-        manager.rules = [{'id': 'r', 'enabled': True, 'type': 'run_problem', 'name': 'Run problem'}]
+        manager.rules = [{'id': 'r', 'enabled': True, 'type': 'board_failure', 'name': 'Board failure'}]
         manager._lock = mock.MagicMock()
         manager.clock = lambda: 0.0
         manager.sources = mock.Mock()
         manager._state_for = mock.Mock(return_value={'latched': False})
         manager._fire = mock.Mock(return_value={})
-        manager.run_problem('Run 4: files not written', 'These files of run 4 could not be written.', run_number=4)
+        manager.problem('Run 4: files not written', 'These files of run 4 could not be written.', run_number=4)
         _rule, subject, title, lines, *_ = manager._fire.call_args.args
-        # Round 16 (M11): under the Run problem rule's name, the problem in the message.
-        self.assertEqual((title, lines[0]), ('Run problem', 'Run 4: files not written'))
+        # Under the rule's name, the problem in the message.
+        self.assertEqual((title, lines[0]), ('Board failure', 'Run 4: files not written'))
         self.assertFalse(any(line.startswith('Board ') for line in lines), lines)
 
 

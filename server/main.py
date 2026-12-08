@@ -325,7 +325,6 @@ def cleanup_on_shutdown(signum=None, frame=None):
         frame: Current stack frame (unused but required by signal handler interface)
     """
     logger.info(f"Received signal {signum}, initiating clean shutdown...")
-    unstopped = ""
     # frame parameter is unused but required by signal handler interface
     _ = frame
     
@@ -342,12 +341,11 @@ def cleanup_on_shutdown(signum=None, frame=None):
             locked = False if _caller_holds_run_lock else daq_mgr.run_lock.acquire(timeout=30)
 
             # A run going is stopped as by Stop (its record closed, the run
-            # number moved on); boards still acquiring are stopped once more.
-            # What still does not stop is let go of, as a Problem.
+            # number moved on); otherwise the acquisition is stopped.
             try:
                 from app.runs import controller as run_controller
                 with app.app_context():
-                    unstopped = run_controller.shutdown()
+                    run_controller.shutdown()
             except Exception as e:
                 logger.error(f"Could not stop the acquisition: {e}")
                 daq_mgr.set_running_state(False)
@@ -400,10 +398,7 @@ def cleanup_on_shutdown(signum=None, frame=None):
         except (ImportError, AttributeError, Exception) as e:
             logger.debug(f"No TetrAMM controller to cleanup or error: {e}")
         
-        if unstopped:
-            logger.error(f"Shutdown completed, but board(s) {unstopped} did not stop: they may still be acquiring")
-        else:
-            logger.info("Clean shutdown completed")
+        logger.info("Clean shutdown completed")
 
         # In the audit trail too, next to who did what before it stopped.
         try:

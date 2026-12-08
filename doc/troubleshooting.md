@@ -23,7 +23,7 @@ healthy right now, and nothing runs by itself — you press it.
 
 | Action | Use it when | Available during a run |
 |---|---|---|
-| **Reopen the boards** | A board reads *Disconnected* after a link glitch. | No — stop the run first. |
+| **Reset the boards** | A board reads *Disconnected* or *Still acquiring*: reopens every board and, for CAEN boards, a software reset (registers written again at the next run start). | No — stop the run first. |
 | **Reset the acquisition** | A run failed or the boards are wedged: closes the boards, reopens them, leaves them idle. | No. |
 | **Reconnect the current monitor** | The beam current reads disconnected, or stops updating. | Yes. |
 | **Restart the statistics** | `stats.csv` stopped being written mid-run. | Yes. |
@@ -54,7 +54,7 @@ that the right link number is configured in Settings → Boards.
 A board that stayed shut after a run is the expected case for exactly one
 situation: CaenDAQ closed it microseconds earlier and the link was not ready. The
 server retries by itself, warns in the log which boards stayed shut, and
-*Reopen the boards* is what finishes the job.
+*Reset the boards* is what finishes the job.
 
 ### A board shows *Board Failure*, or the header says *CAEN Error*
 

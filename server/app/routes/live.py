@@ -42,7 +42,7 @@ ALLOWED = re.compile(
     r'|coincidences/[^/]+/(?:spectrum/[^/]+/\d+|dt/[^/]+/[^/]+/[^/]+|sum|matrix)'
     r'|current/(?:data|history|accumulated|total_accumulated|status|is_connected)'
     # The run state and the status lines that every page polls.
-    r'|experiment/(?:get_run_status|run_active|get_start_time|get_run_number|get_save_data'
+    r'|experiment/(?:get_run_status|get_start_time|get_run_number|get_save_data'
     r'|get_board_status|file_bandwidth)'
     r'|histograms/config|waveforms/status_per_board|stats/run/status|digitizer/connectivity'
     r')$'

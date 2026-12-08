@@ -242,23 +242,25 @@ class BoardManager(RunSettings, BoardMonitor):
 
     def check_board_connectivity(self) -> Dict[str, Dict[str, Any]]:
         """
-        {board_id: {'connected', 'ready', 'failed'}} for every board.
+        {board_id: {'connected', 'ready', 'failed', 'acquiring'}} for every board.
 
         Who to ask depends on who holds the boards: between runs the driver,
         during a run the acquisition (which holds them; asking the driver's
         probe then would report every board as disconnected mid-run).
+        acquiring, between runs: a board a stop did not reach (True), or one
+        that does not answer the question (None).
         """
         running = self.is_running()
         out = {}
         for board in self.daq_state['boards']:
             board_id = str(board['id'])
             driver = registry.driver_for(board)
-            held = running or (driver is not None and driver.is_running())   # by the acquisition
+            acquiring = False
             if driver is None:
                 connected = False
             elif demo.is_simulated(board):
                 connected = True
-            elif held:
+            elif running:
                 connected = _acquisition().connected_in_run(board_id)
             else:
                 try:
@@ -266,9 +268,45 @@ class BoardManager(RunSettings, BoardMonitor):
                 except Exception as e:
                     logger.debug(f"Board {board_id} not reachable: {e}")
                     connected = False
-            out[board_id] = {'connected': connected, 'ready': connected and not held,
-                             'failed': self.board_status.get(board_id, {}).get('failed', False)}
+                if connected:
+                    acquiring = self.board_acquiring(board)
+            out[board_id] = {'connected': connected, 'ready': connected and not running and acquiring is False,
+                             'failed': self.board_status.get(board_id, {}).get('failed', False),
+                             'acquiring': acquiring}
         return out
+
+    def board_acquiring(self, board) -> Optional[bool]:
+        """Between runs: whether the board still acquires, as its driver
+        reads it from the hardware; None when it does not answer."""
+        driver = registry.driver_for(board)
+        if driver is None or demo.is_simulated(board):
+            return False
+        try:
+            return _ask(driver, lambda: driver.still_acquiring(dict(board)), 'still_acquiring')
+        except Exception as e:
+            logger.debug(f"Board {board.get('id')}: still acquiring? {e}")
+            return None
+
+    def still_acquiring(self) -> List[str]:
+        """After a stop: "V1730 0 still acquiring", "V1730 1: no answer"."""
+        said = {True: ' still acquiring', None: ': no answer'}
+        return [f"{b.get('name', 'board')} {b['id']}{said[state]}" for b in self.daq_state['boards']
+                for state in [self.board_acquiring(b)] if state is not False]
+
+    def reset_board(self, board_id: Any) -> bool:
+        """"Reset board", between runs: its connection closed and reopened,
+        and its driver's reset (CAEN: a software reset)."""
+        board = next((b for b in self.daq_state['boards'] if str(b['id']) == str(board_id)), None)
+        driver = registry.driver_for(board) if board is not None else None
+        if driver is None:
+            return False
+        if demo.is_simulated(board):
+            return True
+        try:
+            return bool(_ask(driver, lambda: driver.reset_board(dict(board)), 'reset_board'))
+        except Exception as e:
+            logger.warning(f"Board {board_id} was not reset: {e}")
+            return False
 
     def refresh_board_connection(self, board_id: Any) -> bool:
         """Try to get a board back between runs ("Refresh connections")."""
@@ -279,7 +317,7 @@ class BoardManager(RunSettings, BoardMonitor):
         if demo.is_simulated(board):
             return True
         driver = registry.driver_for(board)
-        if driver is None or driver.is_running():
+        if driver is None:
             return False
         try:
             return bool(_ask(driver, lambda: driver.reconnect(board), 'reconnect'))
@@ -299,13 +337,9 @@ class BoardManager(RunSettings, BoardMonitor):
                 logger.warning(f"{driver.key}.release(): {e}")
 
     def reacquire_digitizers(self, attempts: int = 3, delay: float = 1.0) -> Dict[str, bool]:
-        """After a run: {board id: reopened}. Best-effort. Not the boards of a
-        driver that did not stop: the acquisition still holds them."""
+        """After a run: {board id: reopened}. Best-effort."""
         results: Dict[str, bool] = {}
         for driver in self._drivers():
-            if driver.is_running():
-                logger.warning(f"The {driver.label} boards are still acquiring: not reopened")
-                continue
             try:
                 results.update(driver.reacquire(attempts, delay))
             except Exception as e:

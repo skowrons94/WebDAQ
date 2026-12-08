@@ -19,7 +19,7 @@ export type TransportSettings = {
 export type AlertRule = {
     id: string;
     /** 'measurement' is the rule made with the rule builder (lib/alarm-rules.ts). */
-    type: 'board_failure' | 'run_problem' | 'stalled_buffers' | 'beam_current' | 'graphite_metric' | 'measurement';
+    type: 'board_failure' | 'stalled_buffers' | 'beam_current' | 'graphite_metric' | 'measurement';
     name: string;
     enabled: boolean;
     transports: string[];

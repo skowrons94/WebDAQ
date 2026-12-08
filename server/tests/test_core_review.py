@@ -127,7 +127,7 @@ class FoundInTheCoreReview(InItsOwnExperiment):
             response = self.post('/experiment/stop_run')
         self.assertEqual(response.status_code, 200, response.get_json())
         self.assertIn('SIS3316', response.get_json()['warnings'][0])
-        self.assertEqual(len(problems), 1)
+        self.assertEqual(problems, [])          # a warning only: whoever stopped it is at the page
 
     # 4 ────────────────────────────────────────────────────────────────────
     def test_settings_of_the_next_run_wait_for_a_start_or_stop(self):

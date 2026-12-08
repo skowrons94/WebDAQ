@@ -17,7 +17,6 @@ import type { RunControlState } from '@/store/run-control-store'
  *   Tuning               running, but it is the Tuner's acquisition from this
  *                        browser (saving is off; it is not a production run)
  *   Running              acquiring
- *   Still acquiring      no run, but boards a Stop did not stop still acquire
  *   Stopped              no run
  */
 export interface RunBadge {
@@ -31,13 +30,8 @@ export interface RunBadge {
 }
 
 type RunFields = Pick<RunControlState, 'known' | 'unreachable' | 'isRunning' | 'boardError' | 'startTime'>
-  & Partial<Pick<RunControlState, 'acquiring'>>
 
 export const BOARD_FAILURE_LABEL = 'Board failure'
-export const STILL_ACQUIRING_LABEL = 'Still acquiring'
-/** A board a Force reset let go of without its stopping (until the next run). */
-export const LET_GO_LABEL = 'Did not stop'
-export const LET_GO_TITLE = 'Let go of by a Force reset: it may still be acquiring. Check it.'
 
 export function deriveRunBadge(s: RunFields, opts: { boardFailed?: boolean } = {}): RunBadge {
   const running = s.isRunning
@@ -58,10 +52,6 @@ export function deriveRunBadge(s: RunFields, opts: { boardFailed?: boolean } = {
       title: 'The Tuner is acquiring. Nothing is saved.' }
   }
   if (running) return { ...base, state: 'running', label: 'Running', title: 'Acquiring' }
-  if (s.acquiring) {
-    return { ...base, state: 'warning', label: STILL_ACQUIRING_LABEL,
-      title: 'No run, but boards did not stop. Use Reset acquisition.' }
-  }
   return { ...base, state: 'stopped', label: 'Stopped', title: 'No run' }
 }
 
