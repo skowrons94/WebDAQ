@@ -11,7 +11,7 @@ import {
   stopRun,
   stopStatsRun,
 } from '@/lib/api'
-import { pauseAlertNonBlocking } from '@/lib/grafana-api'
+import { pauseAlertNonBlocking } from '@/lib/api'
 import { noteRunAction } from '@/hooks/use-run-status'
 import { restoreTunerSaveFlag, tunerRunRecordStarted } from '@/lib/tuner-save'
 import useRunControlStore from '@/store/run-control-store'

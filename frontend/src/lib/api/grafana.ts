@@ -1,5 +1,5 @@
 import axios from 'axios'
-import api from '@/lib/api'
+import api from './client'
 
 // Grafana is reached through the WebDAQ server (/grafana/...), which holds the
 // Grafana address and service-account token — see Settings → Monitoring.

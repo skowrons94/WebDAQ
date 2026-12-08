@@ -2,7 +2,7 @@
  * The audit trail (server: app/services/audit.py) — who did what, and when.
  *
  * The types and the small decisions the pages make about an entry, kept apart
- * from the requests (lib/audit-api.ts) so they can be tested on their own.
+ * from the requests (lib/api/audit.ts) so they can be tested on their own.
  */
 
 export type AuditScope = 'experiment' | 'installation'

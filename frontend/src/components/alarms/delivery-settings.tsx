@@ -28,7 +28,7 @@ import {
   testEmail, testWebhook,
   type DeliveryInfo, type EmailSettings, type TestResult, type TransportRoute, type WebhookEndpoint,
   type WebhookSettings,
-} from '@/lib/alarms-api'
+} from '@/lib/api'
 
 /**
  * Settings → Notifications, the part added with alarms: e-mail, webhooks, and

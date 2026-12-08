@@ -32,7 +32,7 @@ export const useServerLink = create<ServerLink>(() => ({
   probing: false,
 }))
 
-// Where the server is asked. lib/api.ts sets it (it knows the server's
+// Where the server is asked. lib/api/client.ts sets it (it knows the server's
 // address when the pages come from somewhere else — the development server).
 let probeAddress = '/api/server-control'
 export function setProbeAddress(address: string) { probeAddress = address }
@@ -89,7 +89,7 @@ function change(next: (state: LinkState, now: number) => LinkState) {
   }
 }
 
-/** A request got no answer at all (lib/api.ts): ask now, not at the next beat. */
+/** A request got no answer at all (lib/api/client.ts): ask now, not at the next beat. */
 export const noteRequestFailed = () => change(hurry)
 /** "Try now". */
 export const probeNow = () => change(retryNow)

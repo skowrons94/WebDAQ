@@ -4,7 +4,7 @@
  * the e-mail, webhook and routing settings. The types and the words are in
  * lib/alarm-rules.ts.
  */
-import api from '@/lib/api'
+import api from './client'
 import type {
   Alarm, BuilderRule, MuteState, QuietHours, RuleOptions, RulePreview, Severity, TransportHealth,
 } from '@/lib/alarm-rules'

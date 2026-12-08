@@ -19,7 +19,7 @@ import {
   setAlertPauseState,
   updateAlertThreshold,
   extractThreshold,
-} from '@/lib/grafana-api'
+} from '@/lib/api'
 import { getGrafanaSettings, testGrafanaConnection } from '@/lib/api'
 import { useAccount } from '@/hooks/use-account'
 import { useGrafanaAlertsStore } from '@/store/grafana-alerts-store'

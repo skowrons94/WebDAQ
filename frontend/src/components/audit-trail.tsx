@@ -18,7 +18,7 @@ import {
   detailsText, outcomeLabel, periodProblem, wasRefused, whoLabel,
   type AuditEntry, type AuditFilters, type AuditScope,
 } from '@/lib/audit'
-import { exportAudit, getAudit } from '@/lib/audit-api'
+import { exportAudit, getAudit } from '@/lib/api'
 import { formatDate, formatTime } from '@/lib/datetime'
 
 /**

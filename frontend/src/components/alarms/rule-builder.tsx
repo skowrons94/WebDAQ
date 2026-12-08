@@ -23,7 +23,7 @@ import {
   type Applies, type BuilderRule, type Condition, type DurationUnit, type OnCritical, type RuleOptions,
   type RuleParams, type RulePreview, type Severity, type SourceKey,
 } from '@/lib/alarm-rules'
-import { previewRule, serverMessage } from '@/lib/alarms-api'
+import { previewRule, serverMessage } from '@/lib/api'
 import { getCurrentMonitors, getSlowMetrics, type CurrentMonitor, type SlowMetric } from '@/lib/api'
 import { cn } from '@/lib/utils'
 

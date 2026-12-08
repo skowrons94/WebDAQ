@@ -18,7 +18,7 @@ import {
   SEVERITIES, SEVERITY_LABELS, describeRule, durationWords,
   type BuilderRule, type RuleOptions, type Severity,
 } from '@/lib/alarm-rules'
-import { getDelivery, getRuleOptions, serverMessage, type DeliveryInfo } from '@/lib/alarms-api'
+import { getDelivery, getRuleOptions, serverMessage, type DeliveryInfo } from '@/lib/api'
 import { nameCurrentMonitors, routedNote, transportState } from '@/lib/alarm-rules'
 import { getCurrentMonitors } from '@/lib/api'
 

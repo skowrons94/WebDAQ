@@ -68,7 +68,7 @@ import {
 import useRunControlStore from '@/store/run-control-store'
 import { useVisualizationStore } from '@/store/visualization-settings-store'
 import { useGrafanaAlertsStore } from '@/store/grafana-alerts-store'
-import { unpauseAlertNonBlocking } from '@/lib/grafana-api'
+import { unpauseAlertNonBlocking } from '@/lib/api'
 import type { CoincConfig, RunParameters } from '@/lib/api'
 import { hasWritingGate, saveMode, SAVE_MODE_LABELS, type SaveMode } from '@/lib/save-mode'
 import {

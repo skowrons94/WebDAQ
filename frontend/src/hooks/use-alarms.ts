@@ -3,7 +3,7 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
 
-import { getAlarmSummary, type AlarmSummary } from '@/lib/alarms-api'
+import { getAlarmSummary, type AlarmSummary } from '@/lib/api'
 
 /**
  * The alarms that are on, for every page at once.

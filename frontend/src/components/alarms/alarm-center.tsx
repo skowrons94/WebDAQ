@@ -25,7 +25,7 @@ import {
 } from '@/lib/alarm-rules'
 import {
   acknowledgeAlarm, getAlarms, muteAlarms, serverMessage, unmuteAlarms, type AlarmList,
-} from '@/lib/alarms-api'
+} from '@/lib/api'
 import {
   notifySupport, notifyWanted, playAlarmSound, setNotifyWanted, setSoundWanted, soundWanted,
 } from '@/lib/alarm-notify'

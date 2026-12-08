@@ -2,7 +2,7 @@
  * Reading the audit trail from the DAQ server (routes/audit.py).
  * The types and the query are in lib/audit.ts.
  */
-import api from '@/lib/api'
+import api from './client'
 import {
   auditQuery, downloadName,
   type AuditFilters, type AuditPage, type AuditScope,
