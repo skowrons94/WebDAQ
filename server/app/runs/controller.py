@@ -125,7 +125,7 @@ def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, no
                 daq_mgr._snapshot_run_registers()     # the recording bits may have changed them
         except Exception as e:
             logger.error(f'Error preparing run start: {e}')
-            return failed('Failed to prepare run start')
+            return failed(f'Failed to prepare run start: {e}')
         max_bytes = daq_mgr.get_data_size_limit() if daq_mgr.get_limit_data_size() else 0
         # The boards go from the probe connections to the acquisition.
         daq_mgr.release_digitizers()
@@ -147,7 +147,12 @@ def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, no
             except Exception as e:
                 logger.error(f'Could not capture acquisition provenance: {e}', exc_info=True)
                 provenance = ([], {}, caen_acq.sync_mode(boards))
-            records.create_record(number, provenance=provenance, by=by, carry_over=carry_over, notes=notes)
+            try:
+                records.create_record(number, provenance=provenance, by=by, carry_over=carry_over, notes=notes)
+            except Exception as e:
+                # A run without a record is invisible: it does not start.
+                _undo_start()
+                return failed(f'Run {number} was stopped at once: its record could not be stored ({e})')
             for begin, _end in _recordings:
                 try:
                     said = begin(int(number))
@@ -157,6 +162,17 @@ def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, no
                 if said:
                     warnings.append(said)
     return {'message': 'Run started successfully!', 'warnings': warnings}, 200
+
+
+def _undo_start() -> None:
+    """A start that failed after its acquisition started: the boards stopped
+    and returned, the run state idle (the listeners end their recordings)."""
+    for step in (daq_mgr.stop_board_monitoring, spy_mgr.stop_spy, caen_acq.stop,
+                 lambda: daq_mgr.set_running_state(False), daq_mgr.reacquire_digitizers):
+        try:
+            step()
+        except Exception as e:
+            logger.error(f'Undoing a failed start: {e}')
 
 
 def _report_run_records(stopped_run) -> str:
@@ -207,16 +223,30 @@ def stop(reason, *, by, flag=None, note=None):
                            f'Not every board stopped: {problem}. Use Reset acquisition before the next run.',
                            run_number=number)
         data_stopped_at = caen_acq.writer_failure() if hasattr(caen_acq, 'writer_failure') else None
+        unclosed = ''
         if save:
-            try:
-                row = RunMetadata.query.filter_by(run_number=number).first()
-                if row is not None:
-                    close.close_record(row, end_time=datetime.now(), stopped_by=by, note=note, flag=flag,
-                                       data_stopped_at=data_stopped_at)
-            except Exception as e:
-                # Never fail the stop over its record, but say why.
-                logger.error(f'Failed to write run {number} metadata: {e}', exc_info=True)
-                db.session.rollback()
+            ended = datetime.now()
+            for attempt in range(3):                  # a database busy for a moment
+                try:
+                    row = RunMetadata.query.filter_by(run_number=number).first()
+                    if row is not None:
+                        close.close_record(row, end_time=ended, stopped_by=by, note=note, flag=flag,
+                                           data_stopped_at=data_stopped_at)
+                    unclosed = ''
+                    break
+                except Exception as e:
+                    logger.error(f'Failed to close the record of run {number}: {e}', exc_info=True)
+                    db.session.rollback()
+                    unclosed = str(e)[:200]
+                    time.sleep(0.5 * (attempt + 1))
+            if unclosed:
+                # As a board that did not stop: the run is ended all the same (the
+                # number moves on, its folder stays its own), said loudly, and the
+                # next start of the server closes the record.
+                report_problem(f'Run {number}: its record was not closed',
+                               f'The end of run {number} (stopped by {by}) could not be stored: {unclosed}. '
+                               f'Check the disk; the record is closed when the server starts again.',
+                               run_number=number)
             daq_mgr.increment_run_number()
         # Ends the charge integration: right after the acquisition, before the
         # boards are reopened (seconds that are no part of the run).
@@ -231,6 +261,8 @@ def stop(reason, *, by, flag=None, note=None):
             logger.warning(f"Run stopped, but board(s) {', '.join(still_closed)} did not reopen. "
                            "They will show as disconnected until 'Reset acquisition' is used.")
         warnings = []
+        if unclosed:
+            warnings.append(f'its record was not closed ({unclosed})')
         if problem:
             warnings.append(f'not every board stopped ({problem}): use Reset acquisition')
         if data_stopped_at:
@@ -242,7 +274,8 @@ def stop(reason, *, by, flag=None, note=None):
             warnings.append(f'these files could not be written: {said}')
     logger.info(f'Run {number} stopped ({reason})')
     if warnings:
-        message = 'Run stopped, but not every board stopped.' if problem else 'Run stopped, with problems.'
+        message = ('Run stopped, but not every board stopped.' if problem else
+                   'Run stopped, but its record was not closed.' if unclosed else 'Run stopped, with problems.')
         return {'message': message, 'warnings': warnings}, 200
     return {'message': 'Run stopped successfully!'}, 200
 
@@ -309,7 +342,10 @@ def auto_restart(board_id: str, failure_type: str) -> None:
                  note=f'[AUTO-RESTART] Run stopped due to {failure_type} on board {board_id}')
             time.sleep(2)
             new = daq_mgr.get_run_number()
-            body, status = start(new, save=save, overwrite=True, by=by, carry_over=carry_over,
+            if save and records.run_exists(new):
+                # Never an overwrite nobody confirmed: the next free number.
+                new = records.next_free_run(new, daq_mgr._highest_run_on_disk())
+            body, status = start(new, save=save, by=by, carry_over=carry_over,
                                  notes=(f'[AUTO-RESTART] Automatically started after {failure_type} '
                                         f'on board {board_id} in run {old}'))
             if status != 200:

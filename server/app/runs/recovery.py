@@ -69,7 +69,11 @@ def close_left_open(daq) -> Optional[int]:
     try:
         rows = {r.run_number: r for r in RunMetadata.query.filter(RunMetadata.end_time.is_(None)).all()}
         numbers = list(rows)
-        if left and left[0] is not None and left[1]:
+        # The run settings.json names, when it is one: a kill after the stop
+        # moved the number on names the next run, which never existed.
+        if left and left[0] is not None and left[1] and (
+                RunMetadata.query.filter_by(run_number=int(left[0])).first() is not None
+                or holds_run_files(run_dir(int(left[0])))):
             numbers.append(int(left[0]))
         for number, row in sorted(rows.items()):
             directory = run_dir(number)
@@ -196,6 +200,8 @@ def finish_interrupted_runs(running_run=None) -> List[str]:
     from ..services.run_metadata_snapshot import METADATA_FILENAME, sync_run_metadata_file
     done: List[str] = []
     rows = {r.run_number: r for r in RunMetadata.query.all()}
+    # First the folders with no record: they get their charge below too.
+    orphans = _orphans(rows, running_run)
     changed = []
     for number, row in rows.items():
         directory = run_dir(number)
@@ -229,7 +235,7 @@ def finish_interrupted_runs(running_run=None) -> List[str]:
                 logger.info(f'Run {row.run_number}: its directory is read-only; metadata.json not rewritten')
                 continue
             sync_run_metadata_file(row)
-    return done + _orphans(rows, running_run)
+    return orphans + done
 
 
 def _legacy_overwrite_notes() -> List[str]:
@@ -253,6 +259,8 @@ def recover(daq) -> List[str]:
     closed = close_left_open(daq)
     if closed is not None:
         done.append(f'run {closed} closed')
+    from ..models.run_metadata import RunMetadata
+    recorded = {n for (n,) in RunMetadata.query.with_entities(RunMetadata.run_number).all()}
     for step in (_legacy_overwrite_notes,
                  lambda: finish_interrupted_runs(daq.get_run_number() if daq.is_running() else None)):
         try:
@@ -261,8 +269,12 @@ def recover(daq) -> List[str]:
             logger.error(f'What the last server left of its runs could not all be finished: {e}', exc_info=True)
             db.session.rollback()
     try:
+        # Above the runs given a record here, so the first Start does not ask to overwrite one.
+        new = {n for (n,) in RunMetadata.query.with_entities(RunMetadata.run_number).all()} - recorded
+        if new and max(new) >= int(daq.get_run_number() or 0):
+            daq.set_run_number(max(new) + 1)
+            done.append(f'next run number moved to {max(new) + 1}')
         from sqlalchemy import func
-        from ..models.run_metadata import RunMetadata
         raised = daq.raise_run_number_floor(db.session.query(func.max(RunMetadata.run_number)).scalar())
         if raised is not None:
             done.append(f'next run number raised to {raised}')

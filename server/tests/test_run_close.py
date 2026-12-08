@@ -101,6 +101,52 @@ class EveryCloseWritesTheSameFields(_Fakes):
         self.assertEqual(self.daq_mgr.get_run_number(), RUN + 1)
 
 
+class WhatCannotBeWritten(_Fakes):
+    def test_a_record_that_cannot_be_closed_is_a_stop_problem(self):
+        from app.runs import close, controller, recovery
+        problems = []
+        with self.app.app_context(), self.daq_mgr.run_lock, \
+                mock.patch.object(close, 'close_record', side_effect=OSError('No space left on device')), \
+                mock.patch.object(controller, 'report_problem', side_effect=lambda *a, **k: problems.append(a[0])):
+            body, status = controller.stop('stop', by='ana')
+        self.assertEqual(status, 200)
+        self.assertIn('not closed', body['message'])
+        self.assertIn(f'Run {RUN}: its record was not closed', problems)
+        self.assertIsNone(self.run_meta(RUN).end_time)
+        self.assertEqual(self.daq_mgr.get_run_number(), RUN + 1)
+        with self.app.app_context():                                     # the next startup closes it
+            recovery.close_left_open(self.daq_mgr)
+        self.assertIsNotNone(self.run_meta(RUN).end_time)
+
+    def test_a_run_whose_record_cannot_be_stored_does_not_start(self):
+        from app.runs import controller, records
+        self.daq_mgr.daq_state.update({'running': False, 'run': RUN + 2})
+        with self.app.app_context(), \
+                mock.patch.object(records, 'create_record', side_effect=OSError('No space left on device')):
+            body, status = controller.start(RUN + 2, save=True)
+        self.assertEqual(status, 500)
+        self.assertIn('could not be stored', body['message'])
+        self.assertFalse(self.daq_mgr.is_running())
+        self.caen.stop.assert_called()
+
+    def test_an_automatic_restart_never_overwrites_a_run(self):
+        from datetime import datetime
+        from app import db
+        from app.models.run_metadata import RunMetadata
+        from app.runs import controller
+        os.makedirs(os.path.join('data', f'run{RUN + 1}'), exist_ok=True)
+        open(os.path.join('data', f'run{RUN + 1}', f'run_{RUN + 1}_0000.caendat'), 'w').close()
+        with self.app.app_context():
+            db.session.add(RunMetadata(run_number=RUN + 1, start_time=datetime(2026, 1, 1),
+                                       end_time=datetime(2026, 1, 1, 1), notes='keep me'))
+            db.session.commit()
+        controller.auto_restart('0', 'PLL lock loss')
+        self.assertEqual(self.run_meta(RUN + 1).notes, 'keep me')
+        self.assertTrue(os.path.isfile(os.path.join('data', f'run{RUN + 1}', f'run_{RUN + 1}_0000.caendat')))
+        self.assertEqual(self.caen.configure.call_args[0][1], RUN + 2)
+        self.assertIsNotNone(self.run_meta(RUN + 2))
+
+
 class OneChargeWriter(unittest.TestCase):
     def test_only_runs_records_stores_a_runs_charge(self):
         app = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app')

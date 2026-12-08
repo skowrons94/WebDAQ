@@ -56,7 +56,8 @@ def create_record(run_number, *, provenance, by=(None, None), carry_over=None, n
     """The record of a run that has just started. provenance: (boards,
     software versions, sync mode) of the open boards. carry_over: labels and,
     under 'parameters', the run parameters it continues with. Needs an
-    application context. Never raises: a thin record must not stop a run."""
+    application context. Raises when the record could not be stored: a run
+    without a record is invisible."""
     from app import db
     from ..models.run_metadata import RunMetadata
     from ..services import experiment_info, run_fields
@@ -85,6 +86,7 @@ def create_record(run_number, *, provenance, by=(None, None), carry_over=None, n
     except Exception as e:
         logger.error(f'Could not record run {run_number} metadata: {e}', exc_info=True)
         db.session.rollback()
+        raise
 
 
 def carried_over(run_number):

@@ -72,6 +72,13 @@ class AutoRestartTests(unittest.TestCase):
         self.saved_restart_info = self.daq_mgr.last_restart_info
         self.daq_mgr.last_restart_info = {'run_number': OLD_RUN}
 
+        # No run folders of an earlier test: the restart never overwrites one.
+        def clear_folders():
+            import shutil
+            for n in range(NEW_RUN, NEW_RUN + 5):
+                shutil.rmtree(os.path.join('data', f'run{n}'), ignore_errors=True)
+        clear_folders()
+        self.addCleanup(clear_folders)
         with self.app.app_context():
             RunMetadata.query.delete()
             db.session.add(RunMetadata(

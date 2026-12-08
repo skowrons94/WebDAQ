@@ -279,6 +279,16 @@ class SeveralRunsWithoutTheirCharge(AtStart):
             self.assertAlmostEqual(charge, 20.0, places=3)
             self.assertIn(recovery.NO_CHARGE_NOTE, notes)
 
+    def test_a_folder_without_a_record_gets_its_charge_too(self):
+        from app.runs import recovery
+        os.makedirs(os.path.join('data', 'run8'))
+        open(os.path.join('data', 'run8', 'run_8_0000.caendat'), 'wb').close()
+        with open(os.path.join('data', 'run8', 'current.txt'), 'w') as f:
+            f.write(CURRENT)
+        with self.app.app_context():
+            recovery.finish_interrupted_runs()
+        self.assertIsNotNone(self._get(8)[0])
+
     def test_a_charge_not_stored_gets_no_note(self):
         from app.runs import recovery, records
         os.makedirs(os.path.join('data', 'run5'))

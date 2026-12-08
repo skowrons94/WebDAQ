@@ -7,6 +7,7 @@ runN.overwritten-<time>, then its record is deleted and the logbook says where
 it went. Each step can be repeated: a crash between two leaves what the same
 step, done again by the next overwrite of that number, finishes.
 """
+import errno
 import glob
 import logging
 import os
@@ -22,6 +23,10 @@ DATA_DIR = 'data'
 # What a start copies into data/run<N> before anything is acquired: the
 # board settings and calibrations, the gates and the histogram setup.
 COPIED_AT_START = re.compile(r'^(?:[A-Za-z0-9.+-]+_\d+\.(?:json|cal)|coincidences\.json|histograms\.json)$')
+
+
+# The run folder cannot be written: a start fails, with the reason.
+_CANNOT_WRITE = (errno.ENOSPC, errno.EACCES, errno.EPERM, errno.EROFS, errno.EDQUOT)
 
 
 def run_dir(run_number: int) -> str:
@@ -42,6 +47,8 @@ def claim(run_number: int) -> str:
     """The directory a saved run writes into (made if missing)."""
     directory = run_dir(run_number)
     os.makedirs(directory, exist_ok=True)
+    if not os.access(directory, os.W_OK):
+        raise PermissionError(errno.EACCES, 'cannot be written', directory)
     return directory
 
 
@@ -65,6 +72,8 @@ def copy_settings(run_number: int, boards) -> None:
             try:
                 shutil.copy2(path, directory)
             except OSError as e:
+                if e.errno in _CANNOT_WRITE:      # the run could not keep its settings
+                    raise
                 logger.warning(f'Could not copy {path} into {directory}: {e}')
 
 
@@ -118,8 +127,11 @@ def archive(run_number: int) -> Optional[str]:
     row = RunMetadata.query.filter_by(run_number=int(run_number)).first()
     target, existed = None, os.path.isdir(directory)
     if existed and os.listdir(directory):
-        if row is not None:
-            sync_run_metadata_file(row)                      # 1. the folder describes itself
+        if row is not None and not sync_run_metadata_file(row):   # 1. the folder describes itself
+            from ..services import run_records
+            # Not this number's next run's failure: the archive's, and it stops here.
+            why = run_records.take(run_number).get('metadata.json') or 'see the server log'
+            raise OSError(f'its metadata.json could not be written ({why}); it was left as it is')
         target = _archive_name(directory)
         os.rename(directory, target)                         # 2. set aside, never deleted
         logger.warning(f'Run {run_number} is overwritten: its files were moved to {target}')

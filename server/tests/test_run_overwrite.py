@@ -94,6 +94,20 @@ class ArchiveTests(unittest.TestCase):
         self.assertIsNone(directories.archive(N))
         self.assertIn('It had no files', LogEntry.query.first().text)
 
+    def test_an_archive_whose_metadata_json_cannot_be_written_changes_nothing(self):
+        from app.services import run_records
+        def cannot(row):
+            run_records.failed(row.run_number, 'metadata.json', 'No space left on device')
+            return False
+        with mock.patch('app.services.run_metadata_snapshot.sync_run_metadata_file', side_effect=cannot):
+            with self.assertRaises(OSError) as refused:
+                directories.archive(N)
+        self.assertIn('No space left', str(refused.exception))
+        self.assertTrue(os.path.isfile(f'data/run{N}/run_{N}_0000.caendat'))
+        self.assertEqual(self.archives(), [])
+        self.assertIsNotNone(RunMetadata.query.filter_by(run_number=N).first())
+        self.assertEqual(run_records.pending(N), {})         # not the next run's failure
+
     def test_a_repeat_after_the_last_step_does_nothing(self):
         directories.archive(N)
         self.assertIsNone(directories.archive(N))
