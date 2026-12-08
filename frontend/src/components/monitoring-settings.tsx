@@ -273,7 +273,11 @@ export function MonitoringSettings() {
       if (backend === 'graphite') {
         setSavedCfg((prev) => ({ grafana: prev?.grafana ?? '', host: host.trim(), web, carbon }))
       }
-      if (grafanaAdmin) {
+      // Grafana only when its fields changed: saving the default URL shown on a
+      // lab without Grafana would mark it set up (and the Alerts page red).
+      const grafanaChanged = (grafanaUrl !== (savedCfg?.grafana ?? '') || grafanaConfigured)
+        || apiKey !== '' || Object.keys(extra).length > 0
+      if (grafanaAdmin && grafanaChanged) {
         await setGrafanaSettings({ url: grafanaUrl, api_key: apiKey, ...extra })
         await loadGrafana()
       }

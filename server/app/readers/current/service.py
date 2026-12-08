@@ -323,9 +323,18 @@ def _on_run_state_changed(running: bool) -> None:
             # is gone by the time it ends. A run no module measured has no
             # charge (None), not a charge of 0.
             measured = _run_charge_measured or _measures()
-            run_records.set_charge(daq_mgr.flask_app, current_accumulating_run_number,
-                                   controller.get_accumulated_charge() if measured else None,
-                                   float(getattr(controller, "uncovered_s", 0.0) or 0.0))
+            charge = controller.get_accumulated_charge() if measured else None
+            uncovered = float(getattr(controller, "uncovered_s", 0.0) or 0.0)
+            # A saved run: its current.txt over the record's start and stop, the
+            # number the Data page and the ROOT file give (the live total runs
+            # a fraction of a second longer: start and stop are not one moment).
+            if measured and getattr(controller, "save_data", False) and current_accumulating_run_number is not None:
+                from ...runs.files import charge_from_current_file
+                found = charge_from_current_file(current_accumulating_run_number, run_records.charge_channel(),
+                                                 run_window_only=True)
+                if found is not None:
+                    charge, uncovered = found
+            run_records.set_charge(daq_mgr.flask_app, current_accumulating_run_number, charge, uncovered)
             # Nothing owns the charge until the next run starts.
             current_accumulating_run_number = None
             # The readings stop belonging to the run with it. Leaving this to

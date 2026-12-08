@@ -403,8 +403,8 @@ def _build_text(run, facts: Dict[str, Any]) -> str:
         snapshot.get("Acquisition", {}).get("Software", {})
     acquisition: List[List[str]] = []
     if boards:
-        models = sorted({b.get("model_name", "?") for b in boards})
-        acquisition.append(["Boards", f"{len(boards)} x {', '.join(models)}"])
+        models = [b.get("model_name", "?") for b in boards]
+        acquisition.append(["Boards", ", ".join(f"{models.count(m)} x {m}" for m in sorted(set(models)))])
     sync = (run.sync_mode if run is not None else None) or \
         snapshot.get("Acquisition", {}).get("Synchronisation")
     if sync:

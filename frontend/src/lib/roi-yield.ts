@@ -55,11 +55,17 @@ export interface XY { x: number; y: number }
 /** The (x, y) pairs of one column: x is the charge (µC) or the time (s). */
 export function columnSeries(history: RoiHistory, column: number, by: 'charge' | 'time'): XY[] {
   const out: XY[] = []
+  // Against charge, counts taken while the charge did not move (the current
+  // monitor was down) are left out: they have no charge to divide by.
+  let dropped = 0
+  let prev: { x: number; y: number } | null = null
   for (const p of history.points) {
     const y = p[2 + column]
     const x = by === 'charge' ? p[1] : p[0]
     if (x === null || x === undefined || y === null || y === undefined) continue
-    out.push({ x, y })
+    if (by === 'charge' && prev && !(x > prev.x) && y > prev.y) dropped += y - prev.y
+    prev = { x, y }
+    out.push({ x, y: y - dropped })
   }
   return out
 }

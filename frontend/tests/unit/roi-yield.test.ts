@@ -103,6 +103,12 @@ describe('reading the history', () => {
     expect(columnSeries(history, 1, 'charge')).toEqual([{ x: 6, y: 15 }])
     expect(columnSeries(history, 1, 'time')).toEqual([{ x: 20, y: 9 }, { x: 30, y: 15 }])
   })
+  it('leaves out counts taken while the charge stood still (monitor down)', () => {
+    const h: RoiHistory = { ...history, points: [[0, 10, 100], [10, 20, 200], [20, 20, 400], [30, 30, 500]] }
+    const s = columnSeries(h, 0, 'charge')
+    expect(s).toEqual([{ x: 10, y: 100 }, { x: 20, y: 200 }, { x: 20, y: 200 }, { x: 30, y: 300 }])
+    expect(slopeThroughOrigin(s)!.slope).toBeCloseTo(10)
+  })
 })
 
 describe('formatting', () => {
