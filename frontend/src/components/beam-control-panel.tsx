@@ -39,7 +39,7 @@ import { formatCharge } from '@/lib/format-charge'
 import { getCurrentMonitors, type CurrentMonitor } from '@/lib/api'
 import { formatMonitorReading, monitorStatus } from '@/lib/current-monitors'
 import { StatusBadge } from '@/components/ui/status-badge'
-import { signed } from '@/lib/run-rows'
+import { lastFinishedRun, signed, type RunRowLike } from '@/lib/run-rows'
 import { RUNS_CHANGED } from '@/components/recent-runs'
 import { useRunStatus } from '@/hooks/use-run-status'
 import type { BeamPanelPlacement } from '@/store/visualization-settings-store'
@@ -77,7 +77,7 @@ export function BeamControlPanel({
   // Stopped: the last run as its record says (number and stored charge). The
   // live accumulator reads 0 after a server restart, and "next run − 1" named
   // run 6 when the last run was an unfinished run 7.
-  const [lastRecord, setLastRecord] = useState<{ number: number; charge: number | null; ended: boolean } | null>(null)
+  const [lastRecord, setLastRecord] = useState<{ number: number; charge: number | null } | null>(null)
   const { toast } = useToast()
   // Reset total charge lives here, in this card's menu, beside the total it
   // zeroes: it used to sit right under Stop run.
@@ -148,24 +148,19 @@ export function BeamControlPanel({
     return () => { active = false; if (timer) clearTimeout(timer) }
   }, [isRunning, runNumber, startTime])
 
-  // The last run's record, read when the run state or number changes and
-  // when a page says the run list changed (a Stop writes the charge).
+  // The last finished run's record (not the highest number: one set back is
+  // the latest), read when the run state or number changes and when a page
+  // says the run list changed (a Stop writes the charge).
   useEffect(() => {
     if (isRunning) return
     let active = true
     const load = () => getRunMetadataAll()
       .then((res) => {
         if (!active) return
-        const rows: { run_number: number; end_time?: string | null; accumulated_charge?: number | null }[] =
-          Array.isArray(res.data) ? res.data : []
-        const last = rows.reduce<(typeof rows)[number] | null>(
-          (best, r) => (best === null || r.run_number > best.run_number ? r : best), null)
+        const rows: (RunRowLike & { accumulated_charge?: number | null })[] = Array.isArray(res.data) ? res.data : []
+        const last = lastFinishedRun(rows)
         setLastRecord(last
-          ? {
-              number: last.run_number,
-              charge: typeof last.accumulated_charge === 'number' ? last.accumulated_charge : null,
-              ended: Boolean(last.end_time),
-            }
+          ? { number: last.run_number, charge: typeof last.accumulated_charge === 'number' ? last.accumulated_charge : null }
           : null)
       })
       .catch(() => { /* keep what is shown */ })
@@ -218,9 +213,6 @@ export function BeamControlPanel({
             ? (connected ? formatCharge(runCharge) : '—')
             : lastRecord !== null && lastRecord.charge !== null ? formatCharge(lastRecord.charge) : '—'}
         </p>
-        {!isRunning && !unsavedJustNow && lastRecord !== null && !lastRecord.ended && (
-          <p className="mt-1 text-xs font-medium text-warning">Never stopped properly</p>
-        )}
       </div>
       <div>
         <p className="text-xs text-muted-foreground">Lifetime charge</p>

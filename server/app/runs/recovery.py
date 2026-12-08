@@ -45,13 +45,13 @@ def _store_charge(row, note: str, zero: bool = False) -> bool:
     """The run's charge from its current.txt, through the one charge writer."""
     from app import db
     from .files import charge_from_current_file
-    charge = charge_from_current_file(row.run_number, records.charge_channel())
-    if charge is None or (charge <= 0 and not zero):
+    found = charge_from_current_file(row.run_number, records.charge_channel())
+    if found is None or (found[0] <= 0 and not zero):
         return False
     # Nothing of this session is left open for the writer to wait on;
     # metadata.json is written by the caller, with the note.
     db.session.commit()
-    if not records.set_charge(_app(), row.run_number, charge, write_file=False):
+    if not records.set_charge(_app(), row.run_number, found[0], uncovered_s=found[1], write_file=False):
         return False
     db.session.refresh(row)
     close.append_note(row, note)
@@ -221,9 +221,12 @@ def finish_interrupted_runs(running_run=None) -> List[str]:
             touched = True
             done.append(f'run {number}: no roi.json, noted')
         metadata = os.path.join(directory, METADATA_FILENAME)
-        # Only runs changed here, and a metadata.json cut short. A run with none
-        # is left alone: an archive from before metadata.json, or one read-only.
-        if touched or (os.path.isfile(metadata) and _readable_json(metadata) is None):
+        # Only runs changed here, a metadata.json cut short, and one older than
+        # its record (written at the start, its stop could not be written). A
+        # run with none is left alone: an archive from before metadata.json.
+        snapshot = _readable_json(metadata) if os.path.isfile(metadata) else {}
+        if touched or snapshot is None or (isinstance(snapshot, dict) and 'Stop Time' in snapshot
+                                           and not snapshot['Stop Time']):
             changed.append(row)
             if not touched:
                 done.append(f'run {number}: metadata.json written again')

@@ -4,7 +4,7 @@ run record, run directories, startup recovery and the run files.
 
 What other packages use:
 
-    state        is_running(), in_transition(), run_lock(), needs_idle(what),
+    state        is_running(), anything_going(), run_lock(), needs_idle(what),
                  not_during_transition
     controller   start(), stop(), reset(), add_recording(), set_flask_app()
     records      lock (notes and labels), set_charge(), append_note(),

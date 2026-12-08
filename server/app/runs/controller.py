@@ -60,6 +60,8 @@ def _refusal(number, save, overwrite):
                            'then start.', 'code': 'settings_unconfirmed'}, 409
     if daq_mgr.is_running():
         return {'message': 'A run is already going'}, 409
+    if acq.is_running():
+        return {'message': state.ACQUIRING_MESSAGE, 'code': 'acquiring'}, 409
     if int(number) > MAX_RUN_NUMBER:
         return {'message': f'The run number is above {MAX_RUN_NUMBER}. Set a lower one.'}, 409
     boards = daq_mgr.get_boards()
@@ -83,6 +85,11 @@ def _refusal(number, save, overwrite):
     return None
 
 
+def _reason(e) -> str:
+    """An error in plain words: the database's own reason, not its statement."""
+    return str(getattr(e, 'orig', None) or e).splitlines()[0][:200]
+
+
 def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, notes=None):
     """Start run `number`. by: (user_id, username) of who started it."""
     refused = _refusal(number, save, overwrite)
@@ -92,66 +99,67 @@ def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, no
     from ..models.run_metadata import RunMetadata
     if int(daq_mgr.get_run_number()) != int(number):
         daq_mgr.set_run_number(int(number))
-    with state.changing('starting'):
-        archived = None
-        if save and (overwrite or RunMetadata.query.filter_by(run_number=int(number)).first() is not None):
-            try:
-                archived = directories.archive(number)
-            except Exception as e:
-                # Repeating the overwrite finishes what was done (each step can be repeated).
-                logger.error(f'Run {number} could not be archived: {e}', exc_info=True)
-                db.session.rollback()
-                return {'message': f'Run {number} could not be archived ({e}). Nothing was started.'}, 500
-
-        def failed(message):
-            directories.abandon(number)
-            if archived:
-                message += f'. Run {number} was archived as {os.path.basename(archived)}.'
-            return {'message': message}, 500
-
-        boards = daq_mgr.get_boards()
+    archived = None
+    if save and (overwrite or RunMetadata.query.filter_by(run_number=int(number)).first() is not None):
         try:
-            daq_mgr.snapshot_run_registers()
-            if save:
-                directories.copy_settings(number, boards)
-                daq_mgr.snapshot_run_registers()     # the recording bits may have changed them
+            archived = directories.archive(number)
         except Exception as e:
-            logger.error(f'Error preparing run start: {e}')
-            return failed(f'Failed to prepare run start: {e}')
-        max_bytes = daq_mgr.get_data_size_limit() if daq_mgr.get_limit_data_size() else 0
-        # The boards go from the probe connections to the acquisition.
-        daq_mgr.release_digitizers()
-        for step, message in ((lambda: acq.configure(boards, number, f'data/run{number}',
-                                                     max_file_bytes=max_bytes, write=save),
-                               'Failed to configure acquisition'),
-                              (lambda: acq.start(), 'Failed to start acquisition')):
-            if not step():
-                daq_mgr.reacquire_digitizers()
-                return failed(message)
-        daq_mgr.set_running_state(True)
-        # Watches the boards' FAIL signal (alerts and the auto-restart).
-        daq_mgr.start_board_monitoring()
-        warnings = []
+            # Repeating the overwrite finishes what was done (each step can be repeated).
+            logger.error(f'Run {number} could not be archived: {e}', exc_info=True)
+            db.session.rollback()
+            return {'message': f'Run {number} could not be archived ({_reason(e)}). Nothing was started.'}, 500
+
+    def failed(message):
+        set_aside = directories.abandon(number) if save else None
+        if set_aside:
+            message += f'. Its files are in {os.path.basename(set_aside)}'
+        if archived:
+            message += f'. Run {number} was archived as {os.path.basename(archived)}.'
+        return {'message': message}, 500
+
+    boards = daq_mgr.get_boards()
+    try:
+        daq_mgr.snapshot_run_registers()
         if save:
+            directories.copy_settings(number, boards)
+            daq_mgr.snapshot_run_registers()     # the recording bits may have changed them
+    except Exception as e:
+        logger.error(f'Error preparing run start: {e}')
+        return failed(f'Failed to prepare run start: {_reason(e)}')
+    max_bytes = daq_mgr.get_data_size_limit() if daq_mgr.get_limit_data_size() else 0
+    # The boards go from the probe connections to the acquisition.
+    daq_mgr.release_digitizers()
+    for step, message in ((lambda: acq.configure(boards, number, f'data/run{number}',
+                                                 max_file_bytes=max_bytes, write=save),
+                           'Failed to configure acquisition'),
+                          (lambda: acq.start(), 'Failed to start acquisition')):
+        if not step():
+            daq_mgr.reacquire_digitizers()
+            return failed(message)
+    daq_mgr.set_running_state(True)
+    # Watches the boards' FAIL signal (alerts and the auto-restart).
+    daq_mgr.start_board_monitoring()
+    warnings = []
+    if save:
+        try:
+            provenance = (acq.board_info_all(), acq.software_versions(), acq.sync_mode(boards))
+        except Exception as e:
+            logger.error(f'Could not capture acquisition provenance: {e}', exc_info=True)
+            provenance = ([], {}, acq.sync_mode(boards))
+        try:
+            records.create_record(number, provenance=provenance, by=by, carry_over=carry_over, notes=notes)
+        except Exception as e:
+            # A run without a record is invisible: it does not start.
+            _undo_start()
+            return failed(f'Run {number} was stopped at once: its record could not be stored ({_reason(e)})')
+        for begin, _end in _recordings:
             try:
-                provenance = (acq.board_info_all(), acq.software_versions(), acq.sync_mode(boards))
+                said = begin(int(number))
             except Exception as e:
-                logger.error(f'Could not capture acquisition provenance: {e}', exc_info=True)
-                provenance = ([], {}, acq.sync_mode(boards))
-            try:
-                records.create_record(number, provenance=provenance, by=by, carry_over=carry_over, notes=notes)
-            except Exception as e:
-                # A run without a record is invisible: it does not start.
-                _undo_start()
-                return failed(f'Run {number} was stopped at once: its record could not be stored ({e})')
-            for begin, _end in _recordings:
-                try:
-                    said = begin(int(number))
-                except Exception as e:
-                    logger.warning(f'Run {number}: a recording did not start: {e}')
-                    said = 'a recording did not start'
-                if said:
-                    warnings.append(said)
+                logger.warning(f'Run {number}: a recording did not start: {e}')
+                said = 'a recording did not start'
+            if said:
+                warnings.append(said)
     return {'message': 'Run started successfully!', 'warnings': warnings}, 200
 
 
@@ -178,13 +186,12 @@ def _report_run_records(stopped_run) -> str:
     if 'metadata.json' in missing:
         try:
             row = RunMetadata.query.filter_by(run_number=stopped_run).first()
-            if row is not None:
-                sync_run_metadata_file(row)
-                if os.path.isfile(os.path.join(directories.run_dir(stopped_run), 'metadata.json')):
-                    missing.pop('metadata.json', None)
-                    unreported.pop('metadata.json', None)
+            if row is not None and sync_run_metadata_file(row):
+                missing.pop('metadata.json', None)
+                unreported.pop('metadata.json', None)
         except Exception as e:
             logger.error(f'Run {stopped_run}: metadata.json still not written: {e}')
+        run_records.take(stopped_run)       # the retry's own failure is the one above
     if unreported:
         report_problem(f'Run {stopped_run}: files not written',
                        f'These files of run {stopped_run} could not be written: {run_records.describe(unreported)}. '
@@ -202,72 +209,73 @@ def stop(reason, *, by, flag=None, note=None):
     if not acq.is_running() and not was_running:
         return {'message': 'No run is going', 'code': 'not_running'}, 409
     number, save = daq_mgr.get_run_number(), daq_mgr.get_save_data() and was_running
-    with state.changing('stopping'):
-        daq_mgr.stop_board_monitoring()
-        # A driver that did not stop is reported, and the run is still ended:
-        # its record closed and the number moved on, so the next run cannot
-        # write into this run's directory.
-        problem = '' if acq.stop() else (acq.last_stop_error or 'unknown error')
-        if problem:
-            report_problem(f'Run {number} did not stop cleanly',
-                           f'Not every board stopped: {problem}. Use Reset acquisition before the next run.',
-                           run_number=number)
-        data_stopped_at = acq.writer_failure()
-        # What a driver found missing from the run's files, in its notes.
-        for line in acq.stop_notes if save else ():
+    daq_mgr.stop_board_monitoring()
+    # A driver that did not stop is reported, and the run is still ended:
+    # its record closed and the number moved on, so the next run cannot
+    # write into this run's directory.
+    problem = '' if acq.stop() else (acq.last_stop_error or 'unknown error')
+    if problem:
+        report_problem(f'Run {number} did not stop cleanly',
+                       f'Not every board stopped: {problem}. Use Reset acquisition before the next run.',
+                       run_number=number)
+    data_stopped_at = acq.writer_failure()
+    # What a driver found missing from the run's files, in its notes.
+    for line in acq.stop_notes if save else ():
+        try:
+            records.append_note(daq_mgr.flask_app, number, line)
+        except Exception as e:
+            logger.error(f'Could not add a note to run {number}: {e}')
+    unclosed = ''
+    if save:
+        ended = datetime.now()
+        for attempt in range(3):                  # a database busy for a moment
             try:
-                records.append_note(daq_mgr.flask_app, number, line)
+                row = RunMetadata.query.filter_by(run_number=number).first()
+                if row is not None:
+                    close.close_record(row, end_time=ended, stopped_by=by, note=note, flag=flag,
+                                       data_stopped_at=data_stopped_at)
+                unclosed = ''
+                break
             except Exception as e:
-                logger.error(f'Could not add a note to run {number}: {e}')
-        unclosed = ''
-        if save:
-            ended = datetime.now()
-            for attempt in range(3):                  # a database busy for a moment
-                try:
-                    row = RunMetadata.query.filter_by(run_number=number).first()
-                    if row is not None:
-                        close.close_record(row, end_time=ended, stopped_by=by, note=note, flag=flag,
-                                           data_stopped_at=data_stopped_at)
-                    unclosed = ''
-                    break
-                except Exception as e:
-                    logger.error(f'Failed to close the record of run {number}: {e}', exc_info=True)
-                    db.session.rollback()
-                    unclosed = str(e)[:200]
-                    time.sleep(0.5 * (attempt + 1))
-            if unclosed:
-                # As a board that did not stop: the run is ended all the same (the
-                # number moves on, its folder stays its own), said loudly, and the
-                # next start of the server closes the record.
-                report_problem(f'Run {number}: its record was not closed',
-                               f'The end of run {number} (stopped by {by}) could not be stored: {unclosed}. '
-                               f'Check the disk; the record is closed when the server starts again.',
-                               run_number=number)
-            daq_mgr.increment_run_number()
-        # Ends the charge integration: right after the acquisition, before the
-        # boards are reopened (seconds that are no part of the run).
-        daq_mgr.set_running_state(False)
-        for _begin, end in reversed(_recordings):
-            try:
-                end()
-            except Exception as e:
-                logger.error(f'Run {number}: closing a recording failed: {e}')
-        still_closed = [bid for bid, ok in daq_mgr.reacquire_digitizers().items() if not ok]
-        if still_closed:
-            logger.warning(f"Run stopped, but board(s) {', '.join(still_closed)} did not reopen. "
-                           "They will show as disconnected until 'Reset acquisition' is used.")
-        warnings = []
+                logger.error(f'Failed to close the record of run {number}: {e}', exc_info=True)
+                db.session.rollback()
+                unclosed = str(e)[:200]
+                time.sleep(0.5 * (attempt + 1))
         if unclosed:
-            warnings.append(f'its record was not closed ({unclosed})')
-        if problem:
-            warnings.append(f'not every board stopped ({problem}): use Reset acquisition')
-        if data_stopped_at:
-            warnings.append('its data stopped being written at '
-                            f'{datetime.fromtimestamp(data_stopped_at).strftime("%H:%M:%S")} '
-                            '(the data file could not be written: is the disk full?)')
-        said = _report_run_records(number) if save else ''
-        if said:
-            warnings.append(f'these files could not be written: {said}')
+            # As a board that did not stop: the run is ended all the same (the
+            # number moves on, its folder stays its own), said loudly, and the
+            # next start of the server closes the record.
+            report_problem(f'Run {number}: its record was not closed',
+                           f'The end of run {number} (stopped by {by}) could not be stored: {unclosed}. '
+                           f'Check the disk; the record is closed when the server starts again.',
+                           run_number=number)
+        # The next free number: after a number set back (an overwrite) not
+        # the run after it, which exists.
+        daq_mgr.set_run_number(records.next_free_run(number + 1, daq_mgr._highest_run_on_disk()))
+    # Ends the charge integration: right after the acquisition, before the
+    # boards are reopened (seconds that are no part of the run).
+    daq_mgr.set_running_state(False)
+    for _begin, end in reversed(_recordings):
+        try:
+            end()
+        except Exception as e:
+            logger.error(f'Run {number}: closing a recording failed: {e}')
+    still_closed = [bid for bid, ok in daq_mgr.reacquire_digitizers().items() if not ok]
+    if still_closed:
+        logger.warning(f"Run stopped, but board(s) {', '.join(still_closed)} did not reopen. "
+                       "They will show as disconnected until 'Reset acquisition' is used.")
+    warnings = []
+    if unclosed:
+        warnings.append(f'its record was not closed ({unclosed})')
+    if problem:
+        warnings.append(f'not every board stopped ({problem}): use Reset acquisition')
+    if data_stopped_at:
+        warnings.append('its data stopped being written at '
+                        f'{datetime.fromtimestamp(data_stopped_at).strftime("%H:%M:%S")} '
+                        '(the data file could not be written: is the disk full?)')
+    said = _report_run_records(number) if save else ''
+    if said:
+        warnings.append(f'these files could not be written: {said}')
     logger.info(f'Run {number} stopped ({reason})')
     if warnings:
         message = ('Run stopped, but not every board stopped.' if problem else
@@ -291,7 +299,8 @@ def _requester():
 
 def reset(by=None) -> bool:
     """Reset the acquisition: a run going is stopped as by Stop, then the
-    boards are closed, reopened and idle. Also after a Stop that failed."""
+    boards are closed, reopened and idle. Also after a Stop that failed.
+    False when it waited for the run lock in vain or the boards still acquire."""
     lock = state.run_lock()
     if not lock.acquire(timeout=60):
         logger.error('Reset refused: a start or stop has held the run for a minute')
@@ -305,7 +314,7 @@ def reset(by=None) -> bool:
             except Exception as e:
                 logger.warning(f'reset: {e}')
         daq_mgr.set_running_state(False)
-        return True
+        return not acq.is_running()
     finally:
         lock.release()
 
@@ -326,9 +335,8 @@ def auto_restart(board_id: str, failure_type: str) -> None:
             logger.info('Auto-restart dropped: the run was stopped in the meantime')
             daq_mgr.restart_pending = False
             return
-        new = None
+        new, save = None, daq_mgr.get_save_data()
         try:
-            save = daq_mgr.get_save_data()
             carry_over, by = records.carried_over(old)
             stop('auto-restart', by='server', flag='bad',
                  note=f'[AUTO-RESTART] Run stopped due to {failure_type} on board {board_id}')
@@ -347,7 +355,7 @@ def auto_restart(board_id: str, failure_type: str) -> None:
         except Exception as e:
             logger.error(f'Error during auto-restart: {e}', exc_info=True)
             if not daq_mgr.is_running():
-                if new is not None:
+                if new is not None and save:
                     directories.abandon(new)
                 _no_run_after_restart(old, new, f'an error: {e}')
 

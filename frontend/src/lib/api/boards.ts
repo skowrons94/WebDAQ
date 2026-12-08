@@ -412,7 +412,8 @@ export const getExperimentStats = () =>
     live.get('/experiment/stats', {}, { maxAgeMs: 1000 }).then(r => r.data as any);
 
 // Reset the acquisition
-/** `force`: the Force reset after a failed Stop, the only reset allowed during a run. */
+/** `force`: the Force reset after a failed Stop, the only reset allowed during a run.
+ *  Rejects with the server's message when the boards did not stop. */
 export const reset = (force = false) =>
     api.post('/experiment/reset', force ? { force: true } : {}).then(res => res.data);
 

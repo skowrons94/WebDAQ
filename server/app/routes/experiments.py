@@ -98,15 +98,14 @@ def open_experiment(experiment_id):
     again there, which takes some seconds. Refused while a run is going, and
     where this server was started in a way that fixes its experiment.
     """
-    from ..runs import controller as run_controller, state as run_state
+    from ..runs import state as run_state
     _run_lock = run_state.run_lock()
     # Held from the check until the server is gone, so that no run can be
     # started in the experiment that is being left.
     if not _run_lock.acquire(blocking=False):
         raise experiments.ExperimentError('A run is being started or stopped. Try again in a moment.', 409)
     try:
-        going = run_state.is_running() or run_controller.acq.is_running()
-        entry = experiments.prepare_open(experiment_id, run_going=bool(going))
+        entry = experiments.prepare_open(experiment_id, run_going=run_state.anything_going())
         from flask import current_app
         current_app.logger.warning(f"Opening the experiment in {entry['directory']} (asked by "
                                    f"{current_account().username}): the server restarts there")

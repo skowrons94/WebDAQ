@@ -4,6 +4,7 @@ time, who stopped it, the note that says why, when its data stopped, its
 charge and its metadata.json. And one writer stores a run's charge.
 """
 import ast
+import glob
 import json
 import os
 import shutil
@@ -25,8 +26,9 @@ class _Fakes(_ar.AutoRestartTests):
         self.folder = os.path.join('data', f'run{RUN}')
         os.makedirs(self.folder, exist_ok=True)
         self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
-        self.addCleanup(lambda: [shutil.rmtree(os.path.join('data', f'run{n}'), ignore_errors=True)
-                                 for n in (RUN + 1, RUN + 2)])
+        # Also a failed start's files, set aside as runN.failed-start-<time>.
+        self.addCleanup(lambda: [shutil.rmtree(path, ignore_errors=True) for n in (RUN + 1, RUN + 2)
+                                 for path in glob.glob(os.path.join('data', f'run{n}*'))])
         self.caen.writer_failure.return_value = DATA_STOPPED
 
     def assertClosed(self, stopped_by, note, charge=5.0, data_stopped=True):

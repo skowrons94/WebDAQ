@@ -60,7 +60,7 @@ def report_problem(subject: str, failure: str, run_number=None, lines: Optional[
     Never raises: it is called on paths that are already failing."""
     try:
         from .alerting import get_alert_manager
-        get_alert_manager().board_failure('DAQ', failure, run_number=run_number, extra_lines=lines)
+        get_alert_manager().board_failure('DAQ', failure, run_number=run_number, extra_lines=lines, title=subject)
     except Exception as e:
         logger.error(f"Could not send the alert '{subject}': {e}")
     try:

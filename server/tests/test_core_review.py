@@ -244,7 +244,7 @@ class FoundInTheCoreReview(InItsOwnExperiment):
         os.makedirs(os.path.join('data', 'run12'))
         with open(os.path.join('data', 'run12', 'current.txt'), 'w') as f:
             f.write(CURRENT)
-        self.assertAlmostEqual(run_data.charge_from_current_file(12), 20.0, places=3)
+        self.assertAlmostEqual(run_data.charge_from_current_file(12)[0], 20.0, places=3)
         self.assertIsNone(run_data.charge_from_current_file(13))
 
     # 10 ───────────────────────────────────────────────────────────────────

@@ -248,7 +248,7 @@ class Recovery(Signed):
         os.chmod(directory, 0o555)
         self.addCleanup(os.chmod, directory, 0o755)
         with self.app.app_context(), \
-                mock.patch('app.runs.files.charge_from_current_file', return_value=2.0):
+                mock.patch('app.runs.files.charge_from_current_file', return_value=(2.0, 0.0)):
             recovery.finish_interrupted_runs()          # no exception
         self.assertEqual(self._read()['accumulated_charge'], 2.0)
         self.assertNotIn('metadata.json', os.listdir(directory))

@@ -118,8 +118,11 @@ class ArchiveTests(unittest.TestCase):
         open('data/run8/V1730_0.json', 'w').close()
         directories.abandon(8)
         self.assertFalse(os.path.exists('data/run8'))
-        directories.abandon(N)                                   # run files: left alone
-        self.assertTrue(os.path.isfile(f'data/run{N}/run_{N}_0000.caendat'))
+        directories.abandon(N)                                   # run files: set aside
+        self.assertFalse(os.path.exists(f'data/run{N}'))
+        kept = glob.glob(f'data/run{N}.failed-start-*')
+        self.addCleanup(lambda: [shutil.rmtree(p, ignore_errors=True) for p in kept])
+        self.assertTrue(os.path.isfile(f'{kept[0]}/run_{N}_0000.caendat'))
 
 
 class FinishedRunsAreNotWrittenInto(unittest.TestCase):
@@ -176,8 +179,7 @@ class RunNumberGuardTests(unittest.TestCase):
 
     def test_nor_while_a_run_starts_or_stops(self):
         self.mgr.daq_state.update({'run': 40, 'running': False})
-        with self.mgr.run_lock, state.changing('starting'):
-            self.assertTrue(state.in_transition())
+        with self.mgr.run_lock:
             refused = self.post(2)
         self.assertEqual((refused.status_code, refused.get_json()['code']), (409, 'busy'))
         self.assertEqual(self.mgr.daq_state['run'], 40)

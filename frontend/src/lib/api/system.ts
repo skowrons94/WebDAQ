@@ -260,7 +260,7 @@ export interface PluginFile {
     size: number;
     /** Unix seconds. */
     modified: number;
-    /** False for a file installed since the server last looked. */
+    /** Something of it can be used. False with no errors: installed since the server last looked. */
     loaded: boolean;
     provides: { key: string; label: string }[];
     errors: string[];

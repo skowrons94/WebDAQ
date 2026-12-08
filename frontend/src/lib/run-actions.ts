@@ -133,8 +133,7 @@ export async function forceResetSequence(runNumber: number | null, saveData?: bo
     new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 4000)),
   ]))
   // Forced: this is the way out of a run whose Stop failed.
-  const result = await reset(true)
-  if (result === -1) throw new Error('reset refused')
+  await reset(true)
   useRunControlStore.getState().update({ isRunning: false, startTime: null, known: true, stopFailed: false })
   noteRunAction()
   try { await stopAcquisitionCurrent() } catch { warnings.push('beam current log did not stop') }

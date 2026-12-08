@@ -1267,30 +1267,34 @@ class AlertManager:
     # --- board failure (pushed in by the board monitor) -----------------------
     def board_failure(self, board_id: str, failure_type: str,
                       run_number: Optional[int] = None,
-                      extra_lines: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+                      extra_lines: Optional[List[str]] = None,
+                      title: Optional[str] = None) -> List[Dict[str, Any]]:
         """A board raised its FAIL flag: tell whoever asked to hear about it.
 
         Called by the board monitor on the OK -> failed edge. Each rule fires once
         per board per run (the latch is cleared by reset_run_state at run start).
+        `title`: a problem of the run that is no board's (its files not written,
+        a stop that did not stop the boards), said under that title, once per title.
         """
         now = self.clock()
         with self._lock:
             rules = [r for r in self.rules
                      if r['enabled'] and r['type'] == BOARD_FAILURE]
-        lines = [f"Board {board_id}: {failure_type}",
-                 f"During run {run_number}" if run_number is not None
-                 else self._run_line(bool(self.sources.is_running())),
-                 'The data from that point may be incomplete.']
+        run_line = (f"During run {run_number}" if run_number is not None
+                    else self._run_line(bool(self.sources.is_running())))
+        lines = ([failure_type, run_line] if title else
+                 [f"Board {board_id}: {failure_type}", run_line, 'The data from that point may be incomplete.'])
         lines.extend(extra_lines or [])
+        subject = title or str(board_id)
 
         sent, considered = [], False
         for rule in rules:
-            state = self._state_for(rule, str(board_id))
+            state = self._state_for(rule, subject)
             if state['latched']:
                 considered = True
                 continue
             considered = True
-            alert = self._fire(rule, str(board_id), rule['name'], lines,
+            alert = self._fire(rule, subject, title or rule['name'], lines,
                                now, failure_type)
             if alert:
                 sent.append(alert)
@@ -1298,9 +1302,9 @@ class AlertManager:
             # Nobody asked to be told — but a board raising its FAIL flag is the
             # event this whole system exists for, and a shift reading the history
             # in the morning must find it there.
-            self._record_event('alert', 'Board failure (no alert configured)', lines,
+            self._record_event('alert', f"{title or 'Board failure'} (no alert configured)", lines,
                                rule_id='', rule_type=BOARD_FAILURE,
-                               subject=str(board_id), results={})
+                               subject=subject, results={})
         return sent
 
     def has_enabled_rule(self, kind: str) -> bool:

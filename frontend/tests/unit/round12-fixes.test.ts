@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { rememberOpener, returnFocus, setLastActed } from '@/components/ui/dialog'
 import { grafanaBadgeState, storeBadgeState } from '@/components/monitoring-settings'
-import { stopRunText } from '@/components/stop-run-body'
+import { stopRunTitle } from '@/components/stop-run-body'
 import { forceResetText } from '@/lib/run-actions'
 import { latestFirst, lastFinishedRun } from '@/lib/run-rows'
 import { parameterLine } from '@/lib/run-parameters'
@@ -153,8 +153,7 @@ describe('Force reset says the same thing on both pages (issue 5)', () => {
 
 describe('the Stop confirm (issue 6)', () => {
   it('says the run length as a duration, not like a clock time', () => {
-    expect(stopRunText(706)).toBe('Acquisition ends for every board after 11 min 46 s.')
-    expect(stopRunText(0)).toBe('Acquisition ends for every board.')
+    expect(stopRunTitle(3, 706)).toBe('Stop run 3 (11 min 46 s)?')
   })
 })
 

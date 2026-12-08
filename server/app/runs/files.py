@@ -342,20 +342,24 @@ def _parse_metric_header(body: str) -> Dict[str, str]:
 MAX_GAP_S = 10.0
 
 
-def charge_from_current_file(run_number: int, channel: int = 0) -> Optional[float]:
-    """The run's charge in µC integrated from its current.txt, for a run whose
-    live total was not stored (the server stopped, the database refused the
-    write). None when the run has no usable current log."""
+def charge_from_current_file(run_number: int, channel: int = 0) -> Optional[Tuple[float, float]]:
+    """(charge in µC, seconds with no reading) of the run integrated from its
+    current.txt, for a run whose live total was not stored (the server
+    stopped, the database refused the write). None when the run has no
+    usable current log."""
     try:
         result = read_current(run_number)
     except Exception:
         return None
-    channels = ((result or {}).get("integration") or {}).get("channels") or []
+    integration = (result or {}).get("integration") or {}
+    channels = integration.get("channels") or []
     if not channels:
         return None
     pick = channels[channel] if 0 <= channel < len(channels) else channels[0]
     value = pick.get("charge_uC")
-    return float(value) if isinstance(value, (int, float)) else None
+    if not isinstance(value, (int, float)):
+        return None
+    return float(value), float(integration.get("uncovered_s") or 0.0)
 
 
 def integrate_current(

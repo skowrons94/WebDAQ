@@ -5,7 +5,9 @@ An overwrite archives the earlier run before the new one starts: its
 metadata.json is written into its folder, the folder is renamed
 runN.overwritten-<time>, then its record is deleted and the logbook says where
 it went. Each step can be repeated: a crash between two leaves what the same
-step, done again by the next overwrite of that number, finishes.
+step, done again by the next overwrite of that number, finishes. A saved start
+that fails once its data are written (no record could be stored) sets them
+aside the same way, as runN.failed-start-<time> (abandon).
 """
 import errno
 import glob
@@ -75,13 +77,25 @@ def copy_settings(run_number: int, boards) -> None:
                 logger.warning(f'Could not copy {path} into {directory}: {e}')
 
 
-def abandon(run_number: int) -> None:
-    """A start that failed before acquiring: the settings it copied are
-    removed and an empty directory goes too, so a retry does not find "run N
-    already exists". A directory with run files stays as it is."""
+def abandon(run_number: int) -> Optional[str]:
+    """The directory of a saved start that failed, so that a retry does not
+    find "run N already exists" and no folder is left without a record:
+    before acquiring, the settings it copied are removed and the directory
+    goes; after (the record could not be stored), its files are set aside
+    as runN.failed-start-<time>, as an overwrite sets a run aside. Answers
+    where they went (None when nothing was set aside)."""
     directory = run_dir(run_number)
-    if not os.path.isdir(directory) or holds_run_files(directory):
-        return
+    if not os.path.isdir(directory):
+        return None
+    if holds_run_files(directory):
+        try:
+            target = _archive_name(directory, 'failed-start')
+            os.rename(directory, target)
+            logger.warning(f'Run {run_number} did not start: its files were moved to {target}')
+            return target
+        except OSError as e:
+            logger.error(f'Run {run_number} did not start; its directory could not be set aside: {e}')
+            return None
     try:
         for name in os.listdir(directory):
             os.unlink(os.path.join(directory, name))
@@ -89,10 +103,11 @@ def abandon(run_number: int) -> None:
         logger.info(f'Run {run_number} did not start: its directory was removed')
     except OSError as e:
         logger.warning(f'Run {run_number} did not start; its directory could not be removed: {e}')
+    return None
 
 
-def _archive_name(directory: str) -> str:
-    target = f"{directory}.overwritten-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+def _archive_name(directory: str, why: str = 'overwritten') -> str:
+    target = f"{directory}.{why}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
     base, n = target, 1
     while os.path.exists(target):
         n += 1

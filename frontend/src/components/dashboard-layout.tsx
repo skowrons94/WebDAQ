@@ -1,27 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-    Activity,
-    AlertTriangle,
-    HeartPulse,
-    AudioWaveform,
-    BarChart3,
     BellRing,
-    ChevronDown,
     CircleUser,
     Cog,
-    Cpu,
-    Database,
-    FlaskConical,
     Gauge,
     LineChart,
     Menu,
-    PlayCircle,
-    Power,
     Search,
     SlidersHorizontal,
-    StopCircle,
-    GitMerge,
-    GitBranch,
 } from "lucide-react"
 import Link from "next/link"
 import {
@@ -33,7 +19,6 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
-    Command,
     CommandDialog,
     CommandEmpty,
     CommandGroup,
@@ -41,7 +26,6 @@ import {
     CommandItem,
     CommandList,
     CommandSeparator,
-    CommandShortcut,
 } from "@/components/ui/command"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -62,7 +46,7 @@ import { useDashboardTabStore } from '@/store/dashboard-tab-store'
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import dynamic from 'next/dynamic'
 import { useIsPhone } from '@/hooks/use-is-phone'
-import { NavList, SideNav, useActiveItem } from '@/components/app-nav'
+import { NavList, SideNav, useActiveItem, useVisibleGroups } from '@/components/app-nav'
 
 // Phones only, so desktops never download it.
 const RunBar = dynamic(() => import('@/components/run-bar').then((m) => m.RunBar), { ssr: false })
@@ -107,6 +91,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
     const phone = useIsPhone()
 
     const activeItem = useActiveItem()
+    const navGroups = useVisibleGroups()
 
     // The "?" in the header opens the part of the manual about where the
     // reader is: this page, or this view of the Dashboard (lib/help-map.json).
@@ -277,83 +262,22 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                         <CommandInput placeholder="Search" />
                         <CommandList>
                             <CommandEmpty>No results</CommandEmpty>
-                            <CommandGroup heading="Pages">
-                                <CommandItem onSelect={() => go('/dashboard')}>
-                                    <BarChart3 className="mr-2 h-4 w-4" />
-                                    <span>Overview</span>
-                                </CommandItem>
-                                <CommandItem onSelect={() => go('/logbook')}>
-                                    <FlaskConical className="mr-2 h-4 w-4" />
-                                    <span>Logbook</span>
-                                </CommandItem>
-                                {site.has('analysis') && (
-                                <CommandItem onSelect={() => go('/analysis')}>
-                                    <GitBranch className="mr-2 h-4 w-4" />
-                                    <span>Analysis workflows</span>
-                                </CommandItem>
-                                )}
-                                <CommandItem onSelect={() => go('/slow-control')}>
-                                    <Gauge className="mr-2 h-4 w-4" />
-                                    <span>Slow control</span>
-                                </CommandItem>
-                                <CommandItem onSelect={() => go('/board')}>
-                                    <Cpu className="mr-2 h-4 w-4" />
-                                    <span>Boards</span>
-                                </CommandItem>
-                                {site.has('monitoring') && (
-                                <CommandItem onSelect={() => go('/stats')}>
-                                    <LineChart className="mr-2 h-4 w-4" />
-                                    <span>Monitored trends</span>
-                                </CommandItem>
-                                )}
-                                <CommandItem onSelect={() => go('/troubleshoot')}>
-                                    <BellRing className="mr-2 h-4 w-4" />
-                                    <span>Troubleshoot</span>
-                                </CommandItem>
-                                <CommandItem onSelect={() => go('/alerts')}>
-                                    <AlertTriangle className="mr-2 h-4 w-4" />
-                                    <span>Alerts</span>
-                                </CommandItem>
-                                <CommandItem onSelect={() => go('/system')}>
-                                    <HeartPulse className="mr-2 h-4 w-4" />
-                                    <span>System status</span>
-                                </CommandItem>
-                                <CommandItem onSelect={() => go('/help')}>
-                                    <Search className="mr-2 h-4 w-4" />
-                                    <span>Help</span>
-                                </CommandItem>
-                            </CommandGroup>
-                            <CommandSeparator />
-                            <CommandGroup heading="Visualization">
-                                <CommandItem onSelect={() => goToTab('histograms')}>
-                                    <BarChart3 className="mr-2 h-4 w-4" />
-                                    <span>Histograms</span>
-                                </CommandItem>
-                                <CommandItem onSelect={() => goToTab('runstats')}>
-                                    <Activity className="mr-2 h-4 w-4" />
-                                    <span>Channel rates</span>
-                                </CommandItem>
-                                <CommandItem onSelect={() => goToTab('health')}>
-                                    <HeartPulse className="mr-2 h-4 w-4" />
-                                    <span>Board health</span>
-                                </CommandItem>
-                                <CommandItem onSelect={() => goToTab('waveforms')}>
-                                    <AudioWaveform className="mr-2 h-4 w-4" />
-                                    <span>Waveforms</span>
-                                </CommandItem>
-                                {site.has('coincidences') && (
-                                <CommandItem onSelect={() => goToTab('coincidences')}>
-                                    <GitMerge className="mr-2 h-4 w-4" />
-                                    <span>Coincidences</span>
-                                </CommandItem>
-                                )}
-                            </CommandGroup>
-                            <CommandSeparator />
+                            {/* The menu's pages, as the sidebar offers them. */}
+                            {navGroups.map((group) => (
+                                <React.Fragment key={group.title}>
+                                    <CommandGroup heading={group.title}>
+                                        {group.items.map((item) => (
+                                            <CommandItem key={item.href}
+                                                         onSelect={() => item.tab ? goToTab(item.tab) : go(item.href)}>
+                                                <item.icon className="mr-2 h-4 w-4" />
+                                                <span>{item.label}</span>
+                                            </CommandItem>
+                                        ))}
+                                    </CommandGroup>
+                                    <CommandSeparator />
+                                </React.Fragment>
+                            ))}
                             <CommandGroup heading="Settings">
-                                <CommandItem onSelect={() => go('/board')}>
-                                    <Cpu className="mr-2 h-4 w-4" />
-                                    <span>Boards</span>
-                                </CommandItem>
                                 {site.has('monitoring') && (
                                 <CommandItem onSelect={() => go('/settings?view=monitoring')}>
                                     <LineChart className="mr-2 h-4 w-4" />

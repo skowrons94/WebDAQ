@@ -189,11 +189,8 @@ export function DriverSettings() {
                               Provides: {entry.provides.map((p) => p.label || p.key).join(', ')}
                             </p>
                           )}
-                          {!entry.loaded && (
+                          {!entry.loaded && entry.errors.length === 0 && (
                             <p className="mt-1 text-sm text-warning">Restart the DAQ server to load it.</p>
-                          )}
-                          {entry.loaded && entry.provides.length === 0 && entry.errors.length === 0 && (
-                            <p className="mt-1 text-sm text-muted-foreground">Provides nothing.</p>
                           )}
                           {entry.errors.map((error, index) => (
                             <p key={index} className="mt-1 break-words text-sm text-destructive" role="alert">{error}</p>

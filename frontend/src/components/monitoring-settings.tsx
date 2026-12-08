@@ -87,14 +87,15 @@ function withBreaks(path: string) {
 
 /** The port on which the built-in store takes Graphite lines: open, switched
  *  off, or not open and why (said in full under the fields). */
-function listenerBadge(listener: MetricListenerStatus | undefined) {
-  if (!listener) return <StatusBadge state="unknown" label="Port: checking" />
-  if (!listener.enabled) return <StatusBadge state="off" label="Port: off" />
-  if (listener.listening) return <StatusBadge state="ready" label={`Port ${listener.port}: open`} />
+export function listenerBadgeState(listener: MetricListenerStatus | undefined): BadgeState {
+  if (!listener) return { state: 'unknown', label: 'Port: checking' }
+  if (!listener.enabled) return { state: 'off', label: 'Port: off' }
+  if (listener.listening) return { state: 'ready', label: `Port ${listener.port}: open` }
   // Not open on the running server: no rates are kept, a problem as the
   // System page and the store badge say.
-  return <StatusBadge state={listener.running === false ? 'warning' : 'error'} label={`Port ${listener.port}: not open`}
-                      title={listener.error ?? undefined} />
+  return { state: listener.running === false ? 'warning' : 'error',
+           label: `Port ${listener.port}: ${listener.in_use ? 'in use by another program' : 'not open'}`,
+           title: listener.error ?? undefined }
 }
 
 const BACKENDS: { id: MetricBackend; title: string; text: string; Icon: typeof Database }[] = [
@@ -341,7 +342,7 @@ export function MonitoringSettings() {
             <div className="flex flex-wrap gap-1.5">
               {savedBackend === 'builtin' && backend === 'builtin' && <>
                 <Badge {...storeBadgeState(status)} />
-                {listenerBadge(listener)}
+                <Badge {...listenerBadgeState(listener)} />
               </>}
               {savedBackend === 'graphite' && backend === 'graphite' && <>
                 {reachBadge(status?.graphite.reachable, 'Web')}

@@ -86,12 +86,20 @@ def stop_run():
 def reset():
     # During a run only on purpose: the page's Force reset, offered after a
     # Stop that failed, says {"force": true}.
+    # Boards still acquiring with no run (a Stop that did not stop them) are
+    # what the plain reset is for.
     body = request.get_json(silent=True)
     force = isinstance(body, dict) and body.get('force') is True
-    if (daq_mgr.is_running() or controller.acq.is_running()) and not force:
+    if daq_mgr.is_running() and not force:
         return jsonify({'message': 'A run is going: stop it first. After a Stop that failed, use Force reset.',
                         'code': 'running'}), 409
-    return jsonify(0 if controller.reset() else -1)
+    if controller.reset():
+        return jsonify(0)
+    if controller.acq.is_running():
+        return jsonify({'message': f'Not every board stopped ({controller.acq.last_stop_error or "unknown error"}). '
+                                   'Try again; if it keeps failing, restart the DAQ server.',
+                        'code': 'reset_failed'}), 500
+    return _busy()
 
 
 # ── the next run ─────────────────────────────────────────────────────────────

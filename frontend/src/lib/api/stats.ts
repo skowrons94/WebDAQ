@@ -91,6 +91,8 @@ export type MetricListenerStatus = {
     port: number;
     /** Why it is not open, in words (the port is taken, ...). */
     error: string | null;
+    /** Another program holds the port. */
+    in_use?: boolean;
     connections: number;
     lines: number;
     accepted: number;

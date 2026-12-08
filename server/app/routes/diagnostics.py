@@ -117,8 +117,8 @@ def make_bundle():
 # server knows that something starts it again (services/server_restart.py).
 
 def _run_going() -> bool:
-    from ..runs import controller as run_controller, state as run_state
-    return bool(run_state.is_running() or run_controller.acq.is_running())
+    from ..runs import state as run_state
+    return run_state.anything_going()
 
 
 @bp.route('/diagnostics/restart', methods=['GET'])

@@ -75,9 +75,11 @@ class AutoRestartTests(unittest.TestCase):
 
         # No run folders of an earlier test: the restart never overwrites one.
         def clear_folders():
+            import glob
             import shutil
             for n in range(NEW_RUN, NEW_RUN + 5):
-                shutil.rmtree(os.path.join('data', f'run{n}'), ignore_errors=True)
+                for path in glob.glob(os.path.join('data', f'run{n}*')):     # and runN.failed-start-*
+                    shutil.rmtree(path, ignore_errors=True)
         clear_folders()
         self.addCleanup(clear_folders)
         with self.app.app_context():
@@ -101,6 +103,7 @@ class AutoRestartTests(unittest.TestCase):
         self.caen.sync_mode.return_value = 'independent'
         self.caen.coincidences_only_refusal.return_value = None
         self.caen.writer_failure.return_value = None
+        self.caen.is_running.return_value = False
 
         self.stats = FakeStats()
 

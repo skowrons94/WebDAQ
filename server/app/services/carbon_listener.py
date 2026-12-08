@@ -114,6 +114,7 @@ class CarbonListener:
         self._listening = False
         self._bound_port: Optional[int] = None
         self._error: Optional[str] = None
+        self._in_use = False                   # the port is another program's
         self._connections = 0
         self._counters = {'lines': 0, 'accepted': 0, 'rejected': 0, 'connections_total': 0,
                           'connections_refused': 0}
@@ -145,6 +146,7 @@ class CarbonListener:
                 'host': self.host,
                 'port': self._bound_port or self.port,
                 'error': self._error,
+                'in_use': self._in_use,
                 'connections': self._connections,
                 'last_point': self._last_point,
                 **self._counters,
@@ -174,11 +176,12 @@ class CarbonListener:
             with self._lock:
                 first = self._error != message
                 self._error, self._listening, self._bound_port = message, False, None
+                self._in_use = getattr(e, 'errno', None) in (errno.EADDRINUSE, 10048)
             if first:
                 logger.warning(f'Built-in metric store, listener on {self.host}:{self.port}: {message}')
             return None
         with self._lock:
-            self._error, self._listening = None, True
+            self._error, self._listening, self._in_use = None, True, False
             self._bound_port = server.getsockname()[1]
         logger.info(f'Built-in metric store: taking Graphite (Carbon) lines on '
                     f'{self.host}:{self._bound_port}')

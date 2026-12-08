@@ -121,12 +121,13 @@ class AFailedStart(unittest.TestCase):
                 self.assertFalse(run_dirs.holds_run_files(os.path.join('data', 'run3')))
                 run_dirs.abandon(3)
                 self.assertFalse(os.path.exists(os.path.join('data', 'run3')))
-                # A directory with data is never emptied.
+                # A directory with data is never emptied: it is set aside.
                 os.makedirs(os.path.join('data', 'run4'))
                 open(os.path.join('data', 'run4', 'run_4_0000.caendat'), 'w').close()
                 self.assertTrue(run_dirs.holds_run_files(os.path.join('data', 'run4')))
-                run_dirs.abandon(4)
-                self.assertTrue(os.path.exists(os.path.join('data', 'run4', 'run_4_0000.caendat')))
+                kept = run_dirs.abandon(4)
+                self.assertFalse(os.path.exists(os.path.join('data', 'run4')))
+                self.assertTrue(os.path.exists(os.path.join(kept, 'run_4_0000.caendat')))
             finally:
                 os.chdir(here)
 

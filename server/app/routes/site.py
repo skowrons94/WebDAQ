@@ -117,8 +117,9 @@ def _plugin_listing():
                 size, modified = 0, 0
             files.append({
                 'name': os.path.basename(path), 'size': size, 'modified': modified,
-                # Not in the list at all: installed since the server last looked.
-                'loaded': bool(mine),
+                # Something of it can be used. Neither loaded nor an error:
+                # installed since the server last looked.
+                'loaded': any(ok for *_, ok, _ in mine),
                 'provides': [{'key': key, 'label': label} for _, key, label, ok, _ in mine if ok],
                 'errors': [error for _, _, _, ok, error in mine if not ok and error],
             })

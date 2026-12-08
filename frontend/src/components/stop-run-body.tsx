@@ -1,18 +1,16 @@
 import { formatDuration } from '@/lib/logbook'
 
-/** "after 11 min 46 s": a length, not a clock time like "11:46". */
-export const stopRunText = (elapsed: number): string =>
-  `Acquisition ends for every board${elapsed > 0 ? ` after ${formatDuration(elapsed)}` : ''}.`
+/** "Stop run 4 (3 min 24 s)?": the length, not a clock time like "3:24". */
+export const stopRunTitle = (runNumber: number | null, elapsed: number): string =>
+  `${runNumber !== null ? `Stop run ${runNumber}` : 'Stop the run'}${elapsed > 0 ? ` (${formatDuration(elapsed)})` : ''}?`
 
 /**
  * What a Stop does, said the same way on the dashboard and in the phone run
- * bar: how long the run went, whether it is being written to disk, and that
- * starting again makes a new run.
+ * bar: whether the run is being written to disk.
  */
-export function StopRunBody({ elapsed, saving }: { elapsed: number; saving: boolean | null }) {
+export function StopRunBody({ saving }: { saving: boolean | null }) {
   return (
     <>
-      <p>{stopRunText(elapsed)}</p>
       {saving === null ? (
         <p>Checking saving…</p>
       ) : saving ? (

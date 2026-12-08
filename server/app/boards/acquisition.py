@@ -281,16 +281,18 @@ class Acquisition:
         """Stop every driver, each on its own: one that fails must not leave
         the others acquiring. The coincidence file is closed whatever happens
         (in coincidences-only mode it is the run's only record). False when a
-        driver could not be stopped; last_stop_error says which."""
-        self._running = False
-        failed = []
+        driver could not be stopped; last_stop_error says which, and the
+        acquisition counts as running until a stop (a reset) gets through."""
+        failed, still = [], False
         for driver, _ in self._stop_order():
             try:
                 driver.stop()
             except Exception as e:
                 logger.error(f"Error stopping the {driver.label} boards: {e}")
                 failed.append(f"{driver.label} boards ({e or 'did not stop'})")
+                still = True
             _quietly(driver.close)
+        self._running = still
         try:
             self._finish_coincidences()
         except Exception as e:

@@ -74,7 +74,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
 ]
 
 /** Views switched off under Settings → Appearance, and modules the laboratory does not use, are not offered. */
-function useVisibleGroups() {
+export function useVisibleGroups() {
   const { settings } = useVisualizationStore()
   const site = useSite()
   const hidden = new Set<string>([

@@ -13,7 +13,7 @@ import { formatElapsed, useElapsed } from '@/components/run-status-indicator'
 import { useRunStatus } from '@/hooks/use-run-status'
 import { deriveRunBadge } from '@/hooks/use-run-badge'
 import { getDataCurrent, getSaveData } from '@/lib/api'
-import { StopRunBody } from '@/components/stop-run-body'
+import { StopRunBody, stopRunTitle } from '@/components/stop-run-body'
 import { useAccount } from '@/hooks/use-account'
 import { QuickNoteButton } from '@/components/run-notes-editor'
 import { forceResetSequence, forceResetText, stopRunSequence, stopToast } from '@/lib/run-actions'
@@ -201,13 +201,13 @@ export function RunBar() {
                 Stop…
               </Button>
             }
-            title={badge.tuning ? 'Stop the Tuner session?' : runNumber !== null ? `Stop run ${runNumber}?` : 'Stop the run?'}
+            title={badge.tuning ? 'Stop the Tuner session?' : stopRunTitle(runNumber, elapsed)}
             onOpenChange={(open) => {
               if (!open) return
               setSavingNow(null)
               getSaveData().then((v) => setSavingNow(Boolean(v))).catch(() => setSavingNow(null))
             }}
-            description={<StopRunBody elapsed={elapsed} saving={savingNow} />}
+            description={<StopRunBody saving={savingNow} />}
             confirmLabel={badge.tuning ? 'Stop the Tuner session' : runNumber !== null ? `Stop run ${runNumber}` : 'Stop run'}
             onConfirm={stop}
           />

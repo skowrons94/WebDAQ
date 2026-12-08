@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { formatRunDate, lastFinishedRun, runHref } from "@/lib/run-rows"
+import { serverMessage } from "@/lib/logbook"
 import { cn } from "@/lib/utils"
 import { Card } from "@/components/ui/card"
 import { useToast } from '@/components/ui/use-toast'
@@ -79,7 +80,7 @@ import { useCurrentModuleType } from '@/hooks/use-current-module'
 import { forceResetSequence, forceResetText, stopRunSequence, stopToast } from '@/lib/run-actions'
 import { noteRunAction, useRunStatus } from '@/hooks/use-run-status'
 import { useRunBadge } from '@/hooks/use-run-badge'
-import { StopRunBody } from '@/components/stop-run-body'
+import { StopRunBody, stopRunTitle } from '@/components/stop-run-body'
 import { runSideEffects } from '@/lib/side-effects'
 import { notifyRunsChanged, RUNS_CHANGED } from '@/components/recent-runs'
 import { formatElapsed } from '@/components/run-status-indicator'
@@ -91,10 +92,9 @@ import { recordingState } from '@/lib/measurement'
 
 /** The toast for a start that failed, with the server's reason. */
 function startFailedToast(error: unknown) {
-  const serverMessage = (error as { response?: { data?: { message?: string } } })?.response?.data?.message
   return {
     title: 'Run not started',
-    description: serverMessage,
+    description: serverMessage(error, '') || undefined,
     variant: 'destructive' as const,
   }
 }
@@ -564,8 +564,8 @@ export function RunControlButtons({
       await setSaveData(save)
       onSaveDataChange?.(save)
 
-      // Only confirm when the run directory already exists (would be overwritten).
-      if (directoryExists) {
+      // Only confirm when a saved run would overwrite one (unsaved, nothing is written or archived).
+      if (save && directoryExists) {
         // Say which run would be lost, and offer the next free number.
         const [record, nextFree] = await Promise.all([
           getRunMetadata(runNumber!).then((r) => r.data).catch(() => null),
@@ -756,15 +756,10 @@ export function RunControlButtons({
     try {
       toast({ title: 'Resetting acquisition…' })
 
-      // reset() resolves to 0 on success and -1 on failure. The current
-      // device is reset only after the DAQ reset succeeded. The button is
-      // disabled during a run (as on Troubleshoot): the server's reset tears
-      // the acquisition down without closing the run's current log or stats.
-      const result = await reset()
-      if (result === -1) {
-        toast({ title: 'Reset failed', variant: 'destructive' })
-        return
-      }
+      // The current device is reset only after the DAQ reset succeeded. The
+      // button is disabled during a run: the server's reset tears the
+      // acquisition down without closing the run's current log or stats.
+      await reset()
       if (currentEnabled) {
         await resetDeviceCurrent()
       }
@@ -772,7 +767,7 @@ export function RunControlButtons({
       toast({ title: 'Acquisition reset' })
     } catch (error) {
       console.error('Failed to reset parameters:', error)
-      toast({ title: 'Reset failed', variant: 'destructive' })
+      toast({ title: 'Reset failed', description: serverMessage(error, '') || undefined, variant: 'destructive' })
     }
   }
 
@@ -816,8 +811,8 @@ export function RunControlButtons({
     : (
     <ConfirmAction
       trigger={trigger}
-      title={runNumber !== null ? `Stop run ${runNumber}?` : 'Stop the run?'}
-      description={<StopRunBody elapsed={elapsed} saving={saveData} />}
+      title={stopRunTitle(runNumber, elapsed)}
+      description={<StopRunBody saving={saveData} />}
       confirmLabel={runNumber !== null ? `Stop run ${runNumber}` : 'Stop run'}
       onConfirm={handleStopRun}
     />

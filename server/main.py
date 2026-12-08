@@ -630,6 +630,25 @@ def _windows_console() -> None:
         logger.debug(f"Console set-up skipped: {e}")
 
 
+def repair_after_crash():
+    """What the last server left half done (it was killed, the computer lost
+    power): runs left open are closed, run folders without a record get one
+    (runs/recovery.py); a backup's or a settings save's temporary files go
+    (services/crash_recovery.py). Each on its own."""
+    from app.runs import recovery as run_recovery
+    from app.services import crash_recovery
+    from app import boards
+    try:
+        with app.app_context():
+            run_recovery.recover(boards.get_manager())
+    except Exception as e:
+        logger.error(f"The runs the last server left could not be checked: {e}")
+    try:
+        crash_recovery.repair_after_start()
+    except Exception as e:
+        logger.error(f"The temporary files the last server left could not be checked: {e}")
+
+
 if __name__ == '__main__':
     # Only when we are the ones serving: see the note next to the definition.
     ensure_schema_current(app)
@@ -639,19 +658,7 @@ if __name__ == '__main__':
     except Exception as e:
         logger.error(f"Calibrations made before WebDAQ 5.0 could not be checked: {e}")
 
-    # What the last server left half done (it was killed, the computer lost
-    # power): runs left open are closed, run folders without a record get one
-    # (runs/recovery.py); a backup's or a settings save's temporary files go
-    # (services/crash_recovery.py).
-    try:
-        from app.runs import recovery as run_recovery
-        from app.services import crash_recovery
-        from app import boards
-        with app.app_context():
-            run_recovery.recover(boards.get_manager())
-        crash_recovery.repair_after_start()
-    except Exception as e:
-        logger.error(f"What the last server left half done could not be checked: {e}")
+    repair_after_crash()
 
     # Register signal handlers for clean shutdown
     signal.signal(signal.SIGINT, cleanup_on_shutdown)   # CTRL+C
