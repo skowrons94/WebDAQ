@@ -1221,6 +1221,15 @@ class CoincidenceBuilder:
             if self._thread is not None and not self._thread.is_alive():
                 self._thread = None
 
+    def drop_sources(self) -> None:
+        """Force reset: the hit sources hold the run's driver objects. They are
+        replaced by their last counts, so those objects are freed."""
+        with self._lock:
+            for bid, s in (self._sources.items() if self._acq is None else ()):
+                kept = [(lambda v=self._safe(count): v) for count in (s.dropped, s.skipped, s.stalled, s.untimed)]
+                self._sources[bid] = HitSource(bid, s.domain, None, kept[0], lambda on: None, s.energy_bins,
+                                               skipped=kept[1], stalled=kept[2], untimed=kept[3])
+
     def reset(self) -> None:
         """Empty the spectra; the hits waiting and the file are not touched."""
         with self._lock:

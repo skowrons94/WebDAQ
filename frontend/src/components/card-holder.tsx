@@ -2,7 +2,7 @@
 
 import { useAccount } from '@/hooks/use-account'
 import { useRunStatus } from '@/hooks/use-run-status'
-import { STILL_ACQUIRING_LABEL } from '@/hooks/use-run-badge'
+import { LET_GO_LABEL, LET_GO_TITLE, STILL_ACQUIRING_LABEL } from '@/hooks/use-run-badge'
 import { hasWaveformSwitch, isGeneric, type DriverBoard } from '@/lib/daq-drivers'
 import {
   useState,
@@ -150,6 +150,7 @@ export function CardHolder({
   const viewer = !useAccount().canOperate
   // No run, but a Stop did not stop the boards: never "Ready".
   const stillAcquiring = useRunStatus((st) => st.acquiring) && !isRunning
+  const letGo = useRunStatus((st) => st.letGo)
   const { settings } = useVisualizationStore()
   // Treat a missing flag (older persisted settings) as enabled.
   const currentEnabled = settings.currentEnabled !== false
@@ -595,8 +596,10 @@ export function CardHolder({
 
     // Running and connected: Running. A FAIL during the run: error.
     // Stopped and connected: Ready. Not connected: error.
-    const badge: { state: StatusState; label: string } = stillAcquiring
+    const badge: { state: StatusState; label: string; title?: string } = stillAcquiring
       ? { state: "warning", label: STILL_ACQUIRING_LABEL }
+      : letGo.includes(String(board.id)) && !isRunning
+      ? { state: "warning", label: LET_GO_LABEL, title: LET_GO_TITLE }
       : !isConnected
       ? { state: "error", label: "Disconnected" }
       : isRunning
@@ -627,7 +630,7 @@ export function CardHolder({
                 : [board.dpp, `${board.chan} ch`, board.link_type]).filter(Boolean).join(' · ')}
             </p>
           </div>
-          <StatusBadge state={badge.state} label={badge.label} />
+          <StatusBadge state={badge.state} label={badge.label} title={badge.title} />
         </div>
         {isRunning && summary && (
           <>
@@ -762,6 +765,7 @@ export function CardHolder({
                         <dt className="truncate text-muted-foreground">{boardLabel(b)}</dt>
                         <dd className={cn('text-right font-semibold tabular-nums', !connected && 'text-destructive')}>
                           {stillAcquiring ? STILL_ACQUIRING_LABEL
+                            : letGo.includes(String(b.id)) && !isRunning ? LET_GO_LABEL
                             : !connected ? 'Disconnected'
                             : isRunning ? (rate !== undefined ? formatHz(rate) : 'Running') : 'Ready'}
                         </dd>

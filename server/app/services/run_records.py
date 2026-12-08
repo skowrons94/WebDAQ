@@ -58,12 +58,13 @@ def describe(failures: Dict[str, str]) -> str:
 
 
 def report_problem(subject: str, failure: str, run_number=None, lines: Optional[List[str]] = None) -> None:
-    """An alert through the board-failure rules (they notify by default) and a
-    Problem entry in the logbook, from a request or from a background thread.
-    Never raises: it is called on paths that are already failing."""
+    """An alert through the Run problem rules (they notify where the board
+    failures do by default) and a Problem entry in the logbook, from a request
+    or from a background thread. Never raises: it is called on paths that are
+    already failing."""
     try:
         from .alerting import get_alert_manager
-        get_alert_manager().board_failure('DAQ', failure, run_number=run_number, extra_lines=lines, title=subject)
+        get_alert_manager().run_problem(subject, failure, run_number=run_number, extra_lines=lines)
     except Exception as e:
         logger.error(f"Could not send the alert '{subject}': {e}")
     try:

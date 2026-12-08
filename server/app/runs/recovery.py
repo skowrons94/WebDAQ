@@ -87,7 +87,7 @@ def close_left_open(daq) -> Optional[int]:
             return None
         highest = max(numbers)
         if int(daq.get_run_number() or 0) <= highest:
-            daq.set_run_number(highest + 1)
+            daq.set_run_number(records.next_free_run(highest + 1))
         logger.warning(f"Run(s) {', '.join(str(n) for n in sorted(set(numbers)))} were left open by a server "
                        f"that did not stop cleanly: closed now; the next run is {daq.get_run_number()}.")
         return highest
@@ -274,8 +274,8 @@ def recover(daq) -> List[str]:
         # Above the runs given a record here, so the first Start does not ask to overwrite one.
         new = {n for (n,) in RunMetadata.query.with_entities(RunMetadata.run_number).all()} - recorded
         if new and max(new) >= int(daq.get_run_number() or 0):
-            daq.set_run_number(max(new) + 1)
-            done.append(f'next run number moved to {max(new) + 1}')
+            daq.set_run_number(records.next_free_run(max(new) + 1))
+            done.append(f'next run number moved to {daq.get_run_number()}')
         from sqlalchemy import func
         raised = daq.raise_run_number_floor(db.session.query(func.max(RunMetadata.run_number)).scalar())
         if raised is not None:

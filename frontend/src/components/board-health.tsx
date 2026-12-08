@@ -1,7 +1,7 @@
 'use client'
 
 import { StatusBadge } from '@/components/ui/status-badge'
-import { useRunBadge } from '@/hooks/use-run-badge'
+import { STILL_ACQUIRING_LABEL, useRunBadge } from '@/hooks/use-run-badge'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Activity, AlertTriangle, HeartPulse, Pause, RefreshCw } from 'lucide-react'
 
@@ -201,6 +201,7 @@ export default function BoardHealth() {
   const running = diagnostics?.running ?? false
   const anyFailed = rows.some((r) => r.counters.failed)
   const runBadge = useRunBadge()
+  const stillAcquiring = runBadge.label === STILL_ACQUIRING_LABEL
 
   return (
     <div className="space-y-4">
@@ -219,10 +220,12 @@ export default function BoardHealth() {
             ))}
         </div>
         <div className="flex items-center gap-2">
-          {/* The header's rule: a FAIL on any board wins over "Run in progress". */}
+          {/* The header's rule: a FAIL on any board wins over "Run in progress";
+              boards acquiring with no run are no run in progress. */}
           <StatusBadge
-            state={!running ? 'stopped' : anyFailed ? 'error' : runBadge.tuning ? 'tuning' : 'running'}
-            label={!running ? 'No run' : anyFailed ? 'Board failure' : runBadge.tuning ? runBadge.label : 'Run in progress'}
+            state={stillAcquiring ? 'warning' : !running ? 'stopped' : anyFailed ? 'error' : runBadge.tuning ? 'tuning' : 'running'}
+            label={stillAcquiring ? STILL_ACQUIRING_LABEL : !running ? 'No run' : anyFailed ? 'Board failure'
+              : runBadge.tuning ? runBadge.label : 'Run in progress'}
           />
           <Button variant="outline" size="icon" onClick={poll} title="Refresh now">
             <RefreshCw className="h-4 w-4" />

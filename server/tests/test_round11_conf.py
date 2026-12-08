@@ -56,7 +56,7 @@ class Latin1Files(InItsOwnExperiment):
                            'transports': [], 'params': {}}]}
         self._damage(os.path.join('conf', 'alerts.json'), good)
         manager = AlertManager(sources=AlertSources(), transports={})
-        self.assertEqual([r['name'] for r in manager.get_rules()], ['Boards'])
+        self.assertEqual([r['name'] for r in manager.get_rules()], ['Boards', 'Run problem'])
 
     def test_run_parameters_survive(self):
         from app.services import run_fields

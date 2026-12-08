@@ -83,7 +83,7 @@ class CaenStopFailed(unittest.TestCase):
         self.assertIsNone(driver.daq)
         self.assertFalse(acq.is_running())
         self.assertFalse(driver.is_running())
-        self.assertIn('caendaq did not stop', acq.last_stop_error)
+        self.assertEqual(acq.last_stop_error, 'Board V1730 0 did not stop')
 
     def test_a_driver_that_stops_at_the_retry_is_not_reported(self):
         from app.boards.acquisition import Acquisition
@@ -147,7 +147,8 @@ class ForceResetWithoutARun(Signed):
         self.assertIn('may still be acquiring', answer.get_json()['warnings'][0])
         self.assertFalse(self.acq.is_running())
         self.driver.close.assert_called_once()
-        self.assertIn('Board Box 7 may still be acquiring', problem.call_args.args[1])
+        self.assertIn('Board Box 7 did not stop (device gone). It was let go of and may still be acquiring',
+                      problem.call_args.args[1])
         self.assertIn('switch it off and on', problem.call_args.args[1])
         self.assertFalse(self.client.get('/experiment/run_active').get_json()['acquiring'])
         # And the operator can go on: Start is no longer refused as "acquiring".
@@ -176,10 +177,11 @@ class RestartAfterABoardThatDidNotStop(Restarted):
             controller.auto_restart('0', 'PLL lock loss')
         self.assertTrue(self.daq_mgr.is_running())
         self.assertEqual(self.daq_mgr.get_run_number(), _ar.NEW_RUN)
-        said = [c.args[1] for c in problem.call_args_list if c.args[0] == 'Boards let go of without stopping']
+        # Round 16 (M6): one Problem, from the stop that let go of the board.
+        said = [c.args[1] for c in problem.call_args_list]
         self.assertEqual(len(said), 1)
-        self.assertIn('V1730 0 may still be acquiring', said[0])
-        self.assertIn('may still be acquiring', self.run_meta(_ar.OLD_RUN).notes)
+        self.assertIn('let go of and may still be acquiring', said[0])
+        self.assertIn('Board V1730 0 did not stop at the end of this run', self.run_meta(_ar.OLD_RUN).notes)
         self.assertNotIn('Automatic restart failed', [c.args[0] for c in problem.call_args_list])
 
 
@@ -219,11 +221,11 @@ class RunProblemAlarm(unittest.TestCase):
         manager.sources = AlertSources(is_running=lambda: False, run_number=lambda: 15)
         manager._lock = mock.MagicMock()
         manager.clock = lambda: 100.0
-        manager.rules = [{'id': 'r', 'enabled': True, 'type': 'board_failure', 'name': 'DAQ trouble'}]
+        manager.rules = [{'id': 'r', 'enabled': True, 'type': 'run_problem', 'name': 'DAQ trouble'}]
         manager._state_for = lambda rule, subject: {'latched': False}
         with mock.patch.object(manager, '_fire', return_value=None) as fire:
-            manager.board_failure('DAQ', 'These files could not be written: roi.json', run_number=15,
-                                  title='Run 15: files not written')
+            manager.run_problem('Run 15: files not written', 'These files could not be written: roi.json',
+                                run_number=15)
         subject, title, lines = fire.call_args.args[1:4]
         self.assertEqual(title, 'DAQ trouble')
         self.assertEqual(lines[0], 'Run 15: files not written')

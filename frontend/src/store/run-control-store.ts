@@ -35,6 +35,9 @@ export interface RunControlState {
   /** No run, but boards still acquire: a Stop or reset did not stop them.
    *  Reset acquisition (or Force reset) is the way out. */
   acquiring: boolean;
+  /** Ids of the boards a Force reset let go of without their stopping: they
+   *  may still acquire. Until the next run starts. */
+  letGo: string[];
   /** The server's "Save to disk" flag; null until it has answered. */
   saving: boolean | null;
   /** A run that just stopped without saving. Its number was not used up and
@@ -78,6 +81,7 @@ const useRunControlStore = create<RunControlState>((set) => ({
   unreachable: false,
   stopFailed: false,
   acquiring: false,
+  letGo: [],
   saving: null,
   unsavedRun: null,
   leftoverRun: null,

@@ -9,7 +9,8 @@ boards/settings.py. A start or stop under way is the run lock held.
 """
 import os
 
-from ..boards.settings import ACQUIRING_MESSAGE, BUSY_MESSAGE, needs_idle, not_during_transition, run_lock  # noqa: F401
+from ..boards.settings import (ACQUIRING_MESSAGE, BUSY_MESSAGE, needs_idle, not_during_transition, run_lock,  # noqa: F401
+                               still_acquiring)
 
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
 

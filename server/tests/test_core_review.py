@@ -100,7 +100,7 @@ class FoundInTheCoreReview(InItsOwnExperiment):
         sis.stop.assert_called_once()
         drv.stop.assert_called_once()
         acq._finish_coincidences.assert_called_once()
-        self.assertIn('CAEN boards', acq.last_stop_error)
+        self.assertIn('did not stop (link lost)', acq.last_stop_error)
 
     def test_a_failed_start_stops_what_had_started(self):
         acq, caen, sis, drv = self._acquisition()

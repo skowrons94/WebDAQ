@@ -19,11 +19,10 @@ describe('boards still acquiring with no run (N2)', () => {
     expect(source('hooks/use-run-status.ts')).toContain('patch.acquiring')
   })
 
-  it('put Reset acquisition where Start is, and Force reset after it fails', () => {
+  it('put Reset acquisition where Start is, and Force reset beside it (round 16)', () => {
     const page = source('components/run-control-buttons.tsx')
     expect(page).toMatch(/acquiring \? \(\s*<Button onClick=\{handleReset\}/)
-    expect(page).toContain("setResetFailed((error as any)?.response?.data?.code === 'reset_failed')")
-    expect(page).toContain('(resetFailed && acquiring)')
+    expect(page).toContain('((stopFailed && isRunning) || acquiring) && !viewer')
   })
 
   it('Force reset without a run says the boards may go on acquiring', () => {

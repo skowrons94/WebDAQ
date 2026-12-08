@@ -38,6 +38,8 @@ def plain_error(e: BaseException) -> str:
     if isinstance(e, OSError):
         if e.errno in (errno.ENOSPC, getattr(errno, 'EDQUOT', errno.ENOSPC)):
             return 'the disk is full'
+        if e.errno == errno.EFBIG:
+            return 'the file is larger than the disk allows'
         if e.errno in (errno.EACCES, errno.EPERM, errno.EROFS) and e.filename:
             return f'{e.filename} cannot be written'
     text = str(e).strip()

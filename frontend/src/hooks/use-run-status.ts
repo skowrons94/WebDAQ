@@ -131,6 +131,11 @@ async function pollOnce(): Promise<void> {
   // (a failed start-time read during a run keeps the previous value)
   if (runNumber.ok && typeof runNumber.v?.run === 'number') patch.runNumber = runNumber.v.run
   if (runNumber.ok) patch.acquiring = !isRunning && Boolean(runNumber.v?.acquiring)
+  if (runNumber.ok) {
+    const letGo = (runNumber.v?.let_go ?? []).map(String)
+    // A new array only when it changed: the board cards select it.
+    if (letGo.join() !== store.letGo.join()) patch.letGo = letGo
+  }
   if (saving.ok && saving.v !== null && saving.v !== undefined) patch.saving = Boolean(saving.v)
 
   // Rates only while a run is on: /experiment/stats carries every channel of

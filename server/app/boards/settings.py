@@ -41,8 +41,7 @@ class RunSettings:
         if self.daq_state.get('running'):
             logger.warning(
                 "conf/settings.json says a run was in progress, but the acquisition "
-                "cannot survive a restart — clearing that flag. Run "
-                f"{self.daq_state.get('run')} ended when the server stopped.")
+                "cannot survive a restart: clearing that flag.")
             # Closed properly by runs/recovery.py, once there is a database.
             run_at_load = getattr(self, '_running_run_at_load', None)
             self._run_left_open = (run_at_load if run_at_load is not None else self.daq_state.get('run'),

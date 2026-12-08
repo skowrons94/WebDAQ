@@ -290,23 +290,21 @@ class RunFilesProblem(unittest.TestCase):
                 mock.patch('app.logbook.automatic_entry'):
             run_records.report_problem('Run 4: files not written', 'These files of run 4 could not be written.',
                                        run_number=4)
-        kwargs = manager.board_failure.call_args.kwargs
-        self.assertEqual(kwargs.get('title'), 'Run 4: files not written')
+        self.assertEqual(manager.run_problem.call_args.args[0], 'Run 4: files not written')
 
     def test_the_alarm_says_it_in_its_message_and_names_no_board(self):
         from app.services.alerting import AlertManager
         manager = AlertManager.__new__(AlertManager)
-        manager.rules = [{'id': 'r', 'enabled': True, 'type': 'board_failure', 'name': 'Board failure'}]
+        manager.rules = [{'id': 'r', 'enabled': True, 'type': 'run_problem', 'name': 'Run problem'}]
         manager._lock = mock.MagicMock()
         manager.clock = lambda: 0.0
         manager.sources = mock.Mock()
         manager._state_for = mock.Mock(return_value={'latched': False})
         manager._fire = mock.Mock(return_value={})
-        manager.board_failure('DAQ', 'These files of run 4 could not be written.', run_number=4,
-                              title='Run 4: files not written')
+        manager.run_problem('Run 4: files not written', 'These files of run 4 could not be written.', run_number=4)
         _rule, subject, title, lines, *_ = manager._fire.call_args.args
-        # Round 15 (M4): under the rule's own name, the problem in the message.
-        self.assertEqual((title, lines[0]), ('Board failure', 'Run 4: files not written'))
+        # Round 16 (M11): under the Run problem rule's name, the problem in the message.
+        self.assertEqual((title, lines[0]), ('Run problem', 'Run 4: files not written'))
         self.assertFalse(any(line.startswith('Board ') for line in lines), lines)
 
 

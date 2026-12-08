@@ -315,9 +315,11 @@ export const getRunStatus = () =>
     live.get('/experiment/get_run_status').then(r => r.data as any);
 
 /** The run state in one answer: whether a run is going, the next (or
- *  current) run's number, and boards still acquiring with no run. */
+ *  current) run's number, boards still acquiring with no run, and the ids of
+ *  the boards a Force reset let go of. */
 export const getRunActive = () =>
-    live.get('/experiment/run_active').then(r => r.data as { running: boolean; run: number; acquiring?: boolean });
+    live.get('/experiment/run_active').then(r => r.data as {
+      running: boolean; run: number; acquiring?: boolean; let_go?: string[] });
 
 export const getStartTime = () => 
     live.get('/experiment/get_start_time').then(r => r.data as any);

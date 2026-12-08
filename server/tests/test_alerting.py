@@ -83,12 +83,13 @@ class AlertTestCase(unittest.TestCase):
 
 class RuleConfigTests(AlertTestCase):
     def test_the_default_rule_keeps_todays_behaviour(self):
-        # A fresh install alerts Telegram about board failures, as before rules.
+        # A fresh install alerts Telegram about board failures, as before
+        # rules, and about the problems of a run (round 16, M11).
         fresh = AlertManager(sources=self.sources,
                              transports={'telegram': self.telegram})
         self.assertEqual([(r['type'], r['transports'], r['enabled'])
                           for r in fresh.get_rules()],
-                         [(BOARD_FAILURE, ['telegram'], True)])
+                         [(BOARD_FAILURE, ['telegram'], True), ('run_problem', ['telegram'], True)])
 
     def test_unreadable_rules_are_kept_rather_than_replaced(self):
         self.rule(BEAM_CURRENT, threshold=5.0)
@@ -99,7 +100,7 @@ class RuleConfigTests(AlertTestCase):
                              transports={'telegram': self.telegram})
 
         # The last good copy comes back, and the damaged file is still there.
-        self.assertEqual([r['type'] for r in fresh.get_rules()], [BEAM_CURRENT])
+        self.assertEqual([r['type'] for r in fresh.get_rules()], [BEAM_CURRENT, 'run_problem'])
         self.assertIn('last good copy', fresh.load_error)
         import glob
         self.assertTrue(glob.glob(os.path.join(self.tmp, 'conf',
@@ -112,11 +113,12 @@ class RuleConfigTests(AlertTestCase):
         again = AlertManager(sources=self.sources,
                              transports={'telegram': self.telegram})
 
-        self.assertEqual(len(again.get_rules()), 1)
+        # With the Run problem rule every set of rules has (round 16, M11).
+        self.assertEqual([r['type'] for r in again.get_rules()], [BEAM_CURRENT, 'run_problem'])
         rule = again.get_rules()[0]
         self.assertEqual(rule['params']['threshold'], 5.0)
         self.assertEqual(rule['transports'], ['telegram', 'zulip'])
-        self.assertEqual(len(self.stored()['rules']), 1)
+        self.assertEqual(len(self.stored()['rules']), 1)       # added in memory, kept with the next edit
 
     def test_missing_params_are_filled_from_the_type_defaults(self):
         rule = self.rule(STALLED_BUFFERS)
@@ -580,7 +582,7 @@ class NothingIsLostTests(AlertTestCase):
                             transports={'telegram': self.telegram})
 
         self.assertEqual([r['type'] for r in fresh.get_rules()],
-                         [BEAM_CURRENT, BOARD_FAILURE])
+                         [BEAM_CURRENT, BOARD_FAILURE, 'run_problem'])
         rejected = fresh.get_status()['rejected_rules']
         self.assertEqual(len(rejected), 1)
         self.assertIn('metric path', rejected[0]['reason'])

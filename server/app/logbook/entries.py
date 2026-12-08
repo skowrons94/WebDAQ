@@ -271,28 +271,38 @@ def automatic_entry(identifier: Optional[str], type_value: str, type_label: str,
     subject = ' '.join(str(subject or '').split())[:MAX_SUBJECT]
     text = str(text or '').replace('\x00', '').strip()[:MAX_TEXT]
     with _lock:
-        entry = get(identifier) if identifier else None
-        if entry is not None:
-            entry.subject, entry.text = subject or None, text or None
-            db.session.commit()
-            sync_runs([entry.run_number])
-            return entry.identifier
-        kind = logbook_types.find(type_value, logbook_types.load_types())
-        # A run that saved no data has no record to hang the entry on; the
-        # entry is written all the same, and its text names the run.
-        if run_number is not None and RunMetadata.query.filter_by(run_number=run_number).first() is None:
-            run_number = None
-        entry = LogEntry(identifier=str(uuid.uuid4()), created_at=utcnow(), author=AUTOMATIC_AUTHOR,
-                         entry_type=type_value, type_label=(kind or {}).get('label') or type_label,
-                         subject=subject or None, text=text or None, run_number=run_number)
         try:
-            entry.set_tags(clean_tags([t for t in (tags or []) if t]))
-        except LogbookError:
-            entry.set_tags([])
-        db.session.add(entry)
+            return _automatic_entry(identifier, type_value, type_label, subject, text, run_number, tags)
+        except Exception:
+            # A failed write must not leave the session unusable for the
+            # thread's next one (the auto-restart's start after it).
+            db.session.rollback()
+            raise
+
+
+def _automatic_entry(identifier, type_value, type_label, subject, text, run_number, tags) -> str:
+    entry = get(identifier) if identifier else None
+    if entry is not None:
+        entry.subject, entry.text = subject or None, text or None
         db.session.commit()
-        sync_runs([run_number])
+        sync_runs([entry.run_number])
         return entry.identifier
+    kind = logbook_types.find(type_value, logbook_types.load_types())
+    # A run that saved no data has no record to hang the entry on; the
+    # entry is written all the same, and its text names the run.
+    if run_number is not None and RunMetadata.query.filter_by(run_number=run_number).first() is None:
+        run_number = None
+    entry = LogEntry(identifier=str(uuid.uuid4()), created_at=utcnow(), author=AUTOMATIC_AUTHOR,
+                     entry_type=type_value, type_label=(kind or {}).get('label') or type_label,
+                     subject=subject or None, text=text or None, run_number=run_number)
+    try:
+        entry.set_tags(clean_tags([t for t in (tags or []) if t]))
+    except LogbookError:
+        entry.set_tags([])
+    db.session.add(entry)
+    db.session.commit()
+    sync_runs([run_number])
+    return entry.identifier
 
 
 def _revision(entry: LogEntry) -> Dict[str, Any]:

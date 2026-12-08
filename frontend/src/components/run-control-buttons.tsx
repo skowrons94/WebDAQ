@@ -182,9 +182,8 @@ export function RunControlButtons({
   const unsavedRun = useRunStatus((st) => st.unsavedRun)
   const leftoverRun = useRunStatus((st) => st.leftoverRun)
   // No run, but boards a Stop did not stop: Reset acquisition stands in for
-  // Start; after a reset that failed too, Force reset lets go of them.
+  // Start, and Force reset lets go of them.
   const acquiring = useRunStatus((st) => st.acquiring) && !isRunning
-  const [resetFailed, setResetFailed] = useState(false)
   const runBadge = useRunBadge()
   const checking = !known || unreachable
 
@@ -737,7 +736,6 @@ export function RunControlButtons({
       const { warnings, nextRun } = await forceResetSequence(runNumber, saveData)
       onIsRunningChange(false)
       onStartTimeChange(null)
-      setResetFailed(false)
       if (nextRun !== null) onRunNumberChange(nextRun)
       toast({
         title: 'Acquisition reset',
@@ -765,14 +763,7 @@ export function RunControlButtons({
       // The current device is reset only after the DAQ reset succeeded. The
       // button is disabled during a run: the server's reset tears the
       // acquisition down without closing the run's current log or stats.
-      try {
-        await reset()
-      } catch (error) {
-        // Boards that still do not stop: Force reset is offered.
-        setResetFailed((error as any)?.response?.data?.code === 'reset_failed')
-        throw error
-      }
-      setResetFailed(false)
+      await reset()
       noteRunAction()
       if (currentEnabled) {
         await resetDeviceCurrent()
@@ -970,13 +961,13 @@ export function RunControlButtons({
           )}
         </div>
 
-        {((stopFailed && isRunning) || (resetFailed && acquiring)) && !viewer && (
+        {((stopFailed && isRunning) || acquiring) && !viewer && (
           <div className="rounded-md border border-destructive bg-destructive/10 p-3" role="alert">
             <p className="mb-2 text-sm font-semibold text-destructive">
               {isRunning ? 'The run did not stop.' : 'The boards did not stop.'}
             </p>
             <p className="mb-3 text-xs text-muted-foreground">
-              {isRunning ? 'Try Stop run again first.' : 'Try Reset acquisition again first.'}
+              {isRunning ? 'Try Stop run again first.' : 'Try Reset acquisition first.'}
             </p>
             <ConfirmAction
               trigger={

@@ -35,6 +35,9 @@ type RunFields = Pick<RunControlState, 'known' | 'unreachable' | 'isRunning' | '
 
 export const BOARD_FAILURE_LABEL = 'Board failure'
 export const STILL_ACQUIRING_LABEL = 'Still acquiring'
+/** A board a Force reset let go of without its stopping (until the next run). */
+export const LET_GO_LABEL = 'Did not stop'
+export const LET_GO_TITLE = 'Let go of by a Force reset: it may still be acquiring. Check it.'
 
 export function deriveRunBadge(s: RunFields, opts: { boardFailed?: boolean } = {}): RunBadge {
   const running = s.isRunning

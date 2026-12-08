@@ -160,7 +160,7 @@ class DriverStop(unittest.TestCase):
         acq._groups = [(driver, [{'id': '5'}])]
         with mock.patch.object(Acquisition, '_finish_coincidences'):
             self.assertFalse(acq.stop())
-        self.assertIn('Example boards', acq.last_stop_error)
+        self.assertEqual(acq.last_stop_error, 'Board board 5 did not stop')
 
 
 # 5 ── one charge reset per start, as the integration starts ───────────────────
@@ -416,15 +416,15 @@ class Shutdown(Signed):
         flask_app = self.daq.flask_app
         self.addCleanup(setattr, self.daq, 'flask_app', flask_app)
         import main                                   # makes its own app: put back above
-        from app import boards
+        from app.runs import controller
         order = []
-        acq = mock.Mock()
-        acq.stop.side_effect = lambda: order.append('acquisition') or True
+        acq = mock.Mock(let_go=[], get_boards=mock.Mock(return_value=[]))
+        acq.release.side_effect = lambda: order.append('acquisition') or []
         try:
             with mock.patch.object(self.daq, 'stop_board_monitoring', side_effect=lambda: order.append('monitor')), \
                     mock.patch.object(self.daq, 'is_running', return_value=False), \
                     mock.patch.object(self.daq, 'cleanup', side_effect=_EndOfDaqPart), \
-                    mock.patch.object(boards, 'get_acquisition', return_value=acq):
+                    mock.patch.object(controller, 'acq', acq):
                 main.cleanup_on_shutdown()
         except _EndOfDaqPart:
             pass

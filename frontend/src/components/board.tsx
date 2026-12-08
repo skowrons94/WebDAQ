@@ -3,6 +3,7 @@
 import { StatusBadge } from '@/components/ui/status-badge'
 import { ConfirmAction } from '@/components/ui/confirm-action'
 import { useRunStatus } from '@/hooks/use-run-status'
+import { LET_GO_LABEL, LET_GO_TITLE, STILL_ACQUIRING_LABEL } from '@/hooks/use-run-badge'
 import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -72,6 +73,9 @@ export function Board() {
   // Removing a board mid-run would pull it out from under the acquisition.
   // Unknown (no answer yet) counts as running.
   const runActive = useRunStatus((st) => st.isRunning || !st.known || st.unreachable)
+  // Boards a Stop did not stop, or a Force reset let go of: never "Connected".
+  const stillAcquiring = useRunStatus((st) => st.acquiring && !st.isRunning)
+  const letGo = useRunStatus((st) => st.letGo)
   // A viewer sees the boards, not the buttons the server would refuse; nor
   // does anyone while the role is still loading (it may be a viewer).
   const viewer = !useAccount().canOperate
@@ -308,7 +312,11 @@ export function Board() {
                     the sidebar takes 208 px, so at 1024 px three were too narrow. */}
                 {boards.map((board) => {
                   const conn = connectivity[String(board.id)]
-                  const status = conn?.failed
+                  const status = stillAcquiring
+                    ? { label: STILL_ACQUIRING_LABEL, state: "warning" as const }
+                    : letGo.includes(String(board.id)) && !runActive
+                    ? { label: LET_GO_LABEL, state: "warning" as const, title: LET_GO_TITLE }
+                    : conn?.failed
                     ? { label: "Failed", state: "error" as const }
                     : conn?.connected
                       ? { label: "Connected", state: "ready" as const }
@@ -345,7 +353,7 @@ export function Board() {
                       )}
                       <dl className="mt-3 grid grid-cols-[max-content_1fr] items-center gap-x-3 gap-y-1.5 text-sm">
                         <dt className="text-muted-foreground">Connection</dt>
-                        <dd className="justify-self-end"><StatusBadge state={status.state} label={status.label} /></dd>
+                        <dd className="justify-self-end"><StatusBadge state={status.state} label={status.label} title={'title' in status ? status.title : undefined} /></dd>
                         {channels != null && (<>
                           <dt className="text-muted-foreground">Channels</dt>
                           <dd className="justify-self-end tabular-nums">{channels}</dd>

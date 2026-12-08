@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { PlayCircle, StopCircle } from 'lucide-react'
+import { AlertTriangle, PlayCircle, StopCircle } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { ConfirmAction } from '@/components/ui/confirm-action'
@@ -47,7 +47,7 @@ export function RunBar() {
   const router = useRouter()
   const pathname = usePathname()
   const setDashboardTab = useDashboardTabStore((s) => s.setTab)
-  const { known, isRunning, startTime, runNumber, boardError, totalRate, unreachable, stopFailed, saving, unsavedRun, leftoverRun } = useRunStatus()
+  const { known, isRunning, startTime, runNumber, boardError, totalRate, unreachable, stopFailed, saving, unsavedRun, leftoverRun, acquiring } = useRunStatus()
   // A viewer gets the status only: the server refuses their Start, Stop and notes.
   const viewer = !useAccount().canOperate
   const elapsed = useElapsed(isRunning, startTime)
@@ -130,7 +130,8 @@ export function RunBar() {
   // "No answer" outranks everything: a last-known "Running" is not shown as
   // fact. Board failure outranks Running, and a Tuner acquisition says so
   // (hooks/use-run-badge.ts, the same rule as the header).
-  const badge = deriveRunBadge({ known, isRunning, startTime, boardError, unreachable })
+  const badge = deriveRunBadge({ known, isRunning, startTime, boardError, unreachable, acquiring })
+  const stillAcquiring = acquiring && !isRunning
   const beamText = beam !== null && Number.isFinite(beam) ? `${signed(beam, 2, false)} µA` : null
 
   return (
@@ -176,6 +177,7 @@ export function RunBar() {
             {unreachable
               ? `No answer from the server${isRunning ? ', last seen running' : ''}`
               : badge.failed ? 'Board failure · see Troubleshoot'
+              : stillAcquiring ? 'No run · boards still acquiring'
               : isRunning && totalRate !== null ? `${formatRate(totalRate)} total` : isRunning ? 'Rate …' : 'No run'}
             {beamText && <> · beam {beamText}</>}
           </p>
@@ -211,6 +213,13 @@ export function RunBar() {
             confirmLabel={badge.tuning ? 'Stop the Tuner session' : runNumber !== null ? `Stop run ${runNumber}` : 'Stop run'}
             onConfirm={stop}
           />
+        ) : stillAcquiring ? (
+          // As on the Overview: Reset acquisition stands in for Start (it is there).
+          <Button variant="outline" className="h-11 shrink-0 border-destructive text-destructive hover:text-destructive"
+                  onClick={openRunControl} aria-label="Reset acquisition">
+            <AlertTriangle className="mr-1.5 h-4 w-4" />
+            Reset…
+          </Button>
         ) : (
           <Button
             variant="outline"

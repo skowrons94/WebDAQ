@@ -128,6 +128,15 @@ def _by_driver(boards: List[Dict[str, Any]]) -> List[Tuple[DaqDriver, List[Dict[
     return sorted(groups.values(), key=lambda group: group[0].start_order)
 
 
+def _names(groups, drivers) -> List[str]:
+    return [f"{b.get('name', 'board')} {b.get('id')}" for driver, mine in groups if driver in drivers for b in mine]
+
+
+def boards_phrase(names: List[str]) -> str:
+    """"Board V1730 0", "Boards V1730 0, SIS3316 1"."""
+    return f'{"Board" if len(names) == 1 else "Boards"} {", ".join(names)}'
+
+
 def _quietly(call) -> bool:
     try:
         call()
@@ -154,11 +163,20 @@ class Acquisition:
         self.last_stop_error = ""
         # Lines the drivers asked for in the notes of the run that just stopped.
         self.stop_notes: List[str] = []
+        # The ids of the boards a Force reset let go of without their
+        # stopping, until the next run's configure(): they may still be acquiring.
+        self.let_go: List[str] = []
 
     # ── status ───────────────────────────────────────────────────────────────
 
     def is_running(self) -> bool:
+        """A run's boards acquiring, or boards a stop did not stop: the one
+        answer to "boards still acquiring" (with no run going)."""
         return self._running
+
+    def unstopped_boards(self) -> List[str]:
+        """The boards ("V1730 0") whose driver did not stop."""
+        return _names(self._groups, [driver for driver, _ in self._groups if driver.is_running()])
 
     def get_boards(self) -> List[Dict[str, Any]]:
         """The run's boards: index i here is board index i."""
@@ -187,6 +205,7 @@ class Acquisition:
         """Open every driver for the run (open, configure, arm). Call before
         start(). write=False runs without files (tuning, Save off)."""
         self._release()
+        self.let_go = []
         # A saved run whose coincidence settings say "coincidences only"
         # writes no raw files for the boards that hand their hits over: the
         # coincidence file is then its record (services/coincidences.py).
@@ -268,18 +287,12 @@ class Acquisition:
         """Stop what a failed start had started, each on its own, let go of
         the boards and close the coincidence file. Always False. A driver
         that did not stop is kept, still acquiring, for the reset."""
-        unstopped = []
-        for driver in reversed(started):
-            try:
-                driver.stop()
-            except Exception as e:
-                logger.error(f"Could not stop {driver.label} after the failed start: {e}")
-                unstopped.append(driver)
+        failed, unstopped = self._stop_each(reversed(started))
         for driver, _ in self._groups:
-            if driver not in unstopped:
+            if driver not in started:
                 _quietly(driver.close)
         self._running = bool(unstopped)
-        self.last_stop_error = "; ".join(f"{driver.label} boards (did not stop)" for driver in unstopped)
+        self.last_stop_error = "; ".join(failed)
         self._finish_coincidences()
         return False
 
@@ -294,35 +307,52 @@ class Acquisition:
 
     def release(self) -> List[str]:
         """Force reset: one more stop, then the drivers that still did not
-        stop are let go of anyway (closed: their objects dropped) and the
-        acquisition is idle. Answers their boards ("V1730 0"), which may
-        still be acquiring; last_stop_error keeps why."""
+        stop are let go of anyway (closed: their objects dropped, also the
+        coincidences' hold on them) and the acquisition is idle. Answers
+        their boards ("V1730 0"), which may still be acquiring, and adds
+        their ids to let_go; last_stop_error keeps why."""
         unstopped = self._stop_drivers()
         for driver in unstopped:
             _quietly(driver.close)
+        if unstopped:
+            try:
+                from ..services.coincidences import get_coincidence_builder
+                get_coincidence_builder().drop_sources()
+            except Exception as e:
+                logger.error(f"The coincidences did not let go of the boards: {e}")
         self._running = False
-        return [f"{b.get('name', 'board')} {b.get('id')}" for driver, mine in self._groups
-                if driver in unstopped for b in mine]
+        self.let_go += [str(b['id']) for driver, mine in self._groups if driver in unstopped for b in mine
+                        if str(b['id']) not in self.let_go]
+        return _names(self._groups, unstopped)
 
-    def _stop_drivers(self) -> List[DaqDriver]:
-        """The stop: answers the drivers that did not stop. Those are not
-        closed: they stay as they are, so the next stop really tries again."""
+    def _stop_each(self, drivers) -> Tuple[List[str], List[DaqDriver]]:
+        """Stop each driver and close it: (what did not stop, in words; those
+        drivers, not closed, so the next stop really tries again)."""
         failed, unstopped = [], []
-        for driver, _ in self._stop_order():
+        for driver in drivers:
             try:
                 driver.stop()
             except Exception as e:
                 logger.error(f"Error stopping the {driver.label} boards: {e}")
-                failed.append(f"{driver.label} boards ({e or 'did not stop'})")
+                why = str(e).strip()
+                names = _names(self._groups, [driver])
+                failed.append(f"{boards_phrase(names) if names else f'The {driver.label} boards'} did not stop"
+                              + (f" ({why})" if why and 'did not stop' not in why else ""))
                 unstopped.append(driver)
                 continue
             _quietly(driver.close)
+        return failed, unstopped
+
+    def _stop_drivers(self) -> List[DaqDriver]:
+        """The stop: answers the drivers that did not stop. Those are not
+        closed: they stay as they are, so the next stop really tries again."""
+        failed, unstopped = self._stop_each([driver for driver, _ in self._stop_order()])
         self._running = bool(unstopped)
         try:
             self._finish_coincidences()
         except Exception as e:
             logger.error(f"Error closing the coincidence file: {e}")
-            failed.append(f"coincidence file ({e})")
+            failed.append(f"the coincidence file was not closed ({e})")
         try:
             from ..services.rate_history import get_rate_history
             get_rate_history().stop()

@@ -199,7 +199,7 @@ def _reset_acquisition() -> Dict[str, Any]:
                 'message': 'Acquisition reset: the boards are closed, reopened and idle.'}
     if run_controller.acq.is_running():
         return {'success': False,
-                'message': f'Not every board stopped ({run_controller.acq.last_stop_error or "unknown error"}). '
+                'message': f'{run_controller.acq.last_stop_error or "Not every board stopped"}. '
                            'Try again, or use Force reset on the Overview to let go of them.'}
     return {'success': False,
             'message': 'The acquisition could not be reset: a start or stop is under way. Try again.'}

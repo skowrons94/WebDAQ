@@ -378,7 +378,7 @@ class Round10(InItsOwnExperiment):
         manager.logger = logging.getLogger('test')
         manager.rules, manager.rejected_rules, manager.load_error = [], [], ''
         manager._load()
-        self.assertEqual([r['transports'] for r in manager.rules], [['email']])
+        self.assertEqual([r['transports'] for r in manager.rules], [['email'], ['email']])   # + Run problem
         self.assertIn('last good copy was restored', manager.load_error)
 
     def test_an_emptied_experiment_json_keeps_its_identifier(self):

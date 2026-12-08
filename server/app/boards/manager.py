@@ -253,11 +253,12 @@ class BoardManager(RunSettings, BoardMonitor):
         for board in self.daq_state['boards']:
             board_id = str(board['id'])
             driver = registry.driver_for(board)
+            held = running or (driver is not None and driver.is_running())   # by the acquisition
             if driver is None:
                 connected = False
             elif demo.is_simulated(board):
                 connected = True
-            elif running:
+            elif held:
                 connected = _acquisition().connected_in_run(board_id)
             else:
                 try:
@@ -265,7 +266,7 @@ class BoardManager(RunSettings, BoardMonitor):
                 except Exception as e:
                     logger.debug(f"Board {board_id} not reachable: {e}")
                     connected = False
-            out[board_id] = {'connected': connected, 'ready': connected and not running,
+            out[board_id] = {'connected': connected, 'ready': connected and not held,
                              'failed': self.board_status.get(board_id, {}).get('failed', False)}
         return out
 
@@ -278,7 +279,7 @@ class BoardManager(RunSettings, BoardMonitor):
         if demo.is_simulated(board):
             return True
         driver = registry.driver_for(board)
-        if driver is None:
+        if driver is None or driver.is_running():
             return False
         try:
             return bool(_ask(driver, lambda: driver.reconnect(board), 'reconnect'))
@@ -298,9 +299,13 @@ class BoardManager(RunSettings, BoardMonitor):
                 logger.warning(f"{driver.key}.release(): {e}")
 
     def reacquire_digitizers(self, attempts: int = 3, delay: float = 1.0) -> Dict[str, bool]:
-        """After a run: {board id: reopened}. Best-effort."""
+        """After a run: {board id: reopened}. Best-effort. Not the boards of a
+        driver that did not stop: the acquisition still holds them."""
         results: Dict[str, bool] = {}
         for driver in self._drivers():
+            if driver.is_running():
+                logger.warning(f"The {driver.label} boards are still acquiring: not reopened")
+                continue
             try:
                 results.update(driver.reacquire(attempts, delay))
             except Exception as e:
