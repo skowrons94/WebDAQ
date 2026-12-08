@@ -52,6 +52,11 @@ If the run does not stop, a red box says **The run did not stop.** Press **Stop
 run** once more. If it still fails, press **Force reset acquisition** in that
 box, then start a new run.
 
+If the run ended but a board did not stop, the run shows **Still acquiring** and
+**Reset acquisition** takes the place of Start. If the reset fails too, press
+**Force reset acquisition**: the board is let go of, and the logbook says to
+check it or switch it off and on.
+
 ## While a run is going
 
 - **Histograms**: the energy spectrum of each channel, filling as the data arrives.

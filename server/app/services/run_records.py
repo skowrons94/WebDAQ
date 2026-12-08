@@ -29,6 +29,9 @@ def failed(run_number: Optional[int], what: str, error) -> None:
         run = int(run_number)
     except (TypeError, ValueError):
         return
+    if isinstance(error, BaseException):
+        from ..utils.files import plain_error
+        error = plain_error(error)
     with _lock:
         _failures.setdefault(run, {}).setdefault(what, str(error)[:200])
 

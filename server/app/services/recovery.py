@@ -183,13 +183,26 @@ def _reopen_boards() -> Dict[str, Any]:
     return {'success': True, 'message': f'Reopened {reopened} board connection(s).'}
 
 
+def _acquisition_state() -> Dict[str, Any]:
+    from ..boards.settings import still_acquiring
+    if _daq().is_running():
+        return {'ok': False, 'detail': 'A run is in progress.'}
+    if still_acquiring():
+        return {'ok': False, 'detail': 'Boards still acquiring.'}
+    return {'ok': True, 'detail': 'Idle.'}
+
+
 def _reset_acquisition() -> Dict[str, Any]:
     from ..runs import controller as run_controller
     if run_controller.reset():
         return {'success': True,
                 'message': 'Acquisition reset: the boards are closed, reopened and idle.'}
+    if run_controller.acq.is_running():
+        return {'success': False,
+                'message': f'Not every board stopped ({run_controller.acq.last_stop_error or "unknown error"}). '
+                           'Try again, or use Force reset on the Overview to let go of them.'}
     return {'success': False,
-            'message': 'The acquisition could not be reset — see server.log.'}
+            'message': 'The acquisition could not be reset: a start or stop is under way. Try again.'}
 
 
 def _reconnect_current() -> Dict[str, Any]:
@@ -317,9 +330,7 @@ _ACTIONS: Dict[str, Dict[str, Any]] = {
         'description': 'Stop whatever the acquisition is doing and bring the boards back '
                        'to idle. Use after a failed or wedged run.',
         'available_while_running': False,
-        'state': lambda: {'ok': not _daq().is_running(),
-                          'detail': 'A run is in progress.' if _daq().is_running()
-                                    else 'Idle.'},
+        'state': _acquisition_state,
         'run': _reset_acquisition,
     },
     'current': {

@@ -453,20 +453,21 @@ class Shutdown(Signed):
         self.assertLess(time.monotonic() - started, 5)
 
 
-# 11 ── the next free number agrees with the startup's count ───────────────────
+# 11 ── the next free number: no record and no run files ─────────────────────
 class NextFreeRun(Signed):
-    def test_a_run_set_aside_counts(self):
+    def test_a_number_set_back_continues_its_series(self):
         from datetime import datetime
         from app import db
         from app.models.run_metadata import RunMetadata
+        # Round 15 (S4): an archive or a higher run does not move it above them.
         os.makedirs(os.path.join('data', 'run20.overwritten-20261207-120000'))
         with self.app.app_context():
             db.session.add(RunMetadata(run_number=15, start_time=datetime(2026, 1, 1)))
+            db.session.add(RunMetadata(run_number=10, start_time=datetime(2026, 1, 1)))
             db.session.commit()
         with mock.patch.dict(self.daq.daq_state, {'run': 10}):
             answer = self.client.get('/experiment/next_free_run', headers=self.ana).get_json()
-            self.assertEqual(answer['run'], self.daq._highest_run_on_disk() + 1)
-        self.assertEqual(answer['run'], 21)
+        self.assertEqual(answer['run'], 11)
 
 
 # The caendaq.DAQ of a run that did not take data is let go (closing the

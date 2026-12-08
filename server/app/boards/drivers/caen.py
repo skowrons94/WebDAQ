@@ -521,15 +521,22 @@ class CaenDriver(DaqDriver):
         self._keep_daq = True
 
     def stop(self) -> None:
-        self._running = False
+        """Running until caendaq says it stopped: a stop that failed is
+        tried again by the next one, on the same DAQ."""
         if self.daq is not None and self.daq.stop() is False:
             raise DriverError('caendaq did not stop')
+        self._running = False
 
     def close(self) -> None:
         """The first close after a run that took data keeps its DAQ, whose
         spectra stay to be seen (caendaq closed the boards at its stop); any
         other drops it: after a failed start, before the probe connections
-        reopen the boards, and at the next configure of any run."""
+        reopen the boards, at the next configure of any run, and at a Force
+        reset after a stop that failed (the boards are let go of anyway)."""
+        if self._running:
+            self._running = self._keep_daq = False
+            self.daq = None
+            return
         if self._keep_daq:
             self._keep_daq = False
             return

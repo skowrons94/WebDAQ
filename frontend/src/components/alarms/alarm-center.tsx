@@ -193,7 +193,7 @@ export function AlarmCenter() {
                   <SeverityBadge severity={alarm.severity} quiet className="mt-0.5" />
                   <div className="min-w-0 flex-1 basis-56">
                     <p className="text-sm font-medium">
-                      {alarm.title}{alarm.subject ? ` (board ${alarm.subject})` : ''}
+                      {alarm.title}{alarmSubject(alarm)}
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {capital(alarmStory(alarm, now))}. Lasted {alarmDuration(alarm, now)}
@@ -214,6 +214,14 @@ export function AlarmCenter() {
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
+/** " (board 0)" after the title; a run's problem is its message's first
+ *  line instead (the history, which shows no message, gives it after a colon). */
+function alarmSubject(alarm: Alarm, inMessage = false): string {
+  if (!alarm.subject) return ''
+  if (alarm.lines[0] === alarm.subject) return inMessage ? '' : `: ${alarm.subject}`
+  return ` (board ${alarm.subject})`
+}
+
 function ActiveAlarm({ alarm, now, canOperate, busy, onAcknowledge }: {
   alarm: Alarm
   now: number
@@ -231,7 +239,7 @@ function ActiveAlarm({ alarm, now, canOperate, busy, onAcknowledge }: {
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
         <SeverityBadge severity={alarm.severity} quiet={taken} className="mt-0.5" />
         <div className="min-w-0 flex-1 basis-56">
-          <p className="font-medium">{alarm.title}{alarm.subject ? ` (board ${alarm.subject})` : ''}</p>
+          <p className="font-medium">{alarm.title}{alarmSubject(alarm, true)}</p>
           {alarm.lines.map((line, index) => (
             <p key={index} className="break-words text-sm text-muted-foreground">{line}</p>
           ))}

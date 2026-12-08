@@ -370,6 +370,20 @@ class Sis3316Driver(DaqDriver):
             logger.warning(f"Run {summary.get('run', 0)}: {note}")
             self._notes.append(note)
 
+    def close(self) -> None:
+        """Only a Force reset closes boards whose stop failed: the DAQ is let
+        go of (rebuilt at the next run); otherwise it stays open between runs."""
+        with self._lock:
+            if not self._running:
+                return
+            self._running = False
+            daq, self._daq, self._key = self._daq, None, ()
+        if daq is not None:
+            try:
+                daq.close()
+            except Exception as e:
+                logger.error(f"SIS3316: letting go of boards that did not stop: {e}")
+
     def notes(self) -> List[str]:
         notes, self._notes = self._notes, []
         return notes

@@ -1,6 +1,8 @@
 'use client'
 
 import { useAccount } from '@/hooks/use-account'
+import { useRunStatus } from '@/hooks/use-run-status'
+import { STILL_ACQUIRING_LABEL } from '@/hooks/use-run-badge'
 import { hasWaveformSwitch, isGeneric, type DriverBoard } from '@/lib/daq-drivers'
 import {
   useState,
@@ -146,6 +148,8 @@ export function CardHolder({
 }: CardHolderProps) {
   const { toast } = useToast()
   const viewer = !useAccount().canOperate
+  // No run, but a Stop did not stop the boards: never "Ready".
+  const stillAcquiring = useRunStatus((st) => st.acquiring) && !isRunning
   const { settings } = useVisualizationStore()
   // Treat a missing flag (older persisted settings) as enabled.
   const currentEnabled = settings.currentEnabled !== false
@@ -591,7 +595,9 @@ export function CardHolder({
 
     // Running and connected: Running. A FAIL during the run: error.
     // Stopped and connected: Ready. Not connected: error.
-    const badge: { state: StatusState; label: string } = !isConnected
+    const badge: { state: StatusState; label: string } = stillAcquiring
+      ? { state: "warning", label: STILL_ACQUIRING_LABEL }
+      : !isConnected
       ? { state: "error", label: "Disconnected" }
       : isRunning
         // The server reports only that the board set its FAIL flag, and in
@@ -755,7 +761,8 @@ export function CardHolder({
                       <Fragment key={`phone-board-${b.id}`}>
                         <dt className="truncate text-muted-foreground">{boardLabel(b)}</dt>
                         <dd className={cn('text-right font-semibold tabular-nums', !connected && 'text-destructive')}>
-                          {!connected ? 'Disconnected'
+                          {stillAcquiring ? STILL_ACQUIRING_LABEL
+                            : !connected ? 'Disconnected'
                             : isRunning ? (rate !== undefined ? formatHz(rate) : 'Running') : 'Ready'}
                         </dd>
                       </Fragment>

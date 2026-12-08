@@ -374,7 +374,8 @@ export default function ActivityLog({ headerActions }: {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="text-sm font-medium">{event.title}</p>
-                        {event.subject && (
+                        {/* A run's problem is the message's first line already. */}
+                        {event.subject && event.subject !== event.lines[0] && (
                           <Badge variant="secondary" className="text-xs">
                             {event.rule_type === 'board_failure'
                              || event.rule_type === 'stalled_buffers'

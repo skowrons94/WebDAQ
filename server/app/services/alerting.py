@@ -142,6 +142,7 @@ class AlertSources:
     def __init__(self,
                  board_diagnostics: Optional[Callable[[], Dict[str, Dict[str, Any]]]] = None,
                  is_running: Optional[Callable[[], bool]] = None,
+                 acquiring: Optional[Callable[[], bool]] = None,
                  run_number: Optional[Callable[[], Optional[int]]] = None,
                  beam_current: Optional[Callable[[], Optional[float]]] = None,
                  metric_value: Optional[Callable[[str], Optional[float]]] = None,
@@ -155,6 +156,7 @@ class AlertSources:
                  read: Optional[Callable[[Dict[str, Any], float], Optional[alarm_rules.Reading]]] = None):
         self.board_diagnostics = board_diagnostics or _live_board_diagnostics
         self.is_running = is_running or _live_is_running
+        self.acquiring = acquiring or _live_acquiring
         self.run_number = run_number or _live_run_number
         self.beam_current = beam_current or _live_beam_current
         self.metric_value = metric_value or _live_metric_value
@@ -197,6 +199,15 @@ def _live_is_running() -> bool:
     try:
         from .. import boards as board_domain
         return bool(board_domain.get_manager().is_running())
+    except Exception:
+        return False
+
+
+def _live_acquiring() -> bool:
+    """Boards still acquiring with no run (a Stop that did not stop them)."""
+    try:
+        from ..boards.settings import still_acquiring
+        return still_acquiring()
     except Exception:
         return False
 
@@ -1000,9 +1011,10 @@ class AlertManager:
                 self._forget(rule['id'])
             elif key not in latched:
                 reason = 'it no longer applies'
-            elif rule['type'] == BOARD_FAILURE and not running:
+            elif rule['type'] == BOARD_FAILURE and not running and not self.sources.acquiring():
                 # The flag belongs to the run that raised it (the latch stays,
-                # so the same board is not announced again in the same run).
+                # so the same board is not announced again in the same run);
+                # boards still acquiring after it are not an ended run.
                 reason = 'the run ended'
             else:
                 continue
@@ -1282,7 +1294,8 @@ class AlertManager:
                      if r['enabled'] and r['type'] == BOARD_FAILURE]
         run_line = (f"During run {run_number}" if run_number is not None
                     else self._run_line(bool(self.sources.is_running())))
-        lines = ([failure_type, run_line] if title else
+        # A problem of the run is said in the message, under the rule's name.
+        lines = ([title, failure_type, run_line] if title else
                  [f"Board {board_id}: {failure_type}", run_line, 'The data from that point may be incomplete.'])
         lines.extend(extra_lines or [])
         subject = title or str(board_id)
@@ -1294,8 +1307,7 @@ class AlertManager:
                 considered = True
                 continue
             considered = True
-            alert = self._fire(rule, subject, title or rule['name'], lines,
-                               now, failure_type)
+            alert = self._fire(rule, subject, rule['name'], lines, now, failure_type)
             if alert:
                 sent.append(alert)
         if not considered:

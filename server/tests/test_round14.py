@@ -293,7 +293,7 @@ class RunFilesProblem(unittest.TestCase):
         kwargs = manager.board_failure.call_args.kwargs
         self.assertEqual(kwargs.get('title'), 'Run 4: files not written')
 
-    def test_the_alarm_has_that_title_and_no_board(self):
+    def test_the_alarm_says_it_in_its_message_and_names_no_board(self):
         from app.services.alerting import AlertManager
         manager = AlertManager.__new__(AlertManager)
         manager.rules = [{'id': 'r', 'enabled': True, 'type': 'board_failure', 'name': 'Board failure'}]
@@ -305,7 +305,8 @@ class RunFilesProblem(unittest.TestCase):
         manager.board_failure('DAQ', 'These files of run 4 could not be written.', run_number=4,
                               title='Run 4: files not written')
         _rule, subject, title, lines, *_ = manager._fire.call_args.args
-        self.assertEqual(title, 'Run 4: files not written')
+        # Round 15 (M4): under the rule's own name, the problem in the message.
+        self.assertEqual((title, lines[0]), ('Board failure', 'Run 4: files not written'))
         self.assertFalse(any(line.startswith('Board ') for line in lines), lines)
 
 

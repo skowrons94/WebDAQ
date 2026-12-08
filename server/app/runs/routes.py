@@ -85,19 +85,24 @@ def stop_run():
 @jwt_required_custom
 def reset():
     # During a run only on purpose: the page's Force reset, offered after a
-    # Stop that failed, says {"force": true}.
-    # Boards still acquiring with no run (a Stop that did not stop them) are
-    # what the plain reset is for.
+    # Stop or a reset that failed, says {"force": true}. Boards still
+    # acquiring with no run (a Stop that did not stop them) are what the
+    # plain reset is for; when they still do not stop, Force reset lets go
+    # of them.
     body = request.get_json(silent=True)
     force = isinstance(body, dict) and body.get('force') is True
     if daq_mgr.is_running() and not force:
         return jsonify({'message': 'A run is going: stop it first. After a Stop that failed, use Force reset.',
                         'code': 'running'}), 409
-    if controller.reset():
+    if controller.reset(force=force):
+        if force and controller.acq.last_stop_error:
+            return jsonify({'message': 'Acquisition reset', 'warnings': [
+                f'not every board stopped ({controller.acq.last_stop_error}): they were let go of and may '
+                f'still be acquiring. Check them or switch them off and on.']})
         return jsonify(0)
     if controller.acq.is_running():
         return jsonify({'message': f'Not every board stopped ({controller.acq.last_stop_error or "unknown error"}). '
-                                   'Try again; if it keeps failing, restart the DAQ server.',
+                                   'Try again, or use Force reset to let go of them.',
                         'code': 'reset_failed'}), 500
     return _busy()
 
@@ -180,7 +185,7 @@ def set_run_number():
 @jwt_required_custom
 def next_free_run():
     """What Start offers instead of overwriting an earlier run."""
-    return jsonify({'run': records.next_free_run(daq_mgr.get_run_number(), daq_mgr._highest_run_on_disk())})
+    return jsonify({'run': records.next_free_run(daq_mgr.get_run_number())})
 
 
 @bp.route('/experiment/check_run_directory', methods=['GET'])
@@ -194,7 +199,8 @@ def check_run_directory():
 # stops the server. Says nothing more than the run bar of the login page.
 @bp.route('/experiment/run_active', methods=['GET'])
 def run_active():
-    return jsonify({'running': state.is_running(), 'run': daq_mgr.get_run_number()})
+    return jsonify({'running': state.is_running(), 'run': daq_mgr.get_run_number(),
+                    'acquiring': not state.is_running() and controller.acq.is_running()})
 
 
 @bp.route('/experiment/get_run_status', methods=['GET'])

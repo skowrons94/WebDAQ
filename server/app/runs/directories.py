@@ -83,19 +83,16 @@ def abandon(run_number: int) -> Optional[str]:
     before acquiring, the settings it copied are removed and the directory
     goes; after (the record could not be stored), its files are set aside
     as runN.failed-start-<time>, as an overwrite sets a run aside. Answers
-    where they went (None when nothing was set aside)."""
+    where they went (None when nothing was set aside). Raises OSError when
+    they could not be moved (a file still open on Windows): they stay in runN."""
     directory = run_dir(run_number)
     if not os.path.isdir(directory):
         return None
     if holds_run_files(directory):
-        try:
-            target = _archive_name(directory, 'failed-start')
-            os.rename(directory, target)
-            logger.warning(f'Run {run_number} did not start: its files were moved to {target}')
-            return target
-        except OSError as e:
-            logger.error(f'Run {run_number} did not start; its directory could not be set aside: {e}')
-            return None
+        target = _archive_name(directory, 'failed-start')
+        os.rename(directory, target)
+        logger.warning(f'Run {run_number} did not start: its files were moved to {target}')
+        return target
     try:
         for name in os.listdir(directory):
             os.unlink(os.path.join(directory, name))

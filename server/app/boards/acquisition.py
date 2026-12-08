@@ -266,14 +266,20 @@ class Acquisition:
 
     def _undo_start(self, started: List[DaqDriver]) -> bool:
         """Stop what a failed start had started, each on its own, let go of
-        the boards and close the coincidence file. Always False."""
+        the boards and close the coincidence file. Always False. A driver
+        that did not stop is kept, still acquiring, for the reset."""
+        unstopped = []
         for driver in reversed(started):
             try:
                 driver.stop()
             except Exception as e:
                 logger.error(f"Could not stop {driver.label} after the failed start: {e}")
+                unstopped.append(driver)
         for driver, _ in self._groups:
-            _quietly(driver.close)
+            if driver not in unstopped:
+                _quietly(driver.close)
+        self._running = bool(unstopped)
+        self.last_stop_error = "; ".join(f"{driver.label} boards (did not stop)" for driver in unstopped)
         self._finish_coincidences()
         return False
 
@@ -283,16 +289,35 @@ class Acquisition:
         (in coincidences-only mode it is the run's only record). False when a
         driver could not be stopped; last_stop_error says which, and the
         acquisition counts as running until a stop (a reset) gets through."""
-        failed, still = [], False
+        self._stop_drivers()
+        return not self.last_stop_error
+
+    def release(self) -> List[str]:
+        """Force reset: one more stop, then the drivers that still did not
+        stop are let go of anyway (closed: their objects dropped) and the
+        acquisition is idle. Answers their boards ("V1730 0"), which may
+        still be acquiring; last_stop_error keeps why."""
+        unstopped = self._stop_drivers()
+        for driver in unstopped:
+            _quietly(driver.close)
+        self._running = False
+        return [f"{b.get('name', 'board')} {b.get('id')}" for driver, mine in self._groups
+                if driver in unstopped for b in mine]
+
+    def _stop_drivers(self) -> List[DaqDriver]:
+        """The stop: answers the drivers that did not stop. Those are not
+        closed: they stay as they are, so the next stop really tries again."""
+        failed, unstopped = [], []
         for driver, _ in self._stop_order():
             try:
                 driver.stop()
             except Exception as e:
                 logger.error(f"Error stopping the {driver.label} boards: {e}")
                 failed.append(f"{driver.label} boards ({e or 'did not stop'})")
-                still = True
+                unstopped.append(driver)
+                continue
             _quietly(driver.close)
-        self._running = still
+        self._running = bool(unstopped)
         try:
             self._finish_coincidences()
         except Exception as e:
@@ -305,10 +330,9 @@ class Acquisition:
             pass
         self.stop_notes = [note for driver, _ in self._groups for note in driver.notes()]
         self.last_stop_error = "; ".join(failed)
-        if failed:
-            return False
-        logger.info("Acquisition stopped")
-        return True
+        if not failed:
+            logger.info("Acquisition stopped")
+        return unstopped
 
     # ── coincidences and the rate history ───────────────────────────────────
 

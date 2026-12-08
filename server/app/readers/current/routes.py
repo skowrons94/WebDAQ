@@ -285,7 +285,7 @@ def get_module_settings():
             "settings": getattr(service.controller, 'settings', {}) if service.controller else {},
         })
 
-    settings_file = 'conf/tetram.json' if module_type == "tetramm" else 'conf/rbd9103.json'
+    settings_file = service.DEVICE_FILES.get(module_type, 'conf/rbd9103.json')
     controller_settings = {}
     controller_settings.update(conf_files.load_json(
         settings_file, {}, what=f'the {module_type} settings',

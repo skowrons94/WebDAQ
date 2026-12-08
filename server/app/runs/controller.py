@@ -15,6 +15,7 @@ from datetime import datetime
 from . import close, directories, records, state
 from .. import boards as board_domain
 from ..services import demo
+from ..utils.files import plain_error
 
 logger = logging.getLogger(__name__)
 
@@ -85,11 +86,6 @@ def _refusal(number, save, overwrite):
     return None
 
 
-def _reason(e) -> str:
-    """An error in plain words: the database's own reason, not its statement."""
-    return str(getattr(e, 'orig', None) or e).splitlines()[0][:200]
-
-
 def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, notes=None):
     """Start run `number`. by: (user_id, username) of who started it."""
     refused = _refusal(number, save, overwrite)
@@ -107,15 +103,21 @@ def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, no
             # Repeating the overwrite finishes what was done (each step can be repeated).
             logger.error(f'Run {number} could not be archived: {e}', exc_info=True)
             db.session.rollback()
-            return {'message': f'Run {number} could not be archived ({_reason(e)}). Nothing was started.'}, 500
+            return {'message': f'Run {number} could not be archived ({plain_error(e)}). Nothing was started.'}, 500
 
     def failed(message):
-        set_aside = directories.abandon(number) if save else None
-        if set_aside:
-            message += f'. Its files are in {os.path.basename(set_aside)}'
-        if archived:
-            message += f'. Run {number} was archived as {os.path.basename(archived)}.'
-        return {'message': message}, 500
+        if save:
+            try:
+                set_aside = directories.abandon(number)
+                if set_aside:
+                    message += f'. Its files are in data/{os.path.basename(set_aside)}'
+            except OSError as e:
+                message += (f'. Its files stay in {directories.run_dir(number)}: they could not be set aside '
+                            f'({plain_error(e)})')
+            if archived:
+                message += f'. Run {number} was archived as {os.path.basename(archived)}'
+            _log_failed_start(number, message)
+        return {'message': message + '.'}, 500
 
     boards = daq_mgr.get_boards()
     try:
@@ -125,7 +127,7 @@ def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, no
             daq_mgr.snapshot_run_registers()     # the recording bits may have changed them
     except Exception as e:
         logger.error(f'Error preparing run start: {e}')
-        return failed(f'Failed to prepare run start: {_reason(e)}')
+        return failed(f'Failed to prepare run start: {plain_error(e)}')
     max_bytes = daq_mgr.get_data_size_limit() if daq_mgr.get_limit_data_size() else 0
     # The boards go from the probe connections to the acquisition.
     daq_mgr.release_digitizers()
@@ -135,6 +137,8 @@ def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, no
                           (lambda: acq.start(), 'Failed to start acquisition')):
         if not step():
             daq_mgr.reacquire_digitizers()
+            if acq.is_running():
+                message += f'; not every board stopped ({acq.last_stop_error}): use Reset acquisition'
             return failed(message)
     daq_mgr.set_running_state(True)
     # Watches the boards' FAIL signal (alerts and the auto-restart).
@@ -151,7 +155,7 @@ def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, no
         except Exception as e:
             # A run without a record is invisible: it does not start.
             _undo_start()
-            return failed(f'Run {number} was stopped at once: its record could not be stored ({_reason(e)})')
+            return failed(f'Run {number} was stopped at once: its record could not be stored ({plain_error(e)})')
         for begin, _end in _recordings:
             try:
                 said = begin(int(number))
@@ -161,6 +165,16 @@ def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, no
             if said:
                 warnings.append(said)
     return {'message': 'Run started successfully!', 'warnings': warnings}, 200
+
+
+def _log_failed_start(number, message) -> None:
+    """A saved start that failed, in the logbook (the page's message goes)."""
+    try:
+        from .. import logbook
+        logbook.automatic_entry(None, 'problem', 'Problem', f'Run {number} did not start', message + '.',
+                                run_number=number, tags=['daq'])
+    except Exception as e:
+        logger.error(f'Run {number}: the logbook entry of its failed start was not written: {e}')
 
 
 def _undo_start() -> None:
@@ -239,7 +253,7 @@ def stop(reason, *, by, flag=None, note=None):
             except Exception as e:
                 logger.error(f'Failed to close the record of run {number}: {e}', exc_info=True)
                 db.session.rollback()
-                unclosed = str(e)[:200]
+                unclosed = plain_error(e)
                 time.sleep(0.5 * (attempt + 1))
         if unclosed:
             # As a board that did not stop: the run is ended all the same (the
@@ -249,9 +263,9 @@ def stop(reason, *, by, flag=None, note=None):
                            f'The end of run {number} (stopped by {by}) could not be stored: {unclosed}. '
                            f'Check the disk; the record is closed when the server starts again.',
                            run_number=number)
-        # The next free number: after a number set back (an overwrite) not
-        # the run after it, which exists.
-        daq_mgr.set_run_number(records.next_free_run(number + 1, daq_mgr._highest_run_on_disk()))
+        # The run after it, or the first free one after that: a number set
+        # back continues its own series.
+        daq_mgr.set_run_number(records.next_free_run(number + 1))
     # Ends the charge integration: right after the acquisition, before the
     # boards are reopened (seconds that are no part of the run).
     daq_mgr.set_running_state(False)
@@ -297,10 +311,12 @@ def _requester():
         return None
 
 
-def reset(by=None) -> bool:
-    """Reset the acquisition: a run going is stopped as by Stop, then the
-    boards are closed, reopened and idle. Also after a Stop that failed.
-    False when it waited for the run lock in vain or the boards still acquire."""
+def reset(by=None, force=False) -> bool:
+    """Reset the acquisition: a run going is stopped as by Stop, the boards
+    are stopped again (also after a Stop that failed), closed, reopened and
+    idle. False when it waited for the run lock in vain or a board still did
+    not stop. force (Force reset): a board that still does not stop is let go
+    of anyway and reported (let_go), and the acquisition is idle."""
     lock = state.run_lock()
     if not lock.acquire(timeout=60):
         logger.error('Reset refused: a start or stop has held the run for a minute')
@@ -308,15 +324,35 @@ def reset(by=None) -> bool:
     try:
         if daq_mgr.is_running():
             stop('reset', by=by or _requester() or 'server', note='[Ended by a reset of the acquisition.]')
-        for step in (daq_mgr.stop_board_monitoring, acq.stop, daq_mgr.reacquire_digitizers):
+        for step in (daq_mgr.stop_board_monitoring, let_go if force else acq.stop):
             try:
                 step()
+            except Exception as e:
+                logger.warning(f'reset: {e}')
+        if not acq.is_running():
+            try:
+                daq_mgr.reacquire_digitizers()
             except Exception as e:
                 logger.warning(f'reset: {e}')
         daq_mgr.set_running_state(False)
         return not acq.is_running()
     finally:
         lock.release()
+
+
+def let_go(run_number=None) -> str:
+    """The way out of boards that do not stop: one more stop, then those
+    that still did not are let go of anyway, as a Problem. Answers what was
+    said ('' when every board stopped)."""
+    boards = acq.release()
+    if not boards:
+        return ''
+    one = len(boards) == 1
+    said = (f'{"Board" if one else "Boards"} {", ".join(boards)} may still be acquiring '
+            f'({acq.last_stop_error or "did not stop"}): check {"it" if one else "them"} or switch '
+            f'{"it" if one else "them"} off and on.')
+    report_problem('Boards let go of without stopping', said, run_number=run_number)
+    return said
 
 
 def auto_restart(board_id: str, failure_type: str) -> None:
@@ -340,11 +376,17 @@ def auto_restart(board_id: str, failure_type: str) -> None:
             carry_over, by = records.carried_over(old)
             stop('auto-restart', by='server', flag='bad',
                  note=f'[AUTO-RESTART] Run stopped due to {failure_type} on board {board_id}')
+            if acq.is_running():
+                # A board that did not stop must not keep the beam on with
+                # nothing taking data: let go of, said, and the next run starts.
+                said = let_go(old)
+                if save and said:
+                    records.append_note(app, old, f'[AUTO-RESTART] Not every board stopped: {said}')
             time.sleep(2)
             new = daq_mgr.get_run_number()
-            if save and records.run_exists(new):
+            if save:
                 # Never an overwrite nobody confirmed: the next free number.
-                new = records.next_free_run(new, daq_mgr._highest_run_on_disk())
+                new = records.next_free_run(new)
             body, status = start(new, save=save, by=by, carry_over=carry_over,
                                  notes=(f'[AUTO-RESTART] Automatically started after {failure_type} '
                                         f'on board {board_id} in run {old}'))
@@ -356,8 +398,11 @@ def auto_restart(board_id: str, failure_type: str) -> None:
             logger.error(f'Error during auto-restart: {e}', exc_info=True)
             if not daq_mgr.is_running():
                 if new is not None and save:
-                    directories.abandon(new)
-                _no_run_after_restart(old, new, f'an error: {e}')
+                    try:
+                        directories.abandon(new)
+                    except OSError as error:
+                        logger.error(f'Run {new}: its folder could not be set aside: {error}')
+                _no_run_after_restart(old, new, f'an error: {plain_error(e)}')
 
 
 def _no_run_after_restart(old_run, new_run, why: str) -> None:

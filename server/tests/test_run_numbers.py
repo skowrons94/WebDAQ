@@ -42,7 +42,7 @@ class RunNumberTests(unittest.TestCase):
             for n in (901, 902):
                 RunMetadata.query.filter_by(run_number=n).delete()
             db.session.commit()
-        for d in ('data/run901', 'data/run905'):
+        for d in ('data/run901',):
             if os.path.isdir(d):
                 os.rmdir(d)
 
@@ -54,10 +54,19 @@ class RunNumberTests(unittest.TestCase):
         self.assertFalse(one['has_data'])
         self.assertIsNone(one['end_time'])
 
-    def test_the_next_free_run_is_above_records_and_directories(self):
-        self.assertEqual(self.get('/experiment/next_free_run').get_json()['run'], 903)
-        os.makedirs('data/run905', exist_ok=True)
-        self.assertEqual(self.get('/experiment/next_free_run').get_json()['run'], 906)
+    def test_the_next_free_run_has_no_record_and_no_files(self):
+        from unittest import mock
+        from app.boards import get_manager
+        with mock.patch.dict(get_manager().daq_state, {'run': 901}):
+            self.assertEqual(self.get('/experiment/next_free_run').get_json()['run'], 903)
+            os.makedirs('data/run903', exist_ok=True)
+            with open('data/run903/run_903_0000.caendat', 'w') as f:
+                f.write('x')
+            try:
+                self.assertEqual(self.get('/experiment/next_free_run').get_json()['run'], 904)
+            finally:
+                os.remove('data/run903/run_903_0000.caendat')
+                os.rmdir('data/run903')
 
     def test_no_start_current_without_a_run(self):
         body = self.get('/current/run_start').get_json()

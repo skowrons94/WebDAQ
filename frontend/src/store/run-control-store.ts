@@ -32,6 +32,9 @@ export interface RunControlState {
   /** A Stop failed while the run still shows as going: Force reset is offered
    *  (dashboard Run control and the phone run bar). Cleared when it stops. */
   stopFailed: boolean;
+  /** No run, but boards still acquire: a Stop or reset did not stop them.
+   *  Reset acquisition (or Force reset) is the way out. */
+  acquiring: boolean;
   /** The server's "Save to disk" flag; null until it has answered. */
   saving: boolean | null;
   /** A run that just stopped without saving. Its number was not used up and
@@ -74,6 +77,7 @@ const useRunControlStore = create<RunControlState>((set) => ({
   totalRate: null,
   unreachable: false,
   stopFailed: false,
+  acquiring: false,
   saving: null,
   unsavedRun: null,
   leftoverRun: null,

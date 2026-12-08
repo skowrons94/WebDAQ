@@ -38,18 +38,22 @@ def run_exists(run_number: int) -> bool:
     return record is not None and record.end_time is not None
 
 
-def next_free_run(current: int, highest_on_disk: int) -> int:
-    """The first number above every recorded run and every run directory
-    (archives included): what Start offers instead of an overwrite."""
+def next_free_run(first: int) -> int:
+    """The first number from `first` on with no record and no run files: the
+    run after one that stopped (or the next free one after it), and what
+    Start offers instead of an overwrite. A number set back continues its
+    own series. Needs an application context."""
     from ..models.run_metadata import RunMetadata
-    highest = max(int(current) - 1, highest_on_disk)
+    number = int(first)
     try:
-        for (number,) in RunMetadata.query.with_entities(RunMetadata.run_number).all():
-            if number is not None:
-                highest = max(highest, int(number))
+        taken = {n for (n,) in RunMetadata.query.with_entities(RunMetadata.run_number)
+                 .filter(RunMetadata.run_number >= number).all()}
     except Exception as e:
         logger.error(f'Could not read the recorded run numbers: {e}')
-    return highest + 1
+        taken = set()
+    while number in taken or holds_run_files(run_dir(number)):
+        number += 1
+    return number
 
 
 def create_record(run_number, *, provenance, by=(None, None), carry_over=None, notes=None) -> None:

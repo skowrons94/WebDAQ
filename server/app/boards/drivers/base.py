@@ -367,7 +367,9 @@ class DaqDriver:
         raise NotImplementedError
 
     def close(self) -> None:
-        """Let go of the boards of the run. As forgiving as stop()."""
+        """Let go of the boards of the run. As forgiving as stop(). Not called
+        after a stop that raised, except by a Force reset: then let go of
+        everything anyway (the boards may still be acquiring)."""
 
     def is_running(self) -> bool:
         return False

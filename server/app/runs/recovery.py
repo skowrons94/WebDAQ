@@ -227,17 +227,16 @@ def finish_interrupted_runs(running_run=None) -> List[str]:
         snapshot = _readable_json(metadata) if os.path.isfile(metadata) else {}
         if touched or snapshot is None or (isinstance(snapshot, dict) and 'Stop Time' in snapshot
                                            and not snapshot['Stop Time']):
-            changed.append(row)
-            if not touched:
-                done.append(f'run {number}: metadata.json written again')
+            changed.append((row, touched))
     if changed:
         db.session.commit()
-        for row in changed:
+        for row, touched in changed:
             # A read-only run directory (an archive) is not written, nor reported.
             if not os.access(run_dir(row.run_number), os.W_OK):
                 logger.info(f'Run {row.run_number}: its directory is read-only; metadata.json not rewritten')
                 continue
-            sync_run_metadata_file(row)
+            if sync_run_metadata_file(row) and not touched:
+                done.append(f'run {row.run_number}: metadata.json written again')
     return orphans + done
 
 

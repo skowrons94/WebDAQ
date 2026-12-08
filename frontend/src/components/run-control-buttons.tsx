@@ -181,6 +181,10 @@ export function RunControlButtons({
   const startTime = useRunStatus((st) => st.startTime)
   const unsavedRun = useRunStatus((st) => st.unsavedRun)
   const leftoverRun = useRunStatus((st) => st.leftoverRun)
+  // No run, but boards a Stop did not stop: Reset acquisition stands in for
+  // Start; after a reset that failed too, Force reset lets go of them.
+  const acquiring = useRunStatus((st) => st.acquiring) && !isRunning
+  const [resetFailed, setResetFailed] = useState(false)
   const runBadge = useRunBadge()
   const checking = !known || unreachable
 
@@ -728,15 +732,17 @@ export function RunControlButtons({
    * The current log and stats.csv are closed too, as a Stop would.
    */
   const handleForceReset = async () => {
+    const withoutRun = !isRunning
     try {
       const { warnings, nextRun } = await forceResetSequence(runNumber, saveData)
       onIsRunningChange(false)
       onStartTimeChange(null)
+      setResetFailed(false)
       if (nextRun !== null) onRunNumberChange(nextRun)
       toast({
         title: 'Acquisition reset',
         description: [
-          `Run ${runNumber ?? ''} may be incomplete. Check it in the Logbook.`,
+          withoutRun ? '' : `Run ${runNumber ?? ''} may be incomplete. Check it in the Logbook.`,
           nextRun !== null ? `Next run is ${nextRun}.` : '',
           warnings.length ? `Also: ${warnings.join('; ')}.` : '',
         ].filter(Boolean).join(' '),
@@ -759,7 +765,15 @@ export function RunControlButtons({
       // The current device is reset only after the DAQ reset succeeded. The
       // button is disabled during a run: the server's reset tears the
       // acquisition down without closing the run's current log or stats.
-      await reset()
+      try {
+        await reset()
+      } catch (error) {
+        // Boards that still do not stop: Force reset is offered.
+        setResetFailed((error as any)?.response?.data?.code === 'reset_failed')
+        throw error
+      }
+      setResetFailed(false)
+      noteRunAction()
       if (currentEnabled) {
         await resetDeviceCurrent()
       }
@@ -935,7 +949,12 @@ export function RunControlButtons({
               </span>
             )}
           </div>
-          {viewer ? null : isRunning ? stopConfirm(
+          {viewer ? null : acquiring ? (
+            <Button onClick={handleReset} variant="destructiveOutline" className="min-w-32">
+              <AlertTriangle className="mr-2 h-4 w-4" />
+              Reset acquisition
+            </Button>
+          ) : isRunning ? stopConfirm(
             <Button variant="destructive" className="min-w-32" disabled={stopping}>
               <StopCircle className="mr-2 h-4 w-4" />
               Stop run
@@ -951,11 +970,13 @@ export function RunControlButtons({
           )}
         </div>
 
-        {stopFailed && isRunning && !viewer && (
+        {((stopFailed && isRunning) || (resetFailed && acquiring)) && !viewer && (
           <div className="rounded-md border border-destructive bg-destructive/10 p-3" role="alert">
-            <p className="mb-2 text-sm font-semibold text-destructive">The run did not stop.</p>
+            <p className="mb-2 text-sm font-semibold text-destructive">
+              {isRunning ? 'The run did not stop.' : 'The boards did not stop.'}
+            </p>
             <p className="mb-3 text-xs text-muted-foreground">
-              Try Stop run again first.
+              {isRunning ? 'Try Stop run again first.' : 'Try Reset acquisition again first.'}
             </p>
             <ConfirmAction
               trigger={
@@ -965,7 +986,7 @@ export function RunControlButtons({
                 </Button>
               }
               title="Force reset the acquisition?"
-              description={<>{forceResetText(runNumber).map((line) => <p key={line}>{line}</p>)}</>}
+              description={<>{forceResetText(runNumber, !isRunning).map((line) => <p key={line}>{line}</p>)}</>}
               confirmLabel="Force reset acquisition"
               onConfirm={handleForceReset}
             />

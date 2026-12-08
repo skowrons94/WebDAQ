@@ -122,6 +122,10 @@ def _plugin_settings(key: str) -> dict:
         key, stored.get(key) if isinstance(stored, dict) else None)
 
 
+# The settings file of each built-in device module (tetramm.py, rbd9103.py).
+DEVICE_FILES = {'tetramm': 'conf/tetram.json', 'rbd9103': 'conf/rbd9103.json'}
+
+
 def _build(module_type: str):
     """A new controller of this module, from the settings, not yet started.
 
@@ -141,6 +145,10 @@ def _build(module_type: str):
             _push_to_monitoring(ctrl)
     elif TEST_FLAG:
         from .simulated import TestPicoammeter
+        # The device's own settings file, read as its controller reads it: a
+        # damaged one is set aside (its last good copy restored) and listed now.
+        _conf_files.load_json(DEVICE_FILES[module_type], None, what=f'the {module_type} settings',
+                              validate=lambda d: None if isinstance(d, dict) else 'not an object')
         ctrl = TestPicoammeter(single_channel=(module_type == "rbd9103"))
         ctrl.set_charge_channel(settings.get("tetramm_charge_channel", 0))
     else:

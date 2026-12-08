@@ -314,6 +314,11 @@ export const checkRunDirectoryExists = ( ) =>
 export const getRunStatus = () =>
     live.get('/experiment/get_run_status').then(r => r.data as any);
 
+/** The run state in one answer: whether a run is going, the next (or
+ *  current) run's number, and boards still acquiring with no run. */
+export const getRunActive = () =>
+    live.get('/experiment/run_active').then(r => r.data as { running: boolean; run: number; acquiring?: boolean });
+
 export const getStartTime = () => 
     live.get('/experiment/get_start_time').then(r => r.data as any);
 
@@ -324,6 +329,6 @@ export const getAutoRestart = () =>
 export const setAutoRestart = (enabled: boolean, delay?: number) =>
     api.post('/experiment/set_auto_restart', { enabled, delay });
 
-/** The first run number above every recorded run and data directory. */
+/** The first run number from the current one on with no record and no run files. */
 export const getNextFreeRun = () =>
     api.get('/experiment/next_free_run').then(res => Number(res.data?.run));

@@ -105,7 +105,11 @@ export async function stopRunSequence(saveData?: boolean): Promise<StopRunResult
 
 /** What a Force reset does, said the same on the dashboard and in the phone
  *  run bar. The server closes the run's record (end time, charge, a note). */
-export function forceResetText(runNumber: number | null): string[] {
+export function forceResetText(runNumber: number | null, withoutRun = false): string[] {
+  if (withoutRun) {
+    return ['The boards are stopped once more. Those that still do not stop are let go of: they may go on '
+      + 'acquiring until checked or switched off and on.']
+  }
   const run = runNumber !== null ? `Run ${runNumber}` : 'The run'
   return [
     `${run} may lose its last data. Grafana alerts are paused.`,
@@ -132,8 +136,10 @@ export async function forceResetSequence(runNumber: number | null, saveData?: bo
     getSaveData().catch(() => true),
     new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 4000)),
   ]))
-  // Forced: this is the way out of a run whose Stop failed.
-  await reset(true)
+  // Forced: this is the way out of a run whose Stop failed. Boards that
+  // still do not stop are let go of; the server says so in its warnings.
+  const answer = await reset(true)
+  if (Array.isArray(answer?.warnings)) warnings.push(...answer.warnings)
   useRunControlStore.getState().update({ isRunning: false, startTime: null, known: true, stopFailed: false })
   noteRunAction()
   try { await stopAcquisitionCurrent() } catch { warnings.push('beam current log did not stop') }
