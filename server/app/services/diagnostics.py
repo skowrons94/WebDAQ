@@ -223,18 +223,22 @@ def _simulated_only(live: bool) -> bool:
 
 
 def check_plugins() -> List[Dict[str, Any]]:
-    """A laboratory's own drivers and current modules (app/hardware): which
+    """A laboratory's own drivers, current modules and slow-control drivers: which
     were loaded, and which could not be — with the reason, since the person
     who installed one otherwise only sees that it is not offered. Also a
     board whose driver is not there: it cannot take data."""
-    from ..hardware.current import registry as current_modules
+    from ..readers.current import registry as current_modules
+    from ..readers.slow_control import registry as slow_control_drivers
     from ..boards.drivers import registry as daq_drivers
     drivers = daq_drivers.drivers()
     modules = current_modules.modules()
+    gauges = slow_control_drivers.listing()
     broken = [(f'digitizer driver "{i.key}"', i) for i in drivers if not i.available] + \
-             [(f'current module "{i.key}"', i) for i in modules if not i.available]
+             [(f'current module "{i.key}"', i) for i in modules if not i.available] + \
+             [(f'slow-control driver "{i.key}"', i) for i in gauges if not i.available]
     added = [f'{i.label} (driver, version {i.version or "?"})' for i in drivers if i.available and not i.builtin] + \
-            [f'{i.label} (current module)' for i in modules if i.available and not i.builtin]
+            [f'{i.label} (current module)' for i in modules if i.available and not i.builtin] + \
+            [f'{i.label} (slow-control driver)' for i in gauges if i.available and not i.builtin]
     orphans = []
     try:
         from . import recovery
@@ -242,7 +246,8 @@ def check_plugins() -> List[Dict[str, Any]]:
     except Exception:
         pass
     details = {'Added': ', '.join(added) or 'none'}
-    admin = {'Driver files': daq_drivers.plugins_dir(), 'Current-module files': current_modules.plugins_dir()}
+    admin = {'Driver files': daq_drivers.plugins_dir(), 'Current-module files': current_modules.plugins_dir(),
+             'Slow-control driver files': slow_control_drivers.plugins_dir()}
     for what, info in broken:
         details[f'Not loaded: {what}'] = f'{info.error} (from {info.source})'
     if orphans:

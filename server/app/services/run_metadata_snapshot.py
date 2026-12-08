@@ -177,7 +177,7 @@ def _logbook_entries(run_metadata) -> List[Dict[str, Any]]:
             # A record written outside the server (a script, a test of the file
             # alone) has no database to ask.
             return []
-        from . import logbook
+        from .. import logbook
         return logbook.entries_for_run(run_metadata.run_number)
     except Exception:
         logger.exception("Could not read the logbook entries of run %s", run_metadata.run_number)
@@ -238,7 +238,7 @@ def build_run_metadata_snapshot(run_metadata, directory: Optional[str] = None) -
         # Who stopped it: an account, or "server" for a stop nobody asked for.
         "Stopped By": getattr(run_metadata, 'stopped_by', None),
         "Notes": run_metadata.notes,
-        # The logbook entries written about this run (services/logbook.py):
+        # The logbook entries written about this run (app/logbook):
         # identifier, time (UTC), author, type, subject, text, tags and the
         # names of their attachments, which stay in the experiment's logbook/.
         "Logbook Entries": _logbook_entries(run_metadata),

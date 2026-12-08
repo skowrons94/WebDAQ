@@ -114,7 +114,7 @@ def _parse_header(line: str) -> List[str]:
 
 
 # Written at run start next to current.txt: {label, module_type} of the
-# charge source (hardware/current/monitors.py).
+# charge source (readers/current/monitors.py).
 CURRENT_SOURCE_FILE = 'current_source.json'
 
 
@@ -132,7 +132,7 @@ def read_current(run_number: int, max_points: int = 2000, with_monitors: bool = 
     computed on the FULL series, never the downsampled one.
 
     With ``with_monitors``, ``monitors`` lists the other current monitors' logs of the run
-    (``current_<label>.txt``, hardware/current/monitors.py), each read the same
+    (``current_<label>.txt``, readers/current/monitors.py), each read the same
     way and named by the label in its header.
     """
     folder = run_dir(run_number)
@@ -338,7 +338,7 @@ def _parse_metric_header(body: str) -> Dict[str, str]:
 
 
 # The longest a current reading is taken to hold for (s), as in the live
-# accumulators (utils/rbd9103.py, tetramm.py) and RUReader.
+# accumulator (readers/current/base.py) and RUReader.
 MAX_GAP_S = 10.0
 
 
@@ -390,7 +390,7 @@ def integrate_current(
     # How long a silence is a gap. Ten seconds for the instruments that read
     # several times a second; for one that is read once a minute (a plug-in may
     # be), five of its own intervals — the rule the live integration uses
-    # (hardware/current/base.py), so that both give the same charge.
+    # (readers/current/base.py), so that both give the same charge.
     steps = sorted(times[i] - times[i - 1] for i in range(1, len(times)) if times[i] > times[i - 1])
     typical = steps[len(steps) // 2] if steps else 0.0
     max_gap = max(MAX_GAP_S, 5.0 * typical)

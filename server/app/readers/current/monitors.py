@@ -5,7 +5,7 @@ An experiment may read several currents: the beam on target, and collimator
 or slit currents from more picoammeters (two RBD 9103 on two serial ports, a
 second TetrAMM, a value from Graphite). Each one is a *monitor* with a label
 the shift chooses. Exactly one of them is the **charge source**: the module
-routes/current.py has always called `controller`, whose readings are
+service.py calls `controller`, whose readings are
 integrated into the run's charge and written to current.txt. Nothing about it
 changes here.
 
@@ -33,6 +33,7 @@ from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import registry
+from .. import sink
 from ...utils.carbon import BUILTIN_HOST
 
 logger = logging.getLogger(__name__)
@@ -196,26 +197,8 @@ def _build(module_type: str, s: Dict[str, Any], simulated: bool, index: int):
 
 
 def _source_label(source) -> str:
-    """The charge source's label, from what routes/current.py hands over."""
+    """The charge source's label, from what service.py hands over."""
     return str(source[4]) if len(source) > 4 and source[4] else module_label(source[1])
-
-
-def sync_stats(before: List[Dict[str, Any]], after: List[Dict[str, Any]]) -> None:
-    """Make the stats paths follow the monitors marked for stats.csv."""
-    old = {m['metric']: m for m in before}
-    new = {m['metric']: m for m in after}
-    if old.keys() == new.keys():
-        return
-    try:
-        from ...routes.stats import stats_manager
-    except Exception as e:
-        logger.warning(f'Current monitors: stats.csv not updated: {e}')
-        return
-    # In order (ch0 .. ch3), so stats.csv's columns are too.
-    for path in sorted(old.keys() - new.keys()):
-        stats_manager.remove_path(path)
-    for path in [m['metric'] for m in after if m['metric'] not in old]:
-        stats_manager.add_path(path, alias=new[path]['alias'], unit=new[path]['unit'])
 
 
 class _Runtime:
@@ -273,7 +256,7 @@ class Monitors:
         self._thread: Optional[threading.Thread] = None
         from ...utils.carbon import CarbonPusher
         self._carbon = CarbonPusher('current-monitors')
-        # Set by routes/current.py: () -> (id, module_type, settings, reading)
+        # Set by service.py: () -> (id, module_type, settings, reading)
         # of the charge source, so an alert rule on a monitor keeps working
         # after that monitor has become the charge source, and the ports in
         # use include the charge source's.
@@ -422,7 +405,7 @@ class Monitors:
             if 'stats' in changes:
                 config['stats'] = bool(changes['stats'])
             self._save()
-        sync_stats(before, self.stats_paths(config))
+        sink.sync_stats(before, self.stats_paths(config))
         if restart:
             with self._lock:
                 previous = self._runtimes.get(monitor_id)
@@ -444,7 +427,7 @@ class Monitors:
             if config in self.configs:
                 self.configs.remove(config)
             self._save()
-        sync_stats(self.stats_paths(config), [])
+        sink.sync_stats(self.stats_paths(config), [])
         return config
 
     def replace(self, old_id: str, new_config: Optional[Dict[str, Any]]) -> None:
@@ -462,7 +445,7 @@ class Monitors:
             self._save()
         # The charge source is in stats.csv on its own: a monitor that becomes
         # it leaves the list; one that stops being it starts without.
-        sync_stats(self.stats_paths(config) if config else [],
+        sink.sync_stats(self.stats_paths(config) if config else [],
                    self.stats_paths(new_config) if new_config else [])
 
     # ── readings ─────────────────────────────────────────────────────────────
@@ -698,28 +681,17 @@ def channel_name(key) -> str:
 
 
 def sample_time(ctrl) -> float:
-    """When the controller's last value was taken (its own time stamps), or
-    now when it keeps none."""
+    """When the controller's last value was taken (CurrentModule keeps it),
+    or now when it keeps none."""
     last = getattr(ctrl, 'last_sample_time', None)
-    if isinstance(last, (int, float)) and last > 1e9:
-        return float(last)
-    for name in ('times', 'time_stamps', 'timestamps'):
-        stamps = getattr(ctrl, name, None)
-        try:
-            if stamps is not None and len(stamps):
-                last = float(stamps[-1])
-                # Seconds since the epoch: anything else (a relative clock) is not usable.
-                if last > 1e9:
-                    return last
-        except (TypeError, ValueError, IndexError):
-            continue
-    return time.time()
+    # Seconds since the epoch: anything else (a relative clock) is not usable.
+    return float(last) if isinstance(last, (int, float)) and last > 1e9 else time.time()
 
 
 def slow_control_port_owner(port_identity: str) -> Optional[str]:
     """The slow-control device on this port, by name; None when it is free."""
     try:
-        from ...services import slow_control
+        from ..slow_control import service as slow_control
     except Exception:
         return None
     return slow_control.ports_in_use().get(port_identity)

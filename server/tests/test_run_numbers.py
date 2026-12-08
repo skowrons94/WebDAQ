@@ -64,7 +64,7 @@ class RunNumberTests(unittest.TestCase):
         self.assertIsNone(body['current'])
 
     def test_the_first_logged_reading_is_the_start_current(self):
-        from app.routes import current
+        from app.readers.current import history
         os.makedirs('data/run901', exist_ok=True)
         path = 'data/run901/current.txt'
         with open(path, 'w') as f:
@@ -73,9 +73,9 @@ class RunNumberTests(unittest.TestCase):
                     '9.4e-02\t7.195e+00\t7.2e-01\n'
                     '1.9e-01\t7.226e+00\t7.3e-01\n')
         try:
-            self.assertAlmostEqual(current._first_logged_current(901, 0), 7.195)
-            self.assertAlmostEqual(current._first_logged_current(901, 1), 0.72)
-            self.assertIsNone(current._first_logged_current(902, 0))
+            self.assertAlmostEqual(history._first_logged_current(901, 0), 7.195)
+            self.assertAlmostEqual(history._first_logged_current(901, 1), 0.72)
+            self.assertIsNone(history._first_logged_current(902, 0))
         finally:
             os.remove(path)
 

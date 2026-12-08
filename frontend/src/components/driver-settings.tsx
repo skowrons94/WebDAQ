@@ -28,6 +28,7 @@ import { helpHref, parseTarget } from '@/lib/help'
 const KINDS: { kind: PluginKind; title: string; one: string }[] = [
   { kind: 'daq', title: 'Digitizer drivers', one: 'Digitizer driver' },
   { kind: 'current', title: 'Current modules', one: 'Current module' },
+  { kind: 'slow_control', title: 'Slow-control drivers', one: 'Slow-control driver' },
 ]
 
 const GUIDE = parseTarget('hardware-plugins')

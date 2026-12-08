@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 
 import numpy as np
 
-from ...hardware.current.base import SettingField
+from ...core.fields import SettingField
 from . import listmode
 from .base import Capabilities
 from .events import EventDriver

@@ -147,7 +147,7 @@ class ApiInputs(InItsOwnExperiment):
         self.assertEqual((elog_client.url, grafana_client.url), (elog_url, grafana_url))
 
     def test_current_module_settings_change_nothing_when_refused(self):
-        from app.routes import current
+        from app.readers.current import service as current
         before = json.loads(json.dumps(current.settings))
         module = current.settings.get('module_type')
         bodies = {
@@ -163,8 +163,19 @@ class ApiInputs(InItsOwnExperiment):
         self.assertEqual(json.loads(json.dumps(current.settings)), before)
         self.refused(self.send('POST', '/current/set_ip_port', {'ip': '10.0.0.1', 'port': 2 ** 70}))
 
+    def test_a_setting_the_module_does_not_have_is_refused(self):
+        from app.readers.current import service as current
+        from app.readers.current.rbd9103 import RBD9103Controller
+        rbd = RBD9103Controller(port='/dev/null')
+        rbd.is_acquiring = True
+        with mock.patch.object(current, 'controller', rbd), \
+                mock.patch.object(rbd, 'is_connected', return_value=True):
+            answer = self.send('POST', '/current/set/range', {'value': 'R1'})
+        self.assertEqual(answer.status_code, 400, answer.get_json())
+        self.assertIn('no setting', answer.get_json()['message'])
+
     def test_what_decides_the_charge_is_fixed_during_a_run(self):
-        from app.routes import current
+        from app.readers.current import service as current
         stash = dict(current.settings)
         self.addCleanup(lambda: (current.settings.clear(), current.settings.update(stash)))
         current.settings.update({'module_type': 'tetramm', 'tetramm_charge_channel': 0,

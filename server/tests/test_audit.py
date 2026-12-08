@@ -48,7 +48,8 @@ class AuditedInstallation(_FreshInstallation):
         # The DAQ behind the routes is one for the whole test run, with its
         # settings in the suite's working directory. These tests are about what
         # is written down, so what the requests would change is held still.
-        from app.routes import current, elog, experiment, notifications
+        from app.readers.current import service as current
+        from app.routes import elog, experiment, notifications
         from app.boards import routes_caen as digitizer
         from app.runs import routes as run_routes
         patches += [

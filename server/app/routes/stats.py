@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Dict, Any
 from flask import Blueprint, jsonify, request
 
-from ..services.stats_manager import StatsManager
+from ..services import stats_manager as stats_manager_service
 from ..services.pinned_metrics import PinnedMetricError
 from ..services import metric_store, metrics
 from .. import boards as board_domain
@@ -12,8 +12,7 @@ from ..runs import controller as run_controller, records as run_records, state a
 
 bp = Blueprint('stats', __name__)
 
-# Initialize StatsManager with single Graphite client
-stats_manager = StatsManager(graphite_host='localhost', graphite_port=80)
+stats_manager = stats_manager_service.instance()
 
 # Initialize DAQ manager for accessing save flag
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')

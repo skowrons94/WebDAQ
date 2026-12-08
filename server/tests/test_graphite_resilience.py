@@ -234,32 +234,33 @@ class PushOutsideTheLockTests(unittest.TestCase):
     collector held up run control itself.
     """
 
+    def _controller(self, channels, answer):
+        from app.readers.current.tetramm import TetrAMMController
+
+        controller = TetrAMMController(graphite_host='127.0.0.1', graphite_port=2003)
+        controller.settings = {'CHN': str(channels)}
+        controller._send_command = lambda command: answer
+        return controller
+
     def test_the_buffer_lock_is_free_while_metrics_are_pushed(self):
-        import numpy as np
-        from app.utils.tetramm import TetrAMMController
-
-        controller = TetrAMMController.__new__(TetrAMMController)
-        controller.logger = mock.Mock()
-        controller.settings = {'CHN': '4'}
-        controller.times = np.zeros(16)
-        controller.values = {str(i): np.zeros(16) for i in range(4)}
-        controller.buffer_lock = threading.Lock()
-        controller.save_data = False
-        controller.graphite_host, controller.graphite_port = '127.0.0.1', 2003
-        controller._carbon = CarbonPusher('test')
-        controller.charge_channel = 0
-        controller.previous_time = 0.0
-        controller.previous_value = None
-        controller.accumulating = False
-        controller.accumulated_charge = 0.0
-        controller.total_accumulated_charge = 0.0
-        controller._send_command = lambda command: b'1e-6 2e-6 3e-6 4e-6'
-
+        controller = self._controller(4, b'1e-6 2e-6 3e-6 4e-6')
         held = []
 
         def slow_push(host, port, metrics, timestamp):
             # Stand in for a collector that never completes the handshake.
-            held.append(controller.buffer_lock.locked())
+            # The lock every reader of the current takes is the module's
+            # (CurrentModule._lock): it must be free in another thread.
+            free = []
+
+            def probe():
+                got = controller._lock.acquire(timeout=0.05)
+                free.append(got)
+                if got:
+                    controller._lock.release()
+            prober = threading.Thread(target=probe)
+            prober.start()
+            prober.join()
+            held.append(not free[0])
             time.sleep(0.2)
             return False
 
@@ -267,29 +268,11 @@ class PushOutsideTheLockTests(unittest.TestCase):
             controller._acquire_measurement()
 
         self.assertEqual(held, [False],
-                         'the push must not run while buffer_lock is held')
+                         'the push must not run while the readings lock is held')
 
     def test_a_sample_still_reaches_carbon(self):
         # Guard against "fixing" the stall by simply not pushing any more.
-        import numpy as np
-        from app.utils.tetramm import TetrAMMController
-
-        controller = TetrAMMController.__new__(TetrAMMController)
-        controller.logger = mock.Mock()
-        controller.settings = {'CHN': '2'}
-        controller.times = np.zeros(16)
-        controller.values = {str(i): np.zeros(16) for i in range(2)}
-        controller.buffer_lock = threading.Lock()
-        controller.save_data = False
-        controller.graphite_host, controller.graphite_port = '127.0.0.1', 2003
-        controller._carbon = CarbonPusher('test')
-        controller.charge_channel = 0
-        controller.previous_time = 0.0
-        controller.previous_value = None
-        controller.accumulating = False
-        controller.accumulated_charge = 0.0
-        controller.total_accumulated_charge = 0.0
-        controller._send_command = lambda command: b'1e-6 2e-6'
+        controller = self._controller(2, b'1e-6 2e-6')
 
         with mock.patch.object(controller._carbon, 'send') as send:
             controller._acquire_measurement()

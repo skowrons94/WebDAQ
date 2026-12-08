@@ -14,9 +14,9 @@ from unittest import mock
 import tests  # noqa: F401  (scratch installation directory and run database)
 from tests.test_experiment_access import InItsOwnExperiment
 
-from app.hardware.slow_control import (edwards, leybold_cryo, pfeiffer_gauge, pfeiffer_turbo, registry,
+from app.readers.slow_control import (edwards, leybold_cryo, pfeiffer_gauge, pfeiffer_turbo, registry,
                                        simulators, transport)
-from app.hardware.slow_control.base import DeviceRefused
+from app.readers.slow_control.base import DeviceRefused
 
 
 class Clock:
@@ -56,7 +56,7 @@ class Protocols(unittest.TestCase):
         self.assertEqual(t[12:15].decode(), pfeiffer_turbo.checksum('0010030902=?'))
 
     def test_every_driver_finds_its_device_and_reads_it(self):
-        for key, cls in registry.DRIVERS.items():
+        for key, cls in registry.drivers().items():
             info = cls.probe(link(key))
             self.assertTrue(info, key)
             driver = cls(link(key), info=info)
@@ -64,8 +64,8 @@ class Protocols(unittest.TestCase):
             self.assertEqual(set(read), {r.id for r in driver.readings()}, key)
 
     def test_a_driver_does_not_take_another_devices_port(self):
-        for key, cls in registry.DRIVERS.items():
-            for other in registry.DRIVERS:
+        for key, cls in registry.drivers().items():
+            for other in registry.drivers():
                 if other == key:
                     continue
                 self.assertIsNone(cls.probe(link(other)), f'{key} on {other}')
@@ -122,7 +122,7 @@ class Protocols(unittest.TestCase):
 class TheManager(unittest.TestCase):
     def setUp(self):
         import tempfile
-        from app.services import slow_control
+        from app.readers.slow_control import service as slow_control
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.clock = Clock()
@@ -137,7 +137,7 @@ class TheManager(unittest.TestCase):
         return self.m.add({'driver': key, 'port': f'sim:{key}:1', 'label': label or key, **extra})
 
     def test_add_read_store_and_reload(self):
-        from app.services import slow_control
+        from app.readers.slow_control import service as slow_control
         gauges = self.add('pfeiffer_tpg36x', 'Chamber gauges')
         self.assertEqual(gauges['info']['model'], 'TPG362')
         self.m.poll(gauges['id'])
@@ -154,7 +154,7 @@ class TheManager(unittest.TestCase):
         self.assertEqual(again.list()[0]['readings'][0]['label'], 'Target chamber')
 
     def test_what_is_refused_when_adding(self):
-        from app.services.slow_control import SlowControlError
+        from app.readers.slow_control.service import SlowControlError
         self.add('edwards_nxds', 'Scroll')
         with self.assertRaisesRegex(SlowControlError, 'already used'):
             self.add('edwards_nxds', 'Scroll 2')
@@ -172,7 +172,7 @@ class TheManager(unittest.TestCase):
             self.m.add({'driver': 'pfeiffer_turbo', 'port': 'sim:pfeiffer_turbo:1', 'poll_s': 0})
 
     def test_commands_only_to_a_device_that_answers(self):
-        from app.services.slow_control import SlowControlError
+        from app.readers.slow_control.service import SlowControlError
         pump = self.add('edwards_nxds', 'Scroll')
         with self.assertRaisesRegex(SlowControlError, 'not answered'):
             self.m.act(pump['id'], 'start', {})                   # never read yet
@@ -204,7 +204,8 @@ class TheManager(unittest.TestCase):
         self.assertEqual(len(sent), 1)
 
     def test_offered_to_the_alert_rules(self):
-        from app.services import alarm_rules, alarm_sources, slow_control
+        from app.services import alarm_rules, alarm_sources
+        from app.readers.slow_control import service as slow_control
         slow_control.reset_manager(self.m)
         self.addCleanup(slow_control.reset_manager, None)
         gauges = self.add('pfeiffer_tpg36x', 'Gauges')
@@ -232,11 +233,12 @@ class TheManager(unittest.TestCase):
         status = self.m.discovery_status()
         found = {f['port']: f['driver'] for f in status['found']}
         self.assertNotIn('sim:edwards_nxds:1', found)             # in use: left alone
-        self.assertEqual(found, {f'sim:{k}:1': k for k in registry.DRIVERS if k != 'edwards_nxds'})
+        self.assertEqual(found, {f'sim:{k}:1': k for k in registry.drivers() if k != 'edwards_nxds'})
 
     def test_a_reading_in_stats_is_stored_and_listed(self):
         gauges = self.add('pfeiffer_tpg36x', 'Gauges')
-        with mock.patch('app.routes.stats.stats_manager') as stats:
+        with mock.patch('app.readers.sink.stats') as stats_of:
+            stats = stats_of.return_value
             self.m.update(gauges['id'], {'readings': {'p2': {'graphite': False, 'stats': True}}})
             stats.add_path.assert_called_once()
             self.assertEqual(stats.add_path.call_args.args[0], 'slowcontrol.gauges.gauge_2_tpr')
@@ -249,7 +251,7 @@ class TheManager(unittest.TestCase):
 class TheRoutes(InItsOwnExperiment):
     def setUp(self):
         super().setUp()
-        from app.services import slow_control
+        from app.readers.slow_control import service as slow_control
         self.clock = Clock()
         simulators.reset_world(self.clock)
         simulators.forget_ports()
@@ -293,7 +295,7 @@ class TheRoutes(InItsOwnExperiment):
 
     def test_drivers_ports_and_stale_refusal(self):
         drivers = self.client.get('/slow_control/drivers', headers=self.vera).get_json()
-        self.assertEqual({d['key'] for d in drivers}, set(registry.DRIVERS))
+        self.assertEqual({d['key'] for d in drivers}, set(registry.drivers()))
         turbo = [d for d in drivers if d['key'] == 'pfeiffer_turbo'][0]
         self.assertEqual(turbo['address'], {'default': 1, 'min': 1, 'max': 255})
         self.assertTrue(any(a['danger'] for a in turbo['actions']))
@@ -314,7 +316,7 @@ class WhatTheReviewFound(unittest.TestCase):
 
     def setUp(self):
         import tempfile
-        from app.services import slow_control
+        from app.readers.slow_control import service as slow_control
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.clock = Clock()
@@ -387,7 +389,7 @@ class WhatTheReviewFound(unittest.TestCase):
         self.assertTrue(self.m.runtime[pump['id']].thread.is_alive())
 
     def test_a_dangerous_command_names_its_device(self):
-        from app.services.slow_control import SlowControlError
+        from app.readers.slow_control.service import SlowControlError
         pump = self.m.add({'driver': 'edwards_nxds', 'port': 'sim:edwards_nxds:1', 'label': 'Scroll'})
         self.m.poll(pump['id'])
         self.assertTrue(self.m.act(pump['id'], 'start', {})['ok'])          # not dangerous
@@ -398,7 +400,7 @@ class WhatTheReviewFound(unittest.TestCase):
         self.assertTrue(self.m.act(pump['id'], 'stop', {}, confirm=' scroll ')['ok'])
 
     def test_no_command_on_a_link_that_failed(self):
-        from app.services.slow_control import SlowControlError
+        from app.readers.slow_control.service import SlowControlError
         pump = self.m.add({'driver': 'edwards_nxds', 'port': 'sim:edwards_nxds:1', 'label': 'Scroll'})
         self.m.poll(pump['id'])
         self.m.runtime[pump['id']].connected = False          # the last read failed, recently
@@ -414,7 +416,7 @@ class WhatTheReviewFound(unittest.TestCase):
         self.assertEqual((read['p3']['status'], read['p4']['value']), ('no_sensor', None))
 
     def test_port_names(self):
-        from app.services.slow_control import SlowControlError, port_name_ok
+        from app.readers.slow_control.service import SlowControlError, port_name_ok
         for good in ('/dev/ttyUSB0', '/dev/ttyS1', '/dev/ttyACM0', '/dev/cu.usbserial-A10K',
                      '/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A10KXYZ-if00-port0', 'COM3', 'sim:edwards_nxds:1'):
             self.assertTrue(port_name_ok(good), good)
@@ -425,14 +427,14 @@ class WhatTheReviewFound(unittest.TestCase):
                 self.m.add({'driver': 'edwards_nxds', 'port': bad, 'label': 'x'})
 
     def test_a_port_of_a_current_monitor_is_not_taken(self):
-        from app.services import slow_control
+        from app.readers.slow_control import service as slow_control
         with mock.patch.object(slow_control, '_current_monitor_ports', return_value=['/dev/ttyUSB7']):
             with self.assertRaisesRegex(slow_control.SlowControlError, 'current monitor') as refused:
                 self.m.add({'driver': 'edwards_nxds', 'port': '/dev/ttyUSB7', 'label': 'x'})
         self.assertEqual(refused.exception.status, 409)
 
     def test_what_the_browser_testers_found(self):
-        from app.services.slow_control import SlowControlError
+        from app.readers.slow_control.service import SlowControlError
         # An unknown simulated port is refused like a real port that cannot be opened.
         with self.assertRaisesRegex(SlowControlError, 'could not be opened') as refused:
             self.m.add({'driver': 'edwards_nxds', 'port': 'sim:foo:9', 'label': 'x'})
@@ -457,7 +459,8 @@ class WhatTheReviewFound(unittest.TestCase):
             self.m.act(pump['id'], 'start', {})
 
     def test_a_rule_outlives_renaming(self):
-        from app.services import alarm_rules, alarm_sources, slow_control
+        from app.services import alarm_rules, alarm_sources
+        from app.readers.slow_control import service as slow_control
         slow_control.reset_manager(self.m)
         self.addCleanup(slow_control.reset_manager, None)
         gauges = self.m.add({'driver': 'pfeiffer_tpg36x', 'port': 'sim:pfeiffer_tpg36x:1', 'label': 'Gauges'})
@@ -486,7 +489,7 @@ class SecondReview(unittest.TestCase):
 
     def setUp(self):
         import tempfile
-        from app.services import slow_control
+        from app.readers.slow_control import service as slow_control
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.clock = Clock()
@@ -511,7 +514,7 @@ class SecondReview(unittest.TestCase):
 
     @unittest.skipIf(os.name != 'posix', 'serial port links are a POSIX thing')
     def test_a_current_monitor_port_under_another_name_is_refused(self):
-        from app.services import slow_control
+        from app.readers.slow_control import service as slow_control
         from app.utils.serial_ports import identity
         real = os.path.join(self.dir.name, 'ttyUSB7')
         open(real, 'w').close()
@@ -526,7 +529,7 @@ class SecondReview(unittest.TestCase):
 
     def test_two_adds_at_once_make_one_device(self):
         import threading
-        from app.services import slow_control
+        from app.readers.slow_control import service as slow_control
         results = []
 
         def slow_probe(*args, **kwargs):
@@ -552,7 +555,7 @@ class SecondReview(unittest.TestCase):
         self.assertEqual(refusals[0].status, 409)
 
     def test_limits_without_a_minimum_or_maximum_are_said(self):
-        from app.hardware.slow_control.base import ActionSpec, ParamSpec, check_params
+        from app.readers.slow_control.base import ActionSpec, ParamSpec, check_params
         spec = ActionSpec('set', 'Set', params=(ParamSpec('speed', 'Speed', 'Hz', min=None, max=100),))
         with self.assertRaises(DeviceRefused) as refused:
             check_params(spec, {'speed': 200})
@@ -562,7 +565,7 @@ class SecondReview(unittest.TestCase):
 class RemovingAWatchedDevice(InItsOwnExperiment):
     def setUp(self):
         super().setUp()
-        from app.services import slow_control
+        from app.readers.slow_control import service as slow_control
         simulators.forget_ports()
         transport.forget_all()
         self.make('ana', 'admin')
@@ -578,7 +581,7 @@ class RemovingAWatchedDevice(InItsOwnExperiment):
         device = self.m.add({'driver': 'edwards_nxds', 'port': 'sim:edwards_nxds:1', 'label': 'Scroll'},
                             probe=False)
         rule = {'name': 'Scroll hot', 'params': {'source': 'slow_control', 'device': device['id']}}
-        with mock.patch('app.routes.slow_control._rules_watching', return_value=[rule['name']]):
+        with mock.patch('app.readers.slow_control.routes._rules_watching', return_value=[rule['name']]):
             refused = self.client.delete(f"/slow_control/devices/{device['id']}", headers=self.ana)
             self.assertEqual(refused.status_code, 409)
             self.assertEqual(refused.get_json()['code'], 'used_by_rules')
@@ -593,7 +596,7 @@ class BrowserRoundFive(unittest.TestCase):
 
     def setUp(self):
         import tempfile
-        from app.services import slow_control
+        from app.readers.slow_control import service as slow_control
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.clock = Clock()
@@ -611,9 +614,9 @@ class BrowserRoundFive(unittest.TestCase):
         self.assertEqual(ids, ['gauge2_on', 'gauge2_off', 'gauge3_on', 'gauge3_off', 'gauge6_on', 'gauge6_off'])
 
     def test_a_device_in_stats_is_not_renamed_during_a_run(self):
-        from app.services import slow_control
+        from app.readers.slow_control import service as slow_control
         device = self.m.add({'driver': 'edwards_nxds', 'port': 'sim:edwards_nxds:1', 'label': 'Scroll'}, probe=False)
-        with mock.patch.object(slow_control.Manager, '_sync_stats'):
+        with mock.patch('app.readers.sink.sync_stats'):
             self.m.update(device['id'], {'readings': {'speed': {'stats': True}}})
             with mock.patch.object(slow_control, '_run_going', return_value=True):
                 with self.assertRaises(slow_control.SlowControlError) as refused:
@@ -628,3 +631,62 @@ class BrowserRoundFive(unittest.TestCase):
         self.assertTrue(sentence('slow_control.add_device', 409, {}, body).startswith('Tried to add'))
         self.assertTrue(sentence('slow_control.add_device', 201, {}, body,
                                  {'device': 'Scroll', 'port': '/dev/ttyUSB3'}).startswith('Added'))
+
+
+class PlugIns(unittest.TestCase):
+    """A laboratory's own slow-control driver: a file in plugins/slow_control/,
+    found and listed as the other kinds of plug-in are (core/plugins.py)."""
+
+    GOOD = '''
+from app.readers.slow_control.base import Driver, ReadingSpec, value
+
+class Thermometer(Driver):
+    key = 'lab_thermo'
+    label = 'Lab thermometer'
+
+    @classmethod
+    def probe(cls, link, address=None):
+        return {'model': 'T1'}
+
+    def readings(self):
+        return [ReadingSpec('t', 'Temperature', 'K', 'temperature')]
+
+    def read(self):
+        return {'t': value(4.2)}
+'''
+
+    def setUp(self):
+        self.folder = registry.plugins_dir()
+        self.assertTrue(self.folder.startswith(os.environ['WEBDAQ_HOME']),
+                        'the tests must not write into a real installation')
+        self.addCleanup(registry.load_plugins)
+        self.addCleanup(self.clear)
+        self.clear()
+
+    def clear(self):
+        import shutil
+        for name in os.listdir(self.folder):
+            path = os.path.join(self.folder, name)
+            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+
+    def write(self, name, source):
+        with open(os.path.join(self.folder, name), 'w', encoding='utf-8') as f:
+            f.write(source)
+
+    def test_a_file_becomes_a_driver_after_the_built_in_ones(self):
+        self.write('thermo.py', self.GOOD)
+        registry.load_plugins()
+        # Probe order: the built-in ones first, as they always were.
+        self.assertEqual(list(registry.drivers()), [cls.key for cls in registry.BUILTINS] + ['lab_thermo'])
+        self.assertEqual(registry.get('lab_thermo').__name__, 'Thermometer')
+        self.assertIn('lab_thermo', [d['key'] for d in registry.describe()])
+
+    def test_a_broken_file_or_a_taken_key_is_listed_with_the_reason(self):
+        self.write('broken.py', 'def (:\n')
+        self.write('taken.py', self.GOOD.replace("'lab_thermo'", "'edwards_nxds'"))
+        with self.assertLogs('app.readers.slow_control.registry', level='ERROR'):
+            registry.load_plugins()
+        refused = {info.key: info.error for info in registry.listing() if not info.available}
+        self.assertIn('SyntaxError', refused['broken'])
+        self.assertIn('built-in', refused['edwards_nxds'])
+        self.assertIs(registry.get('edwards_nxds'), edwards.NXDS)

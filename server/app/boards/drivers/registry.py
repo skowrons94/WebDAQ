@@ -3,8 +3,7 @@ The digitizer drivers this installation can use, built in or added.
 
 Three are built in: CAEN boards (through the caendaq module), the Struck
 SIS3316, and the demo source. A laboratory's own driver is found in the same
-two places as a current module (hardware/current/registry.py), with the same
-loader (hardware/plugins.py):
+two places as a current module, with the same loader (core/plugins.py):
 
 * Python entry points of the group ``webdaq.daq_drivers``;
 * ``*.py`` files in ``<installation directory>/plugins/daq/``.
@@ -23,23 +22,16 @@ says which: everything else asks the board's driver.
 """
 
 import logging
-import os
-import re
-import threading
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from ...hardware import plugins as plugin_files
-from ...hardware.current.base import SettingField
+from ...core import plugins as plugin_files
+from ...core.fields import SettingField
 from .base import MAX_CHANNELS, DaqDriver
 
 logger = logging.getLogger(__name__)
 
-# How long a plug-in file may take to load before it is given up on.
-PLUGIN_LOAD_TIMEOUT_S = 10.0
-
 ENTRY_POINT_GROUP = 'webdaq.daq_drivers'
-_KEY = re.compile(r'^[a-z][a-z0-9_]{0,31}$')
 
 CAEN = 'caen'
 SIS3316 = 'sis3316'
@@ -82,25 +74,6 @@ class DriverInfo:
         return described
 
 
-_lock = threading.RLock()
-_builtins: Dict[str, DriverInfo] = {}
-_plugins: Dict[str, DriverInfo] = {}
-_unavailable: List[DriverInfo] = []
-_seen_files: set = set()
-_loaded = False
-
-
-def plugins_dir() -> str:
-    """Where a laboratory puts its own drivers (created on first use)."""
-    return plugin_files.plugins_dir('daq')
-
-
-def _refuse(name: str, source: str, reason: str) -> None:
-    """List something that could not be offered, and say so once in the log."""
-    logger.error(f'Digitizer driver {name!r} from {source} is not available: {reason}')
-    _unavailable.append(DriverInfo(key=name, label=name, source=source, available=False, error=reason))
-
-
 def _check_schema(name: str, what: str, schema: Any) -> None:
     schema = tuple(schema or ())
     if not all(isinstance(f, SettingField) for f in schema):
@@ -115,12 +88,7 @@ def _info_from_class(driver_class: Any, source: str, builtin: bool = False) -> D
     if not (isinstance(driver_class, type) and issubclass(driver_class, DaqDriver)):
         raise ValueError('it is not a subclass of app.boards.drivers.DaqDriver')
     name = driver_class.__name__
-    key = driver_class.key
-    if not isinstance(key, str) or not _KEY.match(key):
-        raise ValueError(f'{name}.key must be lower-case letters, digits and "_" starting with a '
-                         f'letter (at most 32), not {key!r}')
-    if not isinstance(driver_class.label, str) or not driver_class.label.strip():
-        raise ValueError(f'{name}.label is empty: it is what the pages show')
+    key = plugin_files.check_key(driver_class, 'the pages')
     for what in ('connection_schema', 'board_schema', 'channel_schema'):
         _check_schema(name, what, getattr(driver_class, what))
     channels = driver_class.default_channels
@@ -146,71 +114,15 @@ def _info_from_class(driver_class: Any, source: str, builtin: bool = False) -> D
                       builtin=builtin, source=source)
 
 
-def register(driver_class: Any, source: str = 'registered in code') -> bool:
-    """Offer a DaqDriver subclass. True when it is now available; otherwise it
-    is listed as unavailable with the reason."""
-    with _lock:
-        name = getattr(driver_class, 'key', None) or getattr(driver_class, '__name__', 'plug-in')
-        try:
-            info = _info_from_class(driver_class, source)
-        except ValueError as e:
-            _refuse(str(name), source, str(e))
-            return False
-        if info.key in _builtins:
-            _refuse(info.key, source, f'"{info.key}" is the key of a built-in driver; choose another')
-            return False
-        if info.key in _plugins:
-            _refuse(info.key, source, f'"{info.key}" is already taken by the driver from '
-                                      f'{_plugins[info.key].source}')
-            return False
-        _plugins[info.key] = info
-        logger.info(f'Digitizer driver "{info.key}" ({info.label}) available from {source}')
-        return True
-
-
-def _register_all(found: Any, name: str, source: str) -> None:
-    """Whatever a plug-in handed over: one class, several, or a module of them."""
+def _is_driver_class(value: Any) -> bool:
     from .events import EventDriver
-    if isinstance(found, type):
-        classes = [found]
-    elif isinstance(found, (list, tuple)):
-        classes = list(found)
-    else:
-        classes = [value for value in vars(found).values()
-                   if isinstance(value, type) and issubclass(value, DaqDriver)
-                   and value not in (DaqDriver, EventDriver)
-                   and value.__module__ == getattr(found, '__name__', None)]
-    if not classes:
-        _refuse(name, source, 'it defines no driver (a subclass of app.boards.drivers.DaqDriver '
-                              'or EventDriver)')
-    for driver_class in classes:
-        register(driver_class, source)
+    return isinstance(value, type) and issubclass(value, DaqDriver) and value not in (DaqDriver, EventDriver)
 
 
-def _load_file(path: str) -> None:
-    stem = os.path.splitext(os.path.basename(path))[0]
-    _seen_files.add(os.path.basename(path))
-    try:
-        module = plugin_files.load_file(path, 'daq', PLUGIN_LOAD_TIMEOUT_S,
-                                        'do that in probe() and connect()')
-    except (Exception, SystemExit) as e:
-        _refuse(stem, path, f'{type(e).__name__}: {e}')
+def _register_builtins(registry: plugin_files.Registry) -> None:
+    """The built-in drivers are made once and kept: they hold the boards."""
+    if registry.builtins:
         return
-    _register_all(module, stem, path)
-
-
-def _load_entry_points() -> None:
-    for point in plugin_files.entry_points(ENTRY_POINT_GROUP, logger):
-        source = f'the installed package entry point "{point.name}"'
-        try:
-            found = point.load()
-        except (Exception, SystemExit) as e:
-            _refuse(point.name, source, f'{type(e).__name__}: {e}')
-            continue
-        _register_all(found, point.name, source)
-
-
-def _register_builtins() -> None:
     from .caen import CaenDriver
     from .demo import DemoDriver
     from .sis3316 import Sis3316Driver
@@ -220,85 +132,23 @@ def _register_builtins() -> None:
         except ValueError as e:        # a mistake of ours; never the server's end
             logger.error(f'Built-in driver {driver_class.__name__} is not available: {e}')
             continue
-        _builtins[info.key] = info
+        registry.builtins[info.key] = info
 
 
-def load_plugins() -> None:
-    """Look for drivers again, forgetting the plug-ins found before (the
-    built-in ones are made once and kept: they hold the boards).
+_registry = plugin_files.Registry(
+    'daq', ENTRY_POINT_GROUP, 'digitizer driver', logger, _info_from_class,
+    lambda name, source, reason: DriverInfo(key=name, label=name, source=source, available=False, error=reason),
+    _is_driver_class, 'it defines no driver (a subclass of app.boards.drivers.DaqDriver or EventDriver)',
+    'do that in probe() and connect()', before_load=_register_builtins)
 
-    Done once by itself, at the first question. A plug-in file that changed is
-    picked up when the server is restarted — deliberately: code that takes data
-    is not swapped under a running acquisition. A new file is another matter
-    (load_new_files)."""
-    global _loaded
-    with _lock:
-        if not _builtins:
-            _register_builtins()
-        _plugins.clear()
-        del _unavailable[:]
-        _seen_files.clear()
-        _loaded = True
-        _load_entry_points()
-        for path in plugin_files.plugin_files('daq'):
-            _load_file(path)
-
-
-def load_new_files() -> List[str]:
-    """Load the plug-in files that appeared since the last look (one installed
-    from the Settings page) and return their names. A file already loaded is
-    left alone even when it changed."""
-    _ensure_loaded()
-    loaded = []
-    with _lock:
-        for path in plugin_files.plugin_files('daq'):
-            if os.path.basename(path) not in _seen_files:
-                _load_file(path)
-                loaded.append(os.path.basename(path))
-    return loaded
-
-
-def _ensure_loaded() -> None:
-    if not _loaded:
-        with _lock:
-            if not _loaded:
-                load_plugins()
-
-
-# ── what the rest asks ───────────────────────────────────────────────────────
-
-def get(key: Any) -> Optional[DriverInfo]:
-    """An available driver, or None."""
-    _ensure_loaded()
-    if not isinstance(key, str):
-        return None
-    with _lock:
-        return _builtins.get(key) or _plugins.get(key)
-
-
-def drivers() -> List[DriverInfo]:
-    """Everything there is to list: built in, added, and what could not be loaded."""
-    _ensure_loaded()
-    with _lock:
-        return (list(_builtins.values())
-                + sorted(_plugins.values(), key=lambda info: info.label.lower())
-                + list(_unavailable))
-
-
-def unavailable() -> List[DriverInfo]:
-    _ensure_loaded()
-    with _lock:
-        return list(_unavailable)
-
-
-def why_unavailable(key: Any) -> Optional[str]:
-    """The reason a driver of this name cannot be used, for the person asking."""
-    _ensure_loaded()
-    with _lock:
-        for info in _unavailable:
-            if info.key == key:
-                return info.error
-    return None
+register = _registry.register
+load_plugins = _registry.load
+load_new_files = _registry.load_new_files
+plugins_dir = _registry.directory
+get = _registry.get
+drivers = _registry.listing
+unavailable = _registry.unavailable
+why_unavailable = _registry.why_unavailable
 
 
 def board_kind(board: Optional[Dict[str, Any]]) -> str:

@@ -31,9 +31,9 @@ import tests  # noqa: F401,E402  (scratch installation directory and run databas
 from tests import test_account                                # noqa: E402
 
 from app import create_app, db                                # noqa: E402
-from app.hardware.current import registry                     # noqa: E402
+from app.readers.current import registry                     # noqa: E402
 from app.models.run_metadata import RunMetadata               # noqa: E402
-from app.routes import current as current_routes              # noqa: E402
+from app.readers.current import service as current_routes              # noqa: E402
 from app.boards import get_manager as board_manager         # noqa: E402
 from app.services import backup, demo, demo_source, ro_crate  # noqa: E402
 from app.services.run_metadata_snapshot import build_run_metadata_snapshot  # noqa: E402

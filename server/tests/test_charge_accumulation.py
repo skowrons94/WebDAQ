@@ -11,7 +11,7 @@ import time
 import unittest
 from unittest import mock
 
-from app.utils.mock_current import MockCurrentController
+from app.readers.current.simulated import TestPicoammeter as MockCurrentController
 
 
 class ChargeGatingTests(unittest.TestCase):
@@ -87,8 +87,8 @@ class ControllerInterfaceTests(unittest.TestCase):
     """The three controllers are used interchangeably by the routes."""
 
     def test_every_controller_exposes_the_accumulation_interface(self):
-        from app.utils.rbd9103 import RBD9103Controller
-        from app.utils.tetramm import TetrAMMController
+        from app.readers.current.rbd9103 import RBD9103Controller
+        from app.readers.current.tetramm import TetrAMMController
 
         for cls in (RBD9103Controller, TetrAMMController, MockCurrentController):
             for method in ('set_accumulating', 'is_accumulating',
@@ -99,23 +99,23 @@ class ControllerInterfaceTests(unittest.TestCase):
                                 f"{cls.__name__} is missing {method}()")
 
     def test_real_controllers_only_integrate_the_run_charge_when_accumulating(self):
-        # Exercised without hardware: update_accumulated_charge() works off the
-        # buffered value, so the gate can be checked directly.
-        from app.utils.rbd9103 import RBD9103Controller
+        # Exercised without hardware: readings are handed over as the reading
+        # loop hands them, so the gate can be checked directly.
+        from app.readers.current.rbd9103 import RBD9103Controller
 
         controller = RBD9103Controller(port='/dev/null')
-        controller.current_value = 5.0          # uA
-        controller.previous_time = time.time() - 1.0
+        controller.carbon_target = None
+        now = time.time()
 
         controller.set_accumulating(False)
-        controller.update_accumulated_charge()
+        controller.add_sample(5.0, now - 2.0)          # uA
+        controller.add_sample(5.0, now - 1.0)
         self.assertEqual(controller.get_accumulated_charge(), 0.0)
         self.assertGreater(controller.get_total_accumulated_charge(), 0.0)
 
         total_before = controller.get_total_accumulated_charge()
-        controller.previous_time = time.time() - 1.0
         controller.set_accumulating(True)
-        controller.update_accumulated_charge()
+        controller.add_sample(5.0, time.time() + 1.0)
         self.assertGreater(controller.get_accumulated_charge(), 0.0)
         self.assertGreater(controller.get_total_accumulated_charge(), total_before)
 
@@ -157,7 +157,7 @@ class RunOwnershipTests(unittest.TestCase):
         def is_connected(self):               return self.connected
 
     def setUp(self):
-        from app.routes import current as current_routes
+        from app.readers.current import service as current_routes
         self.mod = current_routes
         self.saved = (current_routes.daq_mgr, current_routes.controller,
                       current_routes.current_accumulating_run_number,
@@ -257,22 +257,23 @@ class LiveAndFileChargeAgreeTests(unittest.TestCase):
     def test_rbd9103_live_charge_equals_the_file_integral(self):
         from unittest import mock
         from app.runs.files import integrate_current
-        from app.utils import rbd9103
+        from app.readers.current import base, rbd9103
 
         ctrl = rbd9103.RBD9103Controller()      # not opened: no serial port is touched
+        ctrl.carbon_target = None
         t0 = 1_000_000.0
         readings = [(0.195, 4.5), (1.187, 4.4), (2.194, 4.4), (3.186, 4.5), (4.193, 6.0),
                     (5.185, 4.6), (6.177, 4.6)]
         start, stop = 0.045, 6.728
 
         clock = mock.Mock()
-        clock.now.return_value.timestamp.return_value = t0 + start
-        with mock.patch.object(rbd9103, "datetime", clock):
+        clock.time.return_value = t0 + start
+        with mock.patch.object(base, "time", clock):
             ctrl.reset_accumulated_charge()
             ctrl.set_accumulating(True)
             for t, v in readings:
-                ctrl.update_accumulated_charge(now=t0 + t, current=v)
-            clock.now.return_value.timestamp.return_value = t0 + stop
+                ctrl.add_sample(v, t0 + t)
+            clock.time.return_value = t0 + stop
             ctrl.set_accumulating(False)
 
         file_charge = integrate_current([t for t, _ in readings], [[v] for _, v in readings],
@@ -295,18 +296,19 @@ class LiveAndFileChargeAgreeTests(unittest.TestCase):
         the file alike, and the silent time is reported."""
         from unittest import mock
         from app.runs.files import integrate_current
-        from app.utils import rbd9103
+        from app.readers.current import base, rbd9103
         ctrl = rbd9103.RBD9103Controller()
+        ctrl.carbon_target = None
         t0 = 2_000_000.0
         readings = [(float(t), 100.0) for t in range(0, 11)]
         clock = mock.Mock()
-        clock.now.return_value.timestamp.return_value = t0
-        with mock.patch.object(rbd9103, "datetime", clock):
+        clock.time.return_value = t0
+        with mock.patch.object(base, "time", clock):
             ctrl.reset_accumulated_charge()
             ctrl.set_accumulating(True)
             for t, v in readings:
-                ctrl.update_accumulated_charge(now=t0 + t, current=v)
-            clock.now.return_value.timestamp.return_value = t0 + 3600
+                ctrl.add_sample(v, t0 + t)
+            clock.time.return_value = t0 + 3600
             ctrl.set_accumulating(False)
         self.assertAlmostEqual(ctrl.get_accumulated_charge(), 1000.0, places=6)
         self.assertAlmostEqual(ctrl.uncovered_s, 3590.0, places=6)
@@ -318,16 +320,17 @@ class LiveAndFileChargeAgreeTests(unittest.TestCase):
     def test_negative_current_keeps_its_sign_live_and_offline(self):
         from unittest import mock
         from app.runs.files import integrate_current
-        from app.utils import rbd9103
+        from app.readers.current import base, rbd9103
         ctrl = rbd9103.RBD9103Controller()
+        ctrl.carbon_target = None
         clock = mock.Mock()
-        clock.now.return_value.timestamp.return_value = 100.0
-        with mock.patch.object(rbd9103, "datetime", clock):
+        clock.time.return_value = 100.0
+        with mock.patch.object(base, "time", clock):
             ctrl.reset_accumulated_charge()
             ctrl.set_accumulating(True)
             for t in (0.5, 1.5, 2.5):
-                ctrl.update_accumulated_charge(now=100.0 + t, current=-2.0)
-            clock.now.return_value.timestamp.return_value = 103.0
+                ctrl.add_sample(-2.0, 100.0 + t)
+            clock.time.return_value = 103.0
             ctrl.set_accumulating(False)
         offline = integrate_current([0.5, 1.5, 2.5], [[-2.0]] * 3, ["I"], window=(0.0, 3.0))
         self.assertAlmostEqual(ctrl.get_accumulated_charge(), -6.0, places=9)
@@ -348,7 +351,7 @@ class RunZeroTests(unittest.TestCase):
         # that run was written to run 0's record as well.
         from app import create_app, db
         from app.models.run_metadata import RunMetadata
-        from app.routes import current as current_routes
+        from app.readers.current import service as current_routes
         app = create_app()
         with app.app_context():
             RunMetadata.query.filter(RunMetadata.run_number.in_([0, 990200])).delete(synchronize_session=False)

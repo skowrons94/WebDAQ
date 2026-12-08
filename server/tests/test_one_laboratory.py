@@ -35,9 +35,10 @@ from tests import test_account
 from app import create_app, db                               # noqa: E402
 from app.models.run_metadata import RunMetadata              # noqa: E402
 from app.routes import analysis as analysis_routes           # noqa: E402
-from app.routes import current as current_routes             # noqa: E402
+from app.readers.current import service as current_routes             # noqa: E402
 from app.routes import ui                                    # noqa: E402
-from app.services import analysis, run_fields, run_report, site   # noqa: E402
+from app.services import analysis, run_fields, site   # noqa: E402
+from app.logbook import run_report   # noqa: E402
 from app.services.run_metadata_snapshot import build_run_metadata_snapshot  # noqa: E402
 from app.services.site import SiteError                      # noqa: E402
 from app.utils import control_token, platform_hints, times   # noqa: E402
@@ -963,7 +964,7 @@ class WhatThePagesAreTold(InAScratchDirectory):
     def test_the_serial_port_example_is_the_servers_systems(self):
         for system, example in ((platform_hints.WINDOWS, 'COM3'), (platform_hints.LINUX, '/dev/ttyUSB0')):
             with mock.patch.object(platform_hints, 'current_system', return_value=system), \
-                    mock.patch.object(current_routes, 'list_serial_ports',
+                    mock.patch('app.readers.current.routes.list_serial_ports',
                                       return_value=[{'device': example, 'description': 'USB Serial', 'hwid': ''}]):
                 body = self.client.get('/current/serial_ports', headers=self.auth).get_json()
             self.assertEqual(body['example'], example)
@@ -976,13 +977,14 @@ class WhatThePagesAreTold(InAScratchDirectory):
             self.assertNotIn(linux_only, windows)
         self.assertIn('dialout', platform_hints.serial_permission_hint(platform_hints.LINUX))
         # The route no longer writes the Linux advice itself.
-        with open(current_routes.__file__, encoding='utf-8') as f:
+        from app.readers.current import routes as current_route_module
+        with open(current_route_module.__file__, encoding='utf-8') as f:
             source = f.read()
         self.assertNotIn('usermod', source)
         self.assertIn('access is denied', source)               # what Windows says
 
     def test_no_instrument_is_assumed_on_a_port(self):
-        from app.utils.rbd9103 import RBD9103Controller
+        from app.readers.current.rbd9103 import RBD9103Controller
         import inspect
         self.assertEqual(inspect.signature(RBD9103Controller.__init__).parameters['port'].default, '')
 

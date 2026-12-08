@@ -85,6 +85,6 @@ def set_demo():
         demo.set_enabled(value)
         # The current module follows: the simulated beam where none is
         # measured, and never a simulated beam outside demo mode.
-        from . import current as current_routes
-        current_routes.demo_mode_changed(value)
+        from .. import readers
+        readers.demo_mode_changed(value)
     return jsonify(demo.describe(daq.get_boards())), 200

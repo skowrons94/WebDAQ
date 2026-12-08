@@ -8,8 +8,8 @@ TetrAMM or an RBD 9103 to the rest of the server: the same readout, the same
 per-run ``current.txt``, and — the point of it — the same accumulated charge, so
 the analysis normalises to a real integrated charge rather than to nothing.
 
-It presents the interface the ``/current`` routes call on the real controllers,
-so nothing downstream needs to know where the number came from.
+It is a CurrentModule that polls instead of reading an instrument, so nothing
+downstream needs to know where the number came from.
 
 Units: the metric is whatever the accelerator publishes, so ``scale`` converts
 it into the µA everything else here works in (1 for a metric already in µA,
@@ -17,21 +17,16 @@ it into the µA everything else here works in (1 for a metric already in µA,
 """
 
 import logging
-import os
-import threading
 import time
 from collections import deque
-from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Optional
 
 import numpy as np
 
-from ..services import graphite_reader
+from .base import CurrentModule
+from ...services import graphite_reader
 
 logger = logging.getLogger(__name__)
-
-BUFFER_SAMPLES = 100        # what get_data_array() returns, as the real modules do
-HISTORY_SAMPLES = 100000    # timestamped history for the rolling/run-start charts
 
 # Polls remembered when measuring the metric's cadence and its publication lag.
 # Long enough that one slow answer does not set the verdict, short enough that
@@ -44,42 +39,30 @@ _CADENCE_SAMPLES = 20
 _MIN_SAMPLE_AGE_S = 30.0
 
 
-class GraphiteCurrentController:
+class GraphiteCurrentController(CurrentModule):
     """A current source backed by a Graphite metric rather than by hardware."""
+
+    key = 'graphite'
+    label = 'Monitored value'
+    single_channel = True
 
     def __init__(self, metric: str = '', scale: float = 1.0,
                  poll_interval_s: float = 1.0):
+        super().__init__()
         self.metric = str(metric or '')
         self.scale = self._sane_scale(scale)
         # Polling faster than the metric is published gains nothing but load;
         # 1 s matches how often the accelerator values are typically archived.
-        self.acquisition_interval = max(0.2, float(poll_interval_s or 1.0))
+        self.sample_interval_s = max(0.2, float(poll_interval_s or 1.0))
+        self._describe()
 
-        self.is_acquiring = False
-        self._charge_channel = 0
-
-        self._accumulated_charge = 0.0     # µC, since the last reset (this run)
-        self._total_accumulated = 0.0      # µC, lifetime
-        self._accumulating = False         # True while a run is in progress
-
-        self._buffer = deque([0.0] * BUFFER_SAMPLES, maxlen=BUFFER_SAMPLES)
-        self._latest = 0.0
-        self._history_times = deque(maxlen=HISTORY_SAMPLES)
-        self._history_values = deque(maxlen=HISTORY_SAMPLES)
-
-        # Integration state, keyed on the metric's OWN timestamps rather than on
-        # wall-clock: a poll that returns three archived points must contribute
+        # The integration follows the metric's OWN timestamps (add_sample is
+        # given them), so a poll that returns three archived points contributes
         # the charge of those three points, not of one polling interval.
-        #
-        # Two cursors, because a rejected reading still has to be remembered:
-        # '_last_seen' is the newest timestamp examined, so a bad sample is not
-        # re-examined on every poll, while '_last_timestamp'/'_last_value' stay
-        # on the last reading good enough to integrate from.
+        # '_last_seen' is the newest timestamp examined, so a rejected sample is
+        # not re-examined on every poll.
         self._last_seen = 0.0
-        self._last_timestamp = 0.0
-        self._last_value = 0.0
         self._last_sample_wall = 0.0
-        self._primed = False
 
         # How far behind the clock this metric runs, measured rather than
         # assumed. A published value does not become readable the instant it is
@@ -90,14 +73,6 @@ class GraphiteCurrentController:
         # how many — see max_sample_age().
         self._gaps = deque(maxlen=_CADENCE_SAMPLES)   # spacing between points
         self._lags = deque(maxlen=_CADENCE_SAMPLES)   # age of a point when read
-
-        self.save_data = False
-        self.save_folder = ""
-        self.run_start_time: Optional[float] = None
-
-        self._lock = threading.Lock()
-        self._thread: Optional[threading.Thread] = None
-        self._stop = threading.Event()
 
         logger.info(
             f"Graphite current module configured on '{self.metric or '(unset)'}' "
@@ -132,14 +107,10 @@ class GraphiteCurrentController:
         except (TypeError, ValueError):
             return False
 
-    @property
-    def settings(self) -> Dict[str, Any]:
+    def _describe(self) -> None:
         """Reported by /current/status, in the shape the other modules use."""
-        return {
-            "metric": self.metric,
-            "scale": self.scale,
-            "poll_interval_s": self.acquisition_interval,
-        }
+        self.settings = {"metric": self.metric, "scale": self.scale,
+                         "poll_interval_s": self.acquisition_interval}
 
     def configure(self, metric: Optional[str] = None, scale: Optional[float] = None,
                   poll_interval_s: Optional[float] = None) -> None:
@@ -150,32 +121,47 @@ class GraphiteCurrentController:
                 # A different metric is a different signal: integrating across
                 # the change with the old timestamp would invent a gap-sized
                 # slab of charge at the new value.
-                self._primed = False
+                self._last_time = None
                 self._last_seen = 0.0
                 self._history_times.clear()
-                self._history_values.clear()
+                for values in self._history_values:
+                    values.clear()
             if scale is not None:
                 self.scale = self._sane_scale(scale)
             if poll_interval_s is not None:
-                self.acquisition_interval = max(0.2, float(poll_interval_s or 1.0))
+                self.sample_interval_s = max(0.2, float(poll_interval_s or 1.0))
+            self._describe()
 
     # ─────────────────────────────────────────────────────────────── acquisition
 
-    @property
-    def _max_gap(self) -> float:
-        """Longest gap still integrated as if the current had held across it.
-
-        Graphite being unreachable for ten minutes must not add ten minutes'
-        worth of charge the moment it comes back; past this the gap counts as
-        unmeasured and contributes nothing.
+    def _integrate(self, now: float, value: float) -> None:
         """
-        return max(10.0, 5.0 * self.acquisition_interval)
+        Charge between two of the metric's points (lock held): a trapezoid, so
+        a ramping beam is integrated as a ramp. Graphite being unreachable for
+        ten minutes must not add ten minutes' worth of charge the moment it
+        comes back: past max_gap_s the gap counts as unmeasured. The first
+        poll brings back a window of archived points; there is no measured
+        interval before the first of them to integrate. A run takes the
+        charge of the points that arrive while it goes.
+        """
+        if self._last_time is not None:
+            dt = now - self._last_time
+            if 0 < dt <= self.max_gap_s:
+                delta = 0.5 * (self._last_value + value) * dt      # µA × s = µC
+                self._total_accumulated += delta
+                if self._accumulating:
+                    self._accumulated_charge += delta
+        self._last_time, self._last_value = now, value
+
+    def set_accumulating(self, accumulating: bool) -> None:
+        with self._lock:
+            self._accumulating = bool(accumulating)
 
     def _poll_once(self) -> None:
         with self._lock:
             metric, scale = self.metric, self.scale
             interval = self.acquisition_interval
-            primed, last_seen = self._primed, self._last_seen
+            last_seen = self._last_seen
 
         if not metric:
             return
@@ -193,107 +179,50 @@ class GraphiteCurrentController:
             # Still connected — Graphite answered, the metric just has not
             # advanced yet.
             with self._lock:
-                self._last_sample_wall = time.time()
+                self._last_sample_wall = self.last_sample_time = time.time()
             return
 
-        to_log = []
-        accepted = False
-        with self._lock:
-            for timestamp, value in fresh:
+        accepted = None
+        for timestamp, value in fresh:
+            with self._lock:
                 self._last_seen = max(self._last_seen, timestamp)
-
                 if not self._is_usable(value):
-                    logger.debug(
-                        f"Ignoring unusable reading from '{metric}': {value}")
+                    logger.debug(f"Ignoring unusable reading from '{metric}': {value}")
                     continue
-
                 if self._history_times:
                     gap = timestamp - self._history_times[-1]
                     if gap > 0:
                         self._gaps.append(gap)
+            self.add_sample(value, timestamp)
+            accepted = timestamp
 
-                self._history_times.append(timestamp)
-                self._history_values.append(value)
-                self._buffer.append(value)
-                self._latest = value
-
-                if primed:
-                    dt = timestamp - self._last_timestamp
-                    if 0 < dt <= self._max_gap:
-                        # Trapezoid: a ramping beam is integrated as a ramp
-                        # rather than as a staircase. µA × s = µC.
-                        delta = 0.5 * (self._last_value + value) * dt
-                        self._total_accumulated += delta
-                        if self._accumulating:
-                            self._accumulated_charge += delta
-                else:
-                    # The first poll brings back a window of archived points.
-                    # They give the plot immediate context, but there is no
-                    # measured interval before the first of them to integrate.
-                    primed = True
-
-                self._last_timestamp = timestamp
-                self._last_value = value
-                accepted = True
-
-                if self.save_data and self.run_start_time is not None:
-                    to_log.append((timestamp - self.run_start_time, value))
-
-            if accepted:
-                # A poll that brought back nothing but NaNs has not established
-                # that the metric works, so it must not refresh either the
-                # integration cursor or the connected state.
-                self._primed = True
-                self._last_sample_wall = time.time()
+        if accepted is not None:
+            # A poll that brought back nothing but NaNs has not established
+            # that the metric works, so it must not refresh the connected state.
+            with self._lock:
+                # When it last answered, not the metric's own (lagging) time:
+                # what the monitors and the alert rules call recent.
+                self._last_sample_wall = self.last_sample_time = time.time()
                 # How old the newest point was by the time it could be read.
                 # Measured between the same two clocks every time, so a Graphite
                 # server whose clock differs from this one is accounted for too.
-                self._lags.append(max(0.0, self._last_sample_wall - self._last_timestamp))
-            folder = self.save_folder
+                self._lags.append(max(0.0, self._last_sample_wall - accepted))
 
-        for relative_time, value in to_log:
-            self._append_sample(folder, relative_time, value)
-
-    def _append_sample(self, folder: str, relative_time: float, value: float) -> None:
-        """One row, in the format the real controllers write."""
-        try:
-            with open(os.path.join(folder, 'current.txt'), 'a') as f:
-                f.write(f'{relative_time:.8e}\t{value:.3e}\t\n')
-        except OSError as e:
-            logger.error(f"Could not write the current log: {e}")
-
-    def _loop(self) -> None:
-        while not self._stop.is_set():
+    def acquire(self) -> None:
+        while not self.stopping():
             try:
                 self._poll_once()
             except Exception as e:
                 logger.error(f"Graphite current poll failed: {e}")
-            self._stop.wait(self.acquisition_interval)
+            if self.wait(self.acquisition_interval):
+                break
 
     # ───────────────────────────────────────────────────────────────── lifecycle
-
-    def initialize(self) -> None:
-        if self._thread is None or not self._thread.is_alive():
-            self._stop.clear()
-            self._thread = threading.Thread(
-                target=self._loop, name="graphite-current", daemon=True)
-            self._thread.start()
-        self.is_acquiring = True
-        logger.info(f"Graphite current acquisition started on '{self.metric}'")
-
-    def stop_acquisition(self) -> None:
-        self.is_acquiring = False
-
-    def disconnect(self) -> None:
-        self._stop.set()
-        if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=2)
-        self.is_acquiring = False
 
     def reset(self) -> None:
         self.disconnect()
         with self._lock:
-            self._primed = False
+            self._last_time = None
         self.initialize()
 
     def is_connected(self) -> bool:
@@ -338,89 +267,8 @@ class GraphiteCurrentController:
     def port_exists(self) -> bool:
         return bool(self.metric)
 
-    def check_thread(self) -> bool:
-        return bool(self._thread and self._thread.is_alive())
-
-    # ─────────────────────────────────────────────────────────────────── readout
-
-    def get_data(self) -> float:
-        with self._lock:
-            return float(self._latest)
-
-    def get_data_array(self) -> np.ndarray:
-        with self._lock:
-            return np.array(self._buffer, dtype=float)
-
-    def get_history(self, since: float = 0.0, max_points: int = 20000) -> list:
-        """Timestamped samples, newest last."""
-        with self._lock:
-            points = [
-                [float(timestamp), float(value)]
-                for timestamp, value in zip(self._history_times, self._history_values)
-                if timestamp >= float(since)
-            ]
-
-        if len(points) > max_points:
-            indices = np.linspace(0, len(points) - 1, max_points, dtype=int)
-            points = [points[int(index)] for index in indices]
-        return points
-
-    # ──────────────────────────────────────────────────────────────────── charge
-
-    def get_accumulated_charge(self) -> float:
-        with self._lock:
-            return self._accumulated_charge
-
-    def reset_accumulated_charge(self) -> None:
-        with self._lock:
-            self._accumulated_charge = 0.0
-
-    def set_accumulating(self, accumulating: bool) -> None:
-        with self._lock:
-            self._accumulating = bool(accumulating)
-
-    def is_accumulating(self) -> bool:
-        with self._lock:
-            return self._accumulating
-
-    def get_total_accumulated_charge(self) -> float:
-        with self._lock:
-            return self._total_accumulated
-
-    def set_total_accumulated_charge(self, value: float) -> None:
-        with self._lock:
-            self._total_accumulated = float(value)
-
-    def get_charge_channel(self) -> int:
-        return self._charge_channel
-
-    def set_charge_channel(self, channel: int) -> None:
-        # One metric, one channel; accepted so the routes need no special case.
-        self._charge_channel = 0
-
-    # ────────────────────────────────────────────────────────────── data logging
-
-    def set_save_data(self, enable_save: bool, save_folder: str = '') -> None:
-        """Start or stop writing current.txt, in the single-channel layout."""
-        with self._lock:
-            if enable_save and save_folder:
-                try:
-                    os.makedirs(save_folder, exist_ok=True)
-                    with open(os.path.join(save_folder, 'current.txt'), 'w') as f:
-                        f.write(f'### Start time: '
-                                f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")} ###\n')
-                        f.write('# Time(s)\tCurrent(uA)\n')
-                    self.run_start_time = time.time()
-                    self.save_folder = save_folder
-                    self.save_data = True
-                    logger.info(f"Graphite current logging to {save_folder}current.txt")
-                except OSError as e:
-                    logger.error(f"Could not start the current log: {e}")
-                    self.save_data = False
-            else:
-                self.save_data = False
-                self.save_folder = ""
-                self.run_start_time = None
+    def history_metric(self, channel: int = 0) -> str:
+        return self.metric
 
     # ─────────────────────────────────────────────── settings (accepted, inert)
     # There is no device to program. The routes push hardware settings through
@@ -431,12 +279,6 @@ class GraphiteCurrentController:
 
     def get_setting(self, setting: str) -> Any:
         return 0
-
-    def write_settings(self) -> None:
-        pass
-
-    def _send_command(self, *args, **kwargs) -> str:
-        return "ACK"
 
     def __getattr__(self, name: str):
         """Accept the remaining hardware setters (set_ip, set_range, …) as no-ops.

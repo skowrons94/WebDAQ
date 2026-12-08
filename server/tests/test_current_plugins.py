@@ -30,7 +30,7 @@ from tests import test_account  # noqa: E402
 
 from app import create_app                                   # noqa: E402
 from app.hardware.current import CurrentModule, SettingError, SettingField   # noqa: E402
-from app.hardware.current import base, registry              # noqa: E402
+from app.readers.current import base, registry              # noqa: E402
 from app.utils.jwt_utils import generate_token               # noqa: E402
 
 SERVER_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -152,7 +152,7 @@ class SettingFieldTests(unittest.TestCase):
 
     def test_a_stored_value_that_no_longer_fits_gives_way_to_the_default(self):
         schema = Steady.settings_schema
-        with self.assertLogs('app.hardware.current.base', level='WARNING'):
+        with self.assertLogs('app.core.fields', level='WARNING'):
             self.assertEqual(base.stored_settings(schema, {'level': 'high', 'gone': 1}), {'level': 5.0})
         self.assertEqual(base.stored_settings(schema, {'level': 7}), {'level': 7})
         self.assertEqual(base.stored_settings(schema, 'nonsense'), {'level': 5.0})
@@ -453,10 +453,10 @@ class RegistryTests(InAScratchInstallation):
             json.dumps(info.describe())
 
     def test_the_built_in_controllers_are_built_from_the_experiments_settings(self):
-        from app.utils.graphite_current import GraphiteCurrentController
-        from app.utils.no_current import NoCurrentController
-        from app.utils.rbd9103 import RBD9103Controller
-        from app.utils.tetramm import TetrAMMController
+        from app.readers.current.graphite import GraphiteCurrentController
+        from app.readers.current.none import NoCurrentController
+        from app.readers.current.rbd9103 import RBD9103Controller
+        from app.readers.current.tetramm import TetrAMMController
         conf = {'tetramm_ip': '10.1.2.3', 'tetramm_port': 10002, 'rbd9103_port': 'COM9',
                 'rbd9103_baudrate': 230400, 'rbd9103_high_speed': True,
                 'graphite_metric': 'machine.current', 'graphite_metric_scale': 0.001}
@@ -503,7 +503,7 @@ class RegistryTests(InAScratchInstallation):
                                    'class Meter(CurrentModule):\n    key = "badfield"\n    label = "Bad"\n'
                                    '    settings_schema = [SettingField("a b", "A")]\n'
                                    '    def read(self):\n        return 1.0\n')
-        with self.assertLogs('app.hardware.current.registry', level='ERROR') as said:
+        with self.assertLogs('app.readers.current.registry', level='ERROR') as said:
             registry.load_plugins()
         listed = self.listed()
         self.assertTrue(listed['example'].available)    # the good one is not affected
@@ -529,7 +529,7 @@ class RegistryTests(InAScratchInstallation):
         self.plugin('a_first.py', MINIMAL.format(key='meter', label='First'))
         self.plugin('b_second.py', MINIMAL.format(key='meter', label='Second'))
         self.plugin('c_tetramm.py', MINIMAL.format(key='tetramm', label='My TetrAMM'))
-        with self.assertLogs('app.hardware.current.registry', level='ERROR'):
+        with self.assertLogs('app.readers.current.registry', level='ERROR'):
             registry.load_plugins()
         self.assertEqual(registry.get('meter').label, 'First')
         self.assertTrue(registry.get('tetramm').builtin)
@@ -555,7 +555,7 @@ class RegistryTests(InAScratchInstallation):
         points = Found([Point('steady', Steady), Point('several', [TwoInputs, Flaky]),
                         Point('gone', ImportError('No module named lab_meters'))])
         with mock.patch('importlib.metadata.entry_points', return_value=points), \
-                self.assertLogs('app.hardware.current.registry', level='ERROR'):
+                self.assertLogs('app.readers.current.registry', level='ERROR'):
             registry.load_plugins()
         listed = self.listed()
         self.assertTrue(all(listed[key].available for key in ('steady', 'two_inputs', 'flaky')))
@@ -565,7 +565,7 @@ class RegistryTests(InAScratchInstallation):
 
     def test_listing_what_is_installed_failing_is_survived(self):
         with mock.patch('importlib.metadata.entry_points', side_effect=RuntimeError('broken metadata')), \
-                self.assertLogs('app.hardware.current.registry', level='WARNING'):
+                self.assertLogs('app.readers.current.registry', level='WARNING'):
             registry.load_plugins()
         self.assertEqual(registry.keys(), ['none', 'tetramm', 'rbd9103', 'graphite'])
 
@@ -582,12 +582,12 @@ class ThroughTheRoutes(InAScratchInstallation):
 
     def setUp(self):
         super().setUp()
-        from app.routes import current
+        from app.readers.current import service as current
         self.current = current
         self.before = current.settings.get('module_type')
         self.plugin('broken_meter.py', 'import a_package_nobody_installed\n')
         self.install_example()
-        with self.assertLogs('app.hardware.current.registry', level='ERROR'):
+        with self.assertLogs('app.readers.current.registry', level='ERROR'):
             registry.load_plugins()
 
     def tearDown(self):
@@ -707,7 +707,8 @@ class ThroughTheRoutes(InAScratchInstallation):
                 self.assertEqual(logged(), lines, 'nothing is written after the stop')
             self.assertAlmostEqual(float(lines[0].split()[1]), 10.0)
             # What the dashboard shows as the current at the start of the run.
-            self.assertAlmostEqual(self.current._first_logged_current(run, 0), 10.0)
+            from app.readers.current import history
+            self.assertAlmostEqual(history._first_logged_current(run, 0), 10.0)
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
@@ -816,7 +817,7 @@ class ThroughTheRoutes(InAScratchInstallation):
                 raise RuntimeError('driver library not found')
 
         registry.register(Exploding, 'this test')
-        with self.assertLogs('app.routes.current', level='ERROR'):
+        with self.assertLogs('app.readers.current.service', level='ERROR'):
             response = self.choose('exploding')
         self.assertEqual(response.status_code, 500)
         self.assertIn('driver library not found', response.get_json()['error'])
@@ -862,7 +863,7 @@ class AtServerStartTests(unittest.TestCase):
             with open(os.path.join(work, 'conf', 'current.json'), 'w', encoding='utf-8') as f:
                 json.dump(conf, f)
             script = ('import json, time\n'
-                      'from app.routes import current\n'
+                      'from app.readers.current import service as current\n'
                       'c = current.controller\n'
                       'time.sleep(0.6)\n'
                       'print("RESULT " + json.dumps({"controller": type(c).__name__,\n'

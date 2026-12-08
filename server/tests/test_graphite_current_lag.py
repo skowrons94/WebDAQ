@@ -19,7 +19,7 @@ from unittest import mock
 
 os.environ.setdefault('TEST_FLAG', 'True')
 
-from app.utils.graphite_current import GraphiteCurrentController  # noqa: E402
+from app.readers.current.graphite import GraphiteCurrentController  # noqa: E402
 
 
 def lagging_series(now, count=12, step=10.0, lag=40.0, value=24.5):
@@ -39,7 +39,7 @@ def polled_controller(step=10.0, lag=40.0, value=24.5):
     controller = GraphiteCurrentController(
         metric='accelerator.current', scale=1.0, poll_interval_s=5.0)
     series = lagging_series(time.time(), step=step, lag=lag, value=value)
-    with mock.patch('app.utils.graphite_current.graphite_reader.fetch_series',
+    with mock.patch('app.readers.current.graphite.graphite_reader.fetch_series',
                     return_value=series):
         controller._poll_once()
     return controller
@@ -94,7 +94,7 @@ class LiveBeamCurrentTests(unittest.TestCase):
         self.controller = polled_controller()
 
     def _with_controller(self, controller):
-        from app.routes import current as current_routes
+        from app.readers.current import service as current_routes
         return mock.patch.object(current_routes, 'controller', controller)
 
     def test_a_lagging_but_healthy_source_reads_as_a_measurement(self):
@@ -127,7 +127,7 @@ class LiveBeamCurrentTests(unittest.TestCase):
             metric='accelerator.current', scale=1.0, poll_interval_s=5.0)
         now = time.time()
         with mock.patch(
-                'app.utils.graphite_current.graphite_reader.fetch_series',
+                'app.readers.current.graphite.graphite_reader.fetch_series',
                 return_value=lagging_series(now, lag=40.0)):
             stalled._poll_once()
         # An hour of silence is not a publication lag.
@@ -159,7 +159,7 @@ class RollingWindowRouteTests(unittest.TestCase):
         cls.auth = {'Authorization': f'Bearer {token}'}
 
     def _history(self, query, controller):
-        from app.routes import current as current_routes
+        from app.readers.current import service as current_routes
 
         with mock.patch.object(current_routes, 'controller', controller):
             response = self.client.get(f'/current/history?{query}', headers=self.auth)

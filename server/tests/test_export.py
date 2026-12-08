@@ -32,8 +32,9 @@ from tests import test_experiment_access as base
 
 from app import db                                           # noqa: E402
 from app.models.run_metadata import RunMetadata              # noqa: E402
+from app import logbook                                      # noqa: E402
 from app.services import (audit, backup, crate_check, dataset, experiment_info,   # noqa: E402
-                          exports, logbook)
+                          exports)
 
 ORCID = '0000-0002-1825-0097'
 

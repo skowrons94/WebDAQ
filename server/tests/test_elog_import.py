@@ -203,14 +203,14 @@ class ElogImport(InItsOwnExperiment):
             self.assertEqual(LogEntry.query.filter_by(elog_id=1).first().run_number, 3)
 
     def test_html_tables_and_elcode_lists(self):
-        from app.services.elog_import import elcode_to_text, html_to_text
+        from app.logbook.elog_import import elcode_to_text, html_to_text
         table = html_to_text('<table><tr><th>Ch</th><th>Rate</th></tr><tr><td>0</td><td>1|2</td></tr></table>x')
         self.assertIn('| Ch | Rate |\n| --- | --- |\n| 0 | 1\\|2 |', table)
         text = elcode_to_text('[list][*]one[*]two[/list]After. [img]261207_021000_spec.png[/img]')
         self.assertIn('- two\n\nAfter. [spec.png]', text)
 
     def test_the_logbook_name_of_files(self):
-        from app.services.elog_import import logbook_name
+        from app.logbook.elog_import import logbook_name
         self.assertEqual(logbook_name(['Physics/2026/261207a.log']), 'Physics')
         self.assertEqual(logbook_name(['logbooks/Target/261207a.log']), 'Target')
         self.assertEqual(logbook_name(['261207a.log'], 'Physics.zip'), 'Physics')

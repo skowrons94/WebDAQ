@@ -31,7 +31,8 @@ from tests import test_experiment_access as base
 from app import db                                           # noqa: E402
 from app.models.log_entry import LogEntry                    # noqa: E402
 from app.models.run_metadata import RunMetadata              # noqa: E402
-from app.services import audit, backup, logbook, logbook_types, ro_crate, site   # noqa: E402
+from app import logbook   # noqa: E402
+from app.services import audit, backup, logbook_types, ro_crate, site   # noqa: E402
 from app.services.run_metadata_snapshot import build_run_metadata_snapshot       # noqa: E402
 
 SERVER_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -824,7 +825,7 @@ class ElogTests(LogbookCase):
                     posted['files'] = sorted(os.listdir(tmp))
                 return 77
 
-        with unittest.mock.patch('app.services.elog_client.get_elog_client', return_value=Client()):
+        with unittest.mock.patch('app.logbook.elog_client.get_elog_client', return_value=Client()):
             done = self.client.post(f"/logbook/entries/{entry['id']}/elog", headers=self.oleg)
             self.assertEqual(done.status_code, 200, done.get_json())
             self.assertEqual(done.get_json()['elog_id'], 77)
@@ -835,14 +836,14 @@ class ElogTests(LogbookCase):
         self.assertEqual(posted['files'], ['chiller.png'])
 
     def test_a_refusal_of_the_elog_server_is_said_and_the_entry_stays(self):
-        from app.services.elog_client import ElogError
+        from app.logbook.elog_client import ElogError
         entry = self.log(subject='Not posted')
 
         class Client:
             def post_entry(self, **_):
                 raise ElogError('ELOG posting is switched off in Settings → ELOG.')
 
-        with unittest.mock.patch('app.services.elog_client.get_elog_client', return_value=Client()):
+        with unittest.mock.patch('app.logbook.elog_client.get_elog_client', return_value=Client()):
             refused = self.client.post(f"/logbook/entries/{entry['id']}/elog", headers=self.oleg)
         self.assertEqual(refused.status_code, 502)
         self.assertIn('switched off', refused.get_json()['message'])

@@ -241,7 +241,7 @@ class AtStart(InItsOwnExperiment):
             self.assertEqual(crash_recovery.finish_interrupted_runs(), [])
 
     def test_an_interrupted_elog_import_says_so(self):
-        from app.services import elog_import
+        from app.logbook import elog_import
         with mock.patch.object(elog_import, '_state', {'state': 'idle'}):
             with open(elog_import.STATE_FILE, 'w') as f:
                 json.dump({'state': 'running', 'done': 2300, 'total': 20000, 'source': 'files'}, f)
@@ -530,7 +530,7 @@ class Round10(InItsOwnExperiment):
         self.assertGreaterEqual(backup._newest_automatic_age(os.getcwd()), 3600)
 
     def test_an_interrupted_elog_import_says_what_was_saved(self):
-        from app.services import elog_import
+        from app.logbook import elog_import
         with mock.patch.object(elog_import, '_state', {'state': 'idle'}):
             with open(elog_import.STATE_FILE, 'w') as f:
                 json.dump({'state': 'running', 'done': 2300, 'saved': 2200, 'total': 20000, 'source': 'files'}, f)

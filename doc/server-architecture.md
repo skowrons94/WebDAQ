@@ -194,7 +194,7 @@ This used to live in the browser and be persisted to the *web* server's `fronten
 
 ## 11. Beam current and charge
 
-Four interchangeable modules present the same interface to `app/routes/current.py`: `utils/tetramm.py` (TCP), `utils/rbd9103.py` (serial), `utils/graphite_current.py` (a monitored accelerator metric, scaled into µA) and `utils/mock_current.py` (test mode). Nothing downstream can tell which is in use, which is the point — the per-run `current.txt`, the readout and the accumulated charge all work the same way.
+Four interchangeable modules present the same interface to `app/readers/current/service.py`: `readers/current/tetramm.py` (TCP), `rbd9103.py` (serial), `graphite.py` (a monitored accelerator metric, scaled into µA) and `simulated.py` (test mode). All derive from `CurrentModule` (`base.py`), which keeps the history, the charge, `current.txt` and the Graphite push. Nothing downstream can tell which is in use, which is the point — the per-run `current.txt`, the readout and the accumulated charge all work the same way.
 
 **The charge integration follows the DAQ's own run state, not the client.** `_on_run_state_changed()` in `current.py` is registered with `daq_mgr.add_run_state_listener()`, so a closed browser, a run stopped by the auto-restart and a run that saves no data all leave the figure correct. It also decides *which* run the charge belongs to, at the moment the run starts: leaving that to `/current/start` — which the dashboard calls only when data is being saved — once let a run started with saving off keep the previous run's number and overwrite that run's charge on stop. A 12-hour run was left reading 100 µC. A run that saves nothing now claims no run number and stores nothing. The lifetime total keeps counting either way, because it answers how much beam the target has seen.
 
@@ -202,7 +202,7 @@ On stop the run's charge is written into its metadata row from the same listener
 
 If the server is restarted mid-run, the module picks the integration back up at import rather than sitting there switched off.
 
-Which modules there are is answered by a registry, `app/hardware/current/registry.py`: the built-in ones as listed above, and a laboratory's own, found in `<installation directory>/plugins/current/` or installed as a package. `app/hardware/current/base.py` writes down the interface they share as a base class a plug-in derives from. [Adding your own hardware](hardware-plugins.md) is the guide.
+Which modules there are is answered by a registry, `app/readers/current/registry.py`: the built-in ones as listed above, and a laboratory's own, found in `<installation directory>/plugins/current/` or installed as a package (`app/core/plugins.py` finds and loads plug-ins of every kind, slow-control drivers in `plugins/slow_control/` included). `app/readers/current/base.py` writes down the interface they share as a base class a plug-in derives from. [Adding your own hardware](hardware-plugins.md) is the guide.
 
 The digitizers have the same arrangement. `app/boards/drivers/registry.py` lists the drivers — CAEN, the Struck SIS3316 and the demo source built in, and a laboratory's own from `<installation directory>/plugins/daq/` or an installed package — and `app/hardware/daq/base.py` is the interface: what a driver declares (capabilities, settings schemas, the files it writes) and the lifecycle of a run (`open`, `configure`, `arm`, `start`, `stop`, `close`). The acquisition front (`boards/drivers/caen.py`) still reads CAEN and SIS3316 boards with its own code and hands every other board to `services/driver_runs.py`, which reaches it through that interface alone; the same guide says what remains to be moved.
 
@@ -267,9 +267,9 @@ The watcher is normally started by `main.py`. `POST /notifications/watcher` exis
 
 `services/grafana_client.py` exposes only Grafana's alert-rule API: list, read, update, silence, activate. The address and the service-account token stay in `conf/grafana_settings.json` and never reach the browser, and the narrow surface is deliberate because the token may carry far more rights than the Alerts page needs. Which rules are auto-managed is remembered in the frontend, which silences them on stop and activates them on start.
 
-`services/elog_client.py` reads and writes a PSI ELOG logbook through py_elog, imported lazily so a server without the package still starts and reports a clear reason. Authentication is one shared service account in `conf/elog_settings.json`; attribution is separate, with ELOG's `Author` attribute filled from the WebDAQ user who is posting, so entries still carry a real name.
+`logbook/elog_client.py` reads and writes a PSI ELOG logbook through py_elog, imported lazily so a server without the package still starts and reports a clear reason. Authentication is one shared service account in `conf/elog_settings.json`; attribution is separate, with ELOG's `Author` attribute filled from the WebDAQ user who is posting, so entries still carry a real name.
 
-`services/run_report.py` turns a finished run into a draft entry — the database row, `metadata.json`, the logged current, the accelerator readings and the ROIs, assembled into body text and attributes. The result is a *draft* the operator edits before posting; nothing here is authoritative. Attributes are matched by keyword rather than exact name, because every LUNA logbook names its fields slightly differently and the composer learns the real field list from the logbook itself.
+`logbook/run_report.py` turns a finished run into a draft entry — the database row, `metadata.json`, the logged current, the accelerator readings and the ROIs, assembled into body text and attributes. The result is a *draft* the operator edits before posting; nothing here is authoritative. Attributes are matched by keyword rather than exact name, because every LUNA logbook names its fields slightly differently and the composer learns the real field list from the logbook itself.
 
 ---
 
@@ -317,7 +317,7 @@ All of them are JSON in `conf/`, relative to the working directory, written by t
 | `settings.json` | `boards/settings.py` | Run number, saving, size limits, the board list, auto-restart and its delay. |
 | `<name>_<id>.json` | `digitizer.py`, `dgtz.py`, `board_defaults.py` | One board's full register dump. The single source of truth for the board: the CAEN dashboard edits it, caendaq applies it, and Acquisition Control (0x8100) in it decides how a run starts. |
 | `histograms.json` | `histogram_config.py` | Histograms, ROIs, zooms, dashboard settings. |
-| `current.json` | `routes/current.py` | The current module in use, the Carbon ingest address, the lifetime charge. |
+| `current.json` | `readers/current/service.py` | The current module in use, the Carbon ingest address, the lifetime charge. |
 | `tetram.json`, `rbd9103.json` | `tetramm.py`, `rbd9103.py` | Per-device settings for the two picoammeters. |
 | `stats.json` | `stats_manager.py` | The Graphite render API, the metric subtree, the monitored metrics and their units, the sampling cadence. |
 | `alerts.json` | `alerting.py` | The alert rules. |
@@ -331,7 +331,7 @@ A missing file is not an error: each owner writes a sensible default on first us
 
 ## 18. Test mode and the test suite
 
-`TEST_FLAG=True` substitutes the simulated digitizer and the simulated picoammeter. It is not a stub layer bolted on the side: `utils/board_defaults.py` fabricates a register dump with the same register set, the same JSON shape and plausible values, so the CAEN dashboard, the synchronisation controls and online tuning all have something real to act on; `utils/mock_current.py` writes exactly the same `current.txt` format and produces a deliberately beam-like signal — a slow decay with ripple, drift and the occasional dip — so plots and charge integrals look like something an operator would recognise. Database and metadata paths are unchanged.
+`TEST_FLAG=True` substitutes the simulated digitizer and the simulated picoammeter. It is not a stub layer bolted on the side: `utils/board_defaults.py` fabricates a register dump with the same register set, the same JSON shape and plausible values, so the CAEN dashboard, the synchronisation controls and online tuning all have something real to act on; `readers/current/simulated.py` writes exactly the same `current.txt` format and produces a deliberately beam-like signal — a slow decay with ripple, drift and the occasional dip — so plots and charge integrals look like something an operator would recognise. Database and metadata paths are unchanged.
 
 `server/tests/` is plain `unittest`, no extra packages, no hardware, no Graphite and no ELOG; HTTP responses are faked where a server would be needed. `tests/run_tests.sh` runs the suite from a scratch working directory so a real setup's `conf/` and `data/` are never touched — the exception is `test_routes.py`, which drives the app the way the frontend does and therefore reads the directory it is started from.
 

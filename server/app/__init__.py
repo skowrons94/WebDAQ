@@ -171,14 +171,15 @@ def create_app(config_class=Config):
 
     # One blueprint 'experiment' (boards/routes.py) holds the board, run and
     # experiment routes under /experiment/.
-    from app.routes import auth, experiment, stats, calib, current, histograms, data, elog, grafana, notifications, coincidences, monitoring, analysis  # noqa: F401
+    from app.routes import auth, experiment, stats, calib, histograms, data, elog, grafana, notifications, coincidences, monitoring, analysis  # noqa: F401
+    from app.readers.current import routes as current_routes
     from app.runs import routes as run_routes
     from app.boards import routes as board_routes, routes_caen, routes_sis3316
     app.register_blueprint(auth.bp)
     app.register_blueprint(run_routes.bp)
     app.register_blueprint(stats.bp)
     app.register_blueprint(calib.bp)
-    app.register_blueprint(current.bp)
+    app.register_blueprint(current_routes.bp)
     app.register_blueprint(routes_caen.bp)
     app.register_blueprint(histograms.bp)
     # Read-side access to completed runs (the Data dashboard).
@@ -186,7 +187,7 @@ def create_app(config_class=Config):
     # Near-line analysis workflows over converted runs (the Analysis page).
     app.register_blueprint(analysis.bp)
     # The logbook's own entries, timeline and export.
-    from app.routes import logbook as logbook_routes
+    from app.logbook import routes as logbook_routes
     app.register_blueprint(logbook_routes.bp)
     # Getting data out: datasets of chosen runs, written in the background;
     # and depositing them in a repository (Zenodo), which gives them a DOI.
@@ -233,7 +234,7 @@ def create_app(config_class=Config):
     app.register_blueprint(diagnostics_routes.bp)
 
     # Slow control: gauges and pumps on serial ports.
-    from app.routes import slow_control as slow_control_routes
+    from app.readers.slow_control import routes as slow_control_routes
     app.register_blueprint(slow_control_routes.bp)
 
     # Every route needs a session unless utils/jwt_utils.py lists it as public.

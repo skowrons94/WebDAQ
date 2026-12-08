@@ -52,11 +52,7 @@ def _imports(rel, tree):
 
 # 1. Routes are the outside of the server: only app/__init__.py registers them.
 #    Logic that another module needs lives in a service or a domain package.
-ROUTES_IMPORTED = {
-    'app/hardware/current/monitors.py', 'app/routes/analysis.py', 'app/routes/setup.py',
-    'app/services/alarm_rules.py', 'app/services/alarm_sources.py', 'app/services/alerting.py',
-    'app/services/recovery.py', 'app/services/roi_history.py', 'app/services/slow_control.py',
-}
+ROUTES_IMPORTED = {'app/routes/analysis.py'}
 
 # 2. Settings files (conf/) are read and written through utils/conf_files.py:
 #    a last good copy, damaged files set aside and listed.
@@ -75,18 +71,21 @@ END_TIME_HOME = ('app/runs/close.py',)
 
 # 5. No file grows past 1000 lines; these are split by the restructuring.
 LONG_FILES = {
-    'app/routes/current.py', 'app/services/alerting.py',
+    'app/services/alerting.py',
     'app/services/audit.py', 'app/services/backup.py',
     'app/services/coincidences.py', 'app/services/dataset.py',
-    'app/services/diagnostics.py', 'app/services/logbook.py', 'app/services/metric_store.py',
-    'app/utils/rbd9103.py',
+    'app/services/diagnostics.py', 'app/services/metric_store.py',
 }
 MAX_LINES = 1000
 
-# 6. The boards domain uses neither the runs domain nor a route module (nor the
-#    current readers, which are routes/current.py until phase 3).
+# 6. The boards domain uses neither the runs domain, the readers nor a route module.
 BOARDS_IMPORT = set()
-_NOT_FOR_BOARDS = ('app.runs', 'app.routes')
+_NOT_FOR_BOARDS = ('app.runs', 'app.readers', 'app.routes')
+
+# 7. The readers domain uses neither the boards nor a route module: it learns
+#    about runs from app.runs (the run-state listener, the run's records).
+READERS_IMPORT = set()
+_NOT_FOR_READERS = ('app.boards', 'app.routes')
 
 _KIND_CHECK = re.compile(r"""is_sis3316\(|is_plugin_board\(|['"]sis3316['"]\s*(==|!=)|(==|!=)\s*['"]sis3316['"]""")
 _CONF_HOME = ('app/utils/conf_files.py', 'app/utils/board_files.py')
@@ -123,7 +122,8 @@ def _touches_conf(tree):
 
 
 def _measure():
-    found = {'routes': set(), 'conf': set(), 'end_time': set(), 'kind': set(), 'long': set(), 'boards': set()}
+    found = {'routes': set(), 'conf': set(), 'end_time': set(), 'kind': set(), 'long': set(), 'boards': set(),
+             'readers': set()}
     for rel, path in _files():
         text = _source(path)
         tree = ast.parse(text)
@@ -145,6 +145,9 @@ def _measure():
         if rel.startswith('app/boards/') and any(
                 name == home or name.startswith(home + '.') for name in _imports(rel, tree) for home in _NOT_FOR_BOARDS):
             found['boards'].add(rel)
+        if rel.startswith('app/readers/') and any(
+                name == home or name.startswith(home + '.') for name in _imports(rel, tree) for home in _NOT_FOR_READERS):
+            found['readers'].add(rel)
     return found
 
 
@@ -177,8 +180,12 @@ class Architecture(unittest.TestCase):
         self.check('long', LONG_FILES, f'A file is longer than {MAX_LINES} lines. Split it by what it does.')
 
     def test_the_boards_use_neither_runs_nor_routes(self):
-        self.check('boards', BOARDS_IMPORT, 'A module of app/boards imports app.runs or a route module. '
-                                            'The runs use the boards, not the other way round.')
+        self.check('boards', BOARDS_IMPORT, 'A module of app/boards imports app.runs, app.readers or a route '
+                                            'module. The runs use the boards, not the other way round.')
+
+    def test_the_readers_use_neither_boards_nor_routes(self):
+        self.check('readers', READERS_IMPORT, 'A module of app/readers imports app.boards or a route module. '
+                                              'The readers learn about runs from app.runs.')
 
 
 

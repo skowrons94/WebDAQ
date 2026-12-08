@@ -169,8 +169,8 @@ class PileupTests(unittest.TestCase):
             store.delete_histogram(b['id'])
 
     def test_no_charge_without_a_current_module(self):
-        from app.routes import current as current_routes
-        from app.utils.no_current import NoCurrentController
+        from app.readers.current import service as current_routes
+        from app.readers.current.none import NoCurrentController
         with mock.patch.object(current_routes, 'controller', NoCurrentController()):
             self.assertIsNone(RH._read_charge())
         fake = types.SimpleNamespace(get_accumulated_charge=lambda: 12.5)

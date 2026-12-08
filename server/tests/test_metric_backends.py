@@ -335,12 +335,12 @@ class EverythingGoesThroughIt(InAnExperiment):
         self.assertEqual(self.store.last('tetram.ch1'), (int(self.now - 1), -3.0))
 
     def test_a_picoammeter_follows_the_setting_into_the_store(self):
-        from app.routes.current import _push_to_monitoring
-        from app.utils.rbd9103 import RBD9103Controller
+        from app.readers.current.service import _push_to_monitoring
+        from app.readers.current.rbd9103 import RBD9103Controller
         self.configure(metric_backend='builtin')
         controller = RBD9103Controller(graphite_host='localhost', graphite_port=2003)
         _push_to_monitoring(controller)
-        controller._push_metrics([('rbd9103.current', 4.5e-9)], self.now)
+        controller._push([4.5e-9], self.now)
         self.store.flush()
         self.assertEqual(self.store.last('rbd9103.current'), (int(self.now), 4.5e-9))
 

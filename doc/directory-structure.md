@@ -73,13 +73,12 @@ Two more things may be present without being tracked: `manuals/`, which holds th
 | `run_metadata_snapshot.py` | Keeps each run's `metadata.json` in step with its database row. |
 | `experiment_info.py` | The experiment's description and identifier (`conf/experiment.json`), and the identifiers of runs. |
 | `ro_crate.py` | Writes each run's `ro-crate-metadata.json`: the run record as an RO-Crate, for repositories and other tools. |
-| `run_report.py` | Assembles a finished run into a draft ELOG entry. |
 | `alerting.py` | The alert rules, the watcher thread that evaluates them, and the dispatch to transports. |
 | `alert_log.py` | The durable record of every alert and recovery, in `conf/alert_log.json`. |
 | `recovery.py` | The named recovery actions, whether each is currently needed, and running one on request. |
 | `telegram_notifier.py`, `zulip_notifier.py` | The two notification transports. |
 | `grafana_client.py` | Grafana's alert-rule API, with the service-account token kept on the server. |
-| `elog_client.py` | The PSI ELOG logbook, through py_elog. |
+| `../logbook/` | The logbook: `entries.py` (entries, attachments, the timeline), `export.py`, `routes.py`, `elog_client.py` (the PSI ELOG, through py_elog), `elog_import.py`, `run_report.py` (a finished run as a draft ELOG entry). |
 
 ### `server/app/utils/` — hardware and helpers
 
@@ -88,11 +87,10 @@ Two more things may be present without being tracked: `manuals/`, which holds th
 | `dgtz.py` | The ctypes wrapper around CAENDigitizer: open, info, register access, register dumps. |
 | `safe_registers.py` | Which registers may be written to a board that is acquiring. |
 | `board_defaults.py` | Fabricated register dumps so test mode has something to configure and edit. |
-| `tetramm.py`, `rbd9103.py` | The two picoammeter controllers. |
-| `graphite_current.py` | A beam-current module whose readings come from a monitored Graphite metric. |
-| `mock_current.py` | The simulated picoammeter used when `TEST_FLAG` is set. |
-| `../boards/` | The boards: `manager.py`, `settings.py`, `monitor.py` (the board list, `conf/settings.json`, connectivity, register writes, the board monitor and auto-restart), `acquisition.py` (every board of a run through its driver), `spy.py` (the run's spectra and traces for the pages), `sync_chain.py` (what a CAEN daisy chain needs per board), the routes (`routes.py`, `routes_caen.py`, `routes_sis3316.py`), and `drivers/`: `base.py` (the driver interface), `events.py` (`EventDriver`, for anything that delivers list-mode events), `registry.py` (built-in drivers and the laboratory's own), `caen.py`, `sis3316.py`, `demo.py`, `listmode.py` (the event file a driver board writes), `testing.py` (the conformance kit). `../hardware/plugins.py` loads and installs plug-in files of both kinds. See [Adding your own hardware](hardware-plugins.md). |
-| `../hardware/current/` | Current modules as plug-ins: `base.py` (what a module is, as a base class), `registry.py` (the built-in ones and the laboratory's own). See [Adding your own hardware](hardware-plugins.md). |
+| `../boards/` | The boards: `manager.py`, `settings.py`, `monitor.py` (the board list, `conf/settings.json`, connectivity, register writes, the board monitor and auto-restart), `acquisition.py` (every board of a run through its driver), `spy.py` (the run's spectra and traces for the pages), `sync_chain.py` (what a CAEN daisy chain needs per board), the routes (`routes.py`, `routes_caen.py`, `routes_sis3316.py`), and `drivers/`: `base.py` (the driver interface), `events.py` (`EventDriver`, for anything that delivers list-mode events), `registry.py` (built-in drivers and the laboratory's own), `caen.py`, `sis3316.py`, `demo.py`, `listmode.py` (the event file a driver board writes), `testing.py` (the conformance kit). See [Adding your own hardware](hardware-plugins.md). |
+| `../core/` | What the domains share: `plugins.py` (finding, loading, listing and installing plug-in files of every kind), `fields.py` (`SettingField`, a setting described for the pages). |
+| `../readers/` | Everything that reads a value that is not a board. `current/`: `base.py` (what a current module is), `registry.py` (the built-in ones and the laboratory's own), `tetramm.py`, `rbd9103.py`, `graphite.py` (a monitored Graphite metric), `simulated.py` (demo and test mode), `none.py`, `monitors.py` (the other current monitors), `service.py` (the charge source, the run's charge and current.txt), `history.py`, `routes.py`. `slow_control/`: the gauges and pumps (drivers, `registry.py`, `service.py`, `routes.py`). `sink.py`: stats.csv columns of the readings marked for it. |
+| `../hardware/` | The import paths older plug-ins use (`app.hardware.current`, `app.hardware.daq`). |
 | `graphite.py` | The Graphite render-API client. |
 | `carbon.py` | The guarded push to Carbon's plaintext ingest, so a dead collector cannot stall an acquisition loop. |
 | `single_instance.py` | The guard that stops a second backend reaching into running hardware. |

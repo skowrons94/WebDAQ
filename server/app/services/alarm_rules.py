@@ -301,8 +301,8 @@ def clean_params(given: Any) -> Dict[str, Any]:
 def _monitor_label(monitor_id: str) -> str:
     """A current monitor's label, by its id (Settings, Current monitors)."""
     try:
-        from ..routes import current as current_routes
-        config = current_routes.monitors.get(monitor_id)
+        from .. import readers
+        config = readers.current_monitors().get(monitor_id)
         if config:
             return config.get('label') or monitor_id
     except Exception:
@@ -314,7 +314,7 @@ def _slow_control_found(params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """The slow-control reading a rule watches (its label, unit and current
     stored name): by its ids, else by the name it was stored under."""
     try:
-        from .slow_control import get_manager
+        from ..readers.slow_control.service import get_manager
         manager = get_manager()
         if params.get('device') and params.get('reading'):
             found = manager.reading_by_id(params['device'], params['reading'])

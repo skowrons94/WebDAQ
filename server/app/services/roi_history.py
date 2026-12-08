@@ -65,9 +65,9 @@ def _column_key(histogram_id: str, roi_id: str, low: float, high: float,
 def _read_charge() -> Optional[float]:
     """The run's accumulated charge in µC, or None when nothing measures it."""
     try:
-        from ..routes import current as current_routes
-        from ..utils.no_current import NoCurrentController
-        controller = current_routes.controller
+        from .. import readers
+        from ..readers.current.none import NoCurrentController
+        controller = readers.charge_source()
         if controller is None or isinstance(controller, NoCurrentController):
             return None
         return float(controller.get_accumulated_charge())

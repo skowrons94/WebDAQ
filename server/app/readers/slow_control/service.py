@@ -17,7 +17,8 @@ Rules that do not bend:
 * every command goes through the route, which the audit log records with
   the account that asked.
 
-Drivers and simulators: app/hardware/slow_control/.
+Drivers (registry.py: built in and plug-ins), simulators and the port layer:
+beside this file. routes.py is what the pages call.
 """
 
 import logging
@@ -29,9 +30,10 @@ import uuid
 from collections import deque
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
-from ..hardware.slow_control import registry, transport
-from ..hardware.slow_control.base import DeviceError, DeviceRefused, SerialSettings, check_params
-from ..utils.serial_ports import identity
+from . import registry, transport
+from .base import DeviceError, DeviceRefused, SerialSettings, check_params
+from .. import sink
+from ...utils.serial_ports import identity
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +109,7 @@ class Manager:
             return
         # Cut short by a crash: set aside (never overwritten by the next save),
         # the last good copy restored, and reported (utils/conf_files.py).
-        from ..utils import conf_files
+        from ...utils import conf_files
         stored = conf_files.load_json(
             self.path, {'devices': []}, what='the slow-control devices',
             validate=lambda d: None if isinstance(d, dict) and isinstance(d.get('devices', []), list)
@@ -134,7 +136,7 @@ class Manager:
 
     def _save(self) -> None:
         # Whole or not at all, and kept as the last good copy (.bak).
-        from ..utils import conf_files
+        from ...utils import conf_files
         conf_files.save_json(self.path, {'devices': self.devices}, indent=2)
 
     # ── Running ─────────────────────────────────────────────────────────────
@@ -283,7 +285,7 @@ class Manager:
             if self._write_metrics is not None:
                 self._write_metrics(points)
             else:
-                from . import metrics
+                from ...services import metrics
                 metrics.write(points)
             self._metric_failures = 0
         except Exception as e:
@@ -440,7 +442,7 @@ class Manager:
     def add(self, data: Dict[str, Any], probe: bool = True) -> Dict[str, Any]:
         cls = registry.get(str(data.get('driver') or ''))
         if cls is None:
-            raise SlowControlError(f"Choose the kind of device: {', '.join(registry.DRIVERS)}.")
+            raise SlowControlError(f"Choose the kind of device: {', '.join(registry.drivers())}.")
         port = str(data.get('port') or '').strip()
         if not port_name_ok(port):
             raise SlowControlError('Give the serial port, e.g. /dev/ttyUSB0, /dev/serial/by-id/… or COM3.')
@@ -534,7 +536,7 @@ class Manager:
             device = self.get(device_id)
             if device is None:
                 raise SlowControlError('No such device.', 404)
-            before = {m['metric']: m for m in self._stats_paths(device)}
+            before = self._stats_paths(device)
             changed = dict(device, readings={k: dict(v) for k, v in device['readings'].items()})
             if 'label' in data:
                 label = ' '.join(str(data.get('label') or '').split())[:MAX_LABEL]
@@ -579,7 +581,7 @@ class Manager:
             self.devices = [changed if d['id'] == device_id else d for d in self.devices]
             device = changed
             self._save()
-            self._sync_stats(before, {m['metric']: m for m in self._stats_paths(device)})
+            sink.sync_stats(before, self._stats_paths(device))
             stopping = None
             if self.running:
                 if device['enabled']:
@@ -595,12 +597,12 @@ class Manager:
             device = self.get(device_id)
             if device is None:
                 raise SlowControlError('No such device.', 404)
-            before = {m['metric']: m for m in self._stats_paths(device)}
+            before = self._stats_paths(device)
             stopping = self._signal_stop(device_id)
             self.devices = [d for d in self.devices if d['id'] != device_id]
             self.runtime.pop(device_id, None)
             self._save()
-            self._sync_stats(before, {})
+            sink.sync_stats(before, [])
         self._join([stopping])          # its port is closed (or given back) when this returns
         return {'id': device_id, 'label': device['label']}
 
@@ -611,21 +613,6 @@ class Manager:
                 out.append({'metric': self.metric_path(device, spec.id, spec.label), 'unit': spec.unit,
                             'alias': f"{device['label']} {self.reading_label(device, spec.id, spec.label)}"})
         return out
-
-    @staticmethod
-    def _sync_stats(before: Dict[str, Dict[str, Any]], after: Dict[str, Dict[str, Any]]) -> None:
-        """The readings marked for stats.csv are the stats paths of slowcontrol.*."""
-        if before.keys() == after.keys():
-            return
-        try:
-            from ..routes.stats import stats_manager
-        except Exception as e:
-            logger.warning(f'slow control: stats.csv not updated: {e}')
-            return
-        for path in before.keys() - after.keys():
-            stats_manager.remove_path(path)
-        for path in after.keys() - before.keys():
-            stats_manager.add_path(path, alias=after[path]['alias'], unit=after[path]['unit'])
 
     # ── Commands (operators) ────────────────────────────────────────────────
     def act(self, device_id: str, action: str, params: Dict[str, Any], who: str = '',
@@ -710,7 +697,7 @@ class Manager:
             names = [p['port'] for p in transport.list_ports(simulated)] if not ports else \
                 [str(p) for p in ports if port_name_ok(str(p))]
             names = [n for n in names if identity(n) not in used]
-            keys = [k for k in (drivers or list(registry.DRIVERS)) if registry.get(k)]
+            keys = [k for k in (drivers or list(registry.drivers())) if registry.get(k)]
             self.discovery = {'state': 'running', 'found': [], 'tried': 0, 'total': len(names),
                               'message': f'Looking on {len(names)} port(s)…'}
         threading.Thread(target=self._discover, args=(names, keys), name='slowcontrol-discovery',
@@ -818,8 +805,8 @@ def _poll(raw) -> float:
 
 def _run_going() -> bool:
     try:
-        from .. import boards as board_domain
-        return bool(board_domain.get_manager().is_running())
+        from ...runs import state
+        return state.is_running()
     except Exception:
         return False
 
@@ -829,12 +816,12 @@ def _current_monitor_ports() -> set:
     use, so slow control leaves them alone. Asked of the monitors in this
     server; conf/current.json only when they are not loaded (a tool, a test)."""
     try:
-        from ..hardware.current import monitors as current_monitors
+        from ..current import monitors as current_monitors
         if current_monitors._instance is not None:
             return {identity(p) for p in current_monitors.ports_in_use()}
     except Exception as e:
         logger.debug(f'slow control: current monitor ports not asked: {e}')
-    from ..utils import conf_files
+    from ...utils import conf_files
     stored = conf_files.load_json(os.path.join('conf', 'current.json'), None, what='the current module and monitors',
                                   validate=lambda d: None if isinstance(d, dict) else 'not an object')
     if stored is None:

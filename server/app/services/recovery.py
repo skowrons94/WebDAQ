@@ -37,13 +37,13 @@ def _daq():
 
 
 def _current_module():
-    from ..routes import current as current_routes
-    return current_routes
+    from ..readers.current import service
+    return service
 
 
 def _stats_manager():
-    from ..routes.stats import stats_manager
-    return stats_manager
+    from .stats_manager import instance
+    return instance()
 
 
 # ── state: what is wrong right now ───────────────────────────────────────────
@@ -73,8 +73,8 @@ def _boards_state() -> Dict[str, Any]:
 
 
 def _current_state() -> Dict[str, Any]:
-    import sys
-    if 'app.routes.current' not in sys.modules:
+    from .. import readers
+    if not readers.current_started():
         # Not loaded in this process (a support bundle made from a terminal):
         # loading it would start the monitor and repair its settings files.
         return {'ok': True, 'detail': 'The beam-current monitor is checked by the running server.'}
@@ -193,12 +193,12 @@ def _reset_acquisition() -> Dict[str, Any]:
 
 
 def _reconnect_current() -> Dict[str, Any]:
-    module = _current_module()
-    controller = module.controller
+    controller = _current_module().controller
     if controller is None:
         return {'success': False, 'message': 'No beam-current monitor is configured.'}
     try:
-        controller.initialize()
+        from ..readers.current.service import reconnect
+        reconnect(controller)
     except Exception as e:
         return {'success': False, 'message': f'The monitor did not answer: {e}'}
     try:

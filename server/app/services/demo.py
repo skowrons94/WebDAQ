@@ -14,7 +14,7 @@ What it changes:
   from services/demo_source.py (peaks on a background, following a
   simulated beam), and the spectra, the rates and the saved event file all
   come from those same events;
-* the **simulated current module** (hardware/current/simulated.py) can be
+* the **simulated current module** (readers/current/simulated.py) can be
   chosen, and is chosen when demo mode is switched on in an experiment that
   measures no current.
 
@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 DEMO_FILE = os.path.join('conf', 'demo.json')
 # What the board list shows as the link of a simulated board.
 SIMULATED_LINK = 'Simulated'
-# The simulated current module (hardware/current/simulated.py).
+# The simulated current module (readers/current/simulated.py).
 CURRENT_MODULE = 'simulated'
 
 _lock = threading.Lock()

@@ -11,7 +11,7 @@ explains the rest.
 import math
 import time
 
-from app.hardware.current import CurrentModule, SettingField
+from app.readers.current import CurrentModule, SettingField
 
 
 class ExamplePicoammeter(CurrentModule):

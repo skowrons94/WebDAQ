@@ -360,7 +360,7 @@ def _description(snapshot: Dict[str, Any], experiment: Dict[str, Any]) -> str:
 
 
 def _logbook_entries(graph: _Graph, entries: List[Dict[str, Any]]) -> List[Dict[str, str]]:
-    """The logbook entries that refer to the run (services/logbook.py), as Comments."""
+    """The logbook entries that refer to the run (app/logbook), as Comments."""
     references = []
     known = {entry.get('Identifier') for entry in entries if isinstance(entry, dict)}
     for entry in entries:

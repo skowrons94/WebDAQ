@@ -289,13 +289,13 @@ def make_shell_context():
     return {'db': db, 'User': User, 'RunMetadata': RunMetadata}
 
 def _stop_slow_control():
-    from app.services import slow_control
+    from app.readers.slow_control import service as slow_control
     if slow_control._manager is not None:
         slow_control._manager.stop()
 
 
 def _stop_current_monitors():
-    from app.routes.current import monitors
+    from app.readers.current.service import monitors
     monitors.shutdown()
 
 
@@ -404,7 +404,7 @@ def cleanup_on_shutdown(signum=None, frame=None):
 
         # Stop tetramm current acquisition and close socket
         try:
-            from app.routes.current import controller
+            from app.readers.current.service import controller
             if controller and controller.is_connected():
                 logger.info("Stopping TetrAMM controller...")
                 controller.disconnect()  # This calls stop_acquisition() and closes socket
@@ -714,10 +714,10 @@ if __name__ == '__main__':
     except Exception as e:
         logger.error(f"Could not start the built-in metric store: {e}")
 
-    # Slow control (services/slow_control.py): each gauge and pump read on its
+    # Slow control (readers/slow_control): each gauge and pump read on its
     # own thread. Here, so that tests and terminal commands open no port.
     try:
-        from app.services import slow_control as _slow_control
+        from app.readers.slow_control import service as _slow_control
         _slow_control.start()
     except Exception as e:
         logger.error(f"Could not start slow control: {e}")

@@ -814,3 +814,14 @@ def _seconds(stamp) -> float:
     if isinstance(stamp, datetime):
         return stamp.timestamp()
     return float(stamp)
+
+
+_instance: Optional[StatsManager] = None
+
+
+def instance() -> StatsManager:
+    """The server's one stats.csv manager (made at first use)."""
+    global _instance
+    if _instance is None:
+        _instance = StatsManager(graphite_host='localhost', graphite_port=80)
+    return _instance

@@ -59,7 +59,7 @@ def slow_control_reading(metric: str, device: str = '', reading: str = '',
     (below a range that ends under the limit is "not above"), and otherwise
     the answer is "do not know"."""
     try:
-        from .slow_control import get_manager
+        from ..readers.slow_control.service import get_manager
         manager = get_manager()
         found = manager.live_value_by_id(device, reading) if device and reading else \
             manager.live_value(metric)
@@ -126,8 +126,8 @@ def current_monitor_reading(monitor_id: str, channel: Optional[int] = None) -> O
     """A labelled current monitor's reading (not the charge source); None
     while it does not answer (which is "do not know")."""
     try:
-        from ..routes import current as current_routes
-        found = current_routes.monitors.latest(monitor_id, channel)
+        from .. import readers
+        found = readers.current_monitors().latest(monitor_id, channel)
     except Exception as e:
         logger.debug(f'alarms: current monitor {monitor_id}: {e}')
         return None
@@ -339,7 +339,7 @@ def history(params: Dict[str, Any], start: float, end: float) -> Optional[List[L
         if kind == 'slow_control' and params.get('device') and params.get('reading'):
             # Stored under its name as it is now (a rename starts a new series).
             try:
-                from .slow_control import get_manager
+                from ..readers.slow_control.service import get_manager
                 found = get_manager().reading_by_id(params['device'], params['reading'])
                 metric = found['metric'] if found else metric
             except Exception:
@@ -353,8 +353,8 @@ def history(params: Dict[str, Any], start: float, end: float) -> Optional[List[L
         return [[moment.timestamp(), float(value)] for moment, value in points or [] if value is not None]
     if kind == 'beam_current':
         try:
-            from ..routes import current as current_routes
-            controller = current_routes.controller
+            from .. import readers
+            controller = readers.charge_source()
             samples = controller.get_history(since=start, max_points=6000) if controller is not None else []
         except Exception as e:
             raise NoHistory(f'The history of the beam current could not be read ({str(e)[:200]}).')

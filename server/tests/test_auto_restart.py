@@ -19,7 +19,8 @@ os.environ.setdefault('TEST_FLAG', 'True')
 
 from app import create_app, db                     # noqa: E402
 from app.models.run_metadata import RunMetadata    # noqa: E402
-from app.routes import current as current_routes, stats as stats_routes  # noqa: E402
+from app.readers.current import service as current_routes
+from app.routes import stats as stats_routes  # noqa: E402
 from app.runs import controller  # noqa: E402
 from app.boards.manager import BoardManager    # noqa: E402
 

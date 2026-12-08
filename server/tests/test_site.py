@@ -21,11 +21,12 @@ import tests  # noqa: F401  (scratch installation directory and run database)
 from tests import test_account
 
 from app import create_app                                   # noqa: E402
-from app.services import monitoring, run_fields, run_report, site   # noqa: E402
+from app.services import monitoring, run_fields, site   # noqa: E402
+from app.logbook import run_report   # noqa: E402
 from app.services.run_fields import RunFieldError            # noqa: E402
 from app.services.site import SiteError                      # noqa: E402
 from app.utils.jwt_utils import generate_token               # noqa: E402
-from app.utils.no_current import NoCurrentController         # noqa: E402
+from app.readers.current.none import NoCurrentController         # noqa: E402
 
 
 class InItsOwnInstallation(unittest.TestCase):
@@ -168,14 +169,13 @@ class TemplateTests(InItsOwnInstallation):
 class NothingBuiltInTests(unittest.TestCase):
     def test_no_laboratorys_addresses_are_in_the_defaults(self):
         import inspect
-        from app.routes import current
+        from app.readers.current import routes, service as current, tetramm
         from app.services import grafana_client, stats_manager
-        from app.utils import tetramm
         self.assertEqual(monitoring.DEFAULT_HOSTS, ('localhost',))
         self.assertIn('localhost', grafana_client.DEFAULT_URL)
         self.assertEqual(inspect.signature(stats_manager.StatsManager).parameters['graphite_host'].default,
                          'localhost')
-        for module in (current, tetramm, stats_manager, grafana_client, monitoring):
+        for module in (current, routes, tetramm, stats_manager, grafana_client, monitoring):
             source = inspect.getsource(module)
             for address in ('169.254.145.10', '172.18.9.54', 'usbserial-A50285BI'):
                 self.assertFalse(address in source, f'{address} in {module.__name__}')

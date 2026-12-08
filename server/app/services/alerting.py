@@ -240,8 +240,8 @@ def _live_beam_current() -> Optional[float]:
     through the module rather than held.
     """
     try:
-        from ..routes import current as current_routes
-        controller = current_routes.controller
+        from .. import readers
+        controller = readers.charge_source()
         if controller is None or not controller.is_connected():
             return None
         value = None
@@ -317,7 +317,7 @@ def _live_logbook(alarm: Dict[str, Any]) -> Optional[str]:
     app = _flask_app()
     if app is None:
         return None
-    from . import logbook
+    from .. import logbook
     from .alarms import logbook_text
     subject, text = logbook_text(alarm)
     with app.app_context():

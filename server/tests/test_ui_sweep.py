@@ -75,7 +75,7 @@ from tests.test_experiment_access import InItsOwnExperiment
 
 class TheTetrammAddress(InItsOwnExperiment):
     def test_not_moved_during_a_run(self):
-        from app.routes import current
+        from app.readers.current import service as current
         self.make('ana', 'admin')
         ana = self.login('ana')
         with mock.patch.object(current, 'settings', {'module_type': 'tetramm', 'tetramm_ip': '192.168.0.10',

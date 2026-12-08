@@ -522,7 +522,7 @@ class BeamCurrentSourceTests(unittest.TestCase):
     """Reading the current monitor, including when it has quietly stopped."""
 
     def source(self, controller):
-        from app.routes import current as current_routes
+        from app.readers.current import service as current_routes
         from app.services.alerting import _live_beam_current
         with mock.patch.object(current_routes, 'controller', controller):
             return _live_beam_current()

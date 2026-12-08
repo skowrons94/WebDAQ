@@ -273,8 +273,8 @@ class Alerts(InItsOwnExperiment):
 
 class Discovery(unittest.TestCase):
     def test_every_answering_bus_address_is_found(self):
-        from app.hardware.slow_control import registry, simulators, transport
-        from app.services import slow_control
+        from app.readers.slow_control import registry, simulators, transport
+        from app.readers.slow_control import service as slow_control
         from tests.test_slow_control import Clock
         clock = Clock()
         simulators.reset_world(clock)

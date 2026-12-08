@@ -68,7 +68,7 @@ device belongs in the driver's own threads (EventDriver's read() is called
 there), never in a request.
 
 The settings are described with the same SettingField as a current module's
-(hardware/current/base.py), so there is one way to describe a setting and one
+(core/fields.py), so there is one way to describe a setting and one
 piece of the Settings page that draws it.
 """
 
@@ -80,8 +80,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from ...hardware.current.base import (SettingError, SettingField, changed_settings,
-                                     default_settings, stored_settings)
+from ...core.fields import (SettingError, SettingField, changed_settings,
+                            default_settings, stored_settings)
 from ...utils import conf_files
 from ...utils.board_files import BOARD_FILE_LOCK, write_json_atomic
 

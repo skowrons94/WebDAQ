@@ -30,7 +30,7 @@ import numpy as np
 os.environ.setdefault('TEST_FLAG', 'True')
 
 from app import create_app                                   # noqa: E402
-from app.hardware import plugins as plugin_files             # noqa: E402
+from app.core import plugins as plugin_files             # noqa: E402
 from app.boards.drivers import (Capabilities, DaqDriver, EventDriver, SettingField,  # noqa: E402
                               listmode)
 from app.boards.drivers import registry, testing               # noqa: E402
@@ -249,7 +249,7 @@ class Registry(unittest.TestCase):
         self.plugin('hangs.py', 'import time\ntime.sleep(30)\n')
         self.plugin('z_good.py', MINIMAL.format(key='good', label='Good box'))
         started = time.monotonic()
-        with unittest.mock.patch.object(registry, 'PLUGIN_LOAD_TIMEOUT_S', 0.5), \
+        with unittest.mock.patch.object(plugin_files, 'LOAD_TIMEOUT_S', 0.5), \
                 self.assertLogs('app.boards.drivers.registry', level='ERROR'):
             registry.load_plugins()
         self.assertLess(time.monotonic() - started, 10)
@@ -721,7 +721,7 @@ class DriverRoutes(unittest.TestCase):
 
         listing = self.get('/site/plugins').get_json()
         self.assertIn('runs inside the DAQ server', listing['warning'])
-        self.assertEqual(sorted(listing['kinds']), ['current', 'daq'])
+        self.assertEqual(sorted(listing['kinds']), ['current', 'daq', 'slow_control'])
 
         installed = self.upload()
         self.assertEqual(installed.status_code, 200, installed.get_json())
@@ -754,7 +754,7 @@ class DriverRoutes(unittest.TestCase):
                                             headers=self.operator).status_code, 403)
 
     def test_a_current_module_file_is_installed_the_same_way(self):
-        from app.hardware.current import registry as current_registry
+        from app.readers.current import registry as current_registry
         current_example = os.path.join(os.path.dirname(EXAMPLE), 'current_module_example.py')
         with open(current_example, 'rb') as f:
             r = self.client.post('/site/plugins/current', headers=self.auth, content_type='multipart/form-data',

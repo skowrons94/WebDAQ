@@ -246,13 +246,13 @@ class CurrentModuleUsesTheOneServerTests(InTempConf):
         sent = []
         with mock.patch.object(controller._carbon, 'send',
                                side_effect=lambda h, p, m, t: sent.append((h, p)) or True):
-            controller._push_metrics([('rbd9103.current', 1.0)], time.time())
+            controller._push([1.0], time.time())
         return sent[-1]
 
     def test_tetramm_and_rbd9103_follow_the_monitoring_setting(self):
-        from app.utils.tetramm import TetrAMMController
-        from app.utils.rbd9103 import RBD9103Controller
-        from app.routes.current import _push_to_monitoring
+        from app.readers.current.tetramm import TetrAMMController
+        from app.readers.current.rbd9103 import RBD9103Controller
+        from app.readers.current.service import _push_to_monitoring
 
         self.write('stats.json', {'graphite_host': 'lunaserver', 'graphite_port': 80,
                                   'carbon_port': 2003})
@@ -268,7 +268,7 @@ class CurrentModuleUsesTheOneServerTests(InTempConf):
                                       'carbon_port': 2003})
 
     def test_a_controller_on_its_own_keeps_its_own_address(self):
-        from app.utils.tetramm import TetrAMMController
+        from app.readers.current.tetramm import TetrAMMController
         controller = TetrAMMController(graphite_host='10.1.1.1', graphite_port=2003)
         self.assertEqual(self.pushed_to(controller), ('10.1.1.1', 2003))
 

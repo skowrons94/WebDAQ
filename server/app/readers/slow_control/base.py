@@ -3,7 +3,7 @@ What every slow-control driver is: a device on a serial port that says what
 it reads and what it can be told to do, and talks its own protocol.
 
 A driver never retries a command and never sends anything on its own: the
-manager (services/slow_control.py) asks it to read on a cadence and to act
+manager (service.py) asks it to read on a cadence and to act
 only when a person asked.
 """
 

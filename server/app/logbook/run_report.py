@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from ..runs import files as run_files
 
-from . import run_fields
+from ..services import run_fields
 
 logger = logging.getLogger(__name__)
 
@@ -429,7 +429,7 @@ def _build_text(run, facts: Dict[str, Any]) -> str:
         lines += [f"  {line}" for line in str(run.notes).splitlines()]
         lines.append("")
 
-    from . import site
+    from ..services import site
     lines.append(f"-- drafted by {site.name()} from {run_files.run_dir(facts['run_number'])}")
     return "\n".join(lines)
 

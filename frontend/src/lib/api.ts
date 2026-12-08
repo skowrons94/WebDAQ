@@ -845,8 +845,9 @@ export const updateDaqBoardSettings = (boardId: string | number, change: DaqSett
         .then(res => res.data as DaqBoardSettings & { applied: boolean; message: string });
 
 // Plug-in files of the installation (its administrators only): the Python
-// files that add a digitizer driver ('daq') or a current module ('current').
-export type PluginKind = 'daq' | 'current';
+// files that add a digitizer driver ('daq'), a current module ('current') or a
+// slow-control driver ('slow_control').
+export type PluginKind = 'daq' | 'current' | 'slow_control';
 export interface PluginFile {
     name: string;
     size: number;

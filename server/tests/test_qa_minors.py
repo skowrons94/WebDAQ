@@ -36,7 +36,7 @@ class SmallThings(InItsOwnExperiment):
         self.assertEqual(response.get_json()['code'], 'not_running')
 
     def test_an_alarm_is_named_once_in_the_text_export(self):
-        from app.services import logbook
+        from app import logbook
         entry = {'id': 'x', 'created': '2026-12-07T02:00:00Z', 'type_label': 'Alarm',
                  'subject': 'Alarm: Beam high', 'author': 'WebDAQ'}
         text = logbook.export_text({'entries': [entry], 'runs': [], 'exported': '2026-12-07T03:00:00Z'})
@@ -47,7 +47,8 @@ class SmallThings(InItsOwnExperiment):
         self.assertIn('Shift: Handover', text)
 
     def test_report_md_has_one_title_and_one_unit(self):
-        from app.services import dataset, run_report
+        from app.services import dataset
+        from app.logbook import run_report
         self.assertEqual(dataset._markdown_report(2, 'Run 2 — Scan\n============\n\nStart  x\n'),
                          '# Run 2 — Scan\n\nStart  x\n')
         facts = {'run_number': 2, 'duration_s': 10, 'stats': {}, 'rois': {}, 'files': {}, 'snapshot': {},
@@ -90,7 +91,7 @@ class SmallThings(InItsOwnExperiment):
         self.assertEqual(watcher._run_line(False), 'No run was going')
 
     def test_the_settings_show_the_overviews_current(self):
-        from app.routes import current
+        from app.readers.current import service as current
         controller = mock.Mock(socket=object(), is_acquiring=True, settings={}, acquisition_thread=None)
         controller.get_data.return_value = {'0': 10.5, '1': 0.0, '2': 0.0, '3': 0.0}
         with mock.patch.object(current, 'controller', controller), \

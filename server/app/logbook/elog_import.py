@@ -5,7 +5,7 @@ Two sources, one result:
 
 * the logbook's own files: its folder as a .zip (the YYMMDDa.log files and
   the attachments beside them), or .log files on their own;
-* the group's ELOG server, as set under Settings → ELOG (services/elog_client).
+* the group's ELOG server, as set under Settings → ELOG (elog_client.py).
 
 Each ELOG entry becomes one entry here with its date, author, subject, type,
 text and attachments; an answer stays an answer to the same thread. Other
@@ -36,7 +36,8 @@ from .. import db
 from ..utils import conf_files
 from ..models.log_entry import LogEntry
 from ..models.run_metadata import RunMetadata
-from . import logbook, logbook_types
+from .. import logbook
+from ..services import logbook_types
 
 logger = logging.getLogger(__name__)
 

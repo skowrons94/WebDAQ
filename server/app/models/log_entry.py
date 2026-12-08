@@ -5,7 +5,7 @@ A logbook entry that is not a run.
 What a shift writes down between and about its runs: a note, a problem, a
 hardware change, the summary of a shift. The runs keep their own record
 (RunMetadata, with its notes); the logbook page shows both in one timeline
-(services/logbook.py).
+(app/logbook/entries.py).
 """
 import json
 from datetime import datetime
@@ -56,7 +56,7 @@ class LogEntry(db.Model):
     attachments = db.Column(db.Text)
     # The message number the external ELOG gave it, where it was posted there
     # or imported from; and which ELOG logbook that number belongs to
-    # (services/elog_import.py: the server's address, or the imported
+    # (logbook/elog_import.py: the server's address, or the imported
     # folder's name). Posted entries leave the source empty: they belong to
     # the configured server.
     elog_id = db.Column(db.Integer)

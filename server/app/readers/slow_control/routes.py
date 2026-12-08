@@ -1,6 +1,5 @@
-# app/routes/slow_control.py
 """
-Slow control: the gauges and pumps on serial ports (services/slow_control.py).
+Slow control: the gauges and pumps on serial ports (service.py).
 
 Everyone who may look reads; operators send commands; administrators add,
 change and remove devices and look for new ones.
@@ -8,10 +7,9 @@ change and remove devices and look for new ones.
 
 from flask import Blueprint, g, jsonify, request
 
-from ..hardware.slow_control import registry
-from ..services import slow_control
-from ..services.slow_control import SlowControlError
-from ..utils.jwt_utils import current_account, experiment_admin_required, jwt_required_custom
+from . import registry, service as slow_control
+from .service import SlowControlError
+from ...utils.jwt_utils import current_account, experiment_admin_required, jwt_required_custom
 
 bp = Blueprint('slow_control', __name__)
 
@@ -27,7 +25,7 @@ def _simulated() -> bool:
     if request.args.get('simulated') in ('1', 'true', 'yes'):
         return True
     try:
-        from ..services import demo
+        from ...services import demo
         return demo.enabled()
     except Exception:
         return False
@@ -43,7 +41,7 @@ def _body() -> dict:
 def list_drivers():
     """The kinds of device this server can talk to."""
     out = []
-    for cls in registry.DRIVERS.values():
+    for cls in registry.drivers().values():
         sample = cls(None, None, {})
         out.append({**cls.describe(),
                     'readings_template': [r.describe() for r in sample.readings()],
@@ -141,7 +139,7 @@ def device_rules(device_id):
 def _rules_watching(device_id: str) -> list:
     """The names of the alert rules that watch a reading of this device."""
     try:
-        from ..services.alerting import get_alert_manager
+        from ...services.alerting import get_alert_manager
         rules = list(get_alert_manager().rules)
     except Exception:
         return []

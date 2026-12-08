@@ -355,7 +355,7 @@ def _converting(run_number: int) -> bool:
 
 
 def plan(selection: Dict[str, Any], contents: List[str]) -> Dict[str, Any]:
-    from . import logbook
+    from .. import logbook
     runs = select_runs(selection)
     if not runs:
         raise DatasetError('No run matches. Nothing to export.', 404)
@@ -450,7 +450,8 @@ def _log_entries(numbers: List[int], revisions: bool = True) -> List[Dict[str, A
     """The logbook entries about these runs, oldest first, as the logbook's own export gives them.
     `revisions=False` (a deposit, made public): without the text an entry had
     before an edit — what was edited out stays out."""
-    from . import logbook, logbook_types
+    from .. import logbook
+    from . import logbook_types
     from ..models.log_entry import LogEntry
     types = logbook_types.load_types()
     found = []
@@ -1455,7 +1456,8 @@ def build(planned: Dict[str, Any], sink, meta: Optional[Dict[str, Any]] = None, 
     The sink is not finished here: the caller does, once it has decided that
     what was written stays (and aborts it otherwise).
     """
-    from . import logbook, run_report
+    from .. import logbook
+    from ..logbook import run_report
     progress = _Progress(report, cancelled)
     contents = planned['contents']
     numbers = planned['run_numbers']

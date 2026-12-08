@@ -90,7 +90,8 @@ class FoundInRoundThree(InItsOwnExperiment):
         analysis_reports.create({'name': 'Scan A', 'kind': 'yield'}, {**result, 'provenance': {'4': {}}}, 'ana')
 
     def test_report_and_export_write_numbers_as_the_pages_do(self):
-        from app.services import logbook, run_report
+        from app import logbook
+        from app.logbook import run_report
         self.assertEqual(run_report._plain(9.921e-4), '0.0009921')
         self.assertEqual(run_report._plain(167.5581), '167.6')
         self.assertEqual(run_report._duration(108.9), '1 min 48 s')
@@ -98,7 +99,7 @@ class FoundInRoundThree(InItsOwnExperiment):
         self.assertEqual(logbook._charge(334.6), '334.60 µC')
 
     def test_roi_edges_carry_their_unit(self):
-        from app.services import run_report
+        from app.logbook import run_report
         from app.runs import files as run_data
         os.makedirs(run_data.run_dir(9), exist_ok=True)
         with open(os.path.join(run_data.run_dir(9), 'V1730_0.cal'), 'w') as f:

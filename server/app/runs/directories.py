@@ -139,7 +139,7 @@ def archive(run_number: int) -> Optional[str]:
         where = target or (None if existed else _archive_of(directory, row))
         db.session.delete(row)                               # 3. the number is free
         db.session.commit()
-        from ..services import logbook
+        from .. import logbook
         text = (f'Run {run_number} was overwritten. Its files and metadata.json are in {where}.' if where
                 else f'Run {run_number} was overwritten. It had no files.')
         try:

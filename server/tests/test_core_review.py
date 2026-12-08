@@ -144,7 +144,7 @@ class FoundInTheCoreReview(InItsOwnExperiment):
 
     # 5 ────────────────────────────────────────────────────────────────────
     def test_a_running_run_keeps_its_charge_and_its_stats(self):
-        from app.routes import current
+        from app.readers.current import service as current
         from app.runs import controller
         with mock.patch.object(controller.daq_mgr, 'is_running', return_value=True), \
                 mock.patch.object(controller.daq_mgr, 'get_run_number', return_value=7), \
@@ -224,7 +224,7 @@ class FoundInTheCoreReview(InItsOwnExperiment):
             return RunMetadata.query.filter_by(run_number=number).first().accumulated_charge
 
     def test_a_busy_database_does_not_lose_the_charge(self):
-        from app.routes import current
+        from app.readers.current import service as current
         self._run(11)
         real, calls = db.session.commit, []
 
@@ -277,7 +277,7 @@ class FoundByTheAdministratorTest(InItsOwnExperiment):
         self.ana, self.olek = self.login('ana'), self.login('olek')
 
     def test_a_new_address_drops_the_stored_secret_and_only_administrators_set_it(self):
-        from app.services.elog_client import get_elog_client
+        from app.logbook.elog_client import get_elog_client
         from app.services.grafana_client import get_grafana_client
         grafana, elog = get_grafana_client(), get_elog_client()
         # The clients are shared by the whole suite: put them back as found.

@@ -65,7 +65,7 @@ def report_problem(subject: str, failure: str, run_number=None, lines: Optional[
         logger.error(f"Could not send the alert '{subject}': {e}")
     try:
         from flask import has_app_context
-        from . import logbook
+        from .. import logbook
         text = failure + ('\n\n' + '\n'.join(lines) if lines else '')
 
         def write():

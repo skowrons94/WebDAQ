@@ -14,7 +14,7 @@ import logging
 
 from flask import Blueprint, jsonify, request
 
-from ..hardware.current.base import SettingError, changed_settings, default_settings
+from ..core.fields import SettingError, changed_settings, default_settings
 from ..services import board_scanner, demo
 from ..utils.jwt_utils import jwt_required_custom, experiment_admin_required
 from .acquisition import get_acquisition, mixed_notice, run_refusal

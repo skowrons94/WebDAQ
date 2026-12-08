@@ -39,7 +39,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import numpy as np
 
-from ...hardware.current.base import SettingField, changed_settings, default_settings
+from ...core.fields import SettingField, changed_settings, default_settings
 from .base import (SPECTRUM_KINDS, Capabilities, DaqDriver, DataFormat, RunContext,
                    changed_board_settings, clean_board_settings)
 
@@ -432,7 +432,7 @@ def _main(argv: List[str]) -> int:
     if not argv or argv[0] in ('-h', '--help'):
         print(__doc__)
         return 2
-    from ...hardware import plugins
+    from ...core import plugins
     from .events import EventDriver
     path, pairs = argv[0], argv[1:]
     module = plugins.load_file(os.path.abspath(path), 'daq', 30.0)

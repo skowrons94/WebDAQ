@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from ...hardware.current.base import SettingField
+from ...core.fields import SettingField
 from ...utils import platform_hints
 from ...utils.board_files import BOARD_FILE_LOCK
 from . import caen_registers as regs

@@ -95,7 +95,7 @@ class CarbonPusher:
         Args:
             host, port: Carbon plaintext endpoint. Read on every call rather
                 than cached, because the operator can repoint it at runtime
-                (see routes/current.py); a new target clears the breaker so a
+                (see readers/current/service.py); a new target clears the breaker so a
                 fix takes effect immediately instead of after a cooldown.
             metrics: (path, value) pairs
             timestamp: unix time to stamp every metric in this batch with

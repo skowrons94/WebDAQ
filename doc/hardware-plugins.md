@@ -22,7 +22,7 @@ charge of the run and of the target, the run's `current.txt`, the Settings
 page — is inherited.
 
 ```python
-from app.hardware.current import CurrentModule, SettingField
+from app.readers.current import CurrentModule, SettingField
 
 class Keithley6485(CurrentModule):
     key = 'keithley6485'              # what conf/current.json calls it
@@ -143,7 +143,7 @@ simulated picoammeter. A plug-in is not replaced: it runs as itself.
 Without the server, in a Python prompt started in `server/`:
 
 ```python
-from app.hardware.current import registry
+from app.readers.current import registry
 registry.load_plugins()
 [(m.key, m.available, m.error) for m in registry.modules()]
 
@@ -185,11 +185,12 @@ timestamp)` lets a test feed readings with exact times.
 * **Stopping.** A `read()` that blocks is waited for 2 s on disconnect, then
   left to end by itself. Give your device a timeout.
 
-The built-in controllers (`server/app/utils/tetramm.py`, `rbd9103.py`,
-`graphite_current.py`) are older than this base class and are deliberately not
-derived from it: they are listed by the same registry
-(`server/app/hardware/current/registry.py`) but their device code and their
-hand-written settings cards are unchanged.
+The built-in modules (`server/app/readers/current/tetramm.py`, `rbd9103.py`,
+`graphite.py`) derive from the same class. The TetrAMM and the RBD 9103 keep
+their own connection, reading loop and reconnection (their protocol) and hand
+each reading to `add_sample()`; their settings cards stay the hand-written
+ones. A plug-in written for the older path, `from app.hardware.current import
+CurrentModule, SettingField`, keeps working.
 
 ---
 
@@ -494,8 +495,16 @@ sources. A plug-in is not replaced: it runs as itself (its `RunContext` says
 
 *Settings → Digitizer drivers* (administrators of the installation only) lists
 the drivers there are — built in, added, and those that could not be loaded,
-with the reason — and the plug-in files of both kinds, digitizer drivers and
-current modules.
+with the reason — and the plug-in files of every kind: digitizer drivers,
+current modules and slow-control drivers.
+
+A **slow-control driver** (a gauge or a pump on a serial port) is a subclass of
+`app.readers.slow_control.base.Driver` with `key`, `label`, `probe()`,
+`readings()` and `read()` (and `actions()`/`act()` for commands); the built-in
+ones in `server/app/readers/slow_control/` are complete examples. It goes in
+`<installation directory>/plugins/slow_control/` or is installed as a package
+with an entry point of the group `webdaq.slow_control_drivers`, and is offered
+on the Slow control page after the built-in ones.
 
 **Install a plug-in** takes a `.py` file. Read the warning there before you
 tick the box: **a plug-in is a program. It runs inside the DAQ server with all

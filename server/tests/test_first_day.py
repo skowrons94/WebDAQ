@@ -64,7 +64,7 @@ class RunParameters(InItsOwnExperiment):
 
 class SimulatedMonitor(unittest.TestCase):
     def test_reads_around_its_own_setting(self):
-        from app.hardware.current import monitors
+        from app.readers.current import monitors
         monitor = monitors._build('simulated', {'beam_current': 30.0}, True, 0)
         monitor.initialize()
         readings = [monitor.get_data() for _ in range(50)]

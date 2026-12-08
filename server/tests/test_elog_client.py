@@ -12,7 +12,7 @@ import shutil
 import tempfile
 import unittest
 
-from app.services.elog_client import ElogClient, ElogError, to_latin1
+from app.logbook.elog_client import ElogClient, ElogError, to_latin1
 
 
 class ElogSettingsTests(unittest.TestCase):

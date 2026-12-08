@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from ...hardware.current.base import SettingField
+from ...core.fields import SettingField
 from ...utils.board_files import BOARD_FILE_LOCK
 from .base import (Capabilities, DaqDriver, DataFormat, DriverError, RunContext, read_settings_file,
                    settings_path, write_settings_file)

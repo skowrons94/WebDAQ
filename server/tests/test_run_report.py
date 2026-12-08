@@ -13,7 +13,7 @@ import shutil
 import tempfile
 import unittest
 
-from app.services import run_report
+from app.logbook import run_report
 
 
 def field(label, name=None, kind='text', options=(), required=False):

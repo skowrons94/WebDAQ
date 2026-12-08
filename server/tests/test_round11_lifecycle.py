@@ -30,7 +30,7 @@ class Signed(InItsOwnExperiment):
 class Lifecycle(Signed):
     # 1 ── the charge module is not switched during a run or a start/stop ─────
     def test_the_current_module_is_not_switched_during_a_run(self):
-        from app.routes import current
+        from app.readers.current import service as current
         with mock.patch.object(current.daq_mgr, 'is_running', return_value=True), \
                 mock.patch.object(current, 'switch_module') as switch:
             refused = self.post('/current/module_type', {'module_type': 'none'})
@@ -38,7 +38,7 @@ class Lifecycle(Signed):
         switch.assert_not_called()
 
     def test_nor_while_a_start_or_stop_holds_the_run_lock(self):
-        from app.routes import current
+        from app.readers.current import service as current
         self.assertTrue(self.daq.run_lock.acquire(blocking=False))
         try:
             with mock.patch.object(current, 'switch_module') as switch:
@@ -259,7 +259,7 @@ class Recovery(Signed):
 # R5 ── an older current.json without the keys does not block range changes ───
 class ChargeSettingsMidRun(Signed):
     def test_unchanged_defaults_are_accepted_during_a_run(self):
-        from app.routes import current
+        from app.readers.current import service as current
         with mock.patch.object(current, 'settings', {'module_type': 'tetramm'}), \
                 mock.patch.object(current, 'controller', mock.MagicMock()), \
                 mock.patch.object(current, 'module_error', None), \
@@ -276,7 +276,7 @@ class ChargeSettingsMidRun(Signed):
 class CurrentRecordingMidRun(Signed):
     """r11use: the API stopped, reset or restarted the run's charge recording."""
     def test_the_recording_is_not_stopped_reset_or_restarted_during_a_run(self):
-        from app.routes import current
+        from app.readers.current import service as current
         controller = mock.MagicMock()
         with mock.patch.object(current, 'controller', controller), \
                 mock.patch.object(current, 'running', False), \
@@ -289,7 +289,7 @@ class CurrentRecordingMidRun(Signed):
         controller.reset.assert_not_called()
 
     def test_after_the_run_they_work(self):
-        from app.routes import current
+        from app.readers.current import service as current
         controller = mock.MagicMock()
         controller.is_connected.return_value = False
         with mock.patch.object(current, 'controller', controller), \
@@ -363,8 +363,8 @@ class DamagedDeviceSettings(Signed):
     """r12crash: a Latin-1 rbd9103.json was never set aside (an error at every start)."""
     def test_each_comes_back_from_its_last_good_copy(self):
         import glob, logging
-        from app.utils.rbd9103 import RBD9103Controller
-        from app.utils.tetramm import TetrAMMController
+        from app.readers.current.rbd9103 import RBD9103Controller
+        from app.readers.current.tetramm import TetrAMMController
         for cls, name, key, value in ((RBD9103Controller, 'rbd9103.json', 'range', 'R3'),
                                       (TetrAMMController, 'tetram.json', 'RNG', '200nA')):
             path = os.path.join('conf', name)

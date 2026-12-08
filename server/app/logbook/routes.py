@@ -1,7 +1,6 @@
-# app/routes/logbook.py
 """
 The logbook: its timeline, its entries and their attachments, its entry
-types, and the export (services/logbook.py, services/logbook_types.py).
+types, and the export (entries.py, export.py, services/logbook_types.py).
 
 Who may do what: everybody who may open the experiment reads (utils/jwt_utils
 closes every route to the others, and every changing one to viewers);
@@ -17,8 +16,9 @@ from datetime import datetime
 
 from flask import Blueprint, Response, g, jsonify, request, send_file
 
-from ..services import logbook, logbook_types
-from ..services.logbook import LogbookError
+from .. import logbook
+from ..services import logbook_types
+from .entries import LogbookError
 from ..utils.jwt_utils import (current_account, experiment_admin_required, experiment_role,
                                jwt_required_custom)
 
@@ -352,7 +352,7 @@ def post_entry_to_elog(identifier):
     from ..services import site
     if not site.load()['modules'].get('elog', True):
         return jsonify({'message': 'This installation does not use an ELOG server.'}), 409
-    from ..services.elog_client import ElogError, get_elog_client
+    from .elog_client import ElogError, get_elog_client
     try:
         number = logbook.post_to_elog(identifier, get_elog_client())
     except LogbookError as e:

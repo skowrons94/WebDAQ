@@ -15,8 +15,9 @@ from flask import Blueprint, request, jsonify, Response, current_app
 
 from ..models.run_metadata import RunMetadata
 from ..utils.jwt_utils import jwt_required_custom, get_current_user, current_account, experiment_admin_required
-from ..services.elog_client import get_elog_client, ElogError
-from ..services import run_report, site, elog_import
+from ..logbook.elog_client import get_elog_client, ElogError
+from ..logbook import elog_import, run_report
+from ..services import site
 
 bp = Blueprint('elog', __name__)
 
@@ -267,7 +268,7 @@ def download_attachment():
                              'X-Content-Type-Options': 'nosniff'})
 
 
-# ── Importing an ELOG into the logbook (services/elog_import.py) ──────────────
+# ── Importing an ELOG into the logbook (logbook/elog_import.py) ──────────────
 
 @bp.route('/elog/import', methods=['GET'])
 @jwt_required_custom

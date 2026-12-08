@@ -12,6 +12,9 @@ Both faults cost beam time on the DAQ:
 """
 
 import logging
+import socket
+import threading
+import time
 import os
 import shutil
 import stat
@@ -19,7 +22,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from app.utils.tetramm import TetrAMMController
+from app.readers.current.tetramm import TetrAMMController
 
 
 class FileLoggingFailureTests(unittest.TestCase):
@@ -27,7 +30,6 @@ class FileLoggingFailureTests(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix='webdaq-current-')
         self.c = TetrAMMController()
         self.c.run_start_time = 0.0
-        self.c.values = {"0": [1.0], "1": [2.0], "2": [3.0], "3": [4.0]}
         self.c.save_data = True
 
     def tearDown(self):
@@ -37,11 +39,11 @@ class FileLoggingFailureTests(unittest.TestCase):
     def test_a_directory_that_disappeared_is_recreated_once(self):
         gone = os.path.join(self.tmp, 'run932')
         self.c.save_folder = gone                      # never created
-        with self.assertLogs('app.utils.tetramm', level='ERROR'):
-            self.c._log_measurement_to_file(1.0, 4)
+        with self.assertLogs('app.readers.current.tetramm', level='ERROR'):
+            self.c._append_to_log(self.c.save_folder, 1.0, [1.0, 2.0, 3.0, 4.0])
         self.assertTrue(os.path.isdir(gone), "the run directory should have been recreated")
         # Recovered: writing works again and nothing is latched off.
-        self.c._log_measurement_to_file(2.0, 4)
+        self.c._append_to_log(self.c.save_folder, 2.0, [1.0, 2.0, 3.0, 4.0])
         self.assertTrue(self.c.save_data)
         self.assertFalse(self.c._log_failed)
         with open(os.path.join(gone, 'current.txt')) as f:
@@ -54,14 +56,14 @@ class FileLoggingFailureTests(unittest.TestCase):
         os.chmod(readonly, stat.S_IRUSR | stat.S_IXUSR)   # no write permission
         self.c.save_folder = os.path.join(readonly, 'run932')
 
-        with self.assertLogs('app.utils.tetramm', level='ERROR') as first:
-            self.c._log_measurement_to_file(1.0, 4)
+        with self.assertLogs('app.readers.current.tetramm', level='ERROR') as first:
+            self.c._append_to_log(self.c.save_folder, 1.0, [1.0, 2.0, 3.0, 4.0])
         self.assertFalse(self.c.save_data, "logging should be switched off, not retried forever")
 
         # Every later sample must stay silent: this is what filled the log.
-        with mock.patch.object(logging.getLogger('app.utils.tetramm'), 'error') as err:
+        with mock.patch.object(self.c.logger, 'error') as err:
             for t in range(2, 60):
-                self.c._log_measurement_to_file(float(t), 4)
+                self.c._append_to_log(self.c.save_folder, float(t), [1.0, 2.0, 3.0, 4.0])
             self.assertEqual(err.call_count, 0)
         self.assertGreaterEqual(len(first.output), 1)
 
@@ -69,7 +71,7 @@ class FileLoggingFailureTests(unittest.TestCase):
         self.c._log_failed = True
         self.c.set_save_data(True, os.path.join(self.tmp, 'run933'))
         self.assertFalse(self.c._log_failed)
-        self.c._log_measurement_to_file(1.0, 4)
+        self.c._append_to_log(self.c.save_folder, 1.0, [1.0, 2.0, 3.0, 4.0])
         self.assertTrue(os.path.isfile(os.path.join(self.tmp, 'run933', 'current.txt')))
 
 
@@ -84,10 +86,11 @@ class RunStartIsNotBlockedTests(unittest.TestCase):
         def is_connected(self):            return True
         def reset_accumulated_charge(self): pass
         def set_save_data(self, on, folder): self.saved = (on, folder)
+        def disconnect(self):               pass
         def initialize(self):               self.initialised += 1
 
     def run_start(self, acquiring, save):
-        from app.routes import current as current_routes
+        from app.readers.current import service as current_routes
         ctrl = self.Controller(acquiring)
         with mock.patch.object(current_routes, 'controller', ctrl), \
              mock.patch.object(current_routes.daq_mgr, 'get_save_data', return_value=save):
@@ -104,6 +107,137 @@ class RunStartIsNotBlockedTests(unittest.TestCase):
         self.assertEqual(status, 200, "a 4xx here aborts the whole run start in the dashboard")
         self.assertIn('current', message.lower())
         self.assertEqual(ctrl.initialised, 1, "it should try to bring the module back first")
+
+
+class FakeTetrAMM(threading.Thread):
+    """A TetrAMM on a local port: counts connections and the ones still open."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.server = socket.socket()
+        self.server.bind(('127.0.0.1', 0))
+        self.server.listen(5)
+        self.port = self.server.getsockname()[1]
+        self.connections, self.open = 0, 0
+
+    def run(self):
+        while True:
+            try:
+                conn, _ = self.server.accept()
+            except OSError:
+                return
+            self.connections += 1
+            self.open += 1
+            threading.Thread(target=self.serve, args=(conn,), daemon=True).start()
+
+    def serve(self, conn):
+        buffer = b''
+        while True:
+            try:
+                data = conn.recv(1024)
+            except OSError:
+                data = b''
+            if not data:
+                self.open -= 1
+                return
+            buffer += data
+            while b'\r' in buffer:
+                command, buffer = buffer.split(b'\r', 1)
+                conn.send(b'1e-6 2e-6 3e-6 4e-6\r\n' if command == b'ACQ:ON' else b'ACK\r\n')
+
+
+class ReconnectTests(unittest.TestCase):
+    """Connecting again lets go of the device first (service.reconnect)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='webdaq-reconnect-')
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        cwd = os.getcwd()
+        os.chdir(self.tmp)
+        self.addCleanup(os.chdir, cwd)
+
+    def test_a_tetramm_keeps_one_socket(self):
+        from app.readers.current import service
+        from app.readers.current.tetramm import TetrAMMController
+        fake = FakeTetrAMM()
+        fake.start()
+        self.addCleanup(fake.server.close)
+        ctrl = TetrAMMController(ip='127.0.0.1', port=fake.port)
+        ctrl.carbon_target = None
+        ctrl.initialize()
+        self.addCleanup(ctrl.disconnect)
+        service.reconnect(ctrl)
+        time.sleep(0.5)
+        self.assertEqual(fake.connections, 2)
+        self.assertEqual(fake.open, 1, 'the first socket is closed before the second is opened')
+        self.assertTrue(ctrl.is_connected())
+
+    def test_an_rbd_closes_its_port_before_opening_it_again(self):
+        from app.readers.current import rbd9103, service
+        opened = []
+
+        class Port:
+            """An exclusive port: a second open while one is open fails."""
+            def __init__(self, **options):
+                if any(p.is_open for p in opened):
+                    raise rbd9103.serial.SerialException('[Errno 11] Could not exclusively lock port')
+                self.is_open = True
+                opened.append(self)
+
+            def write(self, data):
+                pass
+
+            def readline(self):
+                time.sleep(0.05)
+                return b'S=S,Range=002nA,+5.0000,nA\r\n'
+
+            def close(self):
+                self.is_open = False
+
+        with mock.patch.object(rbd9103.serial, 'Serial', Port):
+            ctrl = rbd9103.RBD9103Controller(port='/dev/ttyFAKE0')
+            ctrl.carbon_target = None
+            ctrl.initialize()
+            self.addCleanup(ctrl.disconnect)
+            service.reconnect(ctrl)
+            time.sleep(0.3)
+            self.assertEqual(len(opened), 2)
+            self.assertFalse(opened[0].is_open)
+            self.assertTrue(opened[1].is_open, 'the new port is the one left open')
+            self.assertIsNone(ctrl.last_error)
+            self.assertTrue(ctrl.is_connected())
+
+
+class RbdSpeedTests(unittest.TestCase):
+    """The speed follows the high-speed setting, after a restart as when it is set."""
+
+    def test_the_baud_rate_follows_high_speed(self):
+        from app.readers.current import registry
+        for stored, high, baud in ((230400, False, 57600), (57600, True, 230400), (57600, False, 57600)):
+            ctrl = registry.create('rbd9103', {'rbd9103_port': '/dev/null', 'rbd9103_baudrate': stored,
+                                               'rbd9103_high_speed': high})
+            self.assertEqual((ctrl.baudrate, ctrl.high_speed), (baud, high))
+            switched = registry.create('rbd9103', {'rbd9103_high_speed': not high})
+            switched.set_high_speed(high)
+            self.assertEqual((switched.baudrate, switched.acquisition_interval),
+                             (ctrl.baudrate, ctrl.acquisition_interval))
+
+
+class ReadingsTests(unittest.TestCase):
+    def test_a_device_setting_without_a_schema_is_refused_not_ignored(self):
+        from app.readers.current.base import SettingError
+        from app.readers.current.rbd9103 import RBD9103Controller
+        with self.assertRaises(SettingError):
+            RBD9103Controller(port='/dev/null').set_setting('range', 'R1')
+
+    def test_readings_of_one_moment_go_on_from_the_latest(self):
+        from app.readers.current.rbd9103 import RBD9103Controller
+        ctrl = RBD9103Controller(port='/dev/null')
+        ctrl.carbon_target = None
+        ctrl.add_sample(1.0, 1000.0)
+        ctrl.add_sample(5.0, 1000.0)            # the same time stamp: the latest stands
+        ctrl.add_sample(5.0, 1001.0)
+        self.assertAlmostEqual(ctrl.get_total_accumulated_charge(), 5.0)
 
 
 if __name__ == '__main__':

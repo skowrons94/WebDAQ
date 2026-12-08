@@ -28,7 +28,7 @@ class _Setup(unittest.TestCase):
         cls.client = cls.app.test_client()
 
     def setUp(self):
-        from app.routes import current
+        from app.readers.current import service as current
         self.current = current
         self.before = {k: current.settings.get(k) for k in
                        ('module_type', 'label', 'main_id', 'rbd9103_port', 'tetramm_ip')}
@@ -207,7 +207,7 @@ class ReviewFindings(_Setup):
     """What the code review found, kept found."""
 
     def test_a_monitor_stopped_while_connecting_is_closed(self):
-        from app.hardware.current import monitors as module
+        from app.readers.current import monitors as module
         opened, closed = [], []
         gate = __import__('threading').Event()
 
@@ -237,11 +237,11 @@ class ReviewFindings(_Setup):
         self.assertEqual(closed, opened, 'the connection made after the stop is closed')
 
     def test_an_rbd_monitor_never_pushes_to_the_charge_series(self):
-        from app.hardware.current import monitors as module
+        from app.readers.current import monitors as module
         ctrl = module._build('rbd9103', {'rbd9103_port': '/dev/ttyUSB9'}, simulated=False, index=0)
         sent = []
         ctrl._carbon.send = lambda host, port, metrics, ts: sent.append(host)
-        ctrl._push_metrics([('rbd9103.current', 1.0)], time.time())
+        ctrl._push([1.0], time.time())
         self.assertEqual(sent, [''], 'an empty host: the pusher drops it')
 
     def test_a_failed_swap_puts_everything_back(self):
@@ -323,7 +323,7 @@ class ReviewFindings(_Setup):
         self.assertIsNotNone(value, 'the charge source answers for its old monitor id')
 
     def test_ports_in_use(self):
-        from app.hardware.current.monitors import ports_in_use
+        from app.readers.current.monitors import ports_in_use
         self.assertEqual(self.rbd('Collimator left', '/dev/ttyUSB7').status_code, 201)
         self.assertIn('/dev/ttyUSB7', ports_in_use())
 
@@ -360,11 +360,12 @@ class BrowserFindings(_Setup):
             self.assertEqual(forced.status_code, 200)
 
     def test_tetramm_stats_columns_in_channel_order(self):
-        from app.hardware.current import monitors as module
+        from app.readers.current import monitors as module
         added = []
         stats = mock.Mock(add_path=lambda path, **kw: added.append(path), remove_path=lambda path: None)
-        with mock.patch('app.routes.stats.stats_manager', stats):
-            module.sync_stats([], module.Monitors.stats_paths(
+        from app.readers import sink
+        with mock.patch.object(sink, 'stats', return_value=stats):
+            sink.sync_stats([], module.Monitors.stats_paths(
                 {'label': 'Slits', 'module_type': 'tetramm', 'stats': True}))
         self.assertEqual(added, [f'current.slits.ch{i}' for i in range(4)])
 
@@ -383,7 +384,7 @@ class BrowserFindings(_Setup):
             self.assertEqual(run_data.read_current(1)['label'], self.current._main_label())
 
     def test_a_refusal_starts_with_a_capital(self):
-        from app.hardware.current import monitors as module
+        from app.readers.current import monitors as module
         with mock.patch.object(module.registry, 'get', return_value=None), \
                 mock.patch.object(module.registry, 'why_unavailable',
                                   return_value='it is only offered in demo mode (Settings, Demo mode).'):
@@ -396,7 +397,7 @@ class SecondReview(_Setup):
     """What the second code review found, kept found."""
 
     def test_a_connection_finished_after_a_timed_out_stop_is_closed(self):
-        from app.hardware.current import monitors as module
+        from app.readers.current import monitors as module
         state = {'open': False}
         gate = __import__('threading').Event()
 
@@ -428,7 +429,7 @@ class SecondReview(_Setup):
         self.assertFalse(state['open'], 'the connection made after the stop is closed')
 
     def test_channels_that_are_not_numbers_cost_no_other_monitor(self):
-        from app.hardware.current import monitors as module
+        from app.readers.current import monitors as module
         sent = []
 
         class Named:
@@ -464,11 +465,11 @@ class SecondReview(_Setup):
         self.assertEqual(module.channel_keys({'10': 1, '2': 1, 'b': 1, 'a': 1}), ['2', '10', 'a', 'b'])
 
     def test_a_reading_from_a_dead_acquisition_is_not_live(self):
-        from app.hardware.current import monitors as module
+        from app.readers.current import monitors as module
 
         class Frozen:
             is_acquiring = True
-            times = [time.time() - 120.0]
+            last_sample_time = time.time() - 120.0
 
             def is_connected(self):
                 return True
@@ -483,14 +484,14 @@ class SecondReview(_Setup):
             mon._read_one(runtime)
             self.assertTrue(runtime.connected)
             self.assertIsNone(mon.latest('mf'), 'two minutes old is not a reading now')
-            runtime.controller.times = [time.time()]
+            runtime.controller.last_sample_time = time.time()
             mon._read_one(runtime)
             self.assertEqual(mon.latest('mf')[0], 3.0)
             self.assertIsNone(runtime.error)
 
     def test_a_port_a_slow_control_device_uses_is_refused(self):
-        from app.hardware.current import monitors as module
-        with mock.patch('app.services.slow_control.ports_in_use', return_value={'/dev/ttyUSB5': 'Scroll pump'}):
+        from app.readers.current import monitors as module
+        with mock.patch('app.readers.slow_control.service.ports_in_use', return_value={'/dev/ttyUSB5': 'Scroll pump'}):
             response = self.client.post('/current/monitors', headers=self.auth, json={
                 'label': 'Collimator', 'module_type': 'rbd9103', 'settings': {'rbd9103_port': '/dev/ttyUSB5'}})
         self.assertEqual(response.status_code, 409, response.get_json())
@@ -530,6 +531,6 @@ class BrowserRoundFive(_Setup):
         self.assertAlmostEqual(charge, 60.0, places=3)      # 60 s at 1 µA, not 120
 
     def test_the_rules_on_a_monitor_can_be_asked(self):
-        with mock.patch.object(self.current, '_rules_watching', return_value=['Slit high']):
+        with mock.patch('app.readers.current.routes._rules_watching', return_value=['Slit high']):
             answer = self.client.get('/current/monitors/m9/rules', headers=self.auth)
         self.assertEqual(answer.get_json(), {'rules': ['Slit high']})

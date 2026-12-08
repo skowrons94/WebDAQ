@@ -990,10 +990,10 @@ def backup_installation_settings(keep: int = KEEP_AUTOMATIC) -> List[str]:
         stem, extension = os.path.splitext(name)
         if name in ('site.json', 'updates.json') or stem == 'site-logo':
             sources.append((os.path.join(home, name), stem, extension))
-    # The laboratory's own plug-ins (app/hardware/plugins.py): the experiments
+    # The laboratory's own plug-ins (app/core/plugins.py): the experiments
     # of this installation cannot take data without the drivers they name.
     try:
-        from ..hardware import plugins
+        from ..core import plugins
         for kind in sorted(plugins.KINDS):
             for path in plugins.plugin_files(kind):
                 stem = os.path.splitext(os.path.basename(path))[0]

@@ -101,17 +101,11 @@ PLUGIN_WARNING = ('A plug-in is a program. It runs inside the DAQ server with al
 
 
 def _plugin_listing():
-    """Both kinds: where the files go, which are there, and what became of each."""
+    """Every kind: where the files go, which are there, and what became of each."""
     import os
-    from ..hardware import plugins
-    from ..hardware.current import registry as current_registry
-    from ..boards.drivers import registry as daq_registry
-    found = {
-        'current': [(info.source, info.key, info.label, info.available, info.error)
-                    for info in current_registry.modules()],
-        'daq': [(info.source, info.key, info.label, info.available, info.error)
-                for info in daq_registry.drivers()],
-    }
+    from ..core import plugins
+    found = {kind: [(info.source, info.key, info.label, info.available, info.error) for info in listing()]
+             for kind, (listing, _) in _registries().items()}
     kinds = {}
     for kind, what in plugins.KINDS.items():
         files = []
@@ -132,6 +126,16 @@ def _plugin_listing():
     return {'kinds': kinds, 'warning': PLUGIN_WARNING}
 
 
+def _registries():
+    """kind -> (its listing, load_new_files)."""
+    from ..boards.drivers import registry as daq_registry
+    from ..readers.current import registry as current_registry
+    from ..readers.slow_control import registry as slow_control_registry
+    return {'current': (current_registry.modules, current_registry.load_new_files),
+            'daq': (daq_registry.drivers, daq_registry.load_new_files),
+            'slow_control': (slow_control_registry.listing, slow_control_registry.load_new_files)}
+
+
 def _plugin_error(error):
     return jsonify({'message': str(error)}), 400
 
@@ -150,9 +154,7 @@ def install_plugin(kind):
     """Install a plug-in file: a form upload under "file" (and "replace" = 1
     to overwrite one of the same name). A new file is loaded at once; one that
     replaces a loaded file takes effect when the server is restarted."""
-    from ..hardware import plugins
-    from ..hardware.current import registry as current_registry
-    from ..boards.drivers import registry as daq_registry
+    from ..core import plugins
     upload = request.files.get('file') if request.files else None
     if upload is None:
         return jsonify({'message': 'Choose the plug-in file to install.'}), 400
@@ -164,9 +166,8 @@ def install_plugin(kind):
         installed = plugins.install_file(kind, upload.filename, data, replace=replace)
     except plugins.PluginFileError as e:
         return _plugin_error(e)
-    registry = daq_registry if kind == 'daq' else current_registry
     if not installed['replaced']:
-        registry.load_new_files()
+        _registries()[kind][1]()
     listing = _plugin_listing()
     entry = next((f for f in listing['kinds'][kind]['files'] if f['name'] == installed['name']), None)
     listing['installed'] = {
@@ -184,7 +185,7 @@ def install_plugin(kind):
 def remove_plugin(kind, name):
     """Delete a plug-in file. What it provided stays loaded, and usable,
     until the server is restarted."""
-    from ..hardware import plugins
+    from ..core import plugins
     try:
         plugins.remove_file(kind, name)
     except plugins.PluginFileError as e:

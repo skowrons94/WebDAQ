@@ -14,7 +14,7 @@ import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from ..hardware.current.base import SettingError
+from ..core.fields import SettingError
 from ..services import demo
 from ..utils.safe_registers import is_online_safe
 from .drivers import registry

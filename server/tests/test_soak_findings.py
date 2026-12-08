@@ -15,12 +15,12 @@ from unittest import mock
 import tests  # noqa: F401  (scratch installation directory and run database)
 from tests.test_slow_control import Clock
 
-from app.hardware.slow_control import pfeiffer_gauge, simulators, transport
+from app.readers.slow_control import pfeiffer_gauge, simulators, transport
 
 
 class AGaugeOutOfItsRange(unittest.TestCase):
     def setUp(self):
-        from app.services import slow_control
+        from app.readers.slow_control import service as slow_control
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.clock = Clock()
@@ -32,7 +32,8 @@ class AGaugeOutOfItsRange(unittest.TestCase):
                                       write_metrics=self.points.extend)
 
     def test_is_kept_as_a_bound_and_never_taken_for_the_pressure(self):
-        from app.services import alarm_sources, slow_control
+        from app.services import alarm_sources
+        from app.readers.slow_control import service as slow_control
         gauges = self.m.add({'driver': 'pfeiffer_tpg36x', 'port': 'sim:pfeiffer_tpg36x:1', 'label': 'Chamber'})
         reading = {'p1': {'value': 5e-4, 'status': 'underrange'}, 'p2': {'value': 2e-2, 'status': 'ok'}}
         with mock.patch.object(pfeiffer_gauge.TPG36x, 'read', return_value=reading):
