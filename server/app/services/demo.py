@@ -33,13 +33,12 @@ it was: every board simulated, whatever the list says. Its runs are marked
 simulated as well.
 """
 
-import json
 import logging
 import os
 import threading
 from typing import Any, Dict, List, Optional
 
-from ..utils.board_files import write_json_atomic
+from ..utils import conf_files
 
 logger = logging.getLogger(__name__)
 
@@ -76,14 +75,9 @@ def enabled() -> bool:
     cached = _cached
     if cached is not None and cached[0] == mtime:
         return cached[1]
-    try:
-        # utf-8-sig: a person may have edited it on Windows.
-        with open(DEMO_FILE, 'r', encoding='utf-8-sig') as f:
-            stored = json.load(f)
-        value = isinstance(stored, dict) and stored.get('enabled') is True
-    except (OSError, ValueError) as e:
-        logger.error(f'{DEMO_FILE} could not be read ({e}); demo mode is off')
-        value = False
+    # Damage is set aside and the last good copy restored (utils/conf_files.py).
+    stored = conf_files.load_json(DEMO_FILE, {}, what='whether this experiment is in demo mode')
+    value = isinstance(stored, dict) and stored.get('enabled') is True
     _cached = (mtime, value)
     return value
 
@@ -92,8 +86,7 @@ def set_enabled(value: bool) -> bool:
     """Switch demo mode on or off for this experiment. Deletes nothing."""
     global _cached
     with _lock:
-        os.makedirs(os.path.dirname(DEMO_FILE), exist_ok=True)
-        write_json_atomic(DEMO_FILE, {'enabled': bool(value)})
+        conf_files.save_json(DEMO_FILE, {'enabled': bool(value)}, indent=4)
         _cached = None
     logger.warning('Demo mode switched %s for this experiment', 'on' if value else 'off')
     return bool(value)

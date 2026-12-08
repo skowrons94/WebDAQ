@@ -8,11 +8,9 @@ looks for servers to fill them with. Nothing is saved here: the page fills the
 fields and the operator presses Save.
 """
 
-import json
-import os
-
 from flask import Blueprint, jsonify
 
+from ..utils import conf_files
 from ..utils.jwt_utils import jwt_required_custom
 from ..services import metrics, monitoring
 from ..services.grafana_client import get_grafana_client
@@ -20,17 +18,6 @@ from ..services.grafana_client import get_grafana_client
 bp = Blueprint('monitoring', __name__)
 
 _CURRENT_FILE = 'conf/current.json'
-
-
-def _read_json(path):
-    if not os.path.exists(path):
-        return {}
-    try:
-        with open(path) as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
 
 
 def _int_or_none(value):
@@ -50,8 +37,9 @@ def detect():
     current's old Graphite host from conf/current.json, and this PC.
     Takes at most a few seconds whatever the network does.
     """
-    stats = _read_json(monitoring.STATS_FILE)
-    current = _read_json(_CURRENT_FILE)
+    stats = metrics.read_config()
+    current = conf_files.load_json(_CURRENT_FILE, {}, what='the current module and monitors',
+                                   validate=lambda d: None if isinstance(d, dict) else 'not an object')
     client = get_grafana_client()
     # The default address is a guess, not a setting: no Grafana check for it.
     grafana_url = (client.url or '') if getattr(client, 'explicit', True) else ''
@@ -80,7 +68,7 @@ def status():
     no Graphite server is probed (there is none to be down), and 'builtin'
     carries the store's file and the listener's port instead.
     """
-    stats = _read_json(monitoring.STATS_FILE)
+    stats = metrics.read_config()
     builtin = metrics.backend_kind(stats) == metrics.BUILTIN
     result = monitoring.status(
         '' if builtin else str(stats.get('graphite_host') or ''),

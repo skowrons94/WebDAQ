@@ -82,6 +82,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from ..utils import instance
+from ..utils import conf_files
 from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
@@ -474,7 +475,10 @@ def create(directory: str = '.', database: Optional[str] = None, with_credential
                 for part in ('conf', 'calib', 'logbook', 'analysis'):
                     root = os.path.join(directory, part)
                     for relative in _files_under(root):
-                        if part == 'conf' and not with_credentials and relative in CREDENTIAL_FILES:
+                        # With their last good and set-aside copies (.bak, .unreadable-*).
+                        name = relative.rsplit('/', 1)[-1]
+                        if part == 'conf' and not with_credentials and any(
+                                name == c or name.startswith(c + '.') for c in CREDENTIAL_FILES):
                             left_out.append(relative)
                             continue
                         # Temporary files of a settings file being written.
@@ -880,18 +884,12 @@ def restore(archive_path: str, directory: str, without_attachments: bool = False
 
 def _mark_not_running(settings_path: str) -> None:
     """An archive made during a run says 'running'; the restored copy is not."""
-    try:
-        with open(settings_path, 'r', encoding='utf-8') as f:
-            settings = json.load(f)
-    except (OSError, ValueError):
-        return
+    # Read only: the restored experiment's server repairs its own files at start.
+    settings = conf_files.peek(settings_path)
     if not isinstance(settings, dict) or settings.get('running') is False:
         return
     settings['running'] = False
-    temp = settings_path + '.tmp'
-    with open(temp, 'w', encoding='utf-8') as f:
-        json.dump(settings, f, indent=4)
-    replace_file(temp, settings_path)
+    conf_files.save_json(settings_path, settings, indent=4)
 
 
 # ── The accounts ─────────────────────────────────────────────────────────────
@@ -1104,31 +1102,14 @@ def _settings_path(directory: str = '.') -> str:
 
 
 def automatic_enabled(directory: str = '.') -> bool:
-    try:
-        with open(_settings_path(directory), 'r', encoding='utf-8-sig') as f:
-            stored = json.load(f)
-        return not (isinstance(stored, dict) and stored.get('automatic') is False)
-    except FileNotFoundError:
-        return True
-    except (OSError, ValueError) as e:
-        logger.error(f'{_settings_path(directory)} could not be read ({e}); automatic backups stay on')
-        return True
+    stored = conf_files.load_json(_settings_path(directory), {}, what='whether the daily backup is made')
+    return not (isinstance(stored, dict) and stored.get('automatic') is False)
 
 
 def set_automatic(value: Any, directory: str = '.') -> bool:
     if not isinstance(value, bool):
         raise BackupError('automatic is true or false.')
-    path = _settings_path(directory)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    fd, temp = tempfile.mkstemp(prefix='.backup.', suffix='.tmp', dir=os.path.dirname(path))
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump({'automatic': value}, f, indent=4)
-            f.write('\n')
-        replace_file(temp, path)
-    finally:
-        if os.path.exists(temp):
-            os.unlink(temp)
+    conf_files.save_json(_settings_path(directory), {'automatic': value}, indent=4)
     return value
 
 

@@ -258,16 +258,20 @@ class TheDatabaseCopy(InItsOwnExperiment):
 
 class Credentials(InItsOwnExperiment):
     def test_the_files_that_hold_passwords_can_be_left_out(self):
-        for name in backup.CREDENTIAL_FILES:
+        # Their last good copies and set-aside copies hold the same secrets.
+        copies = [f'{name}.bak' for name in backup.CREDENTIAL_FILES] + \
+                 ['telegram_settings.json.unreadable-20260101-000000',
+                  'set-aside/email_settings.json.unreadable-20260101-000000']
+        for name in list(backup.CREDENTIAL_FILES) + copies:
             self.put(f'conf/{name}', '{"password": "secret"}')
         made = backup.create(self.work, with_credentials=False)
         names = self.members(made)
-        for name in backup.CREDENTIAL_FILES:
+        for name in list(backup.CREDENTIAL_FILES) + copies:
             self.assertNotIn(f'conf/{name}', names)
         self.assertIn('conf/settings.json', names)
         manifest = self.manifest(made)
         self.assertIs(manifest['includes_credentials'], False)
-        self.assertEqual(sorted(manifest['credentials_left_out']), sorted(backup.CREDENTIAL_FILES))
+        self.assertEqual(sorted(manifest['credentials_left_out']), sorted(list(backup.CREDENTIAL_FILES) + copies))
         with open(self.archive(made), 'rb') as f:
             self.assertNotIn(b'secret', f.read())
 

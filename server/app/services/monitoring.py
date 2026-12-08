@@ -14,7 +14,6 @@ the hosts WebDAQ already knows about and reports what really answers, so an
 operator can pick a server instead of guessing its port.
 """
 
-import json
 import logging
 import os
 import socket
@@ -60,15 +59,6 @@ _cache_lock = threading.Lock()
 _cache: Dict[str, Any] = {"mtime": object(), "target": ("", DEFAULT_CARBON_PORT)}
 
 
-def _read_json(path: str) -> Dict[str, Any]:
-    try:
-        with open(path) as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
 def carbon_target() -> Tuple[str, int]:
     """
     (host, Carbon port) that metrics are pushed to, from conf/stats.json.
@@ -86,7 +76,7 @@ def carbon_target() -> Tuple[str, int]:
             # The Graphite server's Carbon port, or WebDAQ's own store (whose
             # "host" utils/carbon.py knows: nothing is sent over a socket).
             from . import metrics
-            _cache["target"] = metrics.local_target(_read_json(STATS_FILE))
+            _cache["target"] = metrics.local_target(metrics.read_config(STATS_FILE))
             _cache["mtime"] = mtime
         return _cache["target"]
 
@@ -105,7 +95,7 @@ def legacy_current_target(current_settings: Dict[str, Any]) -> Optional[Dict[str
     if not host:
         return None
     from . import metrics
-    if metrics.backend_kind(_read_json(STATS_FILE)) == metrics.BUILTIN:
+    if metrics.backend_kind(metrics.read_config(STATS_FILE)) == metrics.BUILTIN:
         # No Graphite server is in use at all: an old address of one is not
         # a choice between two.
         return None

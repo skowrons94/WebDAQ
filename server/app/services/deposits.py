@@ -34,20 +34,19 @@ Nothing is published automatically, there is no route for an API token here
 gives real DOIs.
 """
 
-import json
 import logging
 import os
 import re
 import secrets
 import shutil
-import tempfile
 import threading
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from . import dataset, experiment_info, exports, repository
 from .repository import RepositoryError
-from ..utils.files import replace as replace_file
+from ..utils import conf_files
+from ..utils.board_files import write_private_json
 
 logger = logging.getLogger(__name__)
 
@@ -87,40 +86,16 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec='seconds')
 
 
-def _write(path: str, content: Any, private: bool = False) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    fd, temp = tempfile.mkstemp(prefix='.repository.', suffix='.tmp', dir=os.path.dirname(path))
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump(content, f, indent=2, ensure_ascii=False)
-            f.write('\n')
-        if os.name == 'posix':
-            # The settings hold a token: the server's account only. The list
-            # of deposits is as readable as any other settings file.
-            from ..utils.board_files import _umask
-            os.chmod(temp, 0o600 if private else 0o666 & ~_umask())
-        replace_file(temp, path)
-    finally:
-        if os.path.exists(temp):
-            os.unlink(temp)
-
-
-def _read(path: str) -> Dict[str, Any]:
-    try:
-        with open(path, 'r', encoding='utf-8-sig') as f:
-            content = json.load(f)
-        return content if isinstance(content, dict) else {}
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError) as e:
-        logger.error(f'{path} could not be read ({e})')
-        return {}
+def _read(path: str, what: str) -> Dict[str, Any]:
+    # Damage is set aside and the last good copy restored (utils/conf_files.py).
+    return conf_files.load_json(path, {}, validate=lambda d: None if isinstance(d, dict) else 'not an object',
+                                what=what)
 
 
 # ── The repository of this experiment ────────────────────────────────────────
 
 def load_settings(with_token: bool = False) -> Dict[str, Any]:
-    stored = _read(SETTINGS_FILE)
+    stored = _read(SETTINGS_FILE, 'the repository settings')
     try:
         base_url = repository.clean_base_url(stored.get('base_url') or repository.SANDBOX)
     except RepositoryError:
@@ -160,7 +135,7 @@ def save_settings(change: Any) -> Dict[str, Any]:
     """
     if not isinstance(change, dict):
         raise DepositError('The repository settings are an object of their fields.')
-    stored = _read(SETTINGS_FILE)
+    stored = _read(SETTINGS_FILE, 'the repository settings')
     current = load_settings(with_token=True)
     new = {'base_url': current['base_url'], 'token': current['token'], 'community': current['community'],
            'default_license': current['default_license'], 'test': stored.get('test') is True}
@@ -192,7 +167,8 @@ def save_settings(change: Any) -> Dict[str, Any]:
             raise DepositError('test is true or false.')
         new['test'] = change['test']
     try:
-        _write(SETTINGS_FILE, {'version': VERSION, 'kind': 'invenio_rdm', **new}, private=True)
+        # Holds a token: the server's account only.
+        write_private_json(SETTINGS_FILE, {'version': VERSION, 'kind': 'invenio_rdm', **new}, indent=2)
     except OSError as e:
         raise DepositError(f'The settings could not be written to {SETTINGS_FILE}: {e}')
     return public_settings()
@@ -219,12 +195,12 @@ def test_connection() -> Dict[str, Any]:
 # ── The list ─────────────────────────────────────────────────────────────────
 
 def _all() -> List[Dict[str, Any]]:
-    stored = _read(DEPOSITS_FILE).get('deposits')
+    stored = _read(DEPOSITS_FILE, 'the list of deposits').get('deposits')
     return [item for item in stored if isinstance(item, dict) and item.get('id')] if isinstance(stored, list) else []
 
 
 def _save_all(deposits: List[Dict[str, Any]]) -> None:
-    _write(DEPOSITS_FILE, {'version': VERSION, 'deposits': deposits})
+    conf_files.save_json(DEPOSITS_FILE, {'version': VERSION, 'deposits': deposits})
 
 
 def _change(identifier: str, _unless_discarded: bool = False, **fields) -> Dict[str, Any]:

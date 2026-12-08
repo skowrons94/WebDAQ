@@ -34,13 +34,11 @@ import json
 import logging
 import os
 import re
-import tempfile
 import threading
 import uuid
-from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
 
-from ..utils.files import replace as replace_file
+from ..utils import conf_files
 
 logger = logging.getLogger(__name__)
 
@@ -293,28 +291,6 @@ def _empty() -> Dict[str, Any]:
     return {key: (list(value) if isinstance(value, list) else value) for key, value in EMPTY.items()}
 
 
-def _write(content: Dict[str, Any]) -> None:
-    os.makedirs(os.path.dirname(_FILE), exist_ok=True)
-    fd, temp = tempfile.mkstemp(prefix='.experiment.', suffix='.tmp', dir=os.path.dirname(_FILE))
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump(content, f, indent=4, ensure_ascii=False)
-            f.write('\n')
-        from ..utils.board_files import _umask
-        os.chmod(temp, 0o666 & ~_umask())
-        replace_file(temp, _FILE)
-    finally:
-        if os.path.exists(temp):
-            os.unlink(temp)
-    # The last good copy, which a file cut short is restored from (the
-    # identifier above all: it cannot be entered again).
-    try:
-        from ..utils import conf_files
-        conf_files._write(_FILE + '.bak', content, 4, None)
-    except OSError as e:
-        logger.warning(f'{_FILE}: the last good copy could not be kept: {e}')
-
-
 def _read() -> Dict[str, Any]:
     """
     The file as it is: {'stored': {...} or None, 'identifier': …, 'problem': …}.
@@ -328,7 +304,6 @@ def _read() -> Dict[str, Any]:
     # emptied by a power cut never leads to a new identifier.
     if os.path.exists(_FILE + '.bak'):
         try:
-            from ..utils import conf_files
             conf_files.load_json(_FILE, None, validate=lambda d: None if isinstance(d, dict) else 'not an object',
                                  what='the experiment description')
         except Exception as e:
@@ -394,12 +369,13 @@ def load(create: bool = True) -> Dict[str, Any]:
 def _persist(info: Dict[str, Any], state: Dict[str, Any]) -> None:
     """Write the description; a file that could not be parsed is kept beside it first."""
     if state.get('problem') and os.path.exists(_FILE):
-        aside = f"{_FILE}.unreadable-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
-        os.replace(_FILE, aside)
-        logger.error(f'{_FILE} was not valid: kept as {aside}')
+        if conf_files.set_aside(_FILE, state['problem'], what='the experiment description') is None:
+            raise OSError(f'{_FILE} could not be set aside')
     content = {'version': SCHEMA_VERSION, 'identifier': info['identifier']}
     content.update({key: info[key] for key in EMPTY})
-    _write(content)
+    # The last good copy (.bak) is what a file cut short is restored from (the
+    # identifier above all: it cannot be entered again).
+    conf_files.save_json(_FILE, content, indent=4)
 
 
 def save(change) -> Dict[str, Any]:

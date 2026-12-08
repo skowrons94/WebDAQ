@@ -103,9 +103,11 @@ class IdentifierTests(InAScratchDirectory):
             f.write(content.replace(',', '', 1))
         with self.assertLogs('app.services.experiment_info', level='ERROR'):
             self.assertEqual(experiment_info.load()['identifier'], first)
-        # Saving again repairs it, and the broken file is kept beside it.
-        with self.assertLogs('app.services.experiment_info', level='ERROR'):
+        # Saving again repairs it, and the broken file is kept beside it and reported.
+        with self.assertLogs('app.utils.conf_files', level='ERROR'):
             self.assertEqual(experiment_info.save({'title': 'Again'})['identifier'], first)
+        from app.utils import conf_files
+        self.assertIn(FILE, [p['file'] for p in conf_files.problems()])
         self.assertEqual(experiment_info.load(), dict(experiment_info.EMPTY, title='Again', identifier=first))
         self.assertTrue(any(name.startswith('experiment.json.unreadable-') for name in os.listdir('conf')))
 

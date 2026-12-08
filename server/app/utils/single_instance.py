@@ -32,7 +32,6 @@ process that is not a WebDAQ backend at all.
 """
 
 import errno
-import json
 import logging
 import os
 import socket
@@ -265,10 +264,10 @@ def acquisition_in_progress(settings_file: str = SETTINGS_FILE) -> bool:
     Unreadable or absent means "no claim", so a missing file never blocks a
     start.
     """
+    from .conf_files import peek            # read only: that file is another server's
     try:
-        with open(settings_file) as f:
-            return bool(json.load(f).get('running'))
-    except (OSError, ValueError, AttributeError):
+        return bool(peek(settings_file, {}).get('running'))
+    except AttributeError:
         return False
 
 

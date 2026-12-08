@@ -38,7 +38,6 @@ Writing
   HTTP route (routes/metrics.py), which asks for a login.
 """
 
-import json
 import logging
 import os
 import threading
@@ -103,12 +102,10 @@ class MetricBackend:
 # ── The settings ─────────────────────────────────────────────────────────────
 
 def read_config(path: str = STATS_FILE) -> Dict[str, Any]:
-    try:
-        with open(path, 'r', encoding='utf-8-sig') as f:
-            config = json.load(f)
-        return config if isinstance(config, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    # Damage is set aside and the last good copy restored (utils/conf_files.py).
+    from ..utils import conf_files
+    config = conf_files.load_json(path, {}, what='the monitoring settings')
+    return config if isinstance(config, dict) else {}
 
 
 def rate_prefix(config: Optional[Dict[str, Any]] = None) -> str:

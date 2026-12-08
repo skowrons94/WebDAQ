@@ -12,14 +12,12 @@ events, written under a lock. Nothing here may raise into the caller — a failu
 to *record* an alert must never stop the alert being sent.
 """
 
-import json
 import logging
-import os
 import threading
 import time
 import uuid
 from typing import Any, Dict, List, Optional
-from ..utils.files import replace as replace_file
+from ..utils import conf_files
 
 logger = logging.getLogger(__name__)
 
@@ -41,11 +39,10 @@ class AlertLog:
 
     # ------------------------------------------------------------------ storage
     def _load(self) -> None:
-        if not os.path.exists(self.path):
-            return
         try:
-            with open(self.path, 'r') as f:
-                stored = json.load(f)
+            # Damage is set aside and the last good copy restored (utils/conf_files.py).
+            stored = conf_files.load_json(self.path, [], what='the alert log',
+                                          validate=lambda d: None if isinstance(d, (dict, list)) else 'not a list')
             events = stored.get('events', []) if isinstance(stored, dict) else stored
             self.events = [e for e in events if isinstance(e, dict)][-self.max_events:]
             self.logger.info(f"Loaded {len(self.events)} logged alert(s)")
@@ -56,11 +53,7 @@ class AlertLog:
 
     def _save(self) -> None:
         try:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            tmp = f"{self.path}.tmp"
-            with open(tmp, 'w') as f:
-                json.dump({'events': self.events}, f, indent=2)
-            replace_file(tmp, self.path)      # never leave a half-written log
+            conf_files.save_json(self.path, {'events': self.events}, indent=2)
         except Exception as e:
             self.logger.error(f"Error saving the alert log: {e}")
 

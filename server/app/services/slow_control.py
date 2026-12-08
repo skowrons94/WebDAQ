@@ -20,7 +20,6 @@ Rules that do not bend:
 Drivers and simulators: app/hardware/slow_control/.
 """
 
-import json
 import logging
 import os
 import re
@@ -835,10 +834,10 @@ def _current_monitor_ports() -> set:
             return {identity(p) for p in current_monitors.ports_in_use()}
     except Exception as e:
         logger.debug(f'slow control: current monitor ports not asked: {e}')
-    try:
-        with open(os.path.join('conf', 'current.json'), encoding='utf-8') as f:
-            stored = json.load(f)
-    except (OSError, ValueError):
+    from ..utils import conf_files
+    stored = conf_files.load_json(os.path.join('conf', 'current.json'), None, what='the current module and monitors',
+                                  validate=lambda d: None if isinstance(d, dict) else 'not an object')
+    if stored is None:
         return []
     found: List[str] = []
 

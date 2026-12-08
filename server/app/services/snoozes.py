@@ -14,14 +14,13 @@ A key names what is hidden, as the pages build it:
 Kept in conf/snoozes.json: {username: {key: until (Unix seconds)}}.
 """
 
-import json
 import os
 import re
 import threading
 import time
 from typing import Dict, Optional
 
-from ..utils.files import replace as replace_file
+from ..utils import conf_files
 
 PATH = os.path.join('conf', 'snoozes.json')
 CHOICES_MIN = (60, 8 * 60, 24 * 60, 7 * 24 * 60)
@@ -37,20 +36,8 @@ class SnoozeError(ValueError):
 
 
 def _read() -> Dict[str, Dict[str, float]]:
-    try:
-        with open(PATH, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def _write(data) -> None:
-    os.makedirs(os.path.dirname(PATH), exist_ok=True)
-    tmp = PATH + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(data, f, indent=1, sort_keys=True)
-    replace_file(tmp, PATH)
+    return conf_files.load_json(PATH, {}, what='hidden warnings',
+                                validate=lambda d: None if isinstance(d, dict) else 'not an object')
 
 
 def active(username: str, now: Optional[float] = None) -> Dict[str, float]:
@@ -74,7 +61,7 @@ def hide(username: str, key: str, minutes, now: Optional[float] = None) -> Dict[
             raise SnoozeError('Too many hidden warnings: show some again first.')
         mine[key] = now + float(minutes) * 60
         data[username] = mine
-        _write(data)
+        conf_files.save_json(PATH, data, indent=1)
     return active(username, now)
 
 
@@ -85,5 +72,5 @@ def show(username: str, key: str) -> Dict[str, float]:
         if key in mine:
             del mine[key]
             data[username] = mine
-            _write(data)
+            conf_files.save_json(PATH, data, indent=1)
     return active(username)

@@ -35,7 +35,6 @@ Imports are from the standard library; the rest of the application is
 imported inside the checks that need it, each of which fails alone.
 """
 
-import json
 import logging
 import os
 import platform
@@ -143,13 +142,8 @@ def _test_flag() -> bool:
 # ── Settings ─────────────────────────────────────────────────────────────────
 
 def load_settings(directory: str = '.') -> Dict[str, Any]:
-    stored: Any = {}
-    try:
-        # utf-8-sig: a person may have edited it on Windows.
-        with open(os.path.join(directory, SETTINGS_FILE), 'r', encoding='utf-8-sig') as f:
-            stored = json.load(f)
-    except (OSError, ValueError):
-        pass
+    from ..utils import conf_files
+    stored = conf_files.load_json(os.path.join(directory, SETTINGS_FILE), {}, what='the disk warning setting')
     value = stored.get('disk_warning_gb') if isinstance(stored, dict) else None
     try:
         value = float(value)
@@ -172,14 +166,8 @@ def save_settings(change: Any, directory: str = '.') -> Dict[str, Any]:
         raise DiagnosticsError(f'disk_warning_gb is between {MIN_DISK_WARNING_GB:g} and '
                                f'{MAX_DISK_WARNING_GB:g} GB.')
     settings = {'disk_warning_gb': float(value)}
-    path = os.path.join(directory, SETTINGS_FILE)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    temporary = path + '.tmp'
-    with open(temporary, 'w', encoding='utf-8') as f:
-        json.dump(settings, f, indent=4)
-        f.write('\n')
-    from ..utils.files import replace
-    replace(temporary, path)
+    from ..utils import conf_files
+    conf_files.save_json(os.path.join(directory, SETTINGS_FILE), settings, indent=4)
     forget()
     return settings
 

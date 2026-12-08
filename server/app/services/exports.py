@@ -47,6 +47,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from . import crate_check, dataset
 from ..utils import instance
+from ..utils import conf_files
 from ..utils.files import replace as replace_file
 
 logger = logging.getLogger(__name__)
@@ -125,8 +126,8 @@ def _read_json(path: str) -> Optional[Dict[str, Any]]:
 # ── Settings, and where else an export may go ────────────────────────────────
 
 def keep_days() -> int:
-    stored = _read_json(SETTINGS_FILE) or {}
-    value = stored.get('keep_days')
+    stored = conf_files.load_json(SETTINGS_FILE, {}, what='how long exports are kept')
+    value = stored.get('keep_days') if isinstance(stored, dict) else None
     if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_KEEP_DAYS:
         return value
     return DEFAULT_KEEP_DAYS
@@ -135,7 +136,7 @@ def keep_days() -> int:
 def set_keep_days(value: Any) -> int:
     if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= MAX_KEEP_DAYS:
         raise ExportError(f'keep_days is a whole number of days, from 1 to {MAX_KEEP_DAYS}.')
-    _write_json(SETTINGS_FILE, {'keep_days': value})
+    conf_files.save_json(SETTINGS_FILE, {'keep_days': value})
     return value
 
 

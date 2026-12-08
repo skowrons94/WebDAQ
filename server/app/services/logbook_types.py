@@ -20,15 +20,13 @@ touches the entries already written.
 The same file holds the largest size of one attachment.
 """
 
-import json
 import logging
 import os
 import re
-import tempfile
 import threading
 from typing import Any, Dict, List, Optional
 
-from ..utils.files import replace as replace_file
+from ..utils import conf_files
 
 logger = logging.getLogger(__name__)
 
@@ -113,17 +111,9 @@ def clean_max_attachment_mb(raw) -> int:
 def load() -> Dict[str, Any]:
     """This experiment's entry types and attachment limit; each falls back to its default on its own."""
     result = {'types': [dict(t) for t in DEFAULT_TYPES], 'max_attachment_mb': DEFAULT_MAX_ATTACHMENT_MB}
-    try:
-        # utf-8-sig: the file may have been edited by hand on Windows.
-        with open(_FILE, 'r', encoding='utf-8-sig') as f:
-            stored = json.load(f)
-        if not isinstance(stored, dict):
-            raise ValueError('not an object')
-    except FileNotFoundError:
-        return result
-    except (OSError, ValueError) as e:
-        logger.error(f'{_FILE} could not be used ({e}); using the default entry types')
-        return result
+    # Damage is set aside and the last good copy restored (utils/conf_files.py).
+    stored = conf_files.load_json(_FILE, {}, validate=lambda d: None if isinstance(d, dict) else 'not an object',
+                                  what='the logbook entry types')
     for key, clean in (('types', clean_types), ('max_attachment_mb', clean_max_attachment_mb)):
         if key not in stored:
             continue
@@ -157,17 +147,5 @@ def save(types=None, max_attachment_mb=None) -> Dict[str, Any]:
                    'types': current['types'] if types is None else clean_types(types),
                    'max_attachment_mb': current['max_attachment_mb'] if max_attachment_mb is None
                    else clean_max_attachment_mb(max_attachment_mb)}
-        directory = os.path.dirname(_FILE)
-        os.makedirs(directory, exist_ok=True)
-        fd, temp = tempfile.mkstemp(prefix='.logbook.', suffix='.tmp', dir=directory)
-        try:
-            with os.fdopen(fd, 'w', encoding='utf-8') as f:
-                json.dump(content, f, indent=4, ensure_ascii=False)
-                f.write('\n')
-            from ..utils.board_files import _umask
-            os.chmod(temp, 0o666 & ~_umask())
-            replace_file(temp, _FILE)
-        finally:
-            if os.path.exists(temp):
-                os.unlink(temp)
+        conf_files.save_json(_FILE, content, indent=4)
     return {'types': content['types'], 'max_attachment_mb': content['max_attachment_mb']}

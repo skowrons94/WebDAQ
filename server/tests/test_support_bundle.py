@@ -208,14 +208,19 @@ class NothingSecretLeaves(Planted):
     def test_unknown_files_secret_files_and_databases_are_left_out_and_named(self):
         data, manifest = support_bundle.build_bytes(directory='.', live=False)
         names = set(self.unzip(data))
-        for absent in ('conf/something_new.json', 'conf/notes.txt', 'conf/demo.json', 'conf/audit.jsonl',
+        # A damaged settings file is left out: as it is, or (when the server
+        # read it while making the bundle) as the copy it set aside.
+        left = [entry['file'] for entry in manifest['left_out']]
+        self.assertTrue('conf/demo.json' in left or any(f.startswith('conf/demo.json.unreadable-') for f in left), left)
+        for absent in ('conf/something_new.json', 'conf/notes.txt', 'conf/audit.jsonl',
                        'installation/secret.key', 'installation/setup.code', 'installation/control-5001.token',
                        'installation/accounts.db', 'installation/unknown.cfg', 'installation/audit.jsonl'):
             self.assertNotIn(absent, names)
             self.assertIn(absent, [entry['file'] for entry in manifest['left_out']], absent)
         self.assertFalse([n for n in names if n.endswith('.db') or 'backups' in n or n.startswith('data')])
         why = {entry['file']: entry['why'] for entry in manifest['left_out']}
-        self.assertIn('not valid JSON', why['conf/demo.json'])
+        if 'conf/demo.json' in why:
+            self.assertIn('not valid JSON', why['conf/demo.json'])
         self.assertIn('left out', why['conf/something_new.json'])
         self.assertIn('installation/backups/', why)
         # And the README inside says the same to a person.

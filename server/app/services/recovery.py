@@ -73,6 +73,11 @@ def _boards_state() -> Dict[str, Any]:
 
 
 def _current_state() -> Dict[str, Any]:
+    import sys
+    if 'app.routes.current' not in sys.modules:
+        # Not loaded in this process (a support bundle made from a terminal):
+        # loading it would start the monitor and repair its settings files.
+        return {'ok': True, 'detail': 'The beam-current monitor is checked by the running server.'}
     module = _current_module()
     controller = module.controller
     if getattr(module, 'settings', {}).get('module_type') == 'none':

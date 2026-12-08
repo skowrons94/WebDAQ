@@ -21,7 +21,6 @@ import email.utils
 import html
 import logging
 import mimetypes
-import json
 import os
 import time
 import re
@@ -34,6 +33,7 @@ from html.parser import HTMLParser
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .. import db
+from ..utils import conf_files
 from ..models.log_entry import LogEntry
 from ..models.run_metadata import RunMetadata
 from . import logbook, logbook_types
@@ -618,12 +618,7 @@ def _persist(force: bool = False) -> None:
         return
     _last_written[0] = now
     try:
-        from ..utils.files import replace as replace_file
-        os.makedirs(os.path.dirname(STATE_FILE) or '.', exist_ok=True)
-        temp = f'{STATE_FILE}.{os.getpid()}.tmp'
-        with open(temp, 'w', encoding='utf-8') as f:
-            json.dump({k: v for k, v in _state.items() if k != 'warnings'}, f)
-        replace_file(temp, STATE_FILE)
+        conf_files.save_json(STATE_FILE, {k: v for k, v in _state.items() if k != 'warnings'}, indent=None)
     except (OSError, TypeError, ValueError) as e:
         logger.debug(f'ELOG import state not written: {e}')
 
@@ -632,11 +627,7 @@ def status() -> Dict[str, Any]:
     with _lock:
         if _state.get('state') == 'idle':
             # A fresh server: what the last one was doing, if it was importing.
-            try:
-                with open(STATE_FILE, 'r', encoding='utf-8') as f:
-                    last = json.load(f)
-            except (OSError, ValueError):
-                last = None
+            last = conf_files.load_json(STATE_FILE, None, what='how far the last ELOG import got')
             if isinstance(last, dict) and last.get('state') == 'running':
                 done, total = last.get('done') or 0, last.get('total') or 0
                 saved = last.get('saved')

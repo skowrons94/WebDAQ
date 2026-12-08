@@ -199,5 +199,25 @@ class OneRepairAtATime(InItsOwnExperiment):
             self.assertEqual(json.load(f), {'histograms': [1]})
 
 
+
+class Peek(InItsOwnExperiment):
+    """A reader that is not the file's owner reads without repairing it."""
+    def test_a_damaged_file_is_read_from_its_last_good_copy_and_left_alone(self):
+        import glob
+        from app.utils import conf_files
+        path = os.path.join('conf', 'peeked.json')
+        conf_files.save_json(path, {'running': True})
+        with open(path, 'w') as f:
+            f.write('{"running": ')
+        before = len(conf_files.problems())
+        self.assertEqual(conf_files.peek(path), {'running': True})
+        with open(path) as f:
+            self.assertEqual(f.read(), '{"running": ')               # not repaired
+        self.assertEqual(glob.glob(path + '.unreadable-*'), [])
+        self.assertEqual(len(conf_files.problems()), before)
+        os.remove(path + '.bak')
+        self.assertEqual(conf_files.peek(path, {}), {})
+
+
 if __name__ == '__main__':
     unittest.main()

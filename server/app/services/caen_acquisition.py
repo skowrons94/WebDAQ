@@ -99,13 +99,10 @@ def _sampling_from_stats() -> Tuple[int, int]:
         except (TypeError, ValueError):
             return fallback
 
-    try:
-        with open(_STATS_FILE) as f:
-            cfg = json.load(f)
-        return (_clamp(cfg.get("stats_interval_ms"), DEFAULT_STATS_INTERVAL_MS),
-                _clamp(cfg.get("stats_first_interval_ms"), DEFAULT_STATS_FIRST_INTERVAL_MS))
-    except Exception:
-        return DEFAULT_STATS_INTERVAL_MS, DEFAULT_STATS_FIRST_INTERVAL_MS
+    from .metrics import read_config
+    cfg = read_config(_STATS_FILE)
+    return (_clamp(cfg.get("stats_interval_ms"), DEFAULT_STATS_INTERVAL_MS),
+            _clamp(cfg.get("stats_first_interval_ms"), DEFAULT_STATS_FIRST_INTERVAL_MS))
 
 
 # Keywords that newer caendaq builds accept and older ones do not, newest first.

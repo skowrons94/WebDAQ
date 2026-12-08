@@ -224,6 +224,18 @@ def _load_json(path: str, default: Any = None, validate: Optional[Callable[[Any]
     return copy.deepcopy(default)
 
 
+def peek(path: str, default: Any = None, validate: Optional[Callable[[Any], Any]] = None) -> Any:
+    """The file's content, else its last good copy, else `default`, without
+    repairing anything. For readers that are not the file's owner (another
+    process, a tool, a restored archive): the owner repairs at its own start."""
+    for candidate in (path, path + '.bak'):
+        try:
+            return _read(candidate, validate)
+        except (Unreadable, OSError):
+            continue
+    return copy.deepcopy(default)
+
+
 def load_object(path: str, what: str = '') -> Dict[str, Any]:
     """A settings object for loaders that handle their own defaults: through
     load_json (damage set aside, last good copy restored, reported); raises

@@ -1,6 +1,5 @@
 import os
 import copy
-import json
 import logging
 import numpy as np
 import threading
@@ -1258,14 +1257,9 @@ def get_module_settings():
 
     settings_file = 'conf/tetram.json' if module_type == "tetramm" else 'conf/rbd9103.json'
     controller_settings = {}
-    try:
-        if os.path.exists(settings_file):
-            with open(settings_file) as f:
-                stored = json.load(f)
-            if isinstance(stored, dict):
-                controller_settings.update(stored)
-    except Exception as e:
-        print(f"Error reading {settings_file}: {e}")
+    controller_settings.update(_conf_files.load_json(
+        settings_file, {}, what=f'the {module_type} settings',
+        validate=lambda d: None if isinstance(d, dict) else 'not an object'))
 
     if controller:
         try:

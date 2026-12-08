@@ -314,11 +314,13 @@ def running_run() -> Optional[int]:
             return int(manager.get_run_number()) if manager.is_running() else None
     except Exception:
         pass
+    from ..utils import conf_files
+    # Read only: the DAQ manager repairs this file at its own start.
+    settings = conf_files.peek(os.path.join('conf', 'settings.json'), {},
+                               validate=lambda d: None if isinstance(d, dict) else 'not an object')
     try:
-        with open(os.path.join('conf', 'settings.json'), 'r', encoding='utf-8') as f:
-            settings = json.load(f)
         return int(settings['run']) if settings.get('running') else None
-    except (OSError, ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError):
         return None
 
 
