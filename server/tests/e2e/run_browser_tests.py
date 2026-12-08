@@ -351,8 +351,13 @@ def run_flow(server, browser, tokens, check):
 
     time.sleep(3)   # some charge to integrate
     browser.click('Stop run', selector='button', exact=True)
-    browser.click(f'Stop run {run}', selector='button', exact=True)
-    check('the run stops from the page', wait(lambda: not running(server, tokens['operator']), 60))
+    # The confirm dialog opens with an animation: a click while it moves can miss.
+    for _ in range(3):
+        if browser.has(f'Stop run {run}', selector='button', exact=True):
+            browser.click(f'Stop run {run}', selector='button', exact=True)
+        if wait(lambda: not running(server, tokens['operator']), 20):
+            break
+    check('the run stops from the page', wait(lambda: not running(server, tokens['operator']), 30))
 
     status, record = server.call('GET', f'/experiment/get_run_metadata/{run}', token=tokens['operator'])
     check('the record names who started and stopped it',

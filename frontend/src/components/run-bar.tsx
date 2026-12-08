@@ -12,7 +12,7 @@ import { useToast } from '@/components/ui/use-toast'
 import { formatElapsed, useElapsed } from '@/components/run-status-indicator'
 import { useRunStatus } from '@/hooks/use-run-status'
 import { deriveRunBadge } from '@/hooks/use-run-badge'
-import { getDataCurrent, getSaveData } from '@/lib/api'
+import { getConnectedCurrent, getDataCurrent, getSaveData } from '@/lib/api'
 import { StopRunBody, stopRunTitle } from '@/components/stop-run-body'
 import { useAccount } from '@/hooks/use-account'
 import { QuickNoteButton } from '@/components/run-notes-editor'
@@ -77,8 +77,10 @@ export function RunBar() {
   useEffect(() => {
     if (!currentEnabled) { setBeam(null); return }
     let active = true
-    const poll = () => getDataCurrent()
-      .then((v) => { if (active) setBeam(Number(v)) })
+    // No module, or one that does not answer: no beam value, not its last one.
+    const poll = () => getConnectedCurrent()
+      .then((up) => (up === true ? getDataCurrent().then(Number) : null))
+      .then((v) => { if (active) setBeam(v) })
       .catch(() => { if (active) setBeam(null) })
     poll()
     const id = setInterval(poll, 2000)

@@ -288,10 +288,11 @@ class BoardManager(RunSettings, BoardMonitor):
             return None
 
     def still_acquiring(self) -> List[str]:
-        """After a stop: "V1730 0 still acquiring", "V1730 1: no answer"."""
-        said = {True: ' still acquiring', None: ': no answer'}
-        return [f"{b.get('name', 'board')} {b['id']}{said[state]}" for b in self.daq_state['boards']
-                for state in [self.board_acquiring(b)] if state is not False]
+        """After a stop: "V1730 0 still acquiring". A board that does not answer
+        (no probe connection, e.g. off when the server started) is not a stop
+        problem: its card says so."""
+        return [f"{b.get('name', 'board')} {b['id']} still acquiring" for b in self.daq_state['boards']
+                if self.board_acquiring(b) is True]
 
     def reset_board(self, board_id: Any) -> bool:
         """"Reset board", between runs: its connection closed and reopened,

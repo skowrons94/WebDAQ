@@ -68,6 +68,13 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(len(texts), 1)
         self.assertIn(os.path.basename(archived[0]), texts[0])
 
+    def test_its_logbook_entries_do_not_go_to_the_next_run_of_that_number(self):
+        db.session.add(LogEntry(identifier='old-note', subject='note', text='note on the old run', run_number=N, author='olek'))
+        db.session.commit()
+        directories.archive(N)
+        self.assertEqual(LogEntry.query.filter_by(run_number=N).count(), 0)
+        self.assertTrue(LogEntry.query.filter_by(text='note on the old run').first())
+
     def test_the_earlier_run_is_archived(self):
         where = directories.archive(N)
         self.assertArchived()

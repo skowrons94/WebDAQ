@@ -23,7 +23,7 @@ def _first_logged_current(run_number: int, column: int):
     """The first reading of a run's current log (data/run<N>/current.txt), or None."""
     path = os.path.join(run_files.run_dir(run_number), run_files.CURRENT_FILE)
     try:
-        with open(path, "r") as f:
+        with open(path, "r", encoding='utf-8') as f:
             for n, line in enumerate(f):
                 if n > 50:
                     break

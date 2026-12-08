@@ -171,7 +171,7 @@ def read_stats(run_number: int) -> Dict[str, Any]:
     rows: List[List[float]] = []
     for path in paths:
         try:
-            with open(path, "r") as f:
+            with open(path, "r", encoding='utf-8') as f:
                 for line in f:
                     line = line.strip()
                     if not line or line.startswith("#"):
@@ -245,7 +245,7 @@ def _roi_unit(run_number: int, board_id: Any, channel: Any) -> str:
                        if n.endswith(f"_{board_id}.cal"))
         if not names:
             return "ADC"
-        with open(os.path.join(run_files.run_dir(run_number), names[0])) as f:
+        with open(os.path.join(run_files.run_dir(run_number), names[0]), encoding='utf-8') as f:
             rows = [line.split() for line in f if line.strip()]
         intercept, slope = (float(x) for x in rows[int(channel)][:2])
         return "ADC" if (intercept, slope) == (0.0, 1.0) else "keV"
@@ -260,7 +260,7 @@ def read_rois(run_number: int) -> Dict[str, Any]:
     if not os.path.isfile(path):
         return out
     try:
-        with open(path) as f:
+        with open(path, encoding='utf-8') as f:
             data = json.load(f)
     except (OSError, ValueError) as e:
         logger.warning(f"Could not read {path}: {e}")
@@ -293,7 +293,7 @@ def read_run_metadata_file(run_number: int) -> Dict[str, Any]:
     if not os.path.isfile(path):
         return {}
     try:
-        with open(path) as f:
+        with open(path, encoding='utf-8') as f:
             return json.load(f)
     except (OSError, ValueError) as e:
         logger.warning(f"Could not read {path}: {e}")
@@ -440,7 +440,7 @@ def _charge_in(label: str, charge_uC: Optional[float]) -> Optional[str]:
     """Express the accumulated charge in whatever unit the field's label names."""
     if charge_uC is None:
         return None
-    unit = _norm(label)
+    unit = _norm(re.sub("[µμ]", "u", label or ""))
     # A field counting integrator pulses is not a charge we can convert to, so
     # leave it for the operator rather than filling in microcoulombs mislabelled.
     if re.search(r"\bcts\b|\bcounts\b", unit):

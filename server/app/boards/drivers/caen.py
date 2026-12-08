@@ -9,6 +9,7 @@ which CaenDigitizer applies as it is (caen_registers.py reads it).
 """
 
 import logging
+import os
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -246,6 +247,10 @@ class CaenDriver(DaqDriver):
                     if note:
                         logger.error(f"Board {board_id}: {note}")
                         refused = note
+                    elif os.path.exists(settings_path(board)):
+                        # Added again (moved to another link): its tuned file is kept;
+                        # the board may hold defaults after a power cycle or a reset.
+                        logger.info(f"Board {board_id}: keeping {settings_path(board)}")
                     elif board["dpp"] == "DPP-PHA":
                         dgtz.read_pha(settings_path(board))
                     elif board["dpp"] == "DPP-PSD":

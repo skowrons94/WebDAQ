@@ -668,7 +668,7 @@ class StatsManager:
                         f"| source: {entry['path']}")
                 header_lines.append("#")
                 header_lines.append(self._format_row(self.stats_columns))
-                with open(self.stats_file, 'w') as f:
+                with open(self.stats_file, 'w', encoding='utf-8') as f:
                     f.write("\n".join(header_lines) + "\n")
 
                 # Start collection thread. Each run's thread carries its own
@@ -776,7 +776,7 @@ class StatsManager:
                 if self._current(generation) and len(fields) == len(path_entries) + 1:
                     if os.path.exists(os.path.dirname(stats_file)):
                         try:
-                            with open(stats_file, 'a') as f:
+                            with open(stats_file, 'a', encoding='utf-8') as f:
                                 f.write(self._format_row(fields) + "\n")
                         except OSError as e:
                             from . import run_records

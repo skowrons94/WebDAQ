@@ -83,6 +83,8 @@ class ChargeUnitTests(unittest.TestCase):
     def test_microcoulombs_are_the_default(self):
         self.assertEqual(run_report._charge_in('Charge (uC)', 0.124251), '0.124')
         self.assertEqual(run_report._charge_in('Charge', 0.124251), '0.124')
+        self.assertEqual(run_report._charge_in('Charge [µC]', 1234.5), '1234.5')
+        self.assertEqual(run_report._charge_in('Charge (μC)', 1234.5), '1234.5')
 
     def test_a_counts_field_is_not_a_charge_we_can_supply(self):
         # 'Charge (cts)' counts integrator pulses — microcoulombs would be a lie.

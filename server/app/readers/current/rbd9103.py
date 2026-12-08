@@ -5,7 +5,7 @@ What is sent to it and read from it is this file's: the port settings, the
 commands ('&<command>\n'), the order they are sent in at initialisation, the
 reading loop and the parsing of its standard and high-speed messages, and
 what happens when the port fails (the loop ends; the module is initialised
-again by /current/connect, /current/accumulated or a run start). Each reading
+again by /current/connect or at the next run start). Each reading
 is handed to CurrentModule.add_sample(), which keeps the history, the charge,
 the run's current.txt and the Graphite push (as rbd9103.current).
 """
@@ -441,7 +441,8 @@ class RBD9103Controller(CurrentModule):
             self.set_bias(self.settings.get('bias', 'B0'))
 
             # Start sampling
-            sample_rate = self.settings.get('sample_rate', 'I1000')
+            # High speed needs the lowercase command (its stop is i0000 too).
+            sample_rate = 'i0100' if self.high_speed else self.settings.get('sample_rate', 'I1000')
             self._send_command(sample_rate)
 
             # Start data acquisition thread only if connected

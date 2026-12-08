@@ -187,6 +187,28 @@ export default function Dashboard() {
   const { toast } = useToast()
   const dirtyRef = useRef(0)
 
+  // Leaving the page (a sidebar link, closing the tab) drops unsaved edits too: ask.
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      const link = (e.target as Element | null)?.closest?.("a[href]")
+      if (!link || dirtyRef.current === 0 || link.getAttribute("target") === "_blank") return
+      const n = dirtyRef.current
+      if (!window.confirm(`${n} unsaved change${n === 1 ? "" : "s"} will be lost. Continue?`)) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+    }
+    const onUnload = (e: BeforeUnloadEvent) => {
+      if (dirtyRef.current > 0) e.preventDefault()
+    }
+    document.addEventListener("click", onClick, true)
+    window.addEventListener("beforeunload", onUnload)
+    return () => {
+      document.removeEventListener("click", onClick, true)
+      window.removeEventListener("beforeunload", onUnload)
+    }
+  }, [])
+
   const fetchBoardConfiguration = async () => {
     setLoading(true)
     setError(null)

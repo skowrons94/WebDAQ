@@ -116,7 +116,7 @@ def append_note(app, run_number, note: str) -> bool:
     from app import db
     from ..models.run_metadata import RunMetadata
     from ..services.run_metadata_snapshot import sync_run_metadata_file
-    if not run_number or app is None:
+    if run_number is None or app is None:
         return False
     with app.app_context(), lock:
         row = RunMetadata.query.filter_by(run_number=int(run_number)).first()

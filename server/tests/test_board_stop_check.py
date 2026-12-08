@@ -117,7 +117,7 @@ class AcquisitionStatusRegister(unittest.TestCase):
                 mock.patch('app.boards.manager.registry.get', return_value=None), \
                 mock.patch('app.boards.manager.guarded', side_effect=lambda call, *_: call()), \
                 mock.patch('app.boards.manager.demo.is_simulated', return_value=False):
-            self.assertEqual(manager.still_acquiring(), ['V1730 0 still acquiring', 'V1730 1: no answer'])
+            self.assertEqual(manager.still_acquiring(), ['V1730 0 still acquiring'])
 
 
 class ResetBoard(Signed):

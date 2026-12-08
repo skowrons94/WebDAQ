@@ -50,7 +50,7 @@ TREND_KINDS = ('pressure', 'speed', 'temperature', 'power', 'current', 'voltage'
 # Serial devices only: ttyUSB0, ttyS1, ttyACM0, cu.usbserial-…, the stable
 # /dev/serial/by-id/… names, COM ports, and the simulated ones.
 _PORT_NAME = re.compile(r'^(/dev/(tty[\w.-]{1,40}|cu\.[\w.-]{1,60}|rfcomm\d{1,3}|'
-                        r'serial/by-(id|path)/[\w.:+-]{1,120})|COM\d{1,3}|\\\\\.\\COM\d{1,3}|'
+                        r'serial/by-(id|path)/[\w.:+-]{1,120})|(?i:COM)\d{1,3}|\\\\\.\\(?i:COM)\d{1,3}|'
                         r'sim:[a-z0-9_]+:\d{1,2})$')
 # How long stopping a device waits for its reading thread to finish.
 JOIN_S = 5.0

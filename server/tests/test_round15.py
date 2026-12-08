@@ -153,7 +153,7 @@ class FailedStarts(Restarted):
                 mock.patch.object(directories.os, 'rename', side_effect=PermissionError(13, 'in use', 'data/x')):
             body, status = controller.start(_ar.NEW_RUN, save=True)
         self.assertEqual(status, 500)
-        self.assertIn(f'Its files stay in data/run{_ar.NEW_RUN}', body['message'])
+        self.assertIn(f'Its files stay in data/run{_ar.NEW_RUN}', body['message'].replace('\\', '/'))
 
 
 # M2 ── "metadata.json written again" only when it was ───────────────────────

@@ -149,7 +149,11 @@ def archive(run_number: int) -> Optional[str]:
         os.rmdir(directory)
     if row is not None:
         where = target or (None if existed else _archive_of(directory, row))
-        db.session.delete(row)                               # 3. the number is free
+        # 3. the number is free; its logbook entries stay with the archive
+        # (its metadata.json lists them), not with the next run of that number.
+        from ..models.log_entry import LogEntry
+        LogEntry.query.filter_by(run_number=run_number).update({'run_number': None})
+        db.session.delete(row)
         db.session.commit()
         from .. import logbook
         text = (f'Run {run_number} was overwritten. Its files and metadata.json are in {where}.' if where

@@ -4,7 +4,7 @@ The TetrAMM, a 4-channel picoammeter on TCP/IP.
 What is sent to it and read from it is this file's: the connection, the
 settings commands ('KEY:VALUE'), the polling with 'ACQ:ON', the reading loop
 and what happens when the connection is lost (the loop ends; the module is
-initialised again by /current/connect, /current/accumulated or a run start).
+initialised again by /current/connect or at the next run start).
 Each reading is handed to CurrentModule.add_sample(), which keeps the history,
 the charge, the run's current.txt and the Graphite push (as tetram.ch<N>).
 """
@@ -48,6 +48,7 @@ class TetrAMMController(CurrentModule):
 
         # Connection management
         self.socket = None
+        self._silent = False          # commands time out: the device does not answer
         self.connection_timeout = 2.0
         # How many channels the last measurement carried (CHN): what is
         # logged and pushed of it.
@@ -83,47 +84,11 @@ class TetrAMMController(CurrentModule):
         self.logger.info(f"TetrAMM port changed from {old_port} to {port}")
     
     def is_connected(self) -> bool:
-        """
-        Check if the TetrAMM is connected and acquiring data.
-        
-        Returns:
-            bool: True if socket is connected and acquiring data, False otherwise
-        """
-        if not self.socket or not self.is_acquiring:
-            return False
-        
-        try:
-            # Check socket status by attempting to get socket error state
-            error = self.socket.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
-            if error != 0:
-                # Socket has an error, mark as disconnected
-                self.logger.warning(f"Socket error detected: {error}")
-                self._handle_disconnection()
-                return False
-            
-            # Additional check: try to peek at socket data without consuming it
-            # This will raise an exception if connection is broken
-            self.socket.settimeout(0.1)  # Very short timeout
-            try:
-                data = self.socket.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT)
-                # If we get here, connection is alive (even if no data)
-                return True
-            except socket.timeout:
-                # Timeout is fine, means no data but connection is alive
-                return True
-            except (ConnectionResetError, BrokenPipeError, OSError):
-                # Connection is broken
-                self.logger.warning("Connection broken detected in is_connected check")
-                self._handle_disconnection()
-                return False
-            finally:
-                # Restore original timeout
-                self.socket.settimeout(self.connection_timeout)
-                
-        except Exception as e:
-            self.logger.warning(f"Error checking connection status: {e}")
-            self._handle_disconnection()
-            return False
+        """True while the socket is open and the reading thread acquires. The
+        thread notices a broken connection itself (it stops acquiring); peeking
+        at the socket here raced with it and failed on Windows (no MSG_DONTWAIT).
+        A device that stopped answering (cable pulled) is not connected either."""
+        return bool(self.socket) and self.is_acquiring and not self._silent
     
     def _handle_disconnection(self) -> None:
         """
@@ -263,12 +228,15 @@ class TetrAMMController(CurrentModule):
             
             # Receive response
             response = self.socket.recv(1024)
+            self._silent = False
             
             self.logger.debug(f"TetrAMM command: {command} -> {response.decode().strip()}")
             return response
             
         except socket.timeout as e:
-            self.logger.warning(f"TetrAMM command timeout: {command}")
+            if not self._silent:
+                self.logger.warning(f"TetrAMM does not answer ({command}): waiting for it")
+            self._silent = True
             
         except (ConnectionResetError, BrokenPipeError, OSError) as e:
             self.logger.error(f"TetrAMM connection lost during command '{command}': {e}")
@@ -498,6 +466,8 @@ class TetrAMMController(CurrentModule):
         try:
             # Request measurement from device
             data = self._send_command('ACQ:ON')
+            if not data:
+                return      # no answer: _send_command marked the device silent
             data_str = data.decode().split()
 
             # Skip if device returns ACK (no new data)

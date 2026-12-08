@@ -140,7 +140,7 @@ def read_current(run_number: int, max_points: int = 2000, with_monitors: bool = 
     result.pop("title", None)
     # Which monitor current.txt came from, as the run started with it.
     try:
-        with open(os.path.join(folder, CURRENT_SOURCE_FILE)) as f:
+        with open(os.path.join(folder, CURRENT_SOURCE_FILE), encoding='utf-8') as f:
             label = json.load(f).get("label")
         if isinstance(label, str) and label.strip():
             result["label"] = label.strip()
@@ -178,7 +178,7 @@ def _read_current_file(path: str, run_number: int, max_points: int) -> Dict[str,
     values: List[List[float]] = []
 
     try:
-        with open(path, "r") as f:
+        with open(path, "r", encoding='utf-8') as f:
             for line in f:
                 line = line.strip()
                 if not line:
@@ -267,7 +267,7 @@ def read_stats(run_number: int, max_points: int = 2000) -> Dict[str, Any]:
     rows: List[List[float]] = []
 
     try:
-        with open(path, "r") as f:
+        with open(path, "r", encoding='utf-8') as f:
             for line in f:
                 line = line.rstrip("\n")
                 if not line.strip():
@@ -457,7 +457,7 @@ def run_window(run_number: int, file_start: Optional[str]) -> Optional[Tuple[flo
     from datetime import datetime
     import json
     try:
-        with open(os.path.join(run_dir(run_number), METADATA_FILE)) as f:
+        with open(os.path.join(run_dir(run_number), METADATA_FILE), encoding='utf-8') as f:
             meta = json.load(f)
         # All three are local wall-clock times; one may carry its UTC offset
         # and another not, so the offsets are dropped rather than compared.

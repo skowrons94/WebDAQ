@@ -368,8 +368,16 @@ def start_run_recording(run_number):
     recording to the new run without a browser.
     """
     global running, current_accumulating_run_number
-    if controller is None or not controller.is_connected():
+    if controller is None:
         return "The current module is not connected", 200
+    if not controller.is_connected():
+        # A TetrAMM power-cycled or an RBD unplugged since the last run: try once.
+        try:
+            reconnect()
+        except Exception as e:
+            logger.error(f"Could not connect the current module again: {e}")
+        if not controller.is_connected():
+            return "The current module is not connected", 200
 
     # The charge is not reset here: the run-state listener resets it once, as
     # the integration starts (_on_run_state_changed). A second reset here came

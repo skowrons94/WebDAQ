@@ -627,7 +627,7 @@ class Monitors:
         if source is not None:
             try:
                 import json
-                with open(os.path.join(folder, 'current_source.json'), 'w') as f:
+                with open(os.path.join(folder, 'current_source.json'), 'w', encoding='utf-8') as f:
                     json.dump({'label': _source_label(source), 'module_type': source[1]}, f)
             except OSError as e:
                 logger.debug(f'current_source.json not written: {e}')
@@ -643,7 +643,7 @@ class Monitors:
         channels = 1 if registry.is_single_channel(config['module_type']) else 4
         head = '\t'.join(f'Ch{i}(uA)' for i in range(channels))
         try:
-            with open(path, 'w') as f:
+            with open(path, 'w', encoding='utf-8') as f:
                 f.write(f'### Start time: {stamp} ###\n')
                 f.write(f'# {config["label"]}\n')
                 f.write(f'# Time(s)\t{head}\n')
@@ -660,7 +660,7 @@ class Monitors:
             stamp = datetime.fromtimestamp(self._run_t0).strftime('%Y-%m-%d %H:%M:%S.%f')
             self._write_head(path, config, stamp)
         try:
-            with open(path, 'a') as f:
+            with open(path, 'a', encoding='utf-8') as f:
                 f.write(f'{relative:.8e}\t' + ''.join(f'{v:.3e}\t' for v in values) + '\n')
         except OSError as e:
             logger.debug(f'Monitor {file_name}: not logged ({e})')
