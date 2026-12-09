@@ -475,10 +475,6 @@ def run_username(run) -> Optional[str]:
 _DUMMY_HASH = generate_password_hash('no account has this password')
 
 
-def uses_published_password(username, password) -> bool:
-    return (username or '').strip().lower() == LEGACY_DEFAULT[0] and password == LEGACY_DEFAULT[1]
-
-
 # ── Guessing ─────────────────────────────────────────────────────────────────
 
 class LoginThrottle:

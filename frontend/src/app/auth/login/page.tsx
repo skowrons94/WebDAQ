@@ -19,7 +19,6 @@ const said = (error: unknown): string | undefined =>
 export default function LoginPage() {
     const router = useRouter();
     const setToken = useAuthStore((state) => state.setToken);
-    const setDefaultPassword = useAuthStore((state) => state.setDefaultPassword);
     const { toast } = useToast();
     const site = useSite();
     // Where to go after logging in, and whether we arrived here because a
@@ -63,7 +62,6 @@ export default function LoginPage() {
 
     const enter = (session: Session) => {
         setToken(session.token);
-        setDefaultPassword(!!session.default_password);
         // An administrator who has just created the installation's only
         // account is walked through setting it up (the setup guide; adding
         // the other accounts is one of its steps).

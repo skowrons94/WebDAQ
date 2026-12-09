@@ -65,7 +65,6 @@ import { RunStatusIndicator } from '@/components/run-status-indicator'
  */
 export function Layout({ children, fullHeight = false }: { children: React.ReactNode; fullHeight?: boolean }) {
     const clearToken = useAuthStore((state) => state.clearToken)
-    const defaultPassword = useAuthStore((state) => state.defaultPassword)
     const account = useAccount()
     const experimentName = headerExperiment(account.experiment)
     const site = useSite()
@@ -374,12 +373,6 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                 <>{' · '}<button type="button" onClick={demoBanner.dismiss}
                                                 className="underline underline-offset-2">Hide</button></>
                             )}
-                        </p>
-                    )}
-                    {defaultPassword && (
-                        <p role="alert" className="border-b border-warning/40 bg-warning/10 px-4 py-2 text-sm md:px-8">
-                            This account has the default password, which is public.{' '}
-                            <Link href="/settings?view=account" className="font-medium underline underline-offset-2">Change it</Link>.
                         </p>
                     )}
                     {account.role === 'viewer' && (

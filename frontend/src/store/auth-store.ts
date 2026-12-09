@@ -8,13 +8,6 @@ type AuthState = {
     clearToken: () => void;
     /** Read the saved token. Called by AuthGate after hydration. */
     hydrate: () => void;
-    /**
-     * This session was opened with the account and password every installation
-     * used to be created with ("luna"), which anyone can read in the source.
-     * Kept until the password is changed, so the reminder survives a reload.
-     */
-    defaultPassword: boolean;
-    setDefaultPassword: (value: boolean) => void;
 };
 
 // The token starts as null on the server AND in the browser, so the first
@@ -29,27 +22,7 @@ const readSaved = (): string | null => {
     }
 };
 
-const DEFAULT_PASSWORD_KEY = 'authDefaultPassword';
-
-const readDefaultPassword = (): boolean => {
-    try {
-        return typeof window !== 'undefined' && localStorage.getItem(DEFAULT_PASSWORD_KEY) === '1';
-    } catch {
-        return false;
-    }
-};
-
 const useAuthStore = create<AuthState>((set) => ({
-    defaultPassword: false,
-    setDefaultPassword: (value: boolean) => {
-        try {
-            if (value) localStorage.setItem(DEFAULT_PASSWORD_KEY, '1');
-            else localStorage.removeItem(DEFAULT_PASSWORD_KEY);
-        } catch {
-            /* private mode: the reminder just does not survive a reload */
-        }
-        set({ defaultPassword: value });
-    },
     token: null,
     hydrated: false,
     setToken: (token: string) => {
@@ -64,12 +37,11 @@ const useAuthStore = create<AuthState>((set) => ({
         if (typeof window !== 'undefined') {
             try {
                 localStorage.removeItem('authToken');
-                localStorage.removeItem(DEFAULT_PASSWORD_KEY);
             } catch { /* blocked: nothing was stored */ }
         }
-        set({ token: null, hydrated: true, defaultPassword: false });
+        set({ token: null, hydrated: true });
     },
-    hydrate: () => set({ token: readSaved(), hydrated: true, defaultPassword: readDefaultPassword() }),
+    hydrate: () => set({ token: readSaved(), hydrated: true }),
 }));
 
 /** The token for a request: the store's, or the saved one before hydration. */

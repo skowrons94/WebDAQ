@@ -37,8 +37,6 @@ export interface Session {
     token: string;
     username: string;
     role: Role;
-    /** Logged in with the account and password every installation used to be created with. */
-    default_password?: boolean;
     /** Only from /auth/setup: the installation is new and its setup guide waits for this administrator. */
     setup_guide?: boolean;
 }

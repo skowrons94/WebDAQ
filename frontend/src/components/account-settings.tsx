@@ -79,8 +79,6 @@ export function MyAccountSettings() {
   // "Administrator" of this experiment alone is not the one who manages the accounts.
   const ofExperiment = role === 'admin' && !isInstallationAdmin
   const setToken = useAuthStore((s) => s.setToken)
-  const defaultPassword = useAuthStore((s) => s.defaultPassword)
-  const setDefaultPassword = useAuthStore((s) => s.setDefaultPassword)
 
   const [current, setCurrent] = useState('')
   const [password, setPassword] = useState('')
@@ -98,7 +96,6 @@ export function MyAccountSettings() {
       // a new one, so it carries on.
       const session = await changeOwnPassword(current, password)
       setToken(session.token)
-      setDefaultPassword(false)
       setCurrent(''); setPassword(''); setAgain('')
       toast({ title: 'Password changed', description: 'Other browsers must log in again.' })
     } catch (error) {
@@ -117,12 +114,6 @@ export function MyAccountSettings() {
           {role && <Badge variant="secondary">{ofExperiment ? 'Administrator of this experiment' : ROLE_LABEL[role]}</Badge>}
           {role && <span className="text-muted-foreground">{ofExperiment ? 'Operator who also chooses the members' : ROLE_MEANS[role]}.</span>}
         </div>
-
-        {defaultPassword && (
-          <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
-            This account still has the published default password. Change it.
-          </p>
-        )}
 
         <form onSubmit={handleChange} className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2 sm:col-span-2 sm:max-w-sm">

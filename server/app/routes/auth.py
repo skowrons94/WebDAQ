@@ -152,9 +152,7 @@ def login():
         # anybody else's business.
         return jsonify({'message': 'Invalid username or password'}), 401
     login_throttle.succeeded(_client(), username)
-    # default_password: this is the account and password every installation
-    # used to be created with — the page asks for it to be changed.
-    return _session(user, default_password=accounts.uses_published_password(username, password)), 200
+    return _session(user), 200
 
 
 # ── One's own account ────────────────────────────────────────────────────────

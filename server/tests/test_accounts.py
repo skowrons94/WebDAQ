@@ -199,8 +199,7 @@ class LoginTests(FreshInstallation):
     def test_login_says_who_and_what(self):
         self.make('ana', 'admin')
         body = self.client.post('/login', json={'username': 'ana', 'password': PASSWORD}).get_json()
-        self.assertEqual((body['username'], body['role'], body['default_password']),
-                         ('ana', 'admin', False))
+        self.assertEqual((body['username'], body['role']), ('ana', 'admin'))
 
     def test_the_name_is_matched_whatever_its_capitals(self):
         self.make('Ana')
@@ -531,12 +530,6 @@ class UpgradedInstallationTests(FreshInstallation):
         body = self.client.post('/login', json={'username': 'luna', 'password': 'assergi'}).get_json()
         self.assertEqual(body['role'], 'admin')
         self.login('shift', 'whatever it was')
-
-    def test_the_published_password_is_pointed_out(self):
-        body = self.client.post('/login', json={'username': 'luna', 'password': 'assergi'}).get_json()
-        self.assertTrue(body['default_password'])
-        self.assertFalse(self.client.post('/login', json={
-            'username': 'shift', 'password': 'whatever it was'}).get_json()['default_password'])
 
     def test_they_are_taken_over_once_not_on_every_start(self):
         with self.app.app_context():
