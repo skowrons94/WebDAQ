@@ -615,7 +615,7 @@ export function CardHolder({
       <Card
         key={`board-status-${board.id}`}
         data-board-fail={failedNow ? 'true' : undefined}
-        className={cn('grid content-start gap-1.5 p-4', failedNow && 'border-destructive ring-1 ring-destructive')}
+        className={cn('grid grid-cols-[minmax(0,1fr)] content-start gap-1.5 p-4', failedNow && 'border-destructive ring-1 ring-destructive')}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -636,14 +636,14 @@ export function CardHolder({
         {isRunning && summary && (
           <>
             <div className="flex items-center justify-between gap-3">
-              <p className="text-lg font-semibold tabular-nums" title="All channels, last second">
+              <p className="whitespace-nowrap text-lg font-semibold tabular-nums" title="All channels, last second">
                 {formatHz(summary.rate)}
               </p>
               {(boardTrails[board.id]?.length ?? 0) > 1 && (
-                <Sparkline values={boardTrails[board.id]} fromZero height={24} className="max-w-28 text-primary" />
+                <Sparkline values={boardTrails[board.id]} fromZero height={24} className="min-w-0 max-w-28 text-primary" />
               )}
             </div>
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs">
+            <dl className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-x-4 gap-y-0.5 text-xs">
               {([
                 ['Counting', `${summary.counting} of ${board.chan}`, false],
                 ['Saturated', formatPercent(summary.saturated), (summary.saturated ?? 0) > 0.01],
@@ -652,8 +652,8 @@ export function CardHolder({
                 ['Binary', formatWriteRate(summary.writeBps), false],
               ] as [string, string, boolean][]).map(([label, value, warn]) => (
                 <div key={label} className="flex justify-between gap-2">
-                  <dt className="text-muted-foreground">{label}</dt>
-                  <dd className={cn('tabular-nums', warn && 'font-medium text-warning')}>{value}</dd>
+                  <dt className="truncate text-muted-foreground">{label}</dt>
+                  <dd className={cn('whitespace-nowrap tabular-nums', warn && 'font-medium text-warning')}>{value}</dd>
                 </div>
               ))}
             </dl>
@@ -746,7 +746,7 @@ export function CardHolder({
                 </div>
               </div>
               {failedBoards.length > 0 && (
-                <div className="grid gap-3 px-4 pt-3 sm:grid-cols-2 xl:grid-cols-[repeat(auto-fill,minmax(16rem,1fr))]">
+                <div className="grid gap-3 px-4 pt-3 sm:grid-cols-2 xl:grid-cols-[repeat(auto-fill,minmax(18rem,1fr))]">
                   {failedBoards.map(renderBoardCard)}
                 </div>
               )}
@@ -806,7 +806,7 @@ export function CardHolder({
                   '--status-panel-height': `calc(${shownStatusRows} * var(--status-card-row) + ${shownStatusRows - 1} * var(--status-card-gap) + 2 * var(--status-card-inset))`,
                 } as CSSProperties}
               >
-                <div ref={statusGridRef} className="relative grid grid-cols-1 gap-3 p-4 pb-5 sm:grid-cols-2 xl:auto-rows-[var(--status-card-row)] xl:grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] xl:gap-[var(--status-card-gap)] xl:p-[var(--status-card-inset)] xl:[&>*]:h-full xl:[&>*]:overflow-hidden">
+                <div ref={statusGridRef} className="relative grid grid-cols-1 gap-3 p-4 pb-5 sm:grid-cols-2 xl:auto-rows-[var(--status-card-row)] xl:grid-cols-[repeat(auto-fill,minmax(18rem,1fr))] xl:gap-[var(--status-card-gap)] xl:p-[var(--status-card-inset)] xl:[&>*]:h-full xl:[&>*]:overflow-hidden">
 
         {settings.showStatus && healthyBoards.map(renderBoardCard)}
 
