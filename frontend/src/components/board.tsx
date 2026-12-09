@@ -314,7 +314,7 @@ export function Board() {
                 )}
               </div>
             ) : (
-              <div className="grid gap-4 sm:grid-cols-[repeat(auto-fill,minmax(17rem,1fr))]">
+              <div className="grid gap-4 sm:grid-cols-[repeat(auto-fill,minmax(21rem,1fr))]">
                 {/* Columns as wide as a card needs, not a count per breakpoint:
                     the sidebar takes 208 px, so at 1024 px three were too narrow. */}
                 {boards.map((board) => {
@@ -388,7 +388,7 @@ export function Board() {
                         </details>
                       )}
 
-                      <div className="mt-3 flex items-center gap-2">
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
                         {board.driver_available !== false && (
                           <Button asChild size="sm" className="flex-1">
                             <Link href={configureHref}>
