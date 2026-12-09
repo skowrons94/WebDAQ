@@ -130,6 +130,11 @@ class ResetBoard(Signed):
         self.assertEqual(answer.status_code, 409)
         reset.assert_not_called()
 
+    def test_a_board_that_is_not_there_is_not_a_server_error(self):
+        for body in ({}, {'board_id': '0'}, {'id': 'no-such-board'}):
+            answer = self.post('/experiment/reset_board', body)
+            self.assertEqual(answer.status_code, 404, body)
+
     def test_reopens_and_resets_a_caen_board(self):
         dgtz = _Dgtz()
         driver = _caen(dgtz)

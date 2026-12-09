@@ -399,6 +399,8 @@ def reset_board():
     """Reset board: its connection closed and reopened; a CAEN board also gets
     a software reset (its registers are written again at the next run start)."""
     board_id = str((request.get_json(silent=True) or {}).get('id', ''))
+    if not any(str(b['id']) == board_id for b in daq_mgr().daq_state['boards']):
+        return jsonify({'message': f'No board {board_id!r}'}), 404
     if daq_mgr().reset_board(board_id):
         return jsonify({'message': f'Board {board_id} reset'}), 200
     return jsonify({'message': f'Board {board_id} did not answer the reset'}), 500
