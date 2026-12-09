@@ -3,6 +3,8 @@ The beam-current routes (/current/...): what the pages call. The state and
 everything another part of the server needs is in service.py; the plots'
 history in history.py.
 """
+import time
+
 from flask import Blueprint, jsonify, request
 
 from . import history as current_history, service
@@ -58,9 +60,14 @@ def get_port():
 @jwt_required_custom
 def connect():
     service.reconnect()
-    if( service.controller.is_connected() ):
+    # Connected means readings arrive: give the first one a few seconds.
+    deadline = time.monotonic() + 5
+    while not service.controller.is_connected() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    if service.controller.is_connected():
         return jsonify({"message": "Connected"}), 200
-    return jsonify({"message": "Can not connect to TetrAMM"}), 400
+    reason = getattr(service.controller, 'last_error', None)
+    return jsonify({"message": "No readings" + (f": {reason}" if reason else "")}), 400
 
 # Check if connected
 @bp.route('/current/is_connected', methods=['GET'])
@@ -666,6 +673,8 @@ def get_status():
                     basic_status["latest_measurement"] = float(service._charge_channel_reading())
             elif module_type == "rbd9103":
                 basic_status["connected"] = service.controller.is_connected()
+                if not basic_status["connected"]:
+                    basic_status["last_error"] = getattr(service.controller, 'last_error', None)
                 # Report whether the configured serial device file exists at all,
                 # so the UI can distinguish "unplugged/missing port" from
                 # "present but not yet producing samples".

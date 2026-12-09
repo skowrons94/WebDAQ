@@ -191,6 +191,8 @@ class ReconnectTests(unittest.TestCase):
                 time.sleep(0.05)
                 return b'S=S,Range=002nA,+5.0000,nA\r\n'
 
+            read = lambda self, size=1: self.readline()
+
             def close(self):
                 self.is_open = False
 
@@ -221,6 +223,99 @@ class RbdSpeedTests(unittest.TestCase):
             switched.set_high_speed(high)
             self.assertEqual((switched.baudrate, switched.acquisition_interval),
                              (ctrl.baudrate, ctrl.acquisition_interval))
+
+    def _device(self, baud, option=True):
+        """A 9103 that talks at the speed it last had, and changes it only on
+        &UF / &US (user guide, command 'U'); without the high-speed option it
+        refuses as the 9103s at IBF do (firmware 02.09)."""
+        from app.readers.current import rbd9103
+        device = {'baud': baud, 'opened': []}
+
+        class Port:
+            def __init__(self, **options):
+                self.baudrate, self.is_open, self.out = options['baudrate'], True, []
+                device['opened'].append(self.baudrate)
+
+            def write(self, data):
+                if self.baudrate != device['baud']:
+                    return                                   # noise to the device
+                command = data.decode().strip()
+                if command in ('&UF', '&US') and not option:
+                    self.out.append(b'&U, Mode=S\r\n&A,Failed: Parm\r\n')
+                elif command in ('&UF', '&US'):
+                    device['baud'] = 230400 if command == '&UF' else 57600
+                elif command == '&Q':
+                    self.out.append(b'RBD Instruments: PicoAmmeter\r\n')
+
+            def reset_input_buffer(self):
+                self.out.clear()
+
+            in_waiting = 0
+
+            def read(self, size=1):
+                # At the wrong speed: garbage, never an end of line.
+                time.sleep(0.01)
+                return b'\xff\xe0' if self.baudrate != device['baud'] else self.readline()
+
+            def readline(self):
+                time.sleep(0.01)
+                if self.baudrate != device['baud']:
+                    time.sleep(30)                   # garbage keeps it waiting
+                    return b''
+                if self.out:
+                    return self.out.pop(0)
+                return (b'&s=,Range=002nA,' + b','.join([b'+1.0000'] * 10) + b',nA\r\n'
+                        if device['baud'] == 230400 else b'&S=,Range=002nA,+1.0000,nA\r\n')
+
+            def close(self):
+                self.is_open = False
+
+        return device, mock.patch.object(rbd9103.serial, 'Serial', Port)
+
+    def test_high_speed_is_switched_on_the_device_too(self):
+        from app.readers.current import rbd9103
+        for start, high in ((57600, True), (230400, False), (57600, False), (230400, True)):
+            device, fake = self._device(start)
+            with fake:
+                ctrl = rbd9103.RBD9103Controller(port='/dev/ttyFAKE0', high_speed=high)
+                ctrl.carbon_target = None
+                started = time.monotonic()
+                ctrl.initialize()
+                self.assertLess(time.monotonic() - started, 8, 'a wrong speed does not hang the connection')
+                self.addCleanup(ctrl.disconnect)
+                want = 230400 if high else 57600
+                self.assertEqual(device['baud'], want, f'from {start}, high speed {high}')
+                self.assertEqual(ctrl.serial_port.baudrate, want)
+                deadline = time.time() + 3
+                while not ctrl.is_connected() and time.time() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(ctrl.is_connected(), f'from {start}, high speed {high}')
+                self.assertEqual(ctrl.settings['high_speed'], high)
+                ctrl.disconnect()
+
+    def test_a_9103_without_the_option_says_so(self):
+        from app.readers.current import rbd9103
+        device, fake = self._device(57600, option=False)
+        with fake:
+            ctrl = rbd9103.RBD9103Controller(port='/dev/ttyFAKE0', high_speed=True)
+            ctrl.carbon_target = None
+            started = time.monotonic()
+            ctrl.initialize()
+            self.addCleanup(ctrl.disconnect)
+            self.assertLess(time.monotonic() - started, 8)
+            self.assertEqual(device['baud'], 57600)
+            self.assertIn('no high-speed option', ctrl.last_error)
+            self.assertFalse(ctrl.is_connected())
+
+    def test_a_high_speed_message_gives_its_ten_samples(self):
+        from app.readers.current.rbd9103 import RBD9103Controller
+        ctrl = RBD9103Controller(port='/dev/null')
+        line = '\0&s=,Range=002nA,-0.0009,-0.0007,-0.0006,-0.0009,-0.0007,-0.0007,-0.0007,-0.0010,-0.0004,-0.0006,nA'
+        samples = ctrl._parse_high_speed_sample(line)
+        self.assertEqual(len(samples), 10)
+        self.assertEqual(samples[0][1], '002nA')
+        self.assertAlmostEqual(samples[0][2], -0.0009e-9)
+        self.assertAlmostEqual(samples[-1][2], -0.0006e-9)
 
 
 class ReadingsTests(unittest.TestCase):

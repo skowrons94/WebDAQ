@@ -262,25 +262,9 @@ class RBD9103Controller(CurrentModule):
         """
         try:
             self.logger.info(f"Connecting to RBD 9103 at {self.port_name} ({self.baudrate} baud)")
-
-            options = dict(
-                port=self.port_name,
-                baudrate=self.baudrate,
-                bytesize=serial.EIGHTBITS,
-                parity=serial.PARITY_NONE,
-                stopbits=serial.STOPBITS_ONE,
-                xonxoff=False,
-                timeout=self.connection_timeout
-            )
-            # Exclusive, as slow control opens its ports: two programs (or a
-            # gauge and this picoammeter) never share one line. Windows ports
-            # are exclusive anyway; an old pyserial without the option opens
-            # it as before.
-            try:
-                self.serial_port = serial.Serial(exclusive=True, **options)
-            except TypeError:
-                self.serial_port = serial.Serial(**options)
-
+            self.serial_port = self._open(self.baudrate)
+            if not self._answers(self.serial_port):
+                self._switch_device_speed()
             self.logger.info("Successfully connected to RBD 9103 device")
 
         except serial.SerialException as e:
@@ -304,6 +288,67 @@ class RBD9103Controller(CurrentModule):
                     pass
                 self.serial_port = None
             raise
+
+    def _open(self, baudrate: int):
+        options = dict(port=self.port_name, baudrate=baudrate, bytesize=serial.EIGHTBITS,
+                       parity=serial.PARITY_NONE, stopbits=serial.STOPBITS_ONE, xonxoff=False,
+                       timeout=self.connection_timeout)
+        # Exclusive, as slow control opens its ports: two programs (or a gauge
+        # and this picoammeter) never share one line. Windows ports are
+        # exclusive anyway; an old pyserial without the option opens it as before.
+        try:
+            return serial.Serial(exclusive=True, **options)
+        except TypeError:
+            return serial.Serial(**options)
+
+    def _answers(self, port) -> bool:
+        """Whether the 9103 talks at this port's speed: its answer to &Q, or a
+        sample of a sampling still going."""
+        # read(), not readline(): at the wrong speed the line is garbage with no
+        # end of line, and readline() would wait as long as it keeps coming.
+        received = b''
+        try:
+            if hasattr(port, 'reset_input_buffer'):
+                port.reset_input_buffer()
+            port.write(self._create_message('Q'))
+            deadline = time.monotonic() + 1.5
+            while time.monotonic() < deadline and len(received) < 4096:
+                received += port.read(max(1, getattr(port, 'in_waiting', 0) or 0))
+                text = received.decode('ascii', errors='ignore')
+                if any(word in text for word in ('RBD', 'ID=', 'Range=')):
+                    return True
+        except Exception as e:                  # closed meanwhile, unplugged: no answer
+            self.logger.debug(f"RBD 9103 query at {getattr(port, 'baudrate', '?')} baud: {e}")
+        return False
+
+    def _switch_device_speed(self) -> None:
+        """The 9103 keeps the speed it last had and changes it only on &UF
+        (230.4k) or &US (57.6k), sent at its present speed (user guide, 'U')."""
+        wanted, other = self.baudrate, 57600 if self.baudrate == 230400 else 230400
+        port, self.serial_port = self.serial_port, None
+        port.close()
+        port = self._open(other)
+        try:
+            if not self._answers(port):
+                self.last_error = f"no answer at {wanted} or {other} baud"
+                return
+            port.reset_input_buffer()
+            port.write(self._create_message('UF' if self.high_speed else 'US'))
+            time.sleep(0.3)
+            # A 9103 without the option answers "&U, Mode=S" and "&A,Failed: Parm".
+            if b'Failed' in port.read(max(1, port.in_waiting)):
+                self.last_error = "this RBD 9103 has no high-speed option: turn high speed off"
+                self.logger.warning(f"RBD 9103 at {self.port_name}: {self.last_error}")
+                return
+        finally:
+            port.close()
+            port = self._open(wanted)
+            self.serial_port = port
+        if self._answers(port):
+            self.logger.info(f"RBD 9103 switched to {self.baudrate} baud")
+        else:
+            self.last_error = (f"no answer at {self.baudrate} baud after switching"
+                               + (": does this 9103 have the high-speed option?" if self.high_speed else ""))
 
     def disconnect(self) -> None:
         """
@@ -425,6 +470,9 @@ class RBD9103Controller(CurrentModule):
         self.last_error = None
         try:
             self.logger.info("Initializing RBD 9103 device")
+            if self.settings.get('high_speed') != self.high_speed:     # what the page shows
+                self.settings['high_speed'] = self.high_speed
+                self.write_settings()
 
             # Connect to device
             self.connect()
@@ -560,21 +608,20 @@ class RBD9103Controller(CurrentModule):
             list: List of (stability, range, value_amps) tuples
         """
         results = []
-
-        if '&s' not in msg:
+        start = msg.find('&s')
+        if start < 0:
             return results
 
         try:
-            msg = msg.strip('&\r\n\0')
-            parts = msg.split(',')
+            # s=,Range=002nA,v1,...,v10,nA (user guide, "Parsing the high-speed sample message")
+            parts = [p.strip() for p in msg[start + 1:].strip().split(',')]
 
-            if len(parts) >= 4:
-                stability = parts[1]
-                range_str = parts[2]
+            if len(parts) >= 4 and parts[1].startswith('Range='):
+                stability = parts[0][2:] or None
+                range_str = parts[1][len('Range='):]
                 unit = parts[-1]  # Last element is unit
 
-                # Parse all value elements (skip first 3 and last 1)
-                for i in range(3, len(parts) - 1):
+                for i in range(2, len(parts) - 1):
                     try:
                         value_num = float(parts[i])
 
@@ -606,8 +653,12 @@ class RBD9103Controller(CurrentModule):
         while self.is_acquiring:
             try:
                 if self.serial_port and self.serial_port.is_open:
-                    # Read line from serial port
-                    line = self.serial_port.readline().decode('utf-8', errors='ignore').rstrip()
+                    # At most a line, within the timeout: at a wrong speed the
+                    # garbage has no end of line and readline() would not return.
+                    port = self.serial_port
+                    read = getattr(port, 'read_until', None)
+                    raw = read(b'\n', 512) if read else port.readline()
+                    line = raw.decode('utf-8', errors='ignore').rstrip()
 
                     if line:
                         self.logger.debug(f"RBD 9103 received: {line}")
