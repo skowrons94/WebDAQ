@@ -100,6 +100,23 @@ class BoardManager(RunSettings, BoardMonitor):
                 return board.copy()
         return None
 
+    def boards_as_found(self) -> List[Dict[str, Any]]:
+        """The board list with what each board says of itself (serial, ADC
+        bits, firmware) through its driver's probe: the scan does not probe a
+        board already added, and shows this instead. Between runs only."""
+        out = []
+        for board in self.daq_state['boards']:
+            driver = registry.driver_for(board)
+            found: Dict[str, Any] = {}
+            if driver is not None and not demo.is_simulated(board) and not self.is_running():
+                try:
+                    found = _ask(driver, lambda: driver.probe(dict(board)), 'probe') or {}
+                except Exception as e:
+                    logger.debug(f"Board {board.get('id')}: {e}")
+            out.append({**board, **{k: found[k] for k in ('serial', 'adc_bits', 'roc_firmware', 'amc_firmware')
+                                    if found.get(k) not in (None, '', 0)}})
+        return out
+
     @staticmethod
     def _driver_request(request: Dict[str, Any]) -> Dict[str, Any]:
         """The board being added, as far as choosing its driver goes: a

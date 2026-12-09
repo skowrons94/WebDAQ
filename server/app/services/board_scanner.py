@@ -42,6 +42,10 @@ VME_ADDRESS_GRANULARITY = 0x10000
 # so anything beyond this is refused rather than left to run for an hour.
 MAX_VME_PROBES = 1024
 
+# A4818 scanning is on by default; a lab without one hears of it only when
+# the scan finds no board at all.
+NO_A4818 = "No A4818 adapter found on the USB bus — enter its PID by hand to scan it."
+
 # AMC firmware release codes (the integer before the first '.' in
 # AMC_FirmwareRel) identify the DPP firmware loaded on the board. Used to
 # pre-select the DPP option in the add form — the operator can still override.
@@ -235,7 +239,10 @@ class BoardScanner:
             self._status = 'running'
             self._message = ''
             self._found = []
-            self._errors = warnings
+            # A lab without an A4818 scans it by default: say so only when
+            # the scan finds nothing (_run).
+            self._errors = [w for w in warnings if w != NO_A4818]
+            self._no_a4818 = NO_A4818 in warnings
             self._done = 0
             self._total = len(targets)
             self._started_at = time.time()
@@ -276,8 +283,7 @@ class BoardScanner:
             if not pids:
                 pids = detect_a4818_pids()
                 if not pids:
-                    warnings.append(
-                        "No A4818 adapter found on the USB bus — enter its PID by hand to scan it.")
+                    warnings.append(NO_A4818)
             for pid in pids:
                 add('A4818', pid, int(a4818.get('nodes', 8)))
 
@@ -342,6 +348,9 @@ class BoardScanner:
                 self._advance()
 
             found = len(self._found)
+            if not found and getattr(self, '_no_a4818', False):
+                with self._lock:
+                    self._errors.append(NO_A4818)
             self._finish('done', f"Scan complete — {found} board{'s' if found != 1 else ''} found.")
 
         except Exception as e:
@@ -409,9 +418,11 @@ class BoardScanner:
         """A result entry for a board that is already added."""
         return {
             'model': str(board.get('name', 'Configured board')),
-            'serial': '',
             'channels': int(board.get('chan', 0) or 0),
-            'adc_bits': 0,
+            # What the board said of itself through its open connection
+            # (BoardManager.boards_as_found), when it answered.
+            'serial': str(board.get('serial', '') or ''),
+            'adc_bits': int(board.get('adc_bits', 0) or 0),
             'roc_firmware': str(board.get('roc_firmware', '')),
             'amc_firmware': str(board.get('amc_firmware', '')),
             'dpp': board.get('dpp'),

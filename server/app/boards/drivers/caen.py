@@ -349,9 +349,25 @@ class CaenDriver(DaqDriver):
     def probe(self, board) -> Dict[str, Any]:
         if _test_flag():
             return {'model': board.get('name', 'V1730'), 'channels': int(board.get('chan', 16))}
-        if not self.probes.is_connected(str(board.get('id'))):
+        board_id = str(board.get('id'))
+        if not self.probes.is_connected(board_id):
             raise DriverError('The board does not answer.')
-        return {'model': board.get('name'), 'channels': board.get('chan')}
+        # What it says of itself through the open probe connection (the scan
+        # shows it for a board already added).
+        info: Dict[str, Any] = {}
+        dgtz, lock = self.probes.get_digitizer(board_id), self.probes.get_connection_lock(board_id)
+        try:
+            if dgtz is not None and lock is not None:
+                with lock:
+                    info = dgtz.get_info() or {} if dgtz.get_connected() else {}
+        except Exception as e:
+            logger.debug(f"Board {board_id}: no board info: {e}")
+        return {'model': info.get('ModelName') or board.get('name'),
+                'channels': int(info.get('Channels') or board.get('chan') or 0),
+                'serial': str(info.get('SerialNumber', '') or ''),
+                'adc_bits': int(info.get('ADC_NBits') or 0),
+                'roc_firmware': str(info.get('ROC_FirmwareRel', '') or board.get('roc_firmware', '') or ''),
+                'amc_firmware': str(info.get('AMC_FirmwareRel', '') or board.get('amc_firmware', '') or '')}
 
     def connected(self, board) -> bool:
         return self.probes.is_connected(str(board['id']))

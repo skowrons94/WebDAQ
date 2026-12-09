@@ -112,7 +112,7 @@ def start_board_scan():
     """
     options = request.get_json(silent=True) or {}
     try:
-        status = scanner.start(options, daq_mgr.get_boards())
+        status = scanner.start(options, daq_mgr.boards_as_found())
     except ValueError as e:
         # Bad options (an impossible VME range, nothing enabled) — the message
         # says what to change.

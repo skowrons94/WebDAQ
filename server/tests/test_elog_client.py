@@ -98,6 +98,45 @@ class ElogSettingsTests(unittest.TestCase):
         self.client.set_settings(url='https://elog.example.org/other/')
         self.assertIsNone(self.client._logbook)
 
+    def test_a_server_that_cannot_be_reached_is_not_asked_again_at_once(self):
+        # A DAQ PC without internet: each call used to wait its full timeout
+        # (the composer 20-40 s per request).
+        import sys
+        import time
+        from unittest import mock
+
+        class ConnectionError(Exception):
+            pass
+
+        class Logbook:
+            calls = 0
+
+            def get_message_ids(self, timeout=None):
+                Logbook.calls += 1
+                raise ConnectionError("HTTPSConnectionPool(host='elog.example.org', port=443): "
+                                      "Max retries exceeded with url: /x/ (Failed to establish a new connection)")
+            get_last_message_id = get_message_ids
+
+        self.client.set_settings(url='https://elog.example.org/x/')
+        fake = mock.MagicMock(open=lambda *a, **k: Logbook())
+        with mock.patch.dict(sys.modules, {'elog': fake}):
+            with self.assertRaises(ElogError):
+                self.client.list_entries()
+            started = time.monotonic()
+            with self.assertRaises(ElogError) as ctx:
+                self.client.list_entries()
+            self.assertIn('does not answer', str(ctx.exception))
+            self.assertEqual(Logbook.calls, 1)
+            self.assertEqual(self.client.describe_fields()['fields'], [])    # the composer still opens
+            self.assertLess(time.monotonic() - started, 1)
+            self.assertEqual(Logbook.calls, 1)
+            self.assertFalse(self.client.test_connection()['success'])       # Test always asks
+            self.assertEqual(Logbook.calls, 2)
+            with mock.patch('app.logbook.elog_client.time.time', return_value=time.time() + 61):
+                with self.assertRaises(ElogError):
+                    self.client.list_entries()
+            self.assertEqual(Logbook.calls, 3)
+
 
 class Latin1Tests(unittest.TestCase):
     """

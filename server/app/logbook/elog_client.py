@@ -53,6 +53,12 @@ _INTERNAL_ATTRIBUTES = {
 # The form definition is read from the ELOG server itself; it only changes when
 # someone edits elogd.cfg, so it can be held for a while.
 _FIELDS_TTL = 300.0
+# A server that cannot be reached (a DAQ PC without internet) is not asked
+# again for this long: each call would wait its full timeout.
+_UNREACHABLE_S = 60.0
+_UNREACHABLE_SIGNS = ('Max retries exceeded', 'Failed to establish', 'Connection refused', 'timed out',
+                      'Name or service not known', 'Temporary failure in name resolution',
+                      'No route to host', 'Network is unreachable')
 
 # ELOG speaks latin-1 on the wire and py_elog encodes with it unconditionally, so
 # a single character outside that range raises UnicodeEncodeError and the whole
@@ -125,6 +131,7 @@ class ElogClient:
         self._logbook = None          # cached py_elog Logbook
         self._logbook_key = None      # settings the cached Logbook was built from
         self._fields: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+        self._unreachable: Optional[Tuple[float, str]] = None   # (until, why)
         self._load()
 
     # ── settings ─────────────────────────────────────────────────────────────
@@ -198,6 +205,7 @@ class ElogClient:
             self._logbook = None
             self._cache.clear()
             self._fields.clear()
+            self._unreachable = None
         self._save()
         self.logger.info(f"ELOG settings updated: enabled={self.enabled}, url={self.url}")
 
@@ -207,6 +215,11 @@ class ElogClient:
         """The py_elog Logbook for the configured logbook, built on first use."""
         if not self.url:
             raise ElogError("No ELOG logbook is configured. Set its URL in Settings → ELOG.")
+        with self._lock:
+            down = self._unreachable
+        if down and time.time() < down[0]:
+            raise ElogError(f"The ELOG server does not answer ({down[1]}). "
+                            f"Trying again in {int(down[0] - time.time()) + 1} s.")
 
         try:
             import elog as py_elog
@@ -232,11 +245,14 @@ class ElogClient:
             self._logbook_key = key
         return logbook
 
-    @staticmethod
-    def _describe(error: Exception) -> str:
-        """A message an operator can act on, out of py_elog's exception types."""
+    def _describe(self, error: Exception) -> str:
+        """A message an operator can act on, out of py_elog's exception types.
+        A server that cannot be reached is remembered (_UNREACHABLE_S)."""
         name = type(error).__name__
         text = str(error).strip() or name
+        if 'Timeout' in name or any(sign in text for sign in _UNREACHABLE_SIGNS):
+            with self._lock:
+                self._unreachable = (time.time() + _UNREACHABLE_S, text[:160])
         if 'Authentication' in name or 'invalid user' in text.lower():
             return f"{text} — check the ELOG user and password."
         if 'Timeout' in name:
@@ -253,6 +269,8 @@ class ElogClient:
     def test_connection(self) -> Dict[str, Any]:
         if not self.url:
             return {'success': False, 'message': 'No ELOG URL configured.'}
+        with self._lock:
+            self._unreachable = None          # Test always asks the server
         try:
             logbook = self._get_logbook()
             last = logbook.get_last_message_id(timeout=_TIMEOUT)
@@ -509,8 +527,8 @@ class ElogClient:
         if hit and (time.time() - hit[0]) < _FIELDS_TTL:
             return {'fields': hit[1], 'source': 'form'}
 
-        logbook = self._get_logbook()
         try:
+            logbook = self._get_logbook()
             import requests
             params = {'cmd': 'New'}
             params.update(condition or {})
@@ -521,7 +539,7 @@ class ElogClient:
             response.raise_for_status()
             fields = self._parse_form(response.content.decode('utf-8', 'replace'))
         except Exception as e:
-            self.logger.warning(f"Could not read the ELOG entry form: {e}")
+            self.logger.warning(f"Could not read the ELOG entry form: {e if isinstance(e, ElogError) else self._describe(e)}")
             fields = []
 
         def as_text(name: str) -> Dict[str, Any]:

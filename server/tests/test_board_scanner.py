@@ -102,6 +102,30 @@ class ScanLifecycleTests(unittest.TestCase):
         self.assertTrue(found[0]['already_configured'])
         self.assertEqual(found[0]['model'], 'DT5724')
 
+    def test_a_configured_board_shows_what_it_said_of_itself(self):
+        # The manager passes the board with what its open connection reported.
+        configured = [{'id': 0, 'vme': '0', 'link_type': 'USB', 'link_num': '0', 'name': 'V1725SD',
+                       'dpp': 'DPP-PHA', 'chan': 16, 'serial': '512', 'adc_bits': 14,
+                       'roc_firmware': '4.25', 'amc_firmware': '139.137'}]
+        self.scanner.start({'usb': {'enabled': True, 'links': 1}}, configured)
+        board = self.wait_for_scan()['found'][0]
+        self.assertEqual((board['serial'], board['adc_bits'], board['amc_firmware']), ('512', 14, '139.137'))
+
+    def test_no_a4818_is_said_only_when_nothing_was_found(self):
+        from unittest import mock
+        both = {'optical': {'enabled': True, 'links': 1, 'nodes': 1}, 'a4818': {'enabled': True, 'pids': []}}
+        with mock.patch('app.services.board_scanner.detect_a4818_pids', return_value=[]):
+            self.scanner.start(both, [])
+            status = self.wait_for_scan()
+            self.assertEqual(len(status['found']), 1)          # the V1730 on optical link 0
+            self.assertEqual(status['errors'], [])
+        with mock.patch('app.services.board_scanner.detect_a4818_pids', return_value=[]), \
+                mock.patch.object(BoardScanner, '_mock_probe', return_value=None):
+            self.scanner.start(both, [])
+            status = self.wait_for_scan()
+            self.assertEqual(status['found'], [])
+            self.assertTrue(any('A4818' in e for e in status['errors']), status['errors'])
+
     def test_a_second_scan_is_refused_while_one_runs(self):
         self.scanner.start({'optical': {'enabled': True, 'links': 4, 'nodes': 8}}, [])
         with self.assertRaises(RuntimeError):
