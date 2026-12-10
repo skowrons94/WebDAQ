@@ -9,6 +9,7 @@ import {
   useCallback,
   Fragment,
   type CSSProperties,
+  type ReactNode,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
@@ -47,6 +48,7 @@ import {
   getBoardConnectivity,
   getStatsPaths,
   getStatsMetricLastValue,
+  getStatsMetricSeries,
   getCurrentModuleType,
   getCurrentModuleSettings,
   getWaveformStatusPerBoard,
@@ -58,6 +60,7 @@ import {
 } from '@/lib/api'
 import { Button } from "@/components/ui/button"
 import { formatTime } from '@/lib/datetime'
+import { useIsPhone } from '@/hooks/use-is-phone'
 
 type BoardStatus = {
   failed: boolean;
@@ -121,19 +124,34 @@ const displayUnit = (unit: string) => unit.replace(/^u(?=[A-Za-z])/, 'µ')
 interface CardHolderProps {
   isRunning: boolean
   expandForBeam?: boolean
+  /** The first card (the run card). */
+  lead?: ReactNode
+  /** Cards after the boards and the picoammeter (the ROI cards). */
+  extra?: ReactNode
+  /** Folded phone view: more <dt>/<dd> lines. */
+  phoneLines?: ReactNode
+  /** Left of the panel's header line. */
+  note?: ReactNode
+  /** Under the cards, inside the panel. */
+  below?: ReactNode
 }
 
 /** A metric card's last good reading: held across failed polls and windows
  *  with no value, so a frozen source shows its age instead of a new time. */
-type HeldSample = { value: number; at: number; cadenceMs: number | null; received: boolean }
+type HeldSample = { value: number; at: number; cadenceMs: number | null; received: boolean; trail?: number[] }
 
 /** Graphite-style metric name → "Terminal Voltage". */
 const metricTitle = (name: string) => name.split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
 
 // Two minutes of the board's total rate at the 2 s poll.
 const RATE_TRAIL_POINTS = 60
+// A reading's sparkline: a custom metric's last 60 samples; a monitored
+// path's last half hour, read again every 30 s.
+const READING_TRAIL_POINTS = 60
+const STATS_TRAIL_WINDOW = '-30min'
+const STATS_TRAIL_POLL_MS = 30000
 
-const MAX_STATUS_PANEL_ROWS = 3
+const MAX_STATUS_PANEL_ROWS = 4
 const DEFAULT_STATUS_PANEL_ROWS = 2
 const STATUS_PANEL_STORAGE_KEY = 'overview-status-panel-rows'
 const LEGACY_STATUS_PANEL_HEIGHTS = [220, 428, 636]
@@ -152,7 +170,13 @@ export function idleBadge(acquiring: boolean | null | undefined): { state: Statu
 export function CardHolder({
   isRunning,
   expandForBeam = false,
+  lead,
+  extra,
+  phoneLines,
+  note,
+  below,
 }: CardHolderProps) {
+  const isPhone = useIsPhone()
   const { toast } = useToast()
   const viewer = !useAccount().canOperate
   const { settings } = useVisualizationStore()
@@ -180,6 +204,8 @@ export function CardHolder({
   const [metricValues, setMetricValues] = useState<{ [key: string]: HeldSample }>({})
   // Successive sample times of each monitored path, for its cadence.
   const statsTimesRef = useRef<{ [path: string]: number[] }>({})
+  // The last half hour of each monitored path, for its sparkline.
+  const [statsTrails, setStatsTrails] = useState<{ [path: string]: number[] }>({})
   const [boardStatus, setBoardStatus] = useState<{ [key: string]: BoardStatus }>({})
   const [boardConnectivity, setBoardConnectivity] = useState<{ [key: string]: BoardConnectivity }>({})
   // Events per second of each board (sum of its channels, the server's last
@@ -437,6 +463,10 @@ export function CardHolder({
               at: sample.at,
               cadenceMs: seriesCadence(data),
               received: false,
+              trail: (Array.isArray(data) ? data : [])
+                .map((p: any) => (Array.isArray(p) && typeof p[1] === 'number' ? p[1] * (metric.multiplier || 1) : null))
+                .filter((v: number | null): v is number => v !== null && Number.isFinite(v))
+                .slice(-READING_TRAIL_POINTS),
             },
           }))
         } catch (error) {
@@ -555,11 +585,30 @@ export function CardHolder({
   }, [setCurrentValue])
 
   const enabledStatsPaths = paths.filter((path: any) => path.enabled)
+  const enabledStatsKey = enabledStatsPaths.map((p: any) => p.path).join('\n')
+  useEffect(() => {
+    if (!settings.showStats || !enabledStatsKey) return
+    let alive = true
+    const load = () => {
+      for (const path of enabledStatsKey.split('\n')) {
+        getStatsMetricSeries(path, STATS_TRAIL_WINDOW).then((series) => {
+          if (!alive) return
+          const values = (Array.isArray(series) ? series : [])
+            .map((p) => (Array.isArray(p) ? p[1] : null))
+            .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+          setStatsTrails((t) => ({ ...t, [path]: values }))
+        }).catch(() => { /* keep the last trail */ })
+      }
+    }
+    load()
+    const id = setInterval(load, STATS_TRAIL_POLL_MS)
+    return () => { alive = false; clearInterval(id) }
+  }, [enabledStatsKey, settings.showStats])
   const hasMonitoringCards =
     (settings.showMetrics && visibleMetrics.length > 0) ||
     (settings.showStats && enabledStatsPaths.length > 0)
 
-  const showStatusPanel = settings.showStatus || hasMonitoringCards
+  const showStatusPanel = settings.showStatus || hasMonitoringCards || Boolean(lead) || Boolean(extra)
 
   useEffect(() => {
     const grid = statusGridRef.current
@@ -610,12 +659,20 @@ export function CardHolder({
         : idleBadge(connectivity?.acquiring)
 
     const waveformsOn = boardWaveforms[board.id] ?? false
+    const waveformSwitch = (
+      <Switch
+        checked={waveformsOn}
+        onCheckedChange={(checked) => handleBoardWaveformToggle(String(board.id), checked)}
+        disabled={isRunning || viewer}
+        aria-label={`Waveforms of ${boardLabel(board)}`}
+      />
+    )
 
     return (
       <Card
         key={`board-status-${board.id}`}
         data-board-fail={failedNow ? 'true' : undefined}
-        className={cn('grid grid-cols-[minmax(0,1fr)] content-start gap-1.5 p-4', failedNow && 'border-destructive ring-1 ring-destructive')}
+        className={cn('grid grid-cols-[minmax(0,1fr)] content-start gap-1.5 p-3 xl:px-4', failedNow && 'border-destructive ring-1 ring-destructive')}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -636,7 +693,7 @@ export function CardHolder({
         {isRunning && summary && (
           <>
             <div className="flex items-center justify-between gap-3">
-              <p className="whitespace-nowrap text-lg font-semibold tabular-nums" title="All channels, last second">
+              <p className="whitespace-nowrap text-2xl font-semibold tabular-nums" title="All channels, last second">
                 {formatHz(summary.rate)}
               </p>
               {(boardTrails[board.id]?.length ?? 0) > 1 && (
@@ -645,7 +702,6 @@ export function CardHolder({
             </div>
             <dl className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-x-4 gap-y-0.5 text-xs">
               {([
-                ['Counting', `${summary.counting} of ${board.chan}`, false],
                 ['Saturated', formatPercent(summary.saturated), (summary.saturated ?? 0) > 0.01],
                 ['Pile-up', formatPercent(summary.pileup), false],
                 ['Lost', formatPercent(summary.lost), (summary.lost ?? 0) > 0.01],
@@ -681,12 +737,7 @@ export function CardHolder({
               <AudioWaveform className="h-3.5 w-3.5" aria-hidden="true" />
               Waveforms
             </span>
-            <Switch
-              checked={waveformsOn}
-              onCheckedChange={(checked) => handleBoardWaveformToggle(String(board.id), checked)}
-              disabled={isRunning || viewer}
-              aria-label={`Waveforms of ${boardLabel(board)}`}
-            />
+            {waveformSwitch}
           </div>
         )}
       </Card>
@@ -703,14 +754,15 @@ export function CardHolder({
 
   // A reading: name, value with its unit, and when it was sampled. Zero is a
   // value; "No sample yet" is not a zero.
-  const readingCard = (key: string, title: string, value: number | null, unit: string | undefined, line: string, stale: boolean) => (
-    <Card key={key} className="grid content-start gap-1 p-4">
+  const readingCard = (key: string, title: string, value: number | null, unit: string | undefined, line: string, stale: boolean, trail?: number[]) => (
+    <Card key={key} className="grid content-start gap-1.5 p-3 xl:px-4">
       <p className="truncate text-sm font-semibold" title={title}>{title}</p>
-      <p className={cn('text-2xl font-semibold tabular-nums', (value === null || stale) && 'text-muted-foreground')}>
+      <p className={cn('text-3xl font-semibold tabular-nums', (value === null || stale) && 'text-muted-foreground')}>
         {value === null ? '—' : formatReading(value)}
         {unit && <span className="ml-1 text-base font-medium text-muted-foreground">{displayUnit(unit)}</span>}
       </p>
       <p className={cn('text-xs', stale ? 'font-medium text-warning' : 'text-muted-foreground')}>{line}</p>
+      {trail && trail.length > 1 && <Sparkline values={trail} height={28} className="min-w-0 text-primary" />}
     </Card>
   )
 
@@ -723,7 +775,8 @@ export function CardHolder({
           <div className={cn('relative mb-2', expandForBeam && 'xl:flex xl:h-[calc(100%-0.5rem)] xl:flex-col')}>
             <div className={cn('rounded-lg border', expandForBeam && 'xl:flex-1')}>
               <div className="flex items-center justify-between gap-2 px-4 pt-3">
-                <h2 id="overview-boards-heading" className="text-sm font-semibold">Boards and readings</h2>
+                <h2 id="overview-boards-heading" className="sr-only">Status</h2>
+                <div className="min-w-0">{note}</div>
                 <div className="flex items-center gap-1">
                   {/* Discovering and adding boards lives on /board. */}
                   {!viewer && <Button asChild variant="ghost" size="sm" className="-my-2 h-8 gap-1.5 px-2 text-xs">
@@ -750,7 +803,8 @@ export function CardHolder({
                   {failedBoards.map(renderBoardCard)}
                 </div>
               )}
-              {/* Phones, folded: one line per board and device. */}
+              {/* Phones, folded: the run card, then one line per board, device and ROI. */}
+              {isPhone && !phoneCardsOpen && lead && <div className="px-4 pt-3">{lead}</div>}
               {!phoneCardsOpen && (
                 <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 p-4 pt-3 text-sm md:hidden">
                   {!boardsLoaded || boards.length === 0 ? (
@@ -788,6 +842,7 @@ export function CardHolder({
                       </dd>
                     </>
                   )}
+                  {phoneLines}
                 </dl>
               )}
               {/* Below 1280 px (phones and tablets): no inner scroller and no
@@ -795,7 +850,7 @@ export function CardHolder({
                   viewport fits whole grid rows. */}
               <ScrollArea
                 className={cn(
-                  '[--status-card-row:12rem] [--status-card-gap:0.75rem] [--status-card-inset:1rem]',
+                  '[--status-card-row:10.5rem] [--status-card-gap:0.75rem] [--status-card-inset:1rem]',
                   !phoneCardsOpen && 'max-md:hidden',
                 )}
                 viewportClassName={cn(
@@ -807,6 +862,8 @@ export function CardHolder({
                 } as CSSProperties}
               >
                 <div ref={statusGridRef} className="relative grid grid-cols-1 gap-3 p-4 pb-5 sm:grid-cols-2 xl:auto-rows-[var(--status-card-row)] xl:grid-cols-[repeat(auto-fill,minmax(18rem,1fr))] xl:gap-[var(--status-card-gap)] xl:p-[var(--status-card-inset)] xl:[&>*]:h-full xl:[&>*]:overflow-hidden">
+
+        {!(isPhone && !phoneCardsOpen) && lead}
 
         {settings.showStatus && healthyBoards.map(renderBoardCard)}
 
@@ -849,7 +906,7 @@ export function CardHolder({
                 ...sampling,
               ]
           return (
-            <Card className="grid content-start gap-2 p-4">
+            <Card className="grid content-start gap-1.5 p-3 xl:px-4">
               <div className="flex items-start justify-between gap-2">
                 <p className="flex items-center gap-1.5 text-sm font-semibold">
                   <BatteryCharging className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -861,7 +918,7 @@ export function CardHolder({
                 />
               </div>
               {isConnectedCurrent && picoReading && (
-                <p className="text-lg font-semibold tabular-nums">
+                <p className="text-2xl font-semibold tabular-nums">
                   {formatReading(picoReading.value)}{' '}
                   <span className="text-sm font-medium text-muted-foreground">µA</span>
                 </p>
@@ -880,6 +937,8 @@ export function CardHolder({
           )
         })()}
 
+        {extra}
+
         {/* Custom metric cards: the value of the newest sample and its time. */}
         {settings.showMetrics && visibleMetrics.map(metric => {
           const held = metricValues[metric.id]
@@ -889,7 +948,7 @@ export function CardHolder({
             received: held?.received,
           })
           return readingCard(metric.id, metricTitle(metric.metricName), held ? held.value : null,
-            metric.unit, freshnessText(f, clock), f.kind === 'stale')
+            metric.unit, freshnessText(f, clock), f.kind === 'stale', held?.trail)
         })}
 
         {/* Monitored paths (Settings → Monitoring). The time is the sample's;
@@ -904,11 +963,12 @@ export function CardHolder({
               pollMs: 5000,
             })
             return readingCard(path.path, path.alias, has ? Number(reading.value) : null, path.unit,
-              freshnessText(f, clock), f.kind === 'stale')
+              freshnessText(f, clock), f.kind === 'stale', statsTrails[path.path])
           })
         }
                 </div>
               </ScrollArea>
+              {below}
             </div>
             {/* Only when there is something to uncover or the panel was made
                 taller: with every card in view the grip has nothing to do. */}

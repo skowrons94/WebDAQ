@@ -3,7 +3,6 @@
 import { useState, useEffect } from 'react'
 import { useToast } from '@/components/ui/use-toast'
 import {
-  getSaveData,
   getLimitDataSize,
   getDataSizeLimit,
   getIpCurrent,
@@ -16,7 +15,9 @@ import {
   type BeamPanelPlacement,
 } from '@/store/visualization-settings-store'
 import { CardHolder } from '@/components/card-holder'
-import { RoiTable } from '@/components/roi-table'
+import { RunCard } from '@/components/overview/run-card'
+import { RoiBasis, RoiCards, RoiPhoneLines, RoiPlot, useRoiReadings } from '@/components/overview/roi-cards'
+import { useSaving } from '@/hooks/use-saving'
 import { RunControlButtons } from '@/components/run-control-buttons'
 import { DAQState } from '@/components/daq-state'
 import dynamic from 'next/dynamic'
@@ -37,14 +38,12 @@ import { DriverNotices } from '@/components/driver-notices'
 import { cn } from '@/lib/utils'
 
 /**
- * The overview, top to bottom (plan: "Desktop pilot"):
+ * The overview, top to bottom:
  *   faults that need an action, then the quiet advisories
- *   the run: which run, its state and time; raw-data saving and the one
- *     action; beside it the beam current trend
- *   (beside the beam, under the run: the recent runs, so the column does not
- *   end in empty space while a run is going)
- *   boards and monitored readings (a failed board pinned above them)
- *   ROI integrals, under the run they belong to
+ *   the status cards: the run (state, time, Save), the boards (a failed board
+ *     pinned above them), the picoammeter, the ROIs, the monitored readings
+ *   the run panel (the next run's fields, Start or Stop) with the recent runs
+ *     under it; beside them the beam current
  *   the logbook
  * On a phone the same blocks are one column, ordered by the run state.
  */
@@ -70,8 +69,10 @@ export function RunControl() {
   const besideBeam = beamVisible && beamPlacement === 'beside-controls'
   const [settingsOpen, setSettingsOpen] = useState(false)
 
-  // Core DAQ state
-  const [saveData, setSaveDataState] = useState(false)
+  const saving = useSaving(isRunning, timer)
+  const saveData = saving.saveData
+  const roi = useRoiReadings(isRunning, runNumber, timer)
+
   const [limitFileSize, setLimitFileSize] = useState(false)
   const [fileSizeLimit, setFileSizeLimit] = useState("")
 
@@ -85,14 +86,12 @@ export function RunControl() {
 
   const fetchInitialData = async () => {
     try {
-      const [saveDataStatus, limitFileSizeStatus, fileSizeLimitData, ipCurrentData, portCurrentData] = await Promise.all([
-        getSaveData(),
+      const [limitFileSizeStatus, fileSizeLimitData, ipCurrentData, portCurrentData] = await Promise.all([
         getLimitDataSize(),
         getDataSizeLimit(),
         getIpCurrent(),
         getPortCurrent(),
       ])
-      setSaveDataState(saveDataStatus)
       setLimitFileSize(limitFileSizeStatus)
       setFileSizeLimit(fileSizeLimitData.toString())
       setIpCurrent(ipCurrentData)
@@ -113,7 +112,7 @@ export function RunControl() {
   ) => beamVisible && beamPlacement === placement ? (
     // Phones: right after the run panel, wherever it sits on a desktop;
     // during a run, first.
-    <div className={cn('h-full min-h-0 min-w-0', isRunning ? 'max-md:order-1' : 'max-md:order-2', className)}>
+    <div className={cn('h-full min-h-0 min-w-0', isRunning ? 'max-md:order-2' : 'max-md:order-3', className)}>
       <BeamControlPanel
         placement={beamPlacement}
         onPlacementChange={setBeamPlacement}
@@ -133,6 +132,30 @@ export function RunControl() {
 
         {beamSlot('top')}
 
+        {/* The status cards; the beam beside them when placed there. */}
+        <div className={cn(
+          'grid items-stretch gap-4 max-md:contents',
+          beamPlacement === 'status' && beamVisible && 'xl:grid-cols-[minmax(0,3fr)_minmax(26rem,2fr)]',
+        )}>
+          <div className="min-w-0 max-md:order-1">
+            <CardHolder
+              isRunning={isRunning}
+              expandForBeam={beamPlacement === 'status' && beamVisible}
+              lead={
+                <RunCard runNumber={runNumber} isRunning={isRunning} elapsed={timer} saving={saving}
+                         onRunNumberChange={setRunNumberState} />
+              }
+              extra={settings.showROIs ? <RoiCards roi={roi} /> : null}
+              phoneLines={settings.showROIs ? <RoiPhoneLines roi={roi} /> : null}
+              note={settings.showROIs ? <RoiBasis roi={roi} /> : null}
+              below={settings.showROIs ? <RoiPlot roi={roi} /> : null}
+            />
+          </div>
+          {beamSlot('status')}
+        </div>
+
+        {beamSlot('below-status')}
+
         <div className={cn(
           'grid items-stretch gap-4 max-md:contents',
           beamPlacement === 'beside-controls' && beamVisible && 'xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]',
@@ -141,11 +164,12 @@ export function RunControl() {
               recent runs take what the run panel leaves, as many as fit. */}
           <div className={cn('grid min-w-0 content-start gap-4 max-md:contents',
             besideBeam && 'xl:flex xl:flex-col')}>
-          <div className={cn('min-w-0', isRunning ? 'max-md:order-3' : 'max-md:order-1')}>
+          <div className={cn('min-w-0', isRunning ? 'max-md:order-3' : 'max-md:order-2')}>
             <RunControlButtons
               elapsed={timer}
               saveData={saveData}
-              onSaveDataChange={setSaveDataState}
+              onSaveDataChange={saving.setSaveData}
+              saving={saving}
               limitFileSize={limitFileSize}
               fileSizeLimit={fileSizeLimit}
               runNumber={runNumber}
@@ -165,30 +189,6 @@ export function RunControl() {
           </div>
           {beamSlot('beside-controls', 'h-full')}
         </div>
-
-        {/* Beside the status panel (xl) the two are one row as tall as the
-            taller: the beam chart fills what its numbers leave, and never
-            gets less than its minimum (it used to be cut at the panel's height). */}
-        <div className={cn(
-          'grid items-stretch gap-4 max-md:contents',
-          beamPlacement === 'status' && beamVisible && 'xl:grid-cols-[minmax(0,3fr)_minmax(26rem,2fr)]',
-        )}>
-          <div className={cn('min-w-0', isRunning ? 'max-md:order-2' : 'max-md:order-3')}>
-            <CardHolder
-              isRunning={isRunning}
-              expandForBeam={beamPlacement === 'status' && beamVisible}
-            />
-          </div>
-          {beamSlot('status')}
-        </div>
-
-        {beamSlot('below-status')}
-
-        {settings.showROIs && (
-          <div className="min-w-0 max-md:order-4">
-            <RoiTable isRunning={isRunning} runNumber={runNumber} elapsed={timer} />
-          </div>
-        )}
 
         {/* Gauges and pumps (Slow control); nothing when there are none. */}
         <div className="min-w-0 max-md:order-5 empty:hidden"><SlowControlCard /></div>
