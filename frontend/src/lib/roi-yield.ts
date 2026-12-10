@@ -148,3 +148,30 @@ export function timeUnit(maxSeconds: number): { scale: number; unit: string } {
   if (maxSeconds >= 300) return { scale: 1 / 60, unit: 'min' }
   return { scale: 1, unit: 's' }
 }
+
+export interface YieldBin { x: number; y: number; err: number }
+
+/**
+ * The yield in charge bins: counts over charge between successive bin edges
+ * of the cumulative series, with its Poisson error √Δn/Δq, at the bin's
+ * middle charge. Equal-charge bins (about `bins` of them, on sample
+ * boundaries), so every point has the same exposure; a flat row of points is
+ * a stable yield, a slope is a target or beam that changes.
+ */
+export function yieldBins(series: XY[], bins = 20): YieldBin[] {
+  const last = series[series.length - 1]
+  if (series.length < 2 || !last || !(last.x > 0)) return []
+  const step = last.x / bins
+  const out: YieldBin[] = []
+  let from = { x: 0, y: 0 }
+  for (const p of series) {
+    const dq = p.x - from.x
+    if (dq < step && p !== last) continue
+    if (dq > 0) {
+      const dn = Math.max(0, p.y - from.y)
+      out.push({ x: from.x + dq / 2, y: dn / dq, err: Math.sqrt(dn) / dq })
+    }
+    from = p
+  }
+  return out
+}

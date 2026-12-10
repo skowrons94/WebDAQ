@@ -10,6 +10,7 @@ export function Sparkline({
   className = '',
   height = 32,
   fromZero = false,
+  inherit = false,
 }: {
   values: (number | null)[]
   className?: string
@@ -17,6 +18,8 @@ export function Sparkline({
   /** Scale from zero, not from the lowest value: for rates, where 71 against
    *  72 events/s is no dip at all. */
   fromZero?: boolean
+  /** Draw in the surrounding text colour (an ROI's own), not green rising / blue falling. */
+  inherit?: boolean
 }) {
   const points = values.filter((v): v is number => v !== null && Number.isFinite(v))
 
@@ -62,7 +65,7 @@ export function Sparkline({
         strokeLinejoin="round"
         strokeLinecap="round"
         vectorEffect="non-scaling-stroke"
-        className={rising ? 'text-success' : 'text-info'}
+        className={inherit ? undefined : rising ? 'text-success' : 'text-info'}
       />
     </svg>
   )

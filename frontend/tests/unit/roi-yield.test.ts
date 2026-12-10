@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  TREND_SAMPLES, columnFor, columnSeries, formatYield, slopeThroughOrigin, timeUnit, yieldTrend,
+  TREND_SAMPLES, columnFor, columnSeries, formatYield, slopeThroughOrigin, timeUnit, yieldBins, yieldTrend,
   type RoiHistory, type XY,
 } from '@/lib/roi-yield'
 
@@ -122,5 +122,20 @@ describe('formatting', () => {
     expect(timeUnit(120).unit).toBe('s')
     expect(timeUnit(1800).unit).toBe('min')
     expect(timeUnit(4 * 3600).unit).toBe('h')
+  })
+})
+
+describe('yieldBins', () => {
+  it('gives the yield per equal-charge bin with its Poisson error', () => {
+    // 10 counts per µC for the first 10 µC, then 5 per µC: a target that degrades.
+    const series = Array.from({ length: 21 }, (_, i) => ({ x: i, y: i <= 10 ? 10 * i : 100 + 5 * (i - 10) }))
+    const bins = yieldBins(series, 4)
+    expect(bins.map((b) => b.y)).toEqual([10, 10, 5, 5])
+    expect(bins[0].x).toBe(2.5)
+    expect(bins[0].err).toBeCloseTo(Math.sqrt(50) / 5)
+  })
+  it('is empty without charge', () => {
+    expect(yieldBins([{ x: 0, y: 0 }, { x: 0, y: 4 }])).toEqual([])
+    expect(yieldBins([])).toEqual([])
   })
 })

@@ -82,9 +82,9 @@ export function RunCard({ runNumber, isRunning, elapsed, saving, onRunNumberChan
   const number = runBadge.tuning ? '—' : runNumber === null ? '…' : String(runNumber)
 
   return (
-    <Card className="flex flex-col gap-2 p-3 xl:px-4">
+    <Card className="flex flex-col gap-1 p-3 xl:px-4">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <p className="text-sm font-semibold">
           {runBadge.tuning ? 'Tuner session' : isRunning ? 'Run' : 'Next run'}
         </p>
         <StatusBadge
@@ -94,7 +94,7 @@ export function RunCard({ runNumber, isRunning, elapsed, saving, onRunNumberChan
         />
       </div>
 
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="mt-1 flex items-baseline justify-between gap-3">
         {editing ? (
           <input
             ref={inputRef}
@@ -109,24 +109,24 @@ export function RunCard({ runNumber, isRunning, elapsed, saving, onRunNumberChan
               if (e.key === 'Enter') void commit()
               if (e.key === 'Escape') setEditing(false)
             }}
-            className="h-10 w-28 rounded-md border border-input bg-background px-2 text-3xl font-semibold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+            className="h-9 w-28 rounded-md border border-input bg-background px-2 text-3xl font-semibold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
           />
         ) : isRunning && runNumber !== null && !runBadge.tuning ? (
           <Link href={runHref(runNumber)} title="Open in the Logbook"
-                className="text-4xl font-semibold tabular-nums leading-none hover:underline">
+                className="text-3xl font-semibold tabular-nums hover:underline">
             {number}
           </Link>
         ) : canEdit ? (
           <button type="button" onClick={startEdit} title={saving.saveData ? 'Change. Goes up by one after each saved run.' : 'Change. Stays the same while saving is off.'}
-                  className="group inline-flex items-center gap-1.5 rounded-sm text-4xl font-semibold tabular-nums leading-none hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  className="group inline-flex items-center gap-1.5 rounded-sm text-3xl font-semibold tabular-nums hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             {number}
             <Pencil className="h-4 w-4 text-muted-foreground opacity-60 group-hover:opacity-100" aria-hidden="true" />
           </button>
         ) : (
-          <span className="text-4xl font-semibold tabular-nums leading-none">{number}</span>
+          <span className="text-3xl font-semibold tabular-nums">{number}</span>
         )}
         {isRunning && !checking && (
-          <time className="text-xl font-semibold tabular-nums text-muted-foreground" title={`Run time, ${formatElapsed(elapsed)}`}>
+          <time className="text-lg font-semibold tabular-nums text-muted-foreground" title={`Run time, ${formatElapsed(elapsed)}`}>
             {Math.floor(elapsed)} s
           </time>
         )}

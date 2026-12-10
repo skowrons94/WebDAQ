@@ -244,8 +244,9 @@ export function RoiCards({ roi }: { roi: RoiReadings }) {
                 title={roi.picked(r.key) ? 'Remove from the plot' : 'Show on the plot'}
                 onClick={() => roi.toggle(r.key)}
                 onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); roi.toggle(r.key) } }}
-                className={cn('grid cursor-pointer content-start gap-1 p-3 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:px-4',
-                  roi.picked(r.key) && 'ring-1 ring-primary/60')}>
+                // On the plot: framed in the ROI's own colour, as its points are.
+                style={roi.picked(r.key) ? { borderColor: r.color, boxShadow: `0 0 0 1px ${r.color}` } : undefined}
+                className="flex cursor-pointer flex-col gap-1 p-3 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:px-4">
             <div className="flex min-w-0 items-center justify-between gap-2">
               <p className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
                 <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: r.color }} aria-hidden="true" />
@@ -275,14 +276,14 @@ export function RoiCards({ roi }: { roi: RoiReadings }) {
               {' · '}{bound(r.low)}–{bound(r.high)} {roi.unit(r)}
             </p>
             {shown === 'yield' ? (
-              <p className="flex flex-wrap items-baseline gap-x-1.5 text-3xl font-semibold tabular-nums">
+              <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-3xl font-semibold tabular-nums">
                 {y ? formatYield(y.slope) : '—'}
                 <span className="text-sm font-medium text-muted-foreground">/µC</span>
                 {yieldPct !== null && <span className="text-xs font-medium text-muted-foreground">± {percent(yieldPct)} %</span>}
                 {trend}
               </p>
             ) : (
-              <p className="flex flex-wrap items-baseline gap-x-1.5 text-3xl font-semibold tabular-nums">
+              <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-3xl font-semibold tabular-nums">
                 {count(r.counts)}
                 {countsPct !== null && <span className="text-xs font-medium text-muted-foreground" title={`± ${count(r.sigma)}`}>± {percent(countsPct)} %</span>}
               </p>
@@ -294,7 +295,9 @@ export function RoiCards({ roi }: { roi: RoiReadings }) {
               {rate !== null && <span title="Run average">{rate.toFixed(rate < 10 ? 2 : 1)} /s</span>}
             </p>
             {roi.isRunning && now.trail.length > 1 && (
-              <Sparkline values={now.trail} fromZero height={20} className="min-w-0 text-primary" />
+              <div className="mt-auto min-w-0" style={{ color: r.color }}>
+                <Sparkline values={now.trail} fromZero inherit height={28} className="min-w-0" />
+              </div>
             )}
           </Card>
         )

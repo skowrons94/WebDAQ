@@ -759,7 +759,7 @@ export function RunControlButtons({
 
         {/* One level down: the acquisition settings and the recovery actions. */}
         <Collapsible open={maintenanceOpen} onOpenChange={setMaintenanceOpen}>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t pt-2 text-xs text-muted-foreground">
+          <div className="flex items-center gap-x-1 border-t pt-2 text-xs text-muted-foreground [&>button]:shrink-0">
             {/* Stopped: what came before. Running: where the fields are changed. */}
             <span className="mr-auto min-w-0 truncate">
               {isRunning ? (

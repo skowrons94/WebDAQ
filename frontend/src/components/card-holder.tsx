@@ -672,7 +672,7 @@ export function CardHolder({
       <Card
         key={`board-status-${board.id}`}
         data-board-fail={failedNow ? 'true' : undefined}
-        className={cn('grid grid-cols-[minmax(0,1fr)] content-start gap-1.5 p-3 xl:px-4', failedNow && 'border-destructive ring-1 ring-destructive')}
+        className={cn('flex flex-col gap-1 p-3 xl:px-4', failedNow && 'border-destructive ring-1 ring-destructive')}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -692,12 +692,12 @@ export function CardHolder({
         </div>
         {isRunning && summary && (
           <>
-            <div className="flex items-center justify-between gap-3">
-              <p className="whitespace-nowrap text-2xl font-semibold tabular-nums" title="All channels, last second">
+            <div className="mt-1 flex items-center justify-between gap-3">
+              <p className="whitespace-nowrap text-3xl font-semibold tabular-nums" title="All channels, last second">
                 {formatHz(summary.rate)}
               </p>
               {(boardTrails[board.id]?.length ?? 0) > 1 && (
-                <Sparkline values={boardTrails[board.id]} fromZero height={24} className="min-w-0 max-w-28 text-primary" />
+                <Sparkline values={boardTrails[board.id]} fromZero height={28} className="min-w-0 max-w-32 flex-1 text-primary" />
               )}
             </div>
             <dl className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-x-4 gap-y-0.5 text-xs">
@@ -732,7 +732,7 @@ export function CardHolder({
         )}
         {/* Only where recording waveforms can be switched for this board. */}
         {hasWaveformSwitch(board) && (
-          <div className="flex items-center justify-between gap-2 text-xs">
+          <div className="mt-auto flex items-center justify-between gap-2 text-xs">
             <span className="flex items-center gap-1.5 text-muted-foreground">
               <AudioWaveform className="h-3.5 w-3.5" aria-hidden="true" />
               Waveforms
@@ -755,14 +755,14 @@ export function CardHolder({
   // A reading: name, value with its unit, and when it was sampled. Zero is a
   // value; "No sample yet" is not a zero.
   const readingCard = (key: string, title: string, value: number | null, unit: string | undefined, line: string, stale: boolean, trail?: number[]) => (
-    <Card key={key} className="grid content-start gap-1.5 p-3 xl:px-4">
+    <Card key={key} className="flex flex-col gap-1 p-3 xl:px-4">
       <p className="truncate text-sm font-semibold" title={title}>{title}</p>
-      <p className={cn('text-3xl font-semibold tabular-nums', (value === null || stale) && 'text-muted-foreground')}>
+      <p className={cn('truncate text-xs', stale ? 'font-medium text-warning' : 'text-muted-foreground')} title={line}>{line}</p>
+      <p className={cn('mt-1 text-3xl font-semibold tabular-nums', (value === null || stale) && 'text-muted-foreground')}>
         {value === null ? '—' : formatReading(value)}
-        {unit && <span className="ml-1 text-base font-medium text-muted-foreground">{displayUnit(unit)}</span>}
+        {unit && <span className="ml-1 text-sm font-medium text-muted-foreground">{displayUnit(unit)}</span>}
       </p>
-      <p className={cn('text-xs', stale ? 'font-medium text-warning' : 'text-muted-foreground')}>{line}</p>
-      {trail && trail.length > 1 && <Sparkline values={trail} height={28} className="min-w-0 text-primary" />}
+      {trail && trail.length > 1 && <Sparkline values={trail} height={32} className="mt-auto min-w-0 text-primary" />}
     </Card>
   )
 
@@ -906,7 +906,7 @@ export function CardHolder({
                 ...sampling,
               ]
           return (
-            <Card className="grid content-start gap-1.5 p-3 xl:px-4">
+            <Card className="flex flex-col gap-1 p-3 xl:px-4">
               <div className="flex items-start justify-between gap-2">
                 <p className="flex items-center gap-1.5 text-sm font-semibold">
                   <BatteryCharging className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -918,7 +918,7 @@ export function CardHolder({
                 />
               </div>
               {isConnectedCurrent && picoReading && (
-                <p className="text-2xl font-semibold tabular-nums">
+                <p className="mt-1 text-3xl font-semibold tabular-nums">
                   {formatReading(picoReading.value)}{' '}
                   <span className="text-sm font-medium text-muted-foreground">µA</span>
                 </p>
