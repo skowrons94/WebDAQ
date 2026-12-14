@@ -853,10 +853,12 @@ export function CardHolder({
               )}
               {/* Below 1280 px (phones and tablets): no inner scroller and no
                   fixed row height, so every card is on the page. On desktop the
-                  viewport fits whole grid rows. */}
+                  viewport fits whole grid rows. The gap between rows equals
+                  the inset: the panel's lower edge (rows + one inset) is then
+                  exactly where the next row starts, with no sliver of it showing. */}
               <ScrollArea
                 className={cn(
-                  '[--status-card-row:10.5rem] [--status-card-gap:0.75rem] [--status-card-inset:1rem]',
+                  '[--status-card-row:10.5rem] [--status-card-gap:1rem] [--status-card-inset:1rem]',
                   !phoneCardsOpen && 'max-md:hidden',
                 )}
                 viewportClassName={cn(
