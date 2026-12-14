@@ -61,6 +61,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { formatTime } from '@/lib/datetime'
 import { useIsPhone } from '@/hooks/use-is-phone'
+import { useCurrentInUse } from '@/hooks/use-current-module'
 
 type BoardStatus = {
   failed: boolean;
@@ -236,7 +237,12 @@ export function CardHolder({
     Object.entries(boardSummaries).map(([id, sum]) => [id, sum.rate]))
   // The picoammeter's latest current and how often it samples, for its card.
   const [picoReading, setPicoReading] = useState<{ value: number; intervalS: number | null } | null>(null)
-  const picoShown = settings.showStatus && currentEnabled && currentModuleType !== null && PICOAMMETER_MODULES.has(currentModuleType)
+  // The device card is for a meter in use (hooks/use-current-module.ts): one
+  // that never answered gets no card, rather than an empty "Disconnected" one.
+  const currentInUse = useCurrentInUse()
+  const picoInUse = currentEnabled && currentModuleType !== null && PICOAMMETER_MODULES.has(currentModuleType)
+    && currentInUse
+  const picoShown = settings.showStatus && picoInUse
   useEffect(() => {
     if (!picoShown) { setPicoReading(null); return }
     let alive = true
@@ -834,7 +840,7 @@ export function CardHolder({
                       </dd>
                     </>
                   )}
-                  {currentEnabled && currentModuleType !== null && PICOAMMETER_MODULES.has(currentModuleType) && (
+                  {picoInUse && (
                     <>
                       <dt className="text-muted-foreground">{currentModuleName}</dt>
                       <dd className={cn('text-right font-semibold', !isConnectedCurrent && 'text-destructive')}>
@@ -882,10 +888,8 @@ export function CardHolder({
 
         {/* The picoammeter: whether it reads, where it is and its range — what
             explains a beam current that looks wrong. Only for an actual
-            picoammeter, not for a current read from a monitored metric. */}
-        {settings.showStatus && currentEnabled
-          && currentModuleType !== null
-          && PICOAMMETER_MODULES.has(currentModuleType) && (() => {
+            picoammeter in use, not for a current read from a monitored metric. */}
+        {picoShown && currentModuleType !== null && (() => {
           const deviceSettings = currentModuleInfo?.settings ?? {}
           const isTetramm = currentModuleType === 'tetramm'
           const interval = picoReading?.intervalS

@@ -25,7 +25,7 @@ import { TabLoading } from '@/components/ui/tab-loading'
 
 // The beam chart (recharts) arrives after the status cards and the run
 // controls, which are what has to be on screen first.
-import { useCurrentModuleType } from '@/hooks/use-current-module'
+import { useCurrentInUse, useCurrentModuleType } from '@/hooks/use-current-module'
 const BeamControlPanel = dynamic(
   () => import('@/components/beam-control-panel').then((m) => m.BeamControlPanel),
   { ssr: false, loading: TabLoading },
@@ -64,7 +64,9 @@ export function RunControl() {
   const updateVisualizationSettings = useVisualizationStore((state) => state.updateSettings)
   // Not for an experiment that measures no beam current (Settings → Current module).
   const currentEnabled = settings.currentEnabled !== false && useCurrentModuleType() !== 'none'
-  const beamVisible = currentEnabled && settings.showCurrent !== false
+  // Nor while no meter has answered: an empty panel of dashes says nothing.
+  const currentInUse = useCurrentInUse()
+  const beamVisible = currentEnabled && currentInUse && settings.showCurrent !== false
   const beamPlacement = settings.beamPanelPlacement ?? 'beside-controls'
   const besideBeam = beamVisible && beamPlacement === 'beside-controls'
   const [settingsOpen, setSettingsOpen] = useState(false)
