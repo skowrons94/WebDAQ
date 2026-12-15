@@ -215,8 +215,10 @@ export function CardHolder({
   // the total rate of the last two minutes for the trend line.
   const [boardSummaries, setBoardSummaries] = useState<{ [id: string]: BoardSummary }>({})
   const [boardTrails, setBoardTrails] = useState<{ [id: string]: number[] }>({})
+  // After Stop, the last run's figures stay on the cards, greyed; a new run starts afresh.
   useEffect(() => {
-    if (!isRunning) { setBoardSummaries({}); setBoardTrails({}); return }
+    if (!isRunning) return
+    setBoardSummaries({}); setBoardTrails({})
     let alive = true
     const poll = () => getExperimentStats().then((stats: any) => {
       if (!alive || !Array.isArray(stats)) return
@@ -687,7 +689,8 @@ export function CardHolder({
                          className="block truncate text-sm font-semibold hover:underline">
               {boardLabel(board)}
             </ChannelLink>
-            <p className="truncate text-xs text-muted-foreground">
+            <p className="truncate text-xs text-muted-foreground"
+               title={[board.link_type && `${board.link_type} link ${board.link_num}`, board.vme && board.vme !== '0' && `VME ${board.vme}`].filter(Boolean).join(' · ') || undefined}>
               {/* A board of an added driver has no firmware or link to name: its driver instead. */}
               {(isGeneric(board) && board.driver_label
                 ? [board.driver_label, `${board.chan} ch`]
@@ -696,37 +699,30 @@ export function CardHolder({
           </div>
           <StatusBadge state={badge.state} label={badge.label} />
         </div>
-        {isRunning && summary && (
-          <>
-            <div className="mt-1 flex items-center justify-between gap-3">
-              <p className="whitespace-nowrap text-3xl font-semibold tabular-nums" title="All channels, last second">
-                {formatHz(summary.rate)}
-              </p>
-              {(boardTrails[board.id]?.length ?? 0) > 1 && (
-                <Sparkline values={boardTrails[board.id]} fromZero height={28} className="min-w-0 max-w-32 flex-1 text-primary" />
-              )}
-            </div>
-            <dl className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-x-4 gap-y-0.5 text-xs">
-              {([
-                ['Saturated', formatPercent(summary.saturated), (summary.saturated ?? 0) > 0.01],
-                ['Pile-up', formatPercent(summary.pileup), false],
-                ['Lost', formatPercent(summary.lost), (summary.lost ?? 0) > 0.01],
-                ['Binary', formatWriteRate(summary.writeBps), false],
-              ] as [string, string, boolean][]).map(([label, value, warn]) => (
-                <div key={label} className="flex justify-between gap-2">
-                  <dt className="truncate text-muted-foreground">{label}</dt>
-                  <dd className={cn('whitespace-nowrap tabular-nums', warn && 'font-medium text-warning')}>{value}</dd>
-                </div>
-              ))}
-            </dl>
-          </>
-        )}
-        {!isRunning && isConnected && (
-          <p className="text-xs text-muted-foreground">
-            {[board.link_type && `${board.link_type} link ${board.link_num}`, board.vme && board.vme !== '0' && `VME ${board.vme}`]
-              .filter(Boolean).join(' · ')}
+        {/* Live during a run; after Stop the last run's, greyed; none yet: dashes. */}
+        <div className="mt-1 flex items-center justify-between gap-3">
+          <p className={cn('whitespace-nowrap text-3xl font-semibold tabular-nums', !isRunning && 'text-muted-foreground')}
+             title={isRunning ? 'All channels, last second' : summary ? 'Last run' : undefined}>
+            {summary ? formatHz(summary.rate) : '—'}
           </p>
-        )}
+          {(boardTrails[board.id]?.length ?? 0) > 1 && (
+            <Sparkline values={boardTrails[board.id]} fromZero height={28}
+                       className={cn('min-w-0 max-w-32 flex-1', isRunning ? 'text-primary' : 'text-muted-foreground')} />
+          )}
+        </div>
+        <dl className={cn('grid grid-cols-[repeat(2,minmax(0,1fr))] gap-x-4 gap-y-0.5 text-sm', !isRunning && 'text-muted-foreground')}>
+          {([
+            ['Saturated', summary ? formatPercent(summary.saturated) : '—', isRunning && (summary?.saturated ?? 0) > 0.01],
+            ['Pile-up', summary ? formatPercent(summary.pileup) : '—', false],
+            ['Lost', summary ? formatPercent(summary.lost) : '—', isRunning && (summary?.lost ?? 0) > 0.01],
+            ['Binary', summary ? formatWriteRate(summary.writeBps) : '—', false],
+          ] as [string, string, boolean][]).map(([label, value, warn]) => (
+            <div key={label} className="flex justify-between gap-2">
+              <dt className="truncate text-muted-foreground">{label}</dt>
+              <dd className={cn('whitespace-nowrap tabular-nums', warn && 'font-medium text-warning')}>{value}</dd>
+            </div>
+          ))}
+        </dl>
         {/* The next step, from where the failure is seen. */}
         {failedNow && (
           <p className="flex gap-3 text-xs font-medium text-destructive">
@@ -858,7 +854,7 @@ export function CardHolder({
                   exactly where the next row starts, with no sliver of it showing. */}
               <ScrollArea
                 className={cn(
-                  '[--status-card-row:10.5rem] [--status-card-gap:1rem] [--status-card-inset:1rem]',
+                  '[--status-card-row:11rem] [--status-card-gap:1rem] [--status-card-inset:1rem]',
                   !phoneCardsOpen && 'max-md:hidden',
                 )}
                 viewportClassName={cn(

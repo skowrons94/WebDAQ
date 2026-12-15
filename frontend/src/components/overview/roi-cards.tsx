@@ -194,8 +194,11 @@ export function useRoiReadings(isRunning: boolean, runNumber: number | null, ela
     const column = columnFor(history, r.histogramId, r.roiId)
     if (!history || column < 0) return { column, yield: null, trend: null, trail: [] as number[] }
     const series = columnSeries(history, column, 'charge')
-    // Counts per second in each sampling interval.
-    const byTime = columnSeries(history, column, 'time').slice(-(TRAIL_SAMPLES + 1))
+    // Counts per second: during a run in each sampling interval of the last
+    // minutes; after Stop over the whole run, in TRAIL_SAMPLES steps.
+    const all = columnSeries(history, column, 'time')
+    const step = isRunning ? 1 : Math.max(1, Math.ceil((all.length - 1) / TRAIL_SAMPLES))
+    const byTime = isRunning ? all.slice(-(TRAIL_SAMPLES + 1)) : all.filter((_, i) => i % step === 0 || i === all.length - 1)
     const trail = byTime.slice(1).map((p, i) => {
       const dt = p.x - byTime[i].x
       return dt > 0 ? (p.y - byTime[i].y) / dt : NaN
@@ -279,23 +282,24 @@ export function RoiCards({ roi }: { roi: RoiReadings }) {
               <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-3xl font-semibold tabular-nums">
                 {y ? formatYield(y.slope) : '—'}
                 <span className="text-sm font-medium text-muted-foreground">/µC</span>
-                {yieldPct !== null && <span className="text-xs font-medium text-muted-foreground">± {percent(yieldPct)} %</span>}
+                {yieldPct !== null && <span className="text-sm font-medium text-muted-foreground">± {percent(yieldPct)} %</span>}
                 {trend}
               </p>
             ) : (
               <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-3xl font-semibold tabular-nums">
                 {count(r.counts)}
-                {countsPct !== null && <span className="text-xs font-medium text-muted-foreground" title={`± ${count(r.sigma)}`}>± {percent(countsPct)} %</span>}
+                {countsPct !== null && <span className="text-sm font-medium text-muted-foreground" title={`± ${count(r.sigma)}`}>± {percent(countsPct)} %</span>}
               </p>
             )}
-            <p className="flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-muted-foreground">
+            <p className="flex flex-wrap items-center gap-x-3 text-sm tabular-nums text-muted-foreground">
               {shown === 'yield'
                 ? <span>{count(r.counts)} counts</span>
                 : roi.withCharge && <span>{y ? formatYield(y.slope) : '—'} /µC {trend}</span>}
               {rate !== null && <span title="Run average">{rate.toFixed(rate < 10 ? 2 : 1)} /s</span>}
             </p>
-            {roi.isRunning && now.trail.length > 1 && (
-              <div className="mt-auto min-w-0" style={{ color: r.color }}>
+            {now.trail.length > 1 && (
+              <div className="mt-auto min-w-0" style={{ color: r.color }}
+                   title={roi.isRunning ? 'Counts per second, last minutes' : 'Counts per second, whole run'}>
                 <Sparkline values={now.trail} fromZero inherit height={28} className="min-w-0" />
               </div>
             )}

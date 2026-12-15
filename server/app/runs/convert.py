@@ -13,7 +13,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..utils import platform_hints
-from .files import list_files, run_dir
+from .files import TIME_UNITS, conversion_settings, list_files, root_output, run_dir
 
 logger = logging.getLogger(__name__)
 
@@ -34,8 +34,6 @@ _CLING_SIGNATURE = "cannot extract standard library include paths"
 
 # The ROOT compression algorithms RUReader accepts after -a.
 COMPRESSION_ALGOS = ("zlib", "lzma", "lz4", "zstd")
-# Units the Timestamp branch can be written in, after -t.
-TIME_UNITS = ("ps", "ns", "us", "ms", "s", "raw")
 # The board id in a CAEN board aggregate header is five bits wide, matching
 # RUReader::kMaxBoards.
 MAX_BOARD_ID = 31
@@ -190,8 +188,9 @@ class ConversionManager:
     Runs RUReader in the background, one conversion per run at a time.
 
     Conversions take minutes on a large run, so the request only starts the job
-    and the dashboard polls ``status``. Output goes to ``run<N>.root`` inside the
-    run directory, next to the data it was made from.
+    and the dashboard polls ``status``. Output goes to ``run<N>.root`` in the
+    folder of the conversion settings (files.root_folder), by default the run
+    directory.
     """
 
     def __init__(self) -> None:
@@ -285,6 +284,12 @@ class ConversionManager:
 
         if not os.path.isdir(run_dir(run_number)):
             return False, f"Run {run_number} has no data directory."
+        chosen = conversion_settings()
+        if chosen["root_dir"] and not os.path.isdir(chosen["root_dir"]):
+            return False, f"The ROOT folder {chosen['root_dir']} does not exist (a disk not mounted?)."
+        # The timestamp unit last chosen, when the request names none (Analysis).
+        if options.get("ts_unit") in (None, ""):
+            options["ts_unit"] = chosen["ts_unit"]
         if _recording(run_number):
             return False, f"Run {run_number} is still recording. Convert it after Stop."
         names = [f["name"] for f in list_files(run_number)["data"]]
@@ -320,8 +325,7 @@ class ConversionManager:
             binary = self.available()
             if not (binary and self.capabilities().get("wdqc")):
                 return False, "The installed RUReader cannot read coincidence files. " + platform_hints.rureader_rebuild_hint()
-            options = dict(options, _input=parts[0],
-                           _output=os.path.join(run_dir(run_number), f"run{run_number}_coinc.root"))
+            options = dict(options, _input=parts[0], _output=root_output(run_number, coincidences=True))
         binary = None if "_input" not in options else binary
         if coincidences_only and self.available() and self.capabilities().get("wdqc"):
             coincidences_only, binary = False, self.available()
@@ -359,7 +363,7 @@ class ConversionManager:
 
     def _convert_job(self, run_number: int, binary: str, options: Dict[str, Any]) -> None:
         directory = run_dir(run_number)
-        output = options.get("_output") or os.path.join(directory, f"run{run_number}.root")
+        output = options.get("_output") or root_output(run_number)
         # RUReader accepts a directory and converts every .caendat inside it in
         # name order, which is how a run split across files keeps its time order.
         cmd = [binary, "-i", options.get("_input") or directory, "-o", output]
@@ -481,7 +485,7 @@ class ConversionManager:
         ROOT, in the tree layout the Analysis page reads."""
         from ..services import coincidence_file
         directory = run_dir(run_number)
-        output = os.path.join(directory, f"run{run_number}.root")
+        output = root_output(run_number)
         try:
             parts = coincidence_file.run_parts(directory, run_number)
             done = coincidence_file.to_root(parts, output)
@@ -503,7 +507,7 @@ class ConversionManager:
         """A plug-in driver's run: its list-mode files (.wdlm) to ROOT."""
         from ..boards.drivers import listmode
         directory = run_dir(run_number)
-        output = os.path.join(directory, f"run{run_number}.root")
+        output = root_output(run_number)
         try:
             paths = sorted(os.path.join(directory, n) for n in os.listdir(directory) if n.endswith(".wdlm"))
             done = listmode.to_root(paths, output)

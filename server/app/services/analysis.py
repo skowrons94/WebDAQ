@@ -283,14 +283,19 @@ def root_paths(run, filename='', every=False):
         raise AnalysisError('Run directories must be inside the experiment data directory (no external symlinks).')
     files = run_files.list_files(run)
     if filename:
-        names = [f['name'] for f in files['root'] if _same_file(f['name'], filename)]
+        found = [f for f in files['root'] if _same_file(f['name'], filename)]
     else:
-        names = [f['name'] for f in (files['root'] if every else run_files.converted_root(files))]
-    if not names:
+        found = files['root'] if every else run_files.converted_root(files)
+    if not found:
         raise AnalysisError(f'Run {run}: no matching ROOT file. Convert this run first.')
-    paths = [base / name for name in names]
-    if any(path.resolve().parent != base for path in paths):
-        raise AnalysisError('ROOT files must be inside their run directory (no external symlinks).')
+    # The run directory, or the ROOT folder chosen for conversions.
+    allowed = {base}
+    folder = run_files.conversion_settings()['root_dir']
+    if folder:
+        allowed.add(Path(folder).resolve())
+    paths = [Path(f['path']) for f in found]
+    if any(path.resolve().parent not in allowed for path in paths):
+        raise AnalysisError('ROOT files must be in their run directory or the ROOT folder (no external symlinks).')
     return paths
 
 

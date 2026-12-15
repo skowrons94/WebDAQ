@@ -201,6 +201,7 @@ EXPERIMENT_FILES: Dict[str, Any] = {
     'histogram-configs.json': KEYS,
     'dashboard-settings.json': KEYS,
     'coincidences.json': KEYS,
+    'conversion.json': KEYS,              # the ROOT folder and timestamp unit of conversions
     'alerts.json': KEYS,                  # the alert rules
     'run_fields.json': KEYS,
     'logbook.json': KEYS,

@@ -1,5 +1,6 @@
 "use client"
 
+import { ConversionSettingsFields, useConversionSettings } from "@/components/conversion-settings"
 import { tidyChannelName } from '@/lib/board-label'
 import { useAccount } from '@/hooks/use-account'
 import { StatusBadge } from '@/components/ui/status-badge'
@@ -657,7 +658,7 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
   const viewer = !useAccount().canOperate
   const [status, setStatus] = useState<ConversionStatus | null>(null)
   const [starting, setStarting] = useState(false)
-  const [tsUnit, setTsUnit] = useState("ps")
+  const [conversion, setConversion] = useConversionSettings()
   const [algo, setAlgo] = useState("zlib")
   // "" means "leave RUReader's own default alone" for both of these.
   const [compression, setCompression] = useState("")
@@ -711,7 +712,7 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
   const buildOptions = (): ConversionOptions => {
     const caps = status?.capabilities
     const options: ConversionOptions = {}
-    if (caps?.ts_unit) options.ts_unit = tsUnit
+    if (caps?.ts_unit && conversion) options.ts_unit = conversion.ts_unit
     if (caps?.algo) options.algo = algo
     if (caps?.compression && compression !== "") options.compression = Number(compression)
     if (caps?.buffer && bufferMb !== "") options.buffer_mb = Number(bufferMb)
@@ -760,7 +761,8 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
            data-run-format={format?.format ?? "none"}>
           {support.supported === false ? support.text : `Format: ${support.text}`}
           {support.supported !== false && detail.has_data && (
-            <> Writes <span className="font-mono">run{detail.run_number}.root</span> next to the data.</>
+            <> Writes <span className="font-mono">run{detail.run_number}.root</span>{" "}
+              {conversion?.root_dir ? <>to <span className="font-mono break-all">{conversion.root_dir}</span>.</> : "next to the data."}</>
           )}
         </p>}
       </div>
@@ -785,23 +787,11 @@ function ConvertTab({ detail, onConverted }: { detail: RunDetail; onConverted: (
         </Alert>
       )}
 
+      <ConversionSettingsFields settings={conversion} onChange={setConversion}
+                                disabled={viewer || running} showUnit={!!status?.capabilities?.ts_unit}
+                                className="max-w-3xl" />
+
       <div className="flex items-end gap-4 flex-wrap">
-        {status?.capabilities?.ts_unit && (
-          <div className="space-y-1.5">
-            <Label className="text-xs flex items-center gap-1.5">
-              Timestamp unit
-              <InfoTooltip text="'raw' keeps the board's counter." />
-            </Label>
-            <Select value={tsUnit} onValueChange={setTsUnit} disabled={running}>
-              <SelectTrigger className="h-9 w-36"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {["ps", "ns", "us", "ms", "s", "raw"].map(u => (
-                  <SelectItem key={u} value={u}>{u}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
 
         {status?.capabilities?.algo && (
           <div className="space-y-1.5">
@@ -1077,7 +1067,7 @@ function OverviewTab({ detail }: { detail: RunDetail }) {
           <Field label="Data files" value={`${f.data.length} (${formatBytes(f.data.reduce((s, x) => s + x.bytes, 0))})`} />
           <Field label="Board configs" value={f.board_config.length || undefined} />
           <Field label="Current log" value={f.current ? formatBytes(f.current.bytes) : undefined} />
-          <Field label="ROOT output" value={f.root.length ? f.root.map(r => r.name).join(", ") : undefined} />
+          <Field label="ROOT output" value={f.root.length ? <span className="font-mono break-all">{f.root.map(r => r.path ?? r.name).join(", ")}</span> : undefined} />
           <Field label="Total size" value={formatBytes(f.total_bytes)} />
         </CardContent>
       </Card>
@@ -1303,7 +1293,7 @@ function RunFilesCard({ detail }: { detail: RunDetail }) {
         )}
         <Field label="Current log" value={files.current ? formatBytes(files.current.bytes) : undefined} />
         <Field label="Board snapshots" value={files.board_config.length || undefined} />
-        <Field label="ROOT output" value={files.root.length ? files.root.map((file) => file.name).join(", ") : undefined} />
+        <Field label="ROOT output" value={files.root.length ? <span className="font-mono break-all">{files.root.map((file) => file.path ?? file.name).join(", ")}</span> : undefined} />
       </CardContent>
     </Card>
   )

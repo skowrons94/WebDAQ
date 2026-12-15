@@ -37,6 +37,68 @@ def converted_root(files: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [f for f in files.get("root", []) if not f["name"].endswith("_coinc.root")]
 
 
+# ─────────────────────────────────────────────────────── conversion settings
+
+# Where conversions write and the timestamp unit, kept for everyone: the
+# run page and the Analysis page convert with the same choice.
+CONVERSION_FILE = "conf/conversion.json"
+TIME_UNITS = ("ps", "ns", "us", "ms", "s", "raw")   # "raw": the board's counter, unconverted
+_DEFAULTS = {"root_dir": "", "ts_unit": "ps"}
+
+
+def conversion_settings() -> Dict[str, str]:
+    """{root_dir, ts_unit}. root_dir "" means next to the data, in the run directory."""
+    from ..utils import conf_files
+    data = conf_files.load_json(CONVERSION_FILE, {}, what="the ROOT conversion settings")
+    out = dict(_DEFAULTS)
+    if isinstance(data, dict):
+        if isinstance(data.get("root_dir"), str):
+            out["root_dir"] = data["root_dir"].strip()
+        if data.get("ts_unit") in TIME_UNITS:
+            out["ts_unit"] = data["ts_unit"]
+    return out
+
+
+def save_conversion_settings(changes: Dict[str, Any]) -> Tuple[Optional[Dict[str, str]], Optional[str]]:
+    """Store the changed keys. Returns (settings, None) or (None, problem).
+    A folder is created when missing and must be writable."""
+    from ..utils import conf_files
+    current = conversion_settings()
+    if "ts_unit" in changes:
+        if changes["ts_unit"] not in TIME_UNITS:
+            return None, f"ts_unit is one of {', '.join(TIME_UNITS)}."
+        current["ts_unit"] = changes["ts_unit"]
+    if "root_dir" in changes:
+        folder = changes["root_dir"]
+        if not isinstance(folder, str):
+            return None, "root_dir is a folder path."
+        folder = os.path.expanduser(folder.strip())
+        if folder:
+            if not os.path.isabs(folder):
+                return None, "Give the full path of the folder, from /."
+            folder = os.path.normpath(folder)
+            try:
+                os.makedirs(folder, exist_ok=True)
+            except OSError as e:
+                return None, f"Cannot create {folder}: {e.strerror or e}."
+            if not os.access(folder, os.W_OK | os.X_OK):
+                return None, f"The server cannot write to {folder}."
+        current["root_dir"] = folder
+    conf_files.save_json(CONVERSION_FILE, current)
+    return current, None
+
+
+def root_folder(run_number: int) -> str:
+    """The folder a conversion of the run writes to."""
+    return conversion_settings()["root_dir"] or run_dir(run_number)
+
+
+def root_output(run_number: int, coincidences: bool = False) -> str:
+    """The path of run<N>.root (or run<N>_coinc.root) for a new conversion."""
+    name = f"run{run_number}_coinc.root" if coincidences else f"run{run_number}.root"
+    return os.path.join(root_folder(run_number), name)
+
+
 # ─────────────────────────────────────────────────────────── file inventory
 
 def _size(path: str) -> int:
@@ -92,7 +154,7 @@ def list_files(run_number: int) -> Dict[str, Any]:
         if is_raw_data(name):
             out["data"].append(entry)
         elif name.endswith(".root"):
-            out["root"].append(entry)
+            out["root"].append(dict(entry, path=path))
         elif name == CURRENT_FILE:
             out["current"] = entry
         elif name == METADATA_FILE:
@@ -103,7 +165,27 @@ def list_files(run_number: int) -> Dict[str, Any]:
             pass                      # the run's description, not a board's registers
         elif name.endswith(".json"):
             out["board_config"].append(entry)
+    _add_root_elsewhere(run_number, out["root"])
     return out
+
+
+def _add_root_elsewhere(run_number: int, found: List[Dict[str, Any]]) -> None:
+    """The run's ROOT files in the chosen ROOT folder. A file there and one of
+    the same name in the run directory: the newer counts, so a run converted
+    again after the folder changed is not read twice."""
+    folder = conversion_settings()["root_dir"]
+    if not folder or os.path.normpath(folder) == os.path.normpath(run_dir(run_number)):
+        return
+    for name in (f"run{run_number}.root", f"run{run_number}_coinc.root"):
+        path = os.path.join(folder, name)
+        if not os.path.isfile(path):
+            continue
+        same = next((f for f in found if f["name"] == name), None)
+        if same is not None:
+            if os.path.getmtime(same["path"]) >= os.path.getmtime(path):
+                continue
+            found.remove(same)
+        found.append({"name": name, "bytes": _size(path), "path": path})
 
 
 # ───────────────────────────────────────────────────────────── current data

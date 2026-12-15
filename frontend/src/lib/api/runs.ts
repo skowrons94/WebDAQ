@@ -125,7 +125,8 @@ export interface RunSummary {
     complete: boolean
 }
 
-export interface RunFileEntry { name: string; bytes: number }
+/** path: ROOT files only, the full path (they can be in the ROOT folder of the conversion settings). */
+export interface RunFileEntry { name: string; bytes: number; path?: string }
 
 export interface RunFiles {
     data: RunFileEntry[]
@@ -283,6 +284,15 @@ export interface ConversionOptions {
 
 export const startConversion = (runNumber: number, options: ConversionOptions = {}) =>
     api.post(`/data/runs/${runNumber}/convert`, options).then(res => res.data);
+
+/** Kept on the server for everyone: where ROOT files go ("" = the run directory) and the timestamp unit. */
+export interface ConversionSettings { root_dir: string; ts_unit: string }
+
+export const getConversionSettings = (): Promise<ConversionSettings> =>
+    api.get('/data/conversion/settings').then(res => res.data);
+
+export const saveConversionSettings = (changes: Partial<ConversionSettings>): Promise<ConversionSettings> =>
+    api.put('/data/conversion/settings', changes).then(res => res.data);
 
 // Acquisition status / control
 

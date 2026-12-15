@@ -1,5 +1,6 @@
 'use client'
 
+import { ConversionSettingsFields, useConversionSettings } from '@/components/conversion-settings'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ReactFlow, Background, Controls, MiniMap, Handle, Position, addEdge, useNodesState, useEdgesState, type Node, type NodeProps, type Edge, type Connection, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
@@ -150,6 +151,7 @@ export default function AnalysisWorkspace() {
   const [formats, setFormats] = useState<Record<string, AnalysisRunFormat>>({})
   const [batch, setBatch] = useState<AnalysisBatch>({ state: 'idle', runs: [] })
   const [converter, setConverter] = useState(false)
+  const [conversion, setConversion] = useConversionSettings()
   const [schema, setSchema] = useState<AnalysisSchema | null>(null)
   const [schemaRun, setSchemaRun] = useState<number | null>(null)
   const [result, setResult] = useState<AnalysisResult | null>(null)
@@ -402,6 +404,7 @@ export default function AnalysisWorkspace() {
             <div className="flex gap-2"><Input placeholder="Run, target or type…" aria-label="Filter runs" value={filter} onChange={e => setFilter(e.target.value)} /><Button variant="ghost" size="icon" aria-label="Refresh runs" onClick={() => action(refreshRuns)}><RefreshCw size={15} /></Button></div>
             <div className="flex justify-between text-xs"><button className="text-primary pointer-coarse:min-h-11" onClick={() => setSelectedRuns(visibleRuns.filter(r => r.complete).slice(0, 100).map(r => r.run_number))}>Select visible (up to 100)</button><button className="pointer-coarse:min-h-11" onClick={() => setSelectedRuns([])}>Clear</button></div>
             <Button size="sm" className="w-full" disabled={!selectedRuns.length} onClick={() => useRuns()}>Use selected runs ({selectedRuns.length})</Button>
+            {canSave && <ConversionSettingsFields settings={conversion} onChange={setConversion} disabled={busy || running} className="gap-2 [&>div]:basis-full [&_button]:w-full" />}
             {canSave && <Button size="sm" variant="outline" className="w-full" disabled={!!convertBlocker || busy || running} onClick={() => action(async () => { await startAnalysisBatch(selectedRuns); setBatch(await getAnalysisBatch()) })}>Convert selected runs to ROOT</Button>}
             {convertBlocker && <p className="text-xs text-muted-foreground" data-convert-blocker>{convertBlocker}</p>}
             {batch.state !== 'idle' && <details open={batch.state === 'running'} className="rounded border p-2 text-xs"><summary className="cursor-pointer">Batch: {batch.state}</summary>{batch.runs.map(row => <details key={row.run} className="mt-2"><summary>Run {row.run}: {row.state}</summary><pre className="whitespace-pre-wrap break-words max-h-48 overflow-auto mt-1">{row.message}</pre></details>)}</details>}

@@ -126,7 +126,7 @@ export function RunCard({ runNumber, isRunning, elapsed, saving, onRunNumberChan
           <span className="text-3xl font-semibold tabular-nums">{number}</span>
         )}
         {isRunning && !checking && (
-          <time className="text-lg font-semibold tabular-nums text-muted-foreground" title={`Run time, ${formatElapsed(elapsed)}`}>
+          <time className="text-2xl font-semibold tabular-nums" title={`Run time, ${formatElapsed(elapsed)}`}>
             {Math.floor(elapsed)} s
           </time>
         )}

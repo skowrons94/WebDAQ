@@ -202,6 +202,27 @@ def _boards_of(run_number: int) -> list:
     return out
 
 
+@bp.route('/data/conversion/settings', methods=['GET'])
+@jwt_required_custom
+def conversion_settings():
+    """Where conversions write their ROOT files, and the timestamp unit."""
+    return jsonify(run_files.conversion_settings())
+
+
+@bp.route('/data/conversion/settings', methods=['PUT'])
+@jwt_required_custom
+def save_conversion_settings():
+    """Change them for everyone; root_dir "" writes next to the data again."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({'message': 'Send the settings as a JSON object.'}), 400
+    saved, problem = run_files.save_conversion_settings(
+        {k: body[k] for k in ('root_dir', 'ts_unit') if k in body})
+    if problem:
+        return jsonify({'message': problem}), 400
+    return jsonify(saved)
+
+
 @bp.route('/data/runs/<int:run_number>/convert', methods=['GET'])
 @jwt_required_custom
 def conversion_status(run_number):
