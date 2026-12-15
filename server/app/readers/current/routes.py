@@ -448,6 +448,17 @@ def update_module_settings():
             # call reset() once at the end.
             needs_reconnect = False
 
+            # Store the device settings (range, filter, bias, input) before any
+            # reconnect: initialize() sends the stored ones. Sent only to a device
+            # reporting is_connected(), which a reconnect makes False until its
+            # first sample, a save from the page (it always reconnects) dropped
+            # them and restored the old ones.
+            device_settings = {key: value for key, value in (data.get("device_settings") or {}).items()
+                               if key in ("range", "filter", "input_mode", "bias")}
+            if device_settings and service.controller and isinstance(getattr(service.controller, "settings", None), dict):
+                service.controller.settings.update(device_settings)
+                service.controller.write_settings()
+
             if "port" in data:
                 # A port a slow-control device reads is not shared.
                 from ...utils.serial_ports import identity
@@ -491,18 +502,13 @@ def update_module_settings():
                                                                "permissionerror")):
                         warning += " — " + platform_hints.serial_permission_hint()
 
-            # Update device-specific settings (range, filter, bias, etc.)
-            if "device_settings" in data:
-                for key, value in data["device_settings"].items():
-                    if service.controller and service.controller.is_connected():
-                        if key == "range":
-                            service.controller.set_range(value)
-                        elif key == "filter":
-                            service.controller.set_filter(value)
-                        elif key == "input_mode":
-                            service.controller.set_input_mode(value)
-                        elif key == "bias":
-                            service.controller.set_bias(value)
+            # Without a reconnect, send them to an open port now; after one,
+            # initialize() has already sent them.
+            elif device_settings and service.controller and service.controller.is_connected():
+                setters = {"range": service.controller.set_range, "filter": service.controller.set_filter,
+                           "input_mode": service.controller.set_input_mode, "bias": service.controller.set_bias}
+                for key, value in device_settings.items():
+                    setters[key](value)
 
         # Save settings to file
         service._save_settings()
