@@ -147,7 +147,10 @@ class NoGraphiteAnywhere(MetricRouteCase):
         series = self.get('/stats/metric/accelerator.terminal_voltage?from=-30s').get_json()
         values = [value for _moment, value in series if value is not None]
         self.assertEqual(values, [350.0 + i for i in range(10)])
-        self.assertEqual(self.get('/stats/terminal_voltage?from=-30s').get_json(), series)
+        # The same values by the older name. Not the same grid: "-30s" is read
+        # again at the second request, which can fall in the next second.
+        alias = self.get('/stats/terminal_voltage?from=-30s').get_json()
+        self.assertEqual([value for _moment, value in alias if value is not None], values)
         last = self.get('/stats/metric/accelerator.terminal_voltage/last').get_json()
         self.assertEqual(last['value'], 359.0)
         self.assertTrue(last['timestamp'])
