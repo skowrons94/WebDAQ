@@ -33,6 +33,7 @@ from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import registry
+from .base import life
 from .. import sink
 from ...utils.carbon import BUILTIN_HOST
 
@@ -232,8 +233,8 @@ class _Runtime:
 def _disconnect(ctrl, label) -> None:
     try:
         if getattr(ctrl, 'is_acquiring', False):
-            ctrl.stop_acquisition()
-        ctrl.disconnect()
+            life(ctrl, 'stop_acquisition')
+        life(ctrl, 'disconnect')
     except Exception as e:
         logger.warning(f"Stopping current monitor {label}: {e}")
 
@@ -290,7 +291,7 @@ class Monitors:
                 if runtime.cancelled.is_set():
                     return
                 runtime.controller = ctrl
-                ctrl.initialize()
+                life(ctrl, 'initialize')
                 runtime.error = None
             except Exception as e:
                 runtime.error = f'{type(e).__name__}: {e}'

@@ -20,11 +20,11 @@ import os
 import time
 import json
 import logging
-import threading
 from ctypes import *
 from typing import Any, Dict, Optional, Tuple
 
 from . import caen_families, register_maps
+from ..core import hang_guard
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -125,17 +125,13 @@ if not TEST_FLAG:
 
 
 # A call into the library on a link whose USB or optical connection hangs
-# (seen: a V1718 dropping off USB, the kernel stuck in its hub code) never
-# returns. Each call is therefore waited for at most CALL_TIMEOUT_S, in a
-# thread; the link is then marked hung and every further call on it fails at
-# once, until the stuck call returns. A hung board costs one thread, not the
-# server: the pages and the start of the server go on.
+# (seen: a V1718 dropping off USB, CAEN's kernel driver deadlocked) never
+# returns: each is given up after CALL_TIMEOUT_S and the link marked hung
+# (core/hang_guard.py), so the pages and the start of the server go on.
 CALL_TIMEOUT_S = 10.0
-_hung: Dict[Tuple[int, int], str] = {}      # (link type, link number) -> the call that hangs
-_hung_lock = threading.Lock()
 
 
-class LinkHung(RuntimeError):
+class LinkHung(hang_guard.Hung):
     """The board's link did not answer: the call was given up."""
 
 
@@ -146,40 +142,19 @@ def hung_message(link: Tuple[int, int], what: str) -> str:
 
 
 def hung_links() -> Dict[Tuple[int, int], str]:
-    with _hung_lock:
-        return dict(_hung)
+    return {key[1:]: what for key, what in hang_guard.hung_keys().items()
+            if isinstance(key, tuple) and key[:1] == ('caen-link',)}
 
 
 def _on_link(link: Tuple[int, int], what: str, call):
     """call() for a board on `link`, waited for at most CALL_TIMEOUT_S."""
-    with _hung_lock:
-        if link in _hung:
-            raise LinkHung(hung_message(link, _hung[link]))
-    done = threading.Event()
-    box: Dict[str, Any] = {}
-
-    def run():
-        try:
-            box['value'] = call()
-        except BaseException as e:          # noqa: BLE001 — handed to the caller
-            box['error'] = e
-        finally:
-            with _hung_lock:
-                done.set()
-                if _hung.pop(link, None) is not None:
-                    logger.warning(f"CAEN link {link[1]} answers again.")
-
-    threading.Thread(target=run, name=f'caen-{what}', daemon=True).start()
-    if not done.wait(CALL_TIMEOUT_S):
-        with _hung_lock:
-            if not done.is_set():
-                _hung[link] = what
-                message = hung_message(link, what)
-                logger.error(message)
-                raise LinkHung(message)
-    if 'error' in box:
-        raise box['error']
-    return box.get('value')
+    try:
+        return hang_guard.call(('caen-link',) + tuple(link), what, call, CALL_TIMEOUT_S,
+                               lambda w: hung_message(link, w))
+    except LinkHung:
+        raise
+    except hang_guard.Hung as e:
+        raise LinkHung(str(e)) from None
 
 
 def check_error_code(code: int) -> None:
@@ -334,10 +309,7 @@ class Digitizer:
         Returns:
             bool: True if connected, False otherwise
         """
-        if not self._connected:
-            return False
-        with _hung_lock:
-            return (self._link_type, self._link_num) not in _hung
+        return self._connected and (self._link_type, self._link_num) not in hung_links()
     
     def get_handle(self) -> c_int:
         """

@@ -100,6 +100,10 @@ def _test_flag() -> bool:
 
 class CaenDriver(DaqDriver):
     key = 'caen'
+    # caendaq opens every board and writes its whole register file at start;
+    # a stop joins the readers and closes the files.
+    start_timeout_s = 120.0
+    stop_timeout_s = 120.0
     label = 'CAEN digitizer'
     description = 'CAEN digitizers with DPP-PHA or DPP-PSD firmware (USB, optical link, A4818)'
     default_channels = 16

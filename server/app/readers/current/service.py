@@ -16,7 +16,7 @@ import threading
 import time
 
 from . import monitors as current_monitors, registry as current_modules
-from .base import SettingError, changed_settings
+from .base import SettingError, changed_settings, life
 from ...runs import (controller as run_controller, directories as run_directories,
                      records as run_records, state as run_state)
 from ...services import demo, monitoring
@@ -192,7 +192,7 @@ def _startup():
     try:
         ctrl = _build(module_type)
         if module_type != "none":
-            ctrl.initialize()
+            life(ctrl, 'initialize')
     except Exception as e:
         if ctrl is None or current_modules.is_plugin(module_type):
             return _nothing_measures(f"it could not be started ({type(e).__name__}: {e}).")
@@ -427,10 +427,10 @@ def reconnect(ctrl=None) -> None:
     the reader was still using); a second TetrAMM socket left the first open."""
     ctrl = controller if ctrl is None else ctrl
     try:
-        ctrl.disconnect()
+        life(ctrl, 'disconnect')
     except Exception as e:
         logger.warning(f"Disconnecting the current module before reconnecting: {e}")
-    ctrl.initialize()
+    life(ctrl, 'initialize')
 
 
 def stop_run_recording():
@@ -506,7 +506,11 @@ _run_start_current = None
 def total_accumulated() -> float:
     """The lifetime charge, kept in conf/current.json."""
     global _last_saved_total
-    with _settings_lock:
+    # Polled once a second per page: it never waits behind a module being
+    # switched or reset (which holds the lock while it talks to the device).
+    if not _settings_lock.acquire(timeout=0.5):
+        return controller.get_total_accumulated_charge()
+    try:
         settings["total_accumulated"] = controller.get_total_accumulated_charge()
         # In test mode the charge is simulated. Writing it to conf/current.json
         # would leave a real setup carrying a lifetime total that no beam ever
@@ -524,6 +528,8 @@ def total_accumulated() -> float:
                 except Exception as e:
                     print(f"Warning: could not save the accumulated charge: {e}")
         return settings["total_accumulated"]
+    finally:
+        _settings_lock.release()
 
 
 def reset_total_accumulated() -> None:
@@ -588,8 +594,8 @@ def _switch_module(new_module_type, force: bool = False):
                 controller.set_save_data(False, "./")
                 running = False
             if controller.is_acquiring:
-                controller.stop_acquisition()
-            controller.disconnect()
+                life(controller, 'stop_acquisition')
+            life(controller, 'disconnect')
         except Exception as e:
             print(f"Error stopping current controller: {e}")
 
@@ -614,7 +620,7 @@ def _switch_module(new_module_type, force: bool = False):
             label = current_modules.get(new_module_type).label
             try:
                 controller = _build(new_module_type)
-                controller.initialize()
+                life(controller, 'initialize')
             except Exception as e:
                 # The old module is already disconnected. Leave something
                 # that answers in its place rather than a dead controller.
@@ -625,7 +631,7 @@ def _switch_module(new_module_type, force: bool = False):
             return {"message": f"Switched to {label}"}, 200
 
         controller = _build(new_module_type)
-        controller.initialize()
+        life(controller, 'initialize')
         # The new module takes over mid-run as the old one left off.
         controller.set_accumulating(daq_mgr.is_running())
         if new_module_type == "graphite":

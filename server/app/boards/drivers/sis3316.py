@@ -42,6 +42,9 @@ def board_host(board: Dict[str, Any]) -> str:
 
 class Sis3316Driver(DaqDriver):
     key = 'sis3316'
+    # A configure is many UDP accesses; a stop joins its threads (10 + 5 s).
+    start_timeout_s = 60.0
+    stop_timeout_s = 60.0
     label = 'Struck SIS3316'
     description = 'Struck SIS3316 16-channel digitizer over Ethernet (UDP)'
     default_channels = 16

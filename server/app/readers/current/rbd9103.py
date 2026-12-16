@@ -292,7 +292,9 @@ class RBD9103Controller(CurrentModule):
     def _open(self, baudrate: int):
         options = dict(port=self.port_name, baudrate=baudrate, bytesize=serial.EIGHTBITS,
                        parity=serial.PARITY_NONE, stopbits=serial.STOPBITS_ONE, xonxoff=False,
-                       timeout=self.connection_timeout)
+                       timeout=self.connection_timeout,
+                       # A wedged USB-serial adapter must not hold a write for good.
+                       write_timeout=self.connection_timeout)
         # Exclusive, as slow control opens its ports: two programs (or a gauge
         # and this picoammeter) never share one line. Windows ports are
         # exclusive anyway; an old pyserial without the option opens it as before.

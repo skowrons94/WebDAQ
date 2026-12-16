@@ -36,6 +36,7 @@ from app.boards.drivers import (Capabilities, DaqDriver, EventDriver, SettingFie
 from app.boards.drivers import registry, testing               # noqa: E402
 from app.boards.drivers.base import RunContext, clean_board_settings   # noqa: E402
 from app.boards import acquisition as driver_runs            # noqa: E402
+from app.core import hang_guard                              # noqa: E402
 from app.boards.drivers import base as driver_base            # noqa: E402
 from app.utils.jwt_utils import generate_token               # noqa: E402
 from tests import test_account                               # noqa: E402
@@ -652,6 +653,85 @@ class MixingDrivers(unittest.TestCase):
         self.assertEqual(list(runs.board_health()), ['40'])
         self.assertTrue(runs.stop())
         self.assertEqual(runs.stats(), [])
+
+    def _hanging_driver(self, where):
+        """A driver whose `where` call ('connect', 'start' or 'stop') blocks
+        until the test lets it go: a device whose link stopped answering."""
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+
+        class Hangs(EventDriver):
+            key = f'hangs_{where}'
+            label = 'Hanging box'
+            start_timeout_s = 0.3
+            stop_timeout_s = 0.3
+
+            def connect(self, board):
+                if where == 'connect':
+                    gate.wait(10)
+
+            def start(self):
+                if where == 'start':
+                    gate.wait(10)
+                return super().start()
+
+            def stop(self):
+                if where == 'stop':
+                    gate.wait(10)
+                return super().stop()
+
+            def read(self, board):
+                time.sleep(0.01)
+                return None
+        registry.register(Hangs, 'this test')
+        self.addCleanup(hang_guard._hung.clear)
+        out = tempfile.mkdtemp(prefix='webdaq-hangs-')
+        self.addCleanup(shutil.rmtree, out, ignore_errors=True)
+        return gate, [{'id': 42, 'driver': Hangs.key, 'name': 'Hangs', 'chan': 1, 'connection': {}}], out
+
+    def test_a_driver_that_hangs_opening_fails_the_start_in_its_time(self):
+        gate, boards, out = self._hanging_driver('connect')
+        runs = driver_runs.Acquisition()
+        started = time.monotonic()
+        with self.assertLogs('app.boards.acquisition', level='ERROR') as logs:
+            self.assertFalse(runs.configure(boards, 1, out, write=False))
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertIn('do not answer (open() hangs)', '\n'.join(logs.output))
+        self.assertIn('open() hangs', runs.last_start_error)
+        # Still hung: the next start says so at once.
+        started = time.monotonic()
+        with self.assertLogs('app.boards.acquisition', level='ERROR'):
+            self.assertFalse(runs.configure(boards, 2, out, write=False))
+        self.assertLess(time.monotonic() - started, 0.5)
+        # Back once the device answers.
+        gate.set()
+        deadline = time.monotonic() + 3
+        while hang_guard.hung_keys() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertTrue(runs.configure(boards, 3, out, write=False))
+        self.addCleanup(runs.stop)
+
+    def test_a_driver_that_hangs_starting_fails_the_start_in_its_time(self):
+        gate, boards, out = self._hanging_driver('start')
+        runs = driver_runs.Acquisition()
+        self.assertTrue(runs.configure(boards, 1, out, write=False))
+        started = time.monotonic()
+        with self.assertLogs('app.boards.acquisition', level='ERROR'):
+            self.assertFalse(runs.start())
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertFalse(runs.is_running())
+
+    def test_a_driver_that_hangs_stopping_ends_the_run_in_its_time(self):
+        gate, boards, out = self._hanging_driver('stop')
+        runs = driver_runs.Acquisition()
+        self.assertTrue(runs.configure(boards, 1, out, write=False))
+        self.assertTrue(runs.start())
+        started = time.monotonic()
+        with self.assertLogs('app.boards.acquisition', level='ERROR'):
+            self.assertFalse(runs.stop())
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertIn('Hangs 42 did not stop', runs.last_stop_error)
+        self.assertFalse(runs.is_running())
 
 
 # ── over HTTP ────────────────────────────────────────────────────────────────

@@ -17,6 +17,7 @@ from unittest import mock
 
 os.environ.setdefault('TEST_FLAG', 'True')
 
+from app.core import hang_guard                              # noqa: E402
 from app.utils import dgtz                                    # noqa: E402
 from app.boards.drivers.caen_probe import DigitizerContainer  # noqa: E402
 
@@ -57,7 +58,7 @@ class LinkHangTests(unittest.TestCase):
         for p in (mock.patch.object(dgtz, 'TEST_FLAG', False),
                   mock.patch.object(dgtz, 'libCAENDigitizer', self.lib),
                   mock.patch.object(dgtz, 'CALL_TIMEOUT_S', 0.3),
-                  mock.patch.dict(dgtz._hung, clear=True)):
+                  mock.patch.dict(hang_guard._hung, clear=True)):
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(self.lib.gate.set)      # no thread left waiting

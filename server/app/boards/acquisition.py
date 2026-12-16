@@ -15,6 +15,7 @@ and the online coincidences and rate history that follow a run.
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..core import hang_guard
 from ..services import demo
 from .drivers import registry
 from .drivers.base import DaqDriver, DriverError, RunContext
@@ -128,6 +129,25 @@ def _by_driver(boards: List[Dict[str, Any]]) -> List[Tuple[DaqDriver, List[Dict[
     return sorted(groups.values(), key=lambda group: group[0].start_order)
 
 
+def _timed(driver: DaqDriver, what: str, call, limit_s: float):
+    """A driver's call, given up after its declared time (start_timeout_s,
+    stop_timeout_s): a device that hangs must not keep the run lock for good.
+    Once given up, the driver's next calls fail at once until it returns."""
+    if isinstance(limit_s, bool) or not isinstance(limit_s, (int, float)) or limit_s <= 0:
+        limit_s = DaqDriver.stop_timeout_s       # a driver that declares none usable
+    return hang_guard.call(('driver', driver.key), what, call, limit_s,
+                           lambda w: f"The {driver.label or driver.key} boards do not answer ({w} hangs). "
+                                     f"Check their link; restart the computer if it lasts.")
+
+
+def _starting(driver: DaqDriver, what: str, call):
+    return _timed(driver, what, call, driver.start_timeout_s)
+
+
+def _stopping(driver: DaqDriver, what: str, call):
+    return _timed(driver, what, call, driver.stop_timeout_s)
+
+
 def _quietly(call) -> bool:
     try:
         call()
@@ -152,6 +172,7 @@ class Acquisition:
         self.run_files: Optional[Dict[str, Any]] = None
         # Why the last stop() did not stop everything ("" when it did).
         self.last_stop_error = ""
+        self.last_start_error = ""     # why the last configure() or start() failed
         # Lines the drivers asked for in the notes of the run that just stopped.
         self.stop_notes: List[str] = []
 
@@ -187,6 +208,7 @@ class Acquisition:
         """Open every driver for the run (open, configure, arm). Call before
         start(). write=False runs without files (tuning, Save off)."""
         self._release()
+        self.last_start_error = ""
         # A saved run whose coincidence settings say "coincidences only"
         # writes no raw files for the boards that hand their hits over: the
         # coincidence file is then its record (services/coincidences.py).
@@ -213,14 +235,17 @@ class Acquisition:
         opened: List[DaqDriver] = []
         try:
             for driver, mine in groups:
-                driver.open(mine, context)
+                _starting(driver, 'open()', lambda: driver.open(mine, context))
                 opened.append(driver)
-                driver.configure({str(b['id']): driver.load_settings(b) for b in mine})
-                driver.arm()
+                settings = {str(b['id']): driver.load_settings(b) for b in mine}
+                _starting(driver, 'configure()', lambda: driver.configure(settings))
+                _starting(driver, 'arm()', driver.arm)
         except Exception as e:
-            logger.error(f'The boards could not be made ready: {e}', exc_info=not isinstance(e, DriverError))
+            self.last_start_error = str(e)
+            logger.error(f'The boards could not be made ready: {e}',
+                         exc_info=not isinstance(e, (DriverError, hang_guard.Hung)))
             for driver in opened:
-                _quietly(driver.close)
+                _quietly(lambda: _stopping(driver, 'close()', driver.close))
             return False
         self._groups = groups
         self._boards = list(boards)
@@ -232,8 +257,8 @@ class Acquisition:
         """Whatever the last run left open."""
         for driver, _ in self._groups:
             if driver.is_running():
-                _quietly(driver.stop)
-            _quietly(driver.close)
+                _quietly(lambda: _stopping(driver, 'stop()', driver.stop))
+            _quietly(lambda: _stopping(driver, 'close()', driver.close))
         self._groups, self._boards, self._by_board, self._running = [], [], {}, False
 
     def start(self) -> bool:
@@ -254,13 +279,14 @@ class Acquisition:
                              "opened: the run is not started")
                 return self._undo_start(started)
             for driver, _ in self._groups:
-                driver.start()
+                _starting(driver, 'start()', driver.start)
                 started.append(driver)
             self._running = True
             logger.info("Acquisition started")
             self._start_rate_history()
             return True
         except Exception as e:
+            self.last_start_error = str(e)
             logger.error(f"Error starting acquisition: {e}")
             return self._undo_start(started)
 
@@ -270,7 +296,7 @@ class Acquisition:
         self.last_stop_error = "; ".join(self._stop_each([g for g in reversed(self._groups) if g[0] in started]))
         for driver, _ in self._groups:
             if driver not in started:
-                _quietly(driver.close)
+                _quietly(lambda: _stopping(driver, 'close()', driver.close))
         self._finish_coincidences()
         return False
 
@@ -305,12 +331,12 @@ class Acquisition:
         failed = []
         for driver, mine in groups:
             try:
-                driver.stop()
+                _stopping(driver, 'stop()', driver.stop)
             except Exception as e:
                 logger.error(f"Error stopping the {driver.label} boards: {e}")
                 names = ', '.join(f"{b.get('name', 'board')} {b.get('id')}" for b in mine)
                 failed.append(f"{names or driver.label} did not stop ({str(e).strip() or 'no reason given'})")
-            _quietly(driver.close)
+            _quietly(lambda: _stopping(driver, 'close()', driver.close))
         return failed
 
     # ── coincidences and the rate history ───────────────────────────────────
