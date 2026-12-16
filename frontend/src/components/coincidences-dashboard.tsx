@@ -33,6 +33,7 @@ import { NumericInput } from '@/components/ui/numeric-input'
 import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
+import { LogScaleToggle } from '@/components/ui/log-scale-toggle'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useAccount } from '@/hooks/use-account'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -574,9 +575,7 @@ function GateResults({ gate, status, boards, onAligned, canAlign = true }: {
         {!sumKind && <div>
           <div className="mb-1 flex items-center justify-between">
             <p className="text-sm font-medium">{veto ? 'Vetoed spectrum' : 'Gated spectrum'} — {label(channel)}</p>
-            <label className="flex items-center gap-1 text-xs text-muted-foreground">
-              <Checkbox checked={logy} onCheckedChange={(v) => setLogy(v === true)} />Log
-            </label>
+            <LogScaleToggle size="sm" log={logy} onChange={setLogy} />
           </div>
           <RootPlot fetch={() => getCoincSpectrum(gate.id, bid, Number(chs))} deps={[gate.id, channel]} logy={logy}
                     xTitle={energyTitle} yTitle={COUNTS} />
@@ -638,9 +637,7 @@ function GateResults({ gate, status, boards, onAligned, canAlign = true }: {
                     ? 'every partner hit in the window' : 'the nearest hit of each partner channel'}, in keV.
                 </p>
               </div>
-              <label className="flex items-center gap-1 text-xs text-muted-foreground">
-                <Checkbox checked={sumLogy} onCheckedChange={(v) => setSumLogy(v === true)} />Log
-              </label>
+              <LogScaleToggle size="sm" log={sumLogy} onChange={setSumLogy} />
             </div>
             <div className="mb-1 flex flex-wrap gap-x-6 gap-y-1 text-sm">
               <span><span className="text-muted-foreground">Sums: </span>

@@ -24,7 +24,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { NumericInput } from '@/components/ui/numeric-input'
-import { Checkbox } from '@/components/ui/checkbox'
+import { LogScaleToggle } from '@/components/ui/log-scale-toggle'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useToast } from '@/components/ui/use-toast'
@@ -195,9 +195,7 @@ export function CalibrationDialog({ open, onOpenChange, boardId, channel, label,
                 <p className="text-sm text-muted-foreground">
                   Drag across a peak to zoom, then fit.
                 </p>
-                <label className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <Checkbox checked={logy} onCheckedChange={(v) => setLogy(v === true)} />Log
-                </label>
+                <LogScaleToggle size="sm" log={logy} onChange={setLogy} />
               </div>
               {open && (
                 <RootPlot fetch={() => getRawHistogram(boardId, channel, psd ? 'qlong' : 'energy')}

@@ -33,6 +33,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { LogScaleToggle } from "@/components/ui/log-scale-toggle"
 import { useTheme } from "next-themes"
 import { Settings, Grid2X2, Rows2, Plus, RotateCcw, Edit, Trash2, Save, Eye, EyeOff, Crosshair, Maximize2, Minimize2, GripVertical, ZoomIn, ListChecks, Scan, AlertTriangle, Ruler, MoreHorizontal, SlidersHorizontal } from "lucide-react"
 import { boardLabel, channelLabel } from "@/lib/board-label"
@@ -2190,11 +2191,14 @@ export default function EnhancedHistogramDashboard() {
                 <DropdownMenuCheckboxItem checked={markingROIs} onCheckedChange={(v) => setMarkingROIs(v === true)} className="sm:hidden">
                   Mark ROIs
                 </DropdownMenuCheckboxItem>
-                <DropdownMenuCheckboxItem checked={dashboardSettings.isLogScale} className="sm:hidden"
-                  onCheckedChange={(v) => saveDashboardSettings({ ...dashboardSettings, isLogScale: v === true })}>
-                  Log scale
-                </DropdownMenuCheckboxItem>
                 {splittingViews.length > 0 && eventItems}
+                <DropdownMenuSeparator className="sm:hidden" />
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground sm:hidden">Y scale</DropdownMenuLabel>
+                <DropdownMenuRadioGroup className="sm:hidden" value={dashboardSettings.isLogScale ? "log" : "lin"}
+                  onValueChange={(v) => saveDashboardSettings({ ...dashboardSettings, isLogScale: v === "log" })}>
+                  <DropdownMenuRadioItem value="lin">Lin</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="log">Log</DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Rebin</DropdownMenuLabel>
                 <DropdownMenuRadioGroup value={String(dashboardSettings.rebinFactor)}
@@ -2223,13 +2227,8 @@ export default function EnhancedHistogramDashboard() {
                 Zoom together
               </Button>
             )}
-            <Button
-              onClick={() => saveDashboardSettings({ ...dashboardSettings, isLogScale: !dashboardSettings.isLogScale })}
-              size="sm" variant="outline" aria-pressed={dashboardSettings.isLogScale}
-              className="hidden sm:inline-flex"
-            >
-              {dashboardSettings.isLogScale ? "Log" : "Linear"}
-            </Button>
+            <LogScaleToggle log={dashboardSettings.isLogScale} className="hidden sm:flex"
+              onChange={(log) => saveDashboardSettings({ ...dashboardSettings, isLogScale: log })} />
           </div>
 
           {/* Grid or rows means nothing on a phone (one column either way);
@@ -2477,15 +2476,10 @@ export default function EnhancedHistogramDashboard() {
               </div>
 
               <div className="space-y-2">
-                <div className="flex items-center space-x-2">
-                  <Checkbox
-                    id="dash-isLogScale"
-                    checked={dashboardSettings.isLogScale}
-                    onCheckedChange={(checked) =>
-                      saveDashboardSettings({ ...dashboardSettings, isLogScale: checked as boolean })
-                    }
-                  />
-                  <Label htmlFor="dash-isLogScale">Logarithmic scale</Label>
+                <div className="flex items-center gap-2">
+                  <Label>Y scale</Label>
+                  <LogScaleToggle log={dashboardSettings.isLogScale}
+                    onChange={(log) => saveDashboardSettings({ ...dashboardSettings, isLogScale: log })} />
                 </div>
 
                 <div className="flex items-center space-x-2">
