@@ -593,6 +593,13 @@ def supervise(python: str, arguments: list, first_wait: float = 5.0, longest_wai
             print(f'{time.strftime("%Y-%m-%d %H:%M:%S")} {text}', flush=True)
     wait = first_wait
     environment = dict(os.environ, **{SUPERVISED_ENV: marker})
+    # The server's own environment's programs first, as if it were activated:
+    # a service started at boot has no login that activated it, and ROOT's
+    # interpreter, finding no compiler on PATH, crashes the server.
+    if python:
+        bin_dir = os.path.dirname(os.path.abspath(python))
+        rest = [p for p in environment.get('PATH', '').split(os.pathsep) if p and p != bin_dir]
+        environment['PATH'] = os.pathsep.join([bin_dir] + rest)
     port = supervised_port(arguments)
     if probe is None:
         def probe():
