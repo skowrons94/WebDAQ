@@ -94,6 +94,8 @@ class DigitizerContainer:
             except Exception as e:
                 self.last_error = str(e)
                 self.logger.error(f"Exception connecting to board {board_config['id']} attempt {attempt + 1}: {e}")
+                if isinstance(e, dgtz_module.LinkHung):
+                    break       # a hung link does not come back in a second
             if attempt < 2:
                 time.sleep(1.0)
 

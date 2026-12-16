@@ -20,8 +20,9 @@ import os
 import time
 import json
 import logging
+import threading
 from ctypes import *
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from . import caen_families, register_maps
 
@@ -121,6 +122,64 @@ def _library():
 
 if not TEST_FLAG:
     load_library()
+
+
+# A call into the library on a link whose USB or optical connection hangs
+# (seen: a V1718 dropping off USB, the kernel stuck in its hub code) never
+# returns. Each call is therefore waited for at most CALL_TIMEOUT_S, in a
+# thread; the link is then marked hung and every further call on it fails at
+# once, until the stuck call returns. A hung board costs one thread, not the
+# server: the pages and the start of the server go on.
+CALL_TIMEOUT_S = 10.0
+_hung: Dict[Tuple[int, int], str] = {}      # (link type, link number) -> the call that hangs
+_hung_lock = threading.Lock()
+
+
+class LinkHung(RuntimeError):
+    """The board's link did not answer: the call was given up."""
+
+
+def hung_message(link: Tuple[int, int], what: str) -> str:
+    kind = {0: 'USB', 1: 'optical', 5: 'A4818'}.get(link[0], 'CAEN')
+    return (f"The {kind} link {link[1]} does not answer ({what} hangs). "
+            f"Plug its cable out and in, or restart the computer.")
+
+
+def hung_links() -> Dict[Tuple[int, int], str]:
+    with _hung_lock:
+        return dict(_hung)
+
+
+def _on_link(link: Tuple[int, int], what: str, call):
+    """call() for a board on `link`, waited for at most CALL_TIMEOUT_S."""
+    with _hung_lock:
+        if link in _hung:
+            raise LinkHung(hung_message(link, _hung[link]))
+    done = threading.Event()
+    box: Dict[str, Any] = {}
+
+    def run():
+        try:
+            box['value'] = call()
+        except BaseException as e:          # noqa: BLE001 — handed to the caller
+            box['error'] = e
+        finally:
+            with _hung_lock:
+                done.set()
+                if _hung.pop(link, None) is not None:
+                    logger.warning(f"CAEN link {link[1]} answers again.")
+
+    threading.Thread(target=run, name=f'caen-{what}', daemon=True).start()
+    if not done.wait(CALL_TIMEOUT_S):
+        with _hung_lock:
+            if not done.is_set():
+                _hung[link] = what
+                message = hung_message(link, what)
+                logger.error(message)
+                raise LinkHung(message)
+    if 'error' in box:
+        raise box['error']
+    return box.get('value')
 
 
 def check_error_code(code: int) -> None:
@@ -229,13 +288,11 @@ class Digitizer:
         
         if not self._connected:
             try:
-                code = _library().CAEN_DGTZ_OpenDigitizer(
-                    c_long(self._link_type),
-                    c_int(self._link_num),
-                    c_int(self._board_id),
-                    c_uint32(self._vme_address),
-                    byref(self.__handle)
-                )
+                lib, handle = _library(), c_int()
+                code = self._call('opening the board', lambda: lib.CAEN_DGTZ_OpenDigitizer(
+                    c_long(self._link_type), c_int(self._link_num), c_int(self._board_id),
+                    c_uint32(self._vme_address), byref(handle)))
+                self.__handle = handle
                 check_error_code(code)
                 self._connected = True
                 self.logger.info("Successfully connected to digitizer board")
@@ -255,7 +312,8 @@ class Digitizer:
         
         if self._connected:
             try:
-                code = _library().CAEN_DGTZ_CloseDigitizer(self.__handle)
+                lib, handle = _library(), self.__handle
+                code = self._call('closing the board', lambda: lib.CAEN_DGTZ_CloseDigitizer(handle))
                 check_error_code(code)
                 self._connected = False
                 self.logger.info("Digitizer disconnected successfully")
@@ -265,6 +323,10 @@ class Digitizer:
                 # Set as disconnected anyway
                 self._connected = False
     
+    def _call(self, what: str, call):
+        """A library call on this board's link, given up when the link hangs."""
+        return _on_link((self._link_type, self._link_num), what, call)
+
     def get_connected(self) -> bool:
         """
         Check if the digitizer is connected.
@@ -272,7 +334,10 @@ class Digitizer:
         Returns:
             bool: True if connected, False otherwise
         """
-        return self._connected
+        if not self._connected:
+            return False
+        with _hung_lock:
+            return (self._link_type, self._link_num) not in _hung
     
     def get_handle(self) -> c_int:
         """
@@ -305,7 +370,8 @@ class Digitizer:
         
         try:
             info = BoardInfo()
-            code = _library().CAEN_DGTZ_GetInfo(self.get_handle(), byref(info))
+            lib, handle = _library(), self.get_handle()
+            code = self._call('reading the board info', lambda: lib.CAEN_DGTZ_GetInfo(handle, byref(info)))
             check_error_code(code)
             
             # Convert structure to dictionary and decode strings
@@ -336,11 +402,9 @@ class Digitizer:
             return
         
         try:
-            code = _library().CAEN_DGTZ_WriteRegister(
-                self.get_handle(),
-                c_uint32(address),
-                c_uint32(data)
-            )
+            lib, handle = _library(), self.get_handle()
+            code = self._call(f'writing 0x{address:X}', lambda: lib.CAEN_DGTZ_WriteRegister(
+                handle, c_uint32(address), c_uint32(data)))
             check_error_code(code)
             self.logger.debug(f"Register write: 0x{address:X} = 0x{data:X}")
             
@@ -366,11 +430,9 @@ class Digitizer:
         
         try:
             data = c_uint32()
-            code = _library().CAEN_DGTZ_ReadRegister(
-                self.get_handle(),
-                c_uint32(address),
-                byref(data)
-            )
+            lib, handle = _library(), self.get_handle()
+            code = self._call(f'reading 0x{address:X}', lambda: lib.CAEN_DGTZ_ReadRegister(
+                handle, c_uint32(address), byref(data)))
             check_error_code(code)
             
             value = data.value
@@ -384,7 +446,8 @@ class Digitizer:
     def reset(self) -> None:
         """Software reset (CAEN_DGTZ_Reset): every register to its default."""
         if not TEST_FLAG:
-            check_error_code(_library().CAEN_DGTZ_Reset(self.get_handle()))
+            lib, handle = _library(), self.get_handle()
+            check_error_code(self._call('the reset', lambda: lib.CAEN_DGTZ_Reset(handle)))
 
     def set_board_id(self) -> None:
         """
@@ -455,6 +518,8 @@ class Digitizer:
                 else:
                     try:
                         value = self.read_register(address)
+                    except LinkHung:
+                        raise   # not a file of skipped registers
                     except Exception as e:
                         self.logger.warning(f"Failed to read register 0x{address:X}: {e}")
                         continue
