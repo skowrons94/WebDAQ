@@ -91,6 +91,30 @@ class SettingsTests(InItsOwnInstallation):
             self.assertEqual(site.load()['name'], 'WebDAQ')
 
 
+    def test_the_symbol_next_to_the_name_is_one_of_the_offered_ones(self):
+        self.assertEqual(site.load()['symbol'], 'activity')
+        site.save({'name': 'LunaDAQ', 'symbol': 'moon-star'})
+        self.assertEqual((site.load()['name'], site.load()['symbol']), ('LunaDAQ', 'moon-star'))
+        for bad in ('teleporter', '', 5, None):
+            with self.assertRaises(SiteError, msg=bad):
+                site.save({'symbol': bad})
+        self.assertEqual(site.load()['symbol'], 'moon-star')
+        # One edited into nonsense is the default, the name stays.
+        with open(os.path.join(self.home, 'site.json')) as f:
+            stored = json.load(f)
+        with open(os.path.join(self.home, 'site.json'), 'w') as f:
+            json.dump({**stored, 'symbol': 'teleporter'}, f)
+        self.assertEqual((site.load()['name'], site.load()['symbol']), ('LunaDAQ', 'activity'))
+
+    def test_every_offered_symbol_is_drawn_by_the_pages(self):
+        pages = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                             'frontend', 'src', 'lib', 'site-symbols.ts')
+        with open(pages, encoding='utf-8') as f:
+            drawn = f.read()
+        for key in site.SYMBOLS:
+            self.assertIn(f"'{key}':", drawn, key)
+
+
 class TemplateTests(InItsOwnInstallation):
     def test_a_new_experiment_starts_from_what_the_laboratory_saved(self):
         self.write('current.json', {'module_type': 'tetramm', 'tetramm_ip': '10.1.2.3', 'total_accumulated': 1234.5})
@@ -253,7 +277,7 @@ class RouteTests(InItsOwnInstallation):
 
     def test_anyone_reads_the_name_and_modules_and_nothing_else(self):
         body = self.client.get('/site').get_json()
-        self.assertEqual(set(body), {'name', 'modules', 'organisation', 'accent', 'logo',
+        self.assertEqual(set(body), {'name', 'modules', 'organisation', 'accent', 'logo', 'symbol',
                                      'time_zone', 'date_format', 'registration'})
 
     def test_only_an_administrator_changes_the_installation(self):

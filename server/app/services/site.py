@@ -11,6 +11,8 @@ What a laboratory sets once for its installation, rather than per experiment.
               '' for the built-in one
     logo      an image shown next to the name (site-logo.<type>, next to
               site.json; see save_logo)
+    symbol    the mark next to the name where no logo was uploaded: one of
+              SYMBOLS, drawn by the pages (frontend/src/lib/site-symbols.ts)
     time_zone, date_format
               how the pages show dates and times: the time zone ('browser':
               each person's own; 'UTC'; or one zone for everybody, such as
@@ -58,6 +60,10 @@ logger = logging.getLogger(__name__)
 DEFAULT_NAME = 'WebDAQ'
 
 DATE_FORMATS = ('browser', 'iso', 'dmy', 'mdy')
+
+# The marks the pages can draw next to the name; the first is the default.
+SYMBOLS = ('activity', 'moon-star', 'moon', 'star', 'sparkles', 'sun', 'atom', 'orbit',
+           'radiation', 'telescope', 'satellite', 'waves', 'zap', 'flask')
 _ACCENT = re.compile(r'#[0-9a-fA-F]{6}')
 _TIME_ZONE = re.compile(r'[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+){0,2}')
 
@@ -154,7 +160,10 @@ def _clean(raw: Any) -> Dict[str, Any]:
     accent = raw.get('accent', '')
     if not isinstance(accent, str) or (accent.strip() and not _ACCENT.fullmatch(accent.strip())):
         raise SiteError('The accent colour is written #rrggbb (for example #b4235a), or left empty.')
-    return {'name': name, 'modules': modules,
+    symbol = raw.get('symbol', SYMBOLS[0])
+    if symbol not in SYMBOLS:
+        raise SiteError(f"The symbol is one of {', '.join(SYMBOLS)}.")
+    return {'name': name, 'modules': modules, 'symbol': symbol,
             'update_check': update_check, 'update_repository': repository.strip(),
             'organisation': organisation, 'accent': accent.strip().lower(),
             'registration': registration,
@@ -219,6 +228,7 @@ def load() -> Dict[str, Any]:
             for key, check in (('organisation', lambda v: isinstance(v, str) and len(v) <= 100),
                                ('accent', lambda v: isinstance(v, str) and (not v or _ACCENT.fullmatch(v))),
                                ('date_format', lambda v: v in DATE_FORMATS),
+                               ('symbol', lambda v: isinstance(v, str) and v in SYMBOLS),
                                ('registration', lambda v: v in ('off', 'approval', 'open')),
                                ('time_zone', lambda v: isinstance(v, str) and bool(_TIME_ZONE.fullmatch(v)))):
                 if key in stored and not check(stored[key]):
@@ -241,8 +251,8 @@ def save(raw: Any) -> Dict[str, Any]:
                   'modules': {**current['modules'], **(raw.get('modules') if isinstance(raw.get('modules'), dict) else {})}}
         if 'modules' in raw and not isinstance(raw['modules'], dict):
             raise SiteError('modules is an object of name and true/false.')
-        for key in ('update_check', 'update_repository', 'organisation', 'accent', 'time_zone', 'date_format',
-                    'registration'):
+        for key in ('update_check', 'update_repository', 'organisation', 'accent', 'symbol', 'time_zone',
+                    'date_format', 'registration'):
             merged[key] = raw.get(key, current[key])
         settings = _clean(merged)
         _write_json(_path(), settings)
@@ -275,7 +285,7 @@ def public() -> Dict[str, Any]:
     settings = load()
     return {'name': settings['name'], 'modules': settings['modules'],
             'organisation': settings['organisation'], 'accent': settings['accent'],
-            'registration': settings['registration'],
+            'symbol': settings['symbol'], 'registration': settings['registration'],
             'time_zone': settings['time_zone'], 'date_format': settings['date_format'],
             'logo': logo_address()}
 
@@ -287,6 +297,7 @@ def describe() -> Dict[str, Any]:
             'logo': logo_address(),
             'logo_max_bytes': LOGO_MAX_BYTES,
             'date_formats': list(DATE_FORMATS),
+            'symbols': list(SYMBOLS),
             'available_modules': [{'key': key, **info} for key, info in MODULES.items()],
             'template': template_files()}
 

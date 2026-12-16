@@ -139,7 +139,9 @@ card **Defaults**, and press **Save this experiment as the template**.
 
 **Installation** holds what is the same for every experiment on this computer:
 
-- **Identity**: the program's name, the laboratory, the accent colour.
+- **Identity**: the program's name and the symbol before it in the header (a
+  moon, a star, an atom…), the laboratory, the accent colour, and a logo, which
+  replaces the symbol.
 - **Modules**: whether Monitoring (trends, Grafana) and the ELOG logbook server
   are offered. A module switched off is hidden from every page.
 - **Defaults**: the time zone and date format the pages use.

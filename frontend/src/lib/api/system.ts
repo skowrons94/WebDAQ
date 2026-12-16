@@ -36,6 +36,9 @@ export interface SiteSettings {
     /** Where the logo is served, or null when there is none. */
     logo: string | null;
     logo_max_bytes: number;
+    /** The mark next to the name where there is no logo, and the ones offered. */
+    symbol: string;
+    symbols: string[];
     /** 'browser', 'UTC' or a zone such as Europe/Rome. */
     time_zone: string;
     date_format: 'browser' | 'iso' | 'dmy' | 'mdy';
@@ -46,7 +49,7 @@ export const getSiteSettings = () =>
 
 export const setSiteSettings = (change: { name?: string; modules?: Record<string, boolean>;
                                          update_check?: boolean; update_repository?: string;
-                                         organisation?: string; accent?: string;
+                                         organisation?: string; accent?: string; symbol?: string;
                                          registration?: 'off' | 'approval' | 'open';
                                          time_zone?: string; date_format?: string }) =>
     api.put('/site/settings', change).then(res => res.data as SiteSettings);
