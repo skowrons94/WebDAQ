@@ -1,0 +1,235 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="./">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Slow control &mdash; WebDAQ 5.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
+      <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+
+  
+      <script src="_static/jquery.js?v=5d32c60e"></script>
+      <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="_static/documentation_options.js?v=0d2a8836"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Rates and trends without a Graphite server" href="metrics.html" />
+    <link rel="prev" title="Beam current and accumulated charge" href="current-and-charge.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="index.html" class="icon icon-home">
+            WebDAQ
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="getting-started.html">Getting started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="daily-use.html">Daily use</a></li>
+<li class="toctree-l1"><a class="reference internal" href="administration.html">For administrators</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Taking data</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="welcome.html">About WebDAQ</a></li>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="example-session.html">A complete session, start to finish</a></li>
+<li class="toctree-l1"><a class="reference internal" href="usage.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">Using WebDAQ from a script</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Subsystems</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="caen-settings.html">CAEN digitizers: settings, filters and synchronisation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sis3316.html">Struck SIS3316 digitizers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="histograms-and-rois.html">Spectra, ROIs and the histogram dashboard</a></li>
+<li class="toctree-l1"><a class="reference internal" href="coincidences.html">Online coincidences</a></li>
+<li class="toctree-l1"><a class="reference internal" href="current-and-charge.html">Beam current and accumulated charge</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Slow control</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#adding-a-device">Adding a device</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#reading">Reading</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#commanding">Commanding</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="metrics.html">Rates and trends without a Graphite server</a></li>
+<li class="toctree-l1"><a class="reference internal" href="monitoring-and-alerts.html">Monitoring: Graphite, Grafana, alerts and notifications</a></li>
+<li class="toctree-l1"><a class="reference internal" href="run-data.html">Run data and conversion</a></li>
+<li class="toctree-l1"><a class="reference internal" href="export-and-deposit.html">Exporting data and depositing it in a repository</a></li>
+<li class="toctree-l1"><a class="reference internal" href="analysis.html">Offline Analysis</a></li>
+<li class="toctree-l1"><a class="reference internal" href="elog.html">The ELOG logbook</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">How it works</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="details.html">How WebDAQ works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="directory-structure.html">Directory structure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="server-architecture.html">Server architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="hardware-plugins.html">Adding your own hardware</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="index.html">WebDAQ</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">Slow control</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="_sources/slow-control.md.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="slow-control">
+<h1>Slow control<a class="headerlink" href="#slow-control" title="Link to this heading"></a></h1>
+<p>Vacuum gauges and pumps on serial ports (RS-232, RS-485 adapters, USB-serial),
+read and commanded from the <strong>Slow control</strong> page. The Overview shows one line per
+device.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Device</p></th>
+<th class="head"><p>What WebDAQ reads</p></th>
+<th class="head"><p>What it can do</p></th>
+<th class="head"><p>Protocol from</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Pfeiffer MaxiGauge TPG 256</p></td>
+<td><p>pressure of each of the 6 gauges</p></td>
+<td><p>switch a gauge on or off</p></td>
+<td><p>general MaxiGauge documentation: check on the unit</p></td>
+</tr>
+<tr class="row-odd"><td><p>Pfeiffer ActiveLine TPG 361/362/366</p></td>
+<td><p>pressure of each gauge</p></td>
+<td><p>switch a gauge on or off</p></td>
+<td><p>Pfeiffer BG 5510 / BG 5511</p></td>
+</tr>
+<tr class="row-even"><td><p>Pfeiffer HiPace turbo (TC 110/400, DCU)</p></td>
+<td><p>state, speed, drive current and power, motor and bearing temperature</p></td>
+<td><p>start, stop, standby on/off</p></td>
+<td><p>general Pfeiffer Vacuum protocol: check on the pump</p></td>
+</tr>
+<tr class="row-odd"><td><p>Edwards nXDS scroll pump</p></td>
+<td><p>state, speed, motor current and power, pump and controller temperature, run hours</p></td>
+<td><p>start, stop, standby speed, full speed</p></td>
+<td><p>Edwards A73501860</p></td>
+</tr>
+<tr class="row-even"><td><p>Edwards nEXT turbo</p></td>
+<td><p>state, speed, motor power, motor and controller temperature</p></td>
+<td><p>start, stop</p></td>
+<td><p>assumed object numbers: check on the pump</p></td>
+</tr>
+<tr class="row-odd"><td><p>Leybold COOLVAC cryopump (COOL.DRIVE)</p></td>
+<td><p>state, first and second stage temperature, pressure, cold head, forevacuum valve</p></td>
+<td><p>cool down, off (warm up), total regeneration, quit regeneration</p></td>
+<td><p>Leybold 300373558 (RS 232)</p></td>
+</tr>
+</tbody>
+</table>
+<p>A gauge reads in the unit set on its controller. Switching works only for gauges
+that can be switched (cold cathode, BA); a Pirani is always on.</p>
+<p>The nXDS takes serial commands only with <em>serial enable</em> linked in its cable
+(pin 5 to pin 2), and a pump started from its front panel can only be stopped
+there.</p>
+<section id="adding-a-device">
+<h2>Adding a device<a class="headerlink" href="#adding-a-device" title="Link to this heading"></a></h2>
+<p>Administrators press <strong>Add device</strong> (on an empty page, <strong>Find devices</strong>).</p>
+<ul class="simple">
+<li><p><strong>Find</strong> asks every free serial port what answers, with a harmless read-only
+question. Name what was found and press <strong>Add</strong>. A port already used by a
+device or a current monitor is left alone.</p></li>
+<li><p><strong>By hand</strong>: choose the device, the port, the address (RS-485 devices) and the
+baud rate when it is not the device’s default. If nothing answers, it says so;
+<strong>Add anyway</strong> keeps it, for a device that is switched off now.</p></li>
+</ul>
+<p><strong>Simulated devices</strong> (always on in demo mode) offers made-up ports with simulated gauges and pumps that
+speak the real protocols, to try the page without hardware.</p>
+</section>
+<section id="reading">
+<h2>Reading<a class="headerlink" href="#reading" title="Link to this heading"></a></h2>
+<p>Each device is read on its own cadence (2 s unless set otherwise in its
+settings). A device that stops answering shows <strong>No answer</strong>; its last values
+stay greyed until it answers again. Pressures are written as <code class="docutils literal notranslate"><span class="pre">3.2e-6</span> <span class="pre">mbar</span></code>. A
+gauge that is off, under or over range or not connected says so instead of a value.
+A gauge under or over its range is recorded (trends, stats.csv) at the end of its
+range, the bound it reports; alert rules know it is out of range and never take
+that bound for the pressure.</p>
+<p>In a device’s settings (the cog, administrators), each reading can be renamed,
+kept with the monitored values (the experiment’s metric store or Graphite, as
+<code class="docutils literal notranslate"><span class="pre">slowcontrol.&lt;device&gt;.&lt;reading&gt;</span></code>; on for pressures, speeds and temperatures)
+and recorded in the run’s <code class="docutils literal notranslate"><span class="pre">stats.csv</span></code> (which keeps it too). In alert rules,
+choose <strong>A slow-control reading</strong>; while its device does not answer, the rule
+neither fires nor clears.</p>
+</section>
+<section id="commanding">
+<h2>Commanding<a class="headerlink" href="#commanding" title="Link to this heading"></a></h2>
+<p>Operators and administrators see a device’s commands; viewers do not. Most
+commands ask first; switching a gauge on does not. Stopping a pump, warming up
+the cryopump and starting a regeneration ask for the device’s name to be typed,
+and the server refuses them without it. A device that has not answered recently refuses commands. A lost
+connection never switches anything, and nothing is sent again by itself. Every
+command is in the audit log with who sent it.</p>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="current-and-charge.html" class="btn btn-neutral float-left" title="Beam current and accumulated charge" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="metrics.html" class="btn btn-neutral float-right" title="Rates and trends without a Graphite server" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2024-2026, Jakub Skowronski and Alessandro Compagnucci.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>
