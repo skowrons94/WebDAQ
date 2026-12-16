@@ -24,6 +24,10 @@ from .base import CurrentModule
 logger = logging.getLogger(__name__)
 
 
+# Sample units, in amperes.
+_UNITS = {'pA': 1e-12, 'nA': 1e-9, 'uA': 1e-6, 'µA': 1e-6, 'mA': 1e-3}
+
+
 def list_serial_ports() -> list:
     """
     Enumerate serial ports currently present on the system.
@@ -78,6 +82,7 @@ class RBD9103Controller(CurrentModule):
         self.port_name = port
         self.serial_port: Optional[serial.Serial] = None
         self.connection_timeout = 1.0
+        self._partial = b''  # the start of a line a read timeout cut
         if graphite_host:
             self.carbon_target = lambda: (graphite_host, graphite_port)
 
@@ -521,6 +526,7 @@ class RBD9103Controller(CurrentModule):
             self.logger.info("Starting RBD 9103 data acquisition")
 
             self.is_acquiring = True
+            self._partial = b''
             self._thread = threading.Thread(
                 target=self._acquisition_loop,
                 daemon=True,
@@ -578,19 +584,12 @@ class RBD9103Controller(CurrentModule):
             value_str = parts[2]
             unit_str = parts[3]
 
-            # Parse numeric value
+            # Only a known unit: a line cut by a read timeout ends in "u",
+            # which read as amperes made 38 uA into 38 A.
+            multiplier = _UNITS.get(unit_str)
+            if multiplier is None:
+                return None
             value_num = float(value_str)
-
-            # Determine multiplier
-            unit_prefix = unit_str[0] if len(unit_str) > 1 else ''
-            multiplier = {
-                '': 1.0,
-                'm': 1e-3,
-                'u': 1e-6,
-                'µ': 1e-6,
-                'n': 1e-9,
-            }.get(unit_prefix, 1.0)
-
             value_amps = value_num * multiplier
             return (stability, range_str, value_amps)
 
@@ -621,22 +620,13 @@ class RBD9103Controller(CurrentModule):
             if len(parts) >= 4 and parts[1].startswith('Range='):
                 stability = parts[0][2:] or None
                 range_str = parts[1][len('Range='):]
-                unit = parts[-1]  # Last element is unit
+                multiplier = _UNITS.get(parts[-1])  # the last element is the unit
+                if multiplier is None:
+                    return results
 
                 for i in range(2, len(parts) - 1):
                     try:
-                        value_num = float(parts[i])
-
-                        # Convert to amps based on unit
-                        if 'nA' in unit:
-                            value_amps = value_num * 1e-9
-                        elif 'uA' in unit or 'µA' in unit:
-                            value_amps = value_num * 1e-6
-                        elif 'mA' in unit:
-                            value_amps = value_num * 1e-3
-                        else:
-                            value_amps = value_num
-
+                        value_amps = float(parts[i]) * multiplier
                         results.append((stability, range_str, value_amps))
                     except ValueError:
                         continue
@@ -660,9 +650,7 @@ class RBD9103Controller(CurrentModule):
                     port = self.serial_port
                     read = getattr(port, 'read_until', None)
                     raw = read(b'\n', 512) if read else port.readline()
-                    line = raw.decode('utf-8', errors='ignore').rstrip()
-
-                    if line:
+                    for line in self._complete_lines(raw):
                         self.logger.debug(f"RBD 9103 received: {line}")
 
                         # Parse based on speed mode
@@ -687,6 +675,15 @@ class RBD9103Controller(CurrentModule):
                 time.sleep(self.acquisition_interval)
 
         self.logger.debug("RBD 9103 acquisition loop stopped")
+
+    def _complete_lines(self, raw: bytes) -> list:
+        """The whole lines read so far. A read that timed out mid-line keeps
+        its part for the next read, so no sample is parsed from half a line."""
+        data = self._partial + raw
+        *lines, self._partial = data.split(b'\n')
+        if len(self._partial) > 1024:  # garbage without an end of line
+            self._partial = b''
+        return [t for t in (x.decode('utf-8', errors='ignore').strip() for x in lines) if t]
 
     def _process_sample(self, stability: str, range_str: str, value_amps: float) -> None:
         """One parsed sample, in amperes."""
