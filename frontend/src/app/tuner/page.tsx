@@ -2,6 +2,7 @@
 
 import { AuthGate } from '@/components/auth-gate'
 import { Layout } from '@/components/dashboard-layout'
+import Link from 'next/link'
 import ParamTuner from '@/components/param-tuner'
 import { PageHeader } from '@/components/page-header'
 
@@ -12,6 +13,7 @@ function TunerPageContent() {
         <>
             <Layout>
                 <PageHeader title="Parameter tuner" />
+                <Link href="/tuner/agent" className="text-sm underline">Open adaptive tuner</Link>
                 <ParamTuner />
             </Layout>
         </>

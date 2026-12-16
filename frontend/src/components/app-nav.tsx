@@ -58,6 +58,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       { label: 'Board health', href: '/dashboard?tab=health', tab: 'health', icon: HeartPulse },
       { label: 'DAQ settings', href: '/DAQ', icon: SlidersHorizontal },
       { label: 'Tuner', href: '/tuner', icon: Wrench, module: 'tuner' },
+      { label: 'Adaptive tuner', href: '/tuner/agent', icon: Wrench, module: 'tuner' },
       { label: 'Slow control', href: '/slow-control', icon: Gauge },
     ],
   },

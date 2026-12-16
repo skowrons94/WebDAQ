@@ -1,0 +1,9 @@
+# Keep source in Git; measurements, credentials and process state stay local.
+*
+!*.py
+!README.md
+!.gitignore
+!shared-js/
+shared-js/*
+!shared-js/*.js
+!shared-js/*.cjs

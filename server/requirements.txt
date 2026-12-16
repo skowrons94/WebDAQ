@@ -23,3 +23,6 @@ psutil
 uproot>=5,<6
 # SIS3316 run files.
 h5py
+
+# Adaptive tuner plots and PDF reports.
+matplotlib

@@ -175,6 +175,8 @@ def create_app(config_class=Config):
     from app.readers.current import routes as current_routes
     from app.runs import routes as run_routes
     from app.boards import routes as board_routes, routes_caen, routes_sis3316
+    from app.routes import autotune
+    app.register_blueprint(autotune.bp)
     app.register_blueprint(auth.bp)
     app.register_blueprint(run_routes.bp)
     app.register_blueprint(stats.bp)
