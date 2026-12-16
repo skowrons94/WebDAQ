@@ -403,7 +403,7 @@ export const createColumns = ({ onDataUpdate, alertsByRun, runFields = [], runTy
             if (start && !end) return <LiveDuration run={row.original} />
             if (!start || !end) return <div className="text-muted-foreground text-right">—</div>
             const seconds = Math.max(0, Math.floor((end.getTime() - start.getTime()) / 1000))
-            return <div className="text-right text-sm tabular-nums">{prettyDuration(seconds)}</div>
+            return <div className="text-right text-sm tabular-nums" title={prettyDuration(seconds)}>{seconds} s</div>
         },
     },
     {
