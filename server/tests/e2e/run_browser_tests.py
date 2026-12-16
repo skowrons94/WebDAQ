@@ -384,6 +384,11 @@ def run_flow(server, browser, tokens, check):
 def viewer_flow(server, browser, tokens, check):
     print('A viewer', flush=True)
     browser.login(tokens['viewer'])
+    # The installation's address is "/": a saved session goes straight in.
+    browser.open('/')
+    check('a saved session opens the app from /', wait(
+        lambda: browser.chrome.js('location.pathname').startswith('/dashboard')),
+        browser.chrome.js('location.href'))
     browser.open('/dashboard?tab=overview', 'Overview')
     wait(lambda: 'Next: run' in browser.text() or 'Run ' in browser.text())
     time.sleep(1)   # the role arrives with /me
