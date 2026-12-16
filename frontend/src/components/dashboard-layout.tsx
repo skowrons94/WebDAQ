@@ -39,7 +39,6 @@ import { SiteLogo } from '@/components/site-logo'
 import { useDemo } from '@/store/demo-store'
 import { useNotificationReminderDismissal } from '@/hooks/use-notification-reminder-dismissal'
 import { useRouter } from 'next/navigation'
-import { ModeToggle } from '@/components/ui/mode-toggle'
 import { NotificationBell } from '@/components/notification-bell'
 import { ActiveAlarms } from '@/components/alarms/active-alarms'
 import { useDashboardTabStore } from '@/store/dashboard-tab-store'
@@ -50,11 +49,10 @@ import { NavList, SideNav, useActiveItem, useVisibleGroups } from '@/components/
 
 // Phones only, so desktops never download it.
 const RunBar = dynamic(() => import('@/components/run-bar').then((m) => m.RunBar), { ssr: false })
-import { ServerStatus } from '@/components/server-status'
+import { ServerDot } from '@/components/server-status'
 import { HelpButton } from '@/components/help/help-panel'
 import { helpFor } from '@/lib/help'
-import { headerProblem } from '@/lib/diagnostics'
-import { useSystemHealth, useSystemHealthPolling } from '@/store/system-health-store'
+import { useSystemHealthPolling } from '@/store/system-health-store'
 import { usePathname } from 'next/navigation'
 import { RunStatusIndicator } from '@/components/run-status-indicator'
 
@@ -100,9 +98,8 @@ export function Layout({ children, fullHeight = false }: { children: React.React
     const helpTarget = helpFor(pathname, dashboardTab)
 
     // Whether the server's own checks found something red (the System page):
-    // asked here once for the whole header.
+    // asked here once, for the dot before the experiment's name.
     useSystemHealthPolling()
-    const systemProblem = headerProblem(useSystemHealth((state) => state.summary))
 
     // "<Page> · <installation name>" in the browser tab, so a row of tabs in the control
     // room can be told apart.
@@ -150,10 +147,12 @@ export function Layout({ children, fullHeight = false }: { children: React.React
             >
                 Skip to content
             </a>
-            {/* Below lg: menu, logo, run state, bell, account — nothing else, so
-                the bell and the run state are never pushed off a phone screen
-                (the right-hand group never shrinks: the experiment name does).
-                Search, server status and the theme live in the menu sheet. */}
+            {/* Left, where you are: the program, the experiment with the DAQ
+                server's dot (its menu says what the dot means), Search. Right,
+                the run, then Help, the bell and the account. The right-hand
+                group never shrinks: the experiment name does. On a phone
+                Search and Help are in the menu sheet; the theme is under
+                Settings → Appearance. */}
             <header className="sticky top-0 z-50 flex h-16 items-center gap-2 border-b bg-background/80 px-3 backdrop-blur-sm sm:gap-3 md:px-6">
                 <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
                     <SheetTrigger asChild>
@@ -199,14 +198,7 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                                 <Search className="mr-2 h-4 w-4" />
                                 Search…
                             </Button>
-                            <div className="flex items-center justify-between gap-2">
-                                <span className="text-sm text-muted-foreground">Theme</span>
-                                <ModeToggle />
-                            </div>
                             <HelpButton target={helpTarget} label="Help for this page" />
-                            <div className="rounded-md border">
-                                <ServerStatus showLabel />
-                            </div>
                         </div>
                     </SheetContent>
                 </Sheet>
@@ -222,41 +214,19 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                     one server can be sent from one experiment to another
                     (Settings → Experiments), and a run must not be started
                     in the wrong one. */}
-                {experimentName && (account.isInstallationAdmin ? (
-                    <ExperimentSwitcher name={experimentName} />
-                ) : (
-                    <span
-                        className="min-w-0 max-w-[40vw] shrink truncate border-l pl-2 text-base font-semibold text-foreground sm:pl-3 lg:max-w-[22rem]"
-                        title={`Experiment: ${experimentName}`}
-                    >
-                        <span className="sr-only">Experiment: </span>
-                        {experimentName}
-                    </span>
-                ))}
+                {experimentName
+                    ? <ExperimentSwitcher name={experimentName} canSwitch={account.isInstallationAdmin} />
+                    : <ServerDot className="ml-1" />}
+                <Button variant="ghost" size="icon" onClick={() => setOpen(true)}
+                        className="hidden h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground sm:inline-flex"
+                        aria-label="Search" title="Search (Ctrl K)">
+                    <Search className="h-4 w-4" />
+                </Button>
                 {demo.simulated && demoBanner.dismissed && (
                     <span className="shrink-0 rounded-sm border border-warning/50 bg-warning/10 px-1.5 text-xs font-medium"
                           title="Simulated data">Simulated</span>
                 )}
                 <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
-                    <Button
-                        variant="outline"
-                        size="icon"
-                        className="hidden lg:inline-flex xl:hidden"
-                        onClick={() => setOpen(true)}
-                        aria-label="Search"
-                        title="Search (Ctrl K)"
-                    >
-                        <Search className="h-4 w-4" />
-                    </Button>
-                    <Button
-                        variant="outline"
-                        className="hidden xl:inline-flex"
-                        onClick={() => setOpen(true)}
-                    >
-                        <Search className="mr-2 h-4 w-4" />
-                        Search…
-                        <kbd className="pointer-events-none ml-3 rounded border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground">Ctrl K</kbd>
-                    </Button>
                     <CommandDialog open={open} onOpenChange={setOpen}>
                         <CommandInput placeholder="Search" />
                         <CommandList>
@@ -303,37 +273,19 @@ export function Layout({ children, fullHeight = false }: { children: React.React
                         </CommandList>
                     </CommandDialog>
                     {/* On a phone the bar at the bottom shows the run. */}
-                    <div className="max-md:hidden"><RunStatusIndicator /></div>
-                    {/* Below lg the server indicator is in the menu sheet; a
-                        red check still shows here, as a mark that leads to
-                        the System page. */}
-                    {systemProblem && (
-                        <Link
-                            href="/system"
-                            title={systemProblem.titles}
-                            data-system-problems-link
-                            className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-destructive px-1.5 text-xs font-semibold text-destructive-foreground lg:hidden pointer-coarse:h-8 pointer-coarse:min-w-8"
-                        >
-                            !<span className="sr-only"> {systemProblem.text}</span>
-                        </Link>
-                    )}
-                    <div className="hidden lg:block">
-                        <ServerStatus />
-                    </div>
+                    <RunStatusIndicator className="max-md:hidden" />
+                    <span className="mx-1 hidden h-5 w-px bg-border md:block" aria-hidden="true" />
                     {/* Below sm it is in the menu sheet: the header must fit a phone. */}
                     <HelpButton target={helpTarget} about={activeItem?.label} className="hidden sm:inline-flex" />
                     {/* The alarms that are on now; nothing when there are none. */}
                     <ActiveAlarms />
                     {/* What the DAQ did while nobody was watching. Never hidden. */}
                     <NotificationBell />
-                    {/* Below xl the theme is under Settings → Appearance (the header must fit at 1024). */}
-                    <div className="hidden xl:block">
-                        <ModeToggle />
-                    </div>
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                            <Button variant="secondary" size="icon" className="shrink-0 rounded-full">
-                                <CircleUser className="h-5 w-5" />
+                            <Button variant="ghost" size="icon"
+                                    className="h-8 w-8 shrink-0 rounded-full bg-secondary text-xs font-semibold text-secondary-foreground">
+                                {account.username ? initials(account.username) : <CircleUser className="h-5 w-5" />}
                                 <span className="sr-only">Account menu</span>
                             </Button>
                         </DropdownMenuTrigger>
@@ -394,4 +346,10 @@ export function Layout({ children, fullHeight = false }: { children: React.React
             {phone && <RunBar />}
         </div>
     )
+}
+
+/** The account button's letters: "luna" → "LU", "anna.rossi" → "AR". */
+function initials(username: string): string {
+    const parts = username.split(/[\s._-]+/).filter(Boolean)
+    return (parts.length > 1 ? parts[0][0] + parts[1][0] : username.slice(0, 2)).toUpperCase()
 }
