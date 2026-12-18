@@ -291,6 +291,7 @@ class CaenDriver(DaqDriver):
         from ...services import demo
         from ...utils.board_defaults import default_board_config
         if regs.has_registers(board):
+            self._complete_settings(board)
             # Time stamps and energies recorded, whatever the file was given.
             regs.ensure_recording_bits(board)
             return
@@ -319,6 +320,31 @@ class CaenDriver(DaqDriver):
                     "Check the connection, then remove and re-add the board.")
         except Exception as e:
             logger.error(f"Could not rebuild configuration for board {board_id}: {e}")
+
+    def _complete_settings(self, board) -> None:
+        """A file written by an older WebDAQ lacks registers the current list
+        keeps (6.1's x724 file had no Pre Trigger): only those are read from
+        the board and added; what the file has is never changed. Nothing
+        missing: the board is not asked."""
+        from ...services import demo
+        missing = regs.missing_registers(board)
+        if not missing or _test_flag() or demo.is_simulated(board):
+            return
+        board_id = str(board['id'])
+        found = {}
+        for address, name, channel in missing:
+            value = self.probes.read_register(board_id, address)
+            if value is not None and value != 0xFFFFFFFF:
+                found[address] = (name, channel, value)
+        added = regs.add_registers(board, found) if found else 0
+        if added:
+            logger.warning(f"Board {board_id}: its settings file lacked {len(missing)} registers of the "
+                           f"current list; {added} read from the board and added "
+                           f"({', '.join(f'0x{a:04X}' for a in sorted(found)[:8])}"
+                           f"{', …' if len(found) > 8 else ''}). The others were left as they were.")
+        if added < len(missing):
+            logger.warning(f"Board {board_id}: {len(missing) - added} missing registers could not be read; "
+                           f"tried again at the next start.")
 
     def _read_registers_from_board(self, board) -> bool:
         """Dump a connected board's registers to its file. False if unreachable."""

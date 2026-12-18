@@ -170,6 +170,31 @@ class TheChassis(unittest.TestCase):
         self.assertIn('Gauge is not a slow-control device here', str(e.exception))
         self.assertEqual(self.chassis.writes, [])
 
+    def test_an_interlock_on_a_gauge_that_stops_answering(self):
+        # A pump or gauge failing: the interlock that needs its reading refuses.
+        gauge = self.m.add({'driver': 'pfeiffer_tpg256', 'port': 'sim:pfeiffer_tpg256:1', 'label': 'Gauge'},
+                           probe=False)
+        config = copy.deepcopy(VALVES)
+        config['requires'] = [{'action': 'venting_on', 'when': [{'device': 'Gauge', 'reading': 'p1', 'above': 1}]}]
+        self.m.update(self.d['id'], {'config': config})
+        self.values()
+        self.m.poll(gauge['id'])
+        self.assertTrue(self.act('venting_on', confirm='Venting valve')['ok'])   # 1000 mbar: allowed
+        self.act('venting_off')
+        self.values()
+        # Silent for longer than three reads: refused, and nothing written.
+        writes = list(self.chassis.writes)
+        self.clock.t += 60
+        self.m.poll(self.d['id'])
+        with self.assertRaises(service.SlowControlError) as e:
+            self.act('venting_on', confirm='Venting valve')
+        self.assertIn('not known now', str(e.exception))
+        # Switched off: refused too.
+        self.m.update(gauge['id'], {'enabled': False})
+        with self.assertRaises(service.SlowControlError):
+            self.act('venting_on', confirm='Venting valve')
+        self.assertEqual(self.chassis.writes, writes)
+
     def test_the_power_cycle(self):
         self.values()
         self.assertTrue(self.act('tetramm_cycle')['ok'])

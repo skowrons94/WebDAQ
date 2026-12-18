@@ -6,7 +6,7 @@ recording bits, the lost-trigger step, the waveform switch.
 
 import logging
 import os
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from ...utils.board_files import BOARD_FILE_LOCK
 from .base import read_settings_file, settings_path, write_settings_file
@@ -205,3 +205,43 @@ def lost_trigger_steps(board: Dict[str, Any]) -> Dict[int, int]:
             if step:
                 out[ch] = step
     return out
+
+
+def missing_registers(board: Dict[str, Any]) -> List[Tuple[int, str, int]]:
+    """The (address, name, channel) the board's family keeps and its file
+    lacks: a file written by an older WebDAQ, whose list was shorter (6.1
+    kept 108 of the x724's 205). Write-only ones are left out: they cannot be
+    read back, and a made-up value would change the board."""
+    from ...utils import caen_families, register_maps
+    have = set(register_maps.normalise_keys(registers_of(board)))
+    if not have:
+        return []
+    model = board.get('name')
+    wanted = register_maps.register_map(model, board.get('dpp'), board.get('amc_firmware'))
+    every = register_maps.addresses(wanted, int(board.get('chan') or 0) or 1, caen_families.family(model))
+    return [(address, name, channel) for address, name, channel in every
+            if register_maps.key(address) not in have
+            and (address & 0xF0FF if address < register_maps.PER_CHANNEL_LIMIT else address)
+            not in register_maps.WRITE_ONLY]
+
+
+def add_registers(board: Dict[str, Any], found: Dict[int, Tuple[str, int, int]]) -> int:
+    """Add registers (address -> (name, channel, value)) the file lacks; the
+    ones it has are never changed. Returns how many were added."""
+    from ...utils import register_maps
+    with BOARD_FILE_LOCK:
+        data = read_settings_file(board, None)
+        if not isinstance(data, dict) or not isinstance(data.get('registers'), dict):
+            return 0
+        have = set(register_maps.normalise_keys(data['registers']))
+        added = 0
+        for address, (name, channel, value) in sorted(found.items()):
+            key = register_maps.key(address)
+            if key in have:
+                continue
+            data['registers'][key] = {'name': name, 'channel': channel,
+                                      'address': f"0x{address:04X}", 'value': f"0x{value:X}"}
+            added += 1
+        if added:
+            write_settings_file(board, data)
+        return added

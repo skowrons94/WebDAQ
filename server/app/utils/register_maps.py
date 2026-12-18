@@ -40,6 +40,9 @@ _BOARD: Dict[int, str] = {
     0x8120: "Channel Enable Mask",
     0x8170: "Run/Start/Stop Delay",
     0x817C: "Disable External Trigger",
+    # R/W in every manual here (UM5678, UM4380, UM6769, UM5407, UM4855): the
+    # LVDS new features; not kept, it went back to its default at each start.
+    0x81A0: "Front Panel LVDS I/O New Features",
     0x81C4: "Extended Veto Delay",
     0xEF08: "Board ID",
     0xEF1C: "Aggregate Number per BLT",
