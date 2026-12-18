@@ -1,5 +1,5 @@
 {
-  "notes": ["12C+12C beamline at the IBF: the LabVIEW Vacuum Controller (12C12C_controller_devel) as a WebDAQ setup.", "Load it in Slow control, Load setup. Every device starts switched off: switch each on once checked.", "The cDAQ starts read only (no commands): compare its readings with LabVIEW's, then set read_only to false.", "From the LabVIEW notes: relay module 2 DO0-DO7, end switches on DIO module 1, Maxi Gauge COM1, scroll COM2, cryo COM3.", "To check on the hardware: module slots, the end-switch supply lines (DIO16-21), the RTD channels, the serial ports of this computer.", "Left out, so WebDAQ never writes them: the cryo start and regeneration relays (DO4, DO5, a fallback for the serial line in LabVIEW) and DIO16-21/DIO31 of module 1 (wiring to confirm).", "Interlocks as in LabVIEW's block diagram (Main.vi): the cryo valve, open or close, only with the bypass valve closed; the venting valve, open or close, only with the bypass valve closed and IBF OK. Added in WebDAQ: venting only with the cryo valve closed; the TetrAMM is not switched off during a run.", "IBF OK is DI element 15 of LabVIEW's NI MAX task Switches, taken here as DIO15; the 4-20 mA inputs are scaled to 0-25 as LabVIEW does (update.vi); their channel order is to confirm in NI MAX.", "The scheme is a draft drawn from LabVIEW's names, not from the beamline: which valve sits where, and which Maxi Gauge channel is the beamline or the backing line, are to be checked."],
+  "notes": ["12C+12C beamline at the IBF: the LabVIEW Vacuum Controller (12C12C_controller_devel) as a WebDAQ setup.", "Load it in Slow control, Load setup. Every device starts switched off: switch each on once checked.", "The cDAQ starts read only (no commands): compare its readings with LabVIEW's, then set read_only to false.", "From the LabVIEW notes: relay module 2 DO0-DO7, end switches on DIO module 1, Maxi Gauge COM1, scroll COM2, cryo COM3.", "To check on the hardware: module slots, the end-switch supply lines (DIO16-21), the RTD channels, the serial ports of this computer.", "Left out, so WebDAQ never writes them: the cryo start and regeneration relays (DO4, DO5, a fallback for the serial line in LabVIEW) and DIO16-21/DIO31 of module 1 (wiring to confirm).", "Interlocks as in LabVIEW's block diagram (Main.vi): the cryo valve, open or close, only with the bypass valve closed; the venting valve, open or close, only with the bypass valve closed and IBF OK. Added in WebDAQ: venting only with the cryo valve closed; the TetrAMM is not switched off during a run.", "IBF OK is DI element 15 of LabVIEW's NI MAX task Switches, taken here as DIO15; the 4-20 mA inputs are scaled to 0-25 as LabVIEW does (update.vi); their channel order is to confirm in NI MAX.", "Scheme (draft, from LabVIEW's names and the beamline's users): the scroll pump backs both the beamline, through the bypass valve, and the cryopump, through the cryopump's own forevacuum valve (moved by the cryopump, shown, not commanded). Still to check: the rest of the layout, which Maxi Gauge channel is the beamline and which the backing line, what Temperature 1-3 measure."],
   "devices": [
     {
       "label": "cDAQ",
@@ -142,6 +142,8 @@
       {"type": "pump", "at": [300, 640], "device": "Scroll pump", "reading": "state", "label": "Scroll pump"},
       {"type": "pipe", "points": [[660, 300], [660, 600]]},
       {"type": "valve", "at": [660, 420], "device": "cDAQ", "reading": "cryo_valve", "label": "Cryo valve", "rotate": 90},
+      {"type": "pipe", "points": [[300, 640], [660, 640]]},
+      {"type": "valve", "at": [480, 640], "device": "Cryopump", "reading": "valve", "label": "Forevacuum (cryopump)"},
       {"type": "pump", "at": [660, 640], "device": "Cryopump", "reading": "state", "label": "Cryopump"},
       {"type": "value", "at": [770, 600], "device": "Cryopump", "reading": "t2", "label": "Second stage"},
       {"type": "value", "at": [770, 660], "device": "Cryopump", "reading": "t1", "label": "First stage"},
@@ -156,8 +158,8 @@
       {"type": "value", "at": [940, 620], "device": "cDAQ", "reading": "inlet_i2", "label": "Inlet I2"},
       {"type": "value", "at": [1090, 560], "device": "cDAQ", "reading": "outlet_i1", "label": "Outlet I1"},
       {"type": "value", "at": [1090, 620], "device": "cDAQ", "reading": "outlet_i2", "label": "Outlet I2"},
-      {"type": "value", "at": [500, 600], "device": "cDAQ", "reading": "t1", "label": "Temperature 1"},
-      {"type": "value", "at": [500, 660], "device": "cDAQ", "reading": "t2", "label": "Temperature 2"},
+      {"type": "value", "at": [120, 520], "device": "cDAQ", "reading": "t1", "label": "Temperature 1"},
+      {"type": "value", "at": [120, 600], "device": "cDAQ", "reading": "t2", "label": "Temperature 2"},
       {"type": "value", "at": [120, 440], "device": "cDAQ", "reading": "t3", "label": "Temperature 3"}
     ]
   }

@@ -58,7 +58,9 @@ A setup file can carry a `scheme`: a drawing of the setup whose valves,
 pumps, relays, gauges and values show their devices' live readings. The
 Slow control page then opens on it (**Scheme | Devices**). A click on a
 valve, pump or relay shows its commands, the same buttons, confirmations and
-interlocks as on its device card. Nothing is sent from the drawing itself.
+interlocks as on its device card. Nothing is sent from the drawing itself. A
+valve the device moves by itself (a cryopump's forevacuum valve, as its
+`valve` reading) is shown with no buttons.
 
 ```json
 "scheme": {"size": [1200, 700], "background": "data:image/png;base64,…",

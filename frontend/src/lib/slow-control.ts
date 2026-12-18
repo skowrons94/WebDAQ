@@ -183,12 +183,12 @@ export function schemeState(item: SlowSchemeItem, devices: SlowDevice[]): {
   return { device, reading, tone: 'neutral', text }
 }
 
-/** The commands a scheme item offers: those of its reading's row; for a pump
- *  or a device without per-reading commands, the device's own. */
+/** The commands a scheme item offers: those of its reading's row; a pump,
+ *  its device's own. A valve or relay without commands of its own offers none
+ *  (e.g. a cryopump's forevacuum valve, which the cryopump itself moves). */
 export function schemeActions(item: SlowSchemeItem, device: SlowDevice | undefined): SlowDevice['actions'] {
   if (!device) return []
   const own = shownActions(device).filter((a) => a.reading === item.reading)
   if (own.length) return own
-  return item.type === 'pump' || item.type === 'relay' || item.type === 'valve'
-    ? shownActions(device).filter((a) => !a.reading) : []
+  return item.type === 'pump' ? shownActions(device).filter((a) => !a.reading) : []
 }

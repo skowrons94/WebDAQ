@@ -54,6 +54,8 @@ describe('a scheme item', () => {
     expect(schemeActions({ type: 'value', device: 'cDAQ', reading: 't1' }, chassis())).toEqual([])
     expect(schemeActions({ type: 'pump', device: 'Scroll pump', reading: 'state' }, pump).map((a) => a.id)).toEqual(['start', 'stop'])
     expect(schemeActions({ type: 'gauge', device: 'Scroll pump', reading: 'state' }, pump)).toEqual([])
+    // A valve the device moves by itself (a cryopump's forevacuum valve): no buttons.
+    expect(schemeActions({ type: 'valve', device: 'Scroll pump', reading: 'state' }, pump)).toEqual([])
     expect(schemeActions({ type: 'pump', device: 'x', reading: 'state' }, undefined)).toEqual([])
   })
 })
