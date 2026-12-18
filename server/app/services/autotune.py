@@ -8,13 +8,13 @@ import json
 import math
 import os
 import re
-import signal
 import subprocess
 import sys
 import threading
 import time
 import uuid
 from pathlib import Path
+from app.utils import processes
 
 SESSION_RE = re.compile(r'^(agent|joint|pole-zero|guided|batch)-\d{8}-\d{6}$')
 
@@ -307,7 +307,8 @@ class TunerManager:
             if str(self.root / job['script']).encode() not in command:
                 raise RuntimeError('Process identity could not be verified; no signal sent')
             # Keep the process alive through stop/restore/report; never SIGKILL.
-            os.kill(job['pid'], signal.SIGINT)
+            if not processes.interrupt(job['pid']):
+                raise RuntimeError('Could not request graceful tuner cleanup; process left running')
             job.pop('log', None)
             job['status'] = 'stopping'
             atomic(self.runtime / 'job.json', job)

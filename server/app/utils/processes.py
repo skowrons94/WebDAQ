@@ -114,6 +114,25 @@ def listening_pids(port: int) -> Optional[List[int]]:
                    if c.status == psutil.CONN_LISTEN and c.laddr and c.laddr.port == port and c.pid})
 
 
+def interrupt(pid: int) -> bool:
+    """Request graceful SIGINT cleanup on POSIX; never terminate a Windows process.
+
+    Unlike SIGTERM, SIGINT lets the adaptive tuner restore registers and write
+    its report. Callers must verify the process identity before asking.
+    """
+    if IS_WINDOWS:
+        return False
+    if not process_alive(pid):
+        return True
+    try:
+        os.kill(pid, signal.SIGINT)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
 def terminate(pid: int) -> bool:
     """Ask a process to stop (SIGTERM; on Windows that is an immediate end). False if it could not be asked."""
     if not process_alive(pid):

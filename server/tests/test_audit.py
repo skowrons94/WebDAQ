@@ -101,6 +101,30 @@ class AuditedInstallation(_FreshInstallation):
 
 
 class WhatIsRecordedTests(AuditedInstallation):
+    def test_automatic_tuner_actions_are_recorded_as_board_changes(self):
+        manager = mock.Mock()
+        for action in ('start', 'stop', 'freeze', 'resume'):
+            getattr(manager, action).return_value = {'status': 'accepted'}
+        manager.external_busy.return_value = False
+        manager.job.return_value = None
+        board_manager = mock.Mock()
+        board_manager.is_running.return_value = False
+        board_manager.get_boards.return_value = []
+        actions = [('start', 'Started an automatic tuning scan or target queue'),
+                   ('stop', 'Requested automatic tuning to stop after cleanup'),
+                   ('freeze', 'Requested a checkpoint of the automatic tuning scan'),
+                   ('resume/freeze-20261218-120000', 'Resumed automatic tuning from checkpoint freeze-20261218-120000'),
+                   ('reconnect', 'Refreshed board connections from the automatic tuner')]
+        with mock.patch('app.routes.autotune.manager', return_value=manager), \
+                mock.patch('app.routes.autotune.get_daq_manager', return_value=board_manager):
+            for path, summary in actions:
+                self.forget()
+                response = self.client.post('/autotune/' + path, headers=self.oleg, json={})
+                self.assertIn(response.status_code, (200, 202), response.get_json())
+                (entry,) = self.experiment()
+                self.assertEqual(entry['action'], 'autotune.' + path.split('/')[0])
+                self.assertEqual((entry['user'], entry['kind'], entry['summary']), ('oleg', 'boards', summary))
+
     def test_starting_and_stopping_a_run_say_who_and_which_run(self):
         from app.routes import experiment
         from app.runs import controller

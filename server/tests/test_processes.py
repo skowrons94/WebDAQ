@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from app.utils import processes
 
@@ -19,6 +20,31 @@ SERVER_DIR = pathlib.Path(__file__).resolve().parent.parent
 
 
 class ProcessTests(unittest.TestCase):
+    @unittest.skipIf(os.name == 'nt', 'SIGINT cleanup is POSIX-only')
+    def test_interrupt_allows_the_process_to_run_its_cleanup_handler(self):
+        code = ("import signal, time\n"
+                "def stop(*args):\n print('cleaned', flush=True)\n raise SystemExit(0)\n"
+                "signal.signal(signal.SIGINT, stop)\n"
+                "print('ready', flush=True)\n"
+                "while True: time.sleep(1)\n")
+        child = subprocess.Popen([sys.executable, '-u', '-c', code], stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(child.stdout.readline().strip(), 'ready')
+            self.assertTrue(processes.interrupt(child.pid))
+            output, error = child.communicate(timeout=10)
+            self.assertEqual(child.returncode, 0, error)
+            self.assertEqual(output.strip(), 'cleaned')
+        finally:
+            if child.poll() is None:
+                processes.terminate(child.pid)
+                child.communicate(timeout=10)
+
+    def test_interrupt_never_terminates_a_windows_process(self):
+        with mock.patch.object(processes, 'IS_WINDOWS', True), mock.patch.object(processes.os, 'kill') as kill:
+            self.assertFalse(processes.interrupt(os.getpid()))
+            kill.assert_not_called()
+
     def test_this_process_is_alive_and_a_finished_one_is_not(self):
         self.assertTrue(processes.process_alive(os.getpid()))
         child = subprocess.Popen([sys.executable, '-c', 'pass'])

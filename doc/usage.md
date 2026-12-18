@@ -344,6 +344,32 @@ selectors) and the energy spectrum of the channel you are tuning.
 
 ---
 
+### Adaptive tuning
+
+Open **Adaptive tuner** to optimize a selected channel of an x724 DPP-PHA
+board, or run a queue of board/channel targets. The engine requires a Linux
+or WSL backend. Configure the board and check an input waveform in the manual
+tuner before starting an automatic scan.
+
+Choose a photopeak and its ROI, or enable the initial one-minute automatic ROI
+measurement. Select the parameters allowed to change, their bounds, maximum
+measurement durations and required net peak counts. The statistical optimizer
+tracks the same line across gain changes; it does not use an external AI service.
+Unselected parameters remain fixed.
+
+**Live fit** shows the measured spectrum, fitted peak, background and residuals.
+The remaining tabs show parameter history, sampled waveforms, individual trial
+results and sensitivity estimates. Optional FPGA shape checks acquire the real
+trapezoid probe in a separate run. Low-energy continuum alone is not treated as
+noise. Timing overlays remain nominal without digital Trigger and Peaking probes.
+
+The lowest valid score is independently checked before the final settings are
+applied. Stop waits for acquisition cleanup and report generation. **Freeze scan**
+saves a single adaptive target without repeated queue cycles; resume checks the
+saved configuration and a fresh reference before reusing its observations.
+Queues and guided shape scans cannot be frozen. Session reports include
+HTML/PDF plots and CSV/JSON parameter changes.
+
 ## 7. Troubleshoot
 
 The page to open when something looks wrong, and the one to read the morning

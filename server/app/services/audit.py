@@ -394,7 +394,7 @@ def record_server_event(action: str, summary: str, **details) -> None:
 # A coarse grouping for the page's "kind of action" filter.
 _KIND_BY_BLUEPRINT = {
     'auth': 'accounts', 'site': 'installation', 'experiments': 'installation', 'backup': 'backup',
-    'digitizer': 'boards', 'sis3316': 'boards', 'daq': 'boards', 'current': 'current',
+    'digitizer': 'boards', 'sis3316': 'boards', 'daq': 'boards', 'autotune': 'boards', 'current': 'current',
     'calib': 'calibration', 'histograms': 'histograms', 'coincidences': 'histograms',
     'stats': 'settings', 'elog': 'settings', 'grafana': 'settings', 'slow_control': 'settings',
     'notifications': 'settings', 'monitoring': 'settings',
@@ -626,6 +626,11 @@ SENTENCES: Dict[str, Any] = {
     'histograms.write_roi_snapshot': 'Wrote the ROI snapshot of run {run_number}',
     'data.start_conversion': 'Started the conversion of run {run_number}',
     # Boards
+    'autotune.start': 'Started an automatic tuning scan or target queue',
+    'autotune.stop': 'Requested automatic tuning to stop after cleanup',
+    'autotune.freeze': 'Requested a checkpoint of the automatic tuning scan',
+    'autotune.resume': 'Resumed automatic tuning from checkpoint {name}',
+    'autotune.reconnect': 'Refreshed board connections from the automatic tuner',
     'experiment.add_caen': 'Added board {id} ({name})',
     'experiment.remove_caen': 'Removed board {id}',
     'experiment.refresh_board_connections': 'Reopened the connections to the boards',

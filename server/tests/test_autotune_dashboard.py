@@ -155,15 +155,15 @@ class DashboardTest(unittest.TestCase):
             self.assertEqual(plan['targets'][0]['search']['enabled'],['reg_1168'])
             self.assertNotIn('shell', launch.call_args.kwargs)
             self.assertTrue(job['active'])
-            with patch.object(Path, 'read_bytes', return_value=str(self.root / 'queue_runner.py').encode() + b'\0'), patch.object(service.os, 'kill') as kill:
+            with patch.object(Path, 'read_bytes', return_value=str(self.root / 'queue_runner.py').encode() + b'\0'), patch.object(service.processes, 'interrupt', return_value=True) as interrupt:
                 self.m.stop()
-                kill.assert_called_once_with(child.pid, service.signal.SIGINT)
+                interrupt.assert_called_once_with(child.pid)
 
     def test_reused_pid_is_never_signalled(self):
         service.atomic(self.m.runtime / 'job.json', dict(id='test', pid=123, identity='old', status='running', script='adaptive_agent.py'))
-        with patch.object(self.m, 'identity', return_value='new'), patch.object(service.os, 'kill') as kill:
+        with patch.object(self.m, 'identity', return_value='new'), patch.object(service.processes, 'interrupt') as interrupt:
             with self.assertRaises(RuntimeError): self.m.stop()
-            kill.assert_not_called()
+            interrupt.assert_not_called()
 
     def test_session_traversal_and_symlink_are_rejected(self):
         folder = self.root / 'agent-20261209-120000'
