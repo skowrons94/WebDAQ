@@ -33,6 +33,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
 from . import daqmx, registry, transport
 from .commands import Commands
+from .scheme import check as scheme_check
 from .base import DeviceBusy, DeviceError, DeviceRefused, SerialSettings
 from .. import sink
 from ...utils.serial_ports import identity
@@ -118,6 +119,8 @@ class Manager(Commands):
         self._write_metrics = write_metrics
         self.lock = threading.RLock()
         self.devices: List[Dict[str, Any]] = []
+        # A drawing of the setup (scheme.py), or None.
+        self.scheme: Optional[Dict[str, Any]] = None
         self.runtime: Dict[str, _Runtime] = {}
         self.running = False
         self._metric_failures = 0
@@ -136,6 +139,11 @@ class Manager(Commands):
             self.path, {'devices': []}, what='the slow-control devices',
             validate=lambda d: None if isinstance(d, dict) and isinstance(d.get('devices', []), list)
             else 'not a list of devices')
+        if isinstance(stored, dict) and stored.get('scheme') is not None:
+            try:
+                self.scheme = scheme_check(stored['scheme'])
+            except ValueError as e:
+                logger.warning(f'slow control: the stored scheme was set aside: {e}')
         devices = stored.get('devices') if isinstance(stored, dict) else None
         for raw in devices or []:
             try:
@@ -160,7 +168,21 @@ class Manager(Commands):
     def _save(self) -> None:
         # Whole or not at all, and kept as the last good copy (.bak).
         from ...utils import conf_files
-        conf_files.save_json(self.path, {'devices': self.devices}, indent=2)
+        stored: Dict[str, Any] = {'devices': self.devices}
+        if self.scheme is not None:
+            stored['scheme'] = self.scheme
+        conf_files.save_json(self.path, stored, indent=2)
+
+    def set_scheme(self, raw: Any) -> Optional[Dict[str, Any]]:
+        """A new scheme (checked), or None to have none."""
+        try:
+            cleaned = None if raw is None else scheme_check(raw)
+        except (ValueError, TypeError) as e:
+            raise SlowControlError(f'Scheme: {e}')
+        with self.lock:
+            self.scheme = cleaned
+            self._save()
+        return cleaned
 
     # ── Running ─────────────────────────────────────────────────────────────
     def start(self) -> None:

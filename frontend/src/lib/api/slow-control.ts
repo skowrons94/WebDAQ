@@ -135,6 +135,26 @@ export const slowDeviceAction = (id: string, action: string, params?: Record<str
 export const connectSlowDevice = (id: string) =>
     api.post(`/slow_control/devices/${encodeURIComponent(id)}/connect`).then(res => res.data as SlowDevice);
 
+/** A drawing of the setup (server: readers/slow_control/scheme.py), in its own units. */
+export interface SlowSchemeItem {
+    type: 'valve' | 'pump' | 'relay' | 'gauge' | 'value' | 'pipe' | 'text' | 'box';
+    at?: [number, number];
+    points?: [number, number][];
+    width?: number;
+    size?: number | [number, number];
+    text?: string;
+    label?: string;
+    /** Live items: the device by its name and one of its readings. */
+    device?: string;
+    reading?: string;
+    rotate?: 0 | 90 | 180 | 270;
+}
+
+export interface SlowScheme { size: [number, number]; background?: string; items: SlowSchemeItem[] }
+
+export const getSlowScheme = () =>
+    api.get('/slow_control/scheme').then(res => (res.data?.scheme ?? null) as SlowScheme | null);
+
 /** Every numeric slow-control reading, by the name it is stored under: for stats.csv and alert rules. */
 export interface SlowMetric { metric: string; device: string; device_label: string; reading: string; label: string; unit: string; kind: string; stored: boolean }
 

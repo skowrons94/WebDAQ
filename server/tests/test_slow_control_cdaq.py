@@ -605,7 +605,8 @@ class SetupFiles(unittest.TestCase):
         changed = copy.deepcopy(self.setup)
         changed['devices'][0]['config']['outputs'][3]['cycle_s'] = 8
         result = setups.load(self.m, changed, simulated=True)
-        self.assertEqual(result, {'added': [], 'updated': ['cDAQ', 'Maxi Gauge', 'Scroll pump', 'Cryopump']})
+        self.assertEqual(result, {'added': [], 'updated': ['cDAQ', 'Maxi Gauge', 'Scroll pump', 'Cryopump'],
+                                  'scheme': True})
         self.assertEqual(self.m.devices[0]['id'], first)
         self.assertEqual(self.m.devices[0]['config']['outputs'][3]['cycle_s'], 8)
 

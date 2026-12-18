@@ -17,7 +17,8 @@ checks, by what the pages show and what the server answers:
   line is pumped, then started; a dangerous Stop needs the device's name;
   the Overview card lists the devices with their state;
 * the 12C12C cDAQ setup loaded on a simulated chassis: the TetrAMM power
-  cycled from its row; venting refused while the bypass valve is open;
+  cycled from its row; venting refused while the bypass valve is open; the
+  scheme drawn, its TetrAMM offering the power cycle;
 * a second current monitor on the Overview; the charge source cannot change
   during a run;
 * an ELOG logbook imported from a .zip, and imported again without doubles;
@@ -484,7 +485,9 @@ def cdaq_flow(server, browser, tokens, check):
     check('venting is refused while the bypass is open',
           status == 409 and isinstance(body, dict) and body.get('code') == 'interlock', (status, body))
     browser.login(operator)
-    browser.open('/slow-control', 'TetrAMM power')
+    browser.open('/slow-control', 'Scheme')
+    browser.click('Devices', '[role=radio]', exact=True)       # the page opens on the scheme
+    wait(lambda: 'TetrAMM power' in browser.text(), 10)
     browser.click('Power cycle', 'button', exact=True)
     check('the power cycle asks first', wait(lambda: 'off, 5 s, on' in browser.text(), 10))
     # Switching the TetrAMM off is dangerous: its name is typed.
@@ -494,6 +497,16 @@ def cdaq_flow(server, browser, tokens, check):
         const b = d && [...d.querySelectorAll('button')].find(b => b.innerText.trim() === 'Power cycle');
         b && b.click() })()""")
     check('the TetrAMM is power cycled', wait(lambda: 'Power cycle by olek' in browser.text(), 20), browser.text()[-400:])
+    # The scheme came with the setup: the page opens on it; a click on the
+    # TetrAMM shows the same commands as its row.
+    browser.open('/slow-control', 'Scheme')
+    check('the scheme is drawn', wait(lambda: (browser.chrome.js(
+        "document.querySelectorAll('svg[aria-label=\"Scheme of the setup\"] [role=button]').length") or 0) > 10, 10))
+    browser.chrome.js("""(() => { const g = [...document.querySelectorAll('svg [role=button]')]
+        .find(x => (x.getAttribute('aria-label') || '').startsWith('TetrAMM'));
+        g && g.dispatchEvent(new MouseEvent('click', {bubbles: true})) })()""")
+    check('a click on the TetrAMM offers its power cycle', wait(lambda: browser.has('Power cycle', 'button', exact=True), 10))
+    check('a device not loaded shows as not here', 'Not here' in browser.text())
     check('no console error with the chassis', not browser.problems(EXPECTED), browser.problems())
 
 

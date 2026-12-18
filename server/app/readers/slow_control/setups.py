@@ -18,6 +18,7 @@ from typing import Any, Dict, List
 
 from . import registry
 from .. import sink
+from .scheme import check as scheme_check
 from .service import Manager, SlowControlError, _config
 
 KEYS = ('label', 'driver', 'port', 'address', 'serial', 'poll_s', 'enabled', 'config', 'readings')
@@ -25,8 +26,11 @@ KEYS = ('label', 'driver', 'port', 'address', 'serial', 'poll_s', 'enabled', 'co
 
 def export(manager: Manager) -> Dict[str, Any]:
     with manager.lock:
-        return {'devices': [{k: d.get(k) for k in KEYS if d.get(k) not in (None, {}, '')} | {'enabled': d['enabled']}
-                            for d in manager.devices]}
+        out: Dict[str, Any] = {'devices': [{k: d.get(k) for k in KEYS if d.get(k) not in (None, {}, '')}
+                                           | {'enabled': d['enabled']} for d in manager.devices]}
+        if manager.scheme is not None:
+            out['scheme'] = manager.scheme
+        return out
 
 
 def simulated_port(raw: Dict[str, Any], n: int) -> str:
@@ -45,6 +49,14 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
         raise SlowControlError('A setup file is {"devices": [...]}.')
     if simulated:
         devices = [dict(d, port=simulated_port(d, i + 1)) for i, d in enumerate(devices)]
+    # The scheme, if the file has one, checked before anything changes; a
+    # file without one leaves the experiment's as it is ("scheme": null removes it).
+    new_scheme = None
+    if 'scheme' in data and data['scheme'] is not None:
+        try:
+            new_scheme = scheme_check(data['scheme'])
+        except ValueError as e:
+            raise SlowControlError(f'Scheme: {e} Nothing was loaded.')
     added: List[str] = []
     updated: List[str] = []
     # Checked whole before anything changes: a file with one bad device
@@ -87,10 +99,12 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
         _restore(manager, before, new_ids)
         status = e.status if isinstance(e, SlowControlError) else 500
         raise SlowControlError(f'{raw.get("label") or raw.get("driver")}: {e} Nothing was loaded.', status)
+    if 'scheme' in data:
+        manager.set_scheme(new_scheme)
     for device_id, on in enable:
         if on:
             manager.update(device_id, {'enabled': True})
-    return {'added': added, 'updated': updated}
+    return {'added': added, 'updated': updated, 'scheme': 'scheme' in data and new_scheme is not None}
 
 
 def _restore(manager: Manager, before: Dict[str, Dict[str, Any]], new_ids: List[str]) -> None:

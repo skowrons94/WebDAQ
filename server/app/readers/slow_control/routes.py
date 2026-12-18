@@ -116,6 +116,26 @@ def load_setup():
     return jsonify(result)
 
 
+@bp.route('/slow_control/scheme', methods=['GET'])
+@jwt_required_custom
+def get_scheme():
+    """The drawing of the setup, or null."""
+    return jsonify({'scheme': slow_control.get_manager().scheme})
+
+
+@bp.route('/slow_control/scheme', methods=['PUT'])
+@jwt_required_custom
+@experiment_admin_required
+def put_scheme():
+    """A new drawing ({"scheme": {...}}), or none ({"scheme": null})."""
+    try:
+        scheme = slow_control.get_manager().set_scheme(_body().get('scheme'))
+    except SlowControlError as e:
+        return _refused(e)
+    g.audit_extra = {'items': len(scheme['items']) if scheme else 0}
+    return jsonify({'scheme': scheme})
+
+
 @bp.route('/slow_control/devices/<device_id>', methods=['PUT'])
 @jwt_required_custom
 @experiment_admin_required

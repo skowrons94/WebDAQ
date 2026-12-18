@@ -5,7 +5,7 @@
  */
 
 import type { StatusState } from '@/components/ui/status-badge'
-import type { SlowDevice, SlowReading } from '@/lib/api'
+import type { SlowDevice, SlowReading, SlowSchemeItem } from '@/lib/api'
 
 /** A device's state as the one status badge shows states. */
 export function deviceStatus(state: SlowDevice['state'] | undefined): { state: StatusState; label: string } {
@@ -158,4 +158,37 @@ export function modelText(d: Pick<SlowDevice, 'info' | 'model' | 'driver_label' 
 export function watchedText(rules: string[]): string {
   const names = rules.slice(0, 3).map((n) => `"${n}"`).join(', ') + (rules.length > 3 ? ' and others' : '')
   return `Used by the alert rule${rules.length === 1 ? '' : 's'} ${names}.`
+}
+
+/** How a scheme item shows: its device and reading, a tone, and the text under it.
+ *  on: open, running, on; off: closed, stopped, off; moving; error;
+ *  unknown: not known (never set, no switch); quiet: the device does not answer;
+ *  missing: no such device or reading here. */
+export type SchemeTone = 'on' | 'off' | 'neutral' | 'moving' | 'error' | 'unknown' | 'quiet' | 'missing'
+
+export function schemeState(item: SlowSchemeItem, devices: SlowDevice[]): {
+  device?: SlowDevice; reading?: SlowReading; tone: SchemeTone; text: string
+} {
+  const device = devices.find((d) => d.label.trim().toLowerCase() === (item.device ?? '').trim().toLowerCase())
+  const reading = device?.readings.find((r) => r.id === item.reading)
+  if (!device || !reading) return { device, reading, tone: 'missing', text: device ? 'No such reading' : 'Not here' }
+  if (device.state !== 'ok') return { device, reading, tone: 'quiet', text: deviceStatus(device.state).label }
+  const text = readingText(reading)
+  if (reading.status === 'moving') return { device, reading, tone: 'moving', text }
+  if (reading.status === 'error' || reading.status === 'overrange') return { device, reading, tone: 'error', text }
+  if (reading.status === 'unknown') return { device, reading, tone: 'unknown', text }
+  const word = typeof reading.value === 'string' ? reading.value : ''
+  if (/^(open|on|running|normal|ready|ok|yes|start|cooling)/i.test(word)) return { device, reading, tone: 'on', text }
+  if (/^(closed?|off|stop|stopped|no|not)\b/i.test(word)) return { device, reading, tone: 'off', text }
+  return { device, reading, tone: 'neutral', text }
+}
+
+/** The commands a scheme item offers: those of its reading's row; for a pump
+ *  or a device without per-reading commands, the device's own. */
+export function schemeActions(item: SlowSchemeItem, device: SlowDevice | undefined): SlowDevice['actions'] {
+  if (!device) return []
+  const own = shownActions(device).filter((a) => a.reading === item.reading)
+  if (own.length) return own
+  return item.type === 'pump' || item.type === 'relay' || item.type === 'valve'
+    ? shownActions(device).filter((a) => !a.reading) : []
 }

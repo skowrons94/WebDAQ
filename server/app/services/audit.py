@@ -694,6 +694,9 @@ SENTENCES: Dict[str, Any] = {
     'slow_control.remove_device': 'Removed the slow-control device {device}',
     'slow_control.device_action': 'Sent "{action_label}" to {device}',
     'slow_control.start_discovery': 'Looked for slow-control devices on the serial ports',
+    'slow_control.put_scheme': lambda a: (('Changed the slow-control scheme' if str(a.get('items', '0')) != '0' else
+                                           'Removed the slow-control scheme') if a.ok else
+                                          'Tried to change the slow-control scheme'),
     'slow_control.connect_device': 'Asked {device} to connect (a chassis is never taken from another computer)',
     # A setup file: which devices it added or changed (a refused one changed nothing).
     'slow_control.load_setup': lambda a: (

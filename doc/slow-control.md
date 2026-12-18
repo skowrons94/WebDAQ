@@ -52,6 +52,34 @@ device on a simulated port, to try a setup before the hardware is there.
 **Save** downloads the experiment's devices as a setup file. An example is
 `doc/examples/slow_control/12C12C.json` (the 12C+12C beamline at the IBF).
 
+### Scheme
+
+A setup file can carry a `scheme`: a drawing of the setup whose valves,
+pumps, relays, gauges and values show their devices' live readings. The
+Slow control page then opens on it (**Scheme | Devices**). A click on a
+valve, pump or relay shows its commands, the same buttons, confirmations and
+interlocks as on its device card. Nothing is sent from the drawing itself.
+
+```json
+"scheme": {"size": [1200, 700], "background": "data:image/png;base64,…",
+  "items": [{"type": "pipe", "points": [[40, 300], [880, 300]], "width": 8},
+            {"type": "valve", "at": [300, 420], "device": "cDAQ", "reading": "bypass_valve", "label": "Bypass", "rotate": 90},
+            {"type": "pump", "at": [300, 640], "device": "Scroll pump", "reading": "state"},
+            {"type": "gauge", "at": [470, 200], "device": "Maxi Gauge", "reading": "p1", "label": "Beamline"},
+            {"type": "box", "at": [880, 220], "size": [200, 160], "label": "Target chamber"},
+            {"type": "text", "at": [40, 40], "text": "Beamline", "size": 20}]}
+```
+
+Types: `pipe` (`points`, `width`), `valve`, `pump`, `relay`, `gauge`, `value`
+(`at`, `device` and `reading` by their names in the setup, `label`, `rotate`
+0/90/180/270), `box` (`at`, `size`), `text` (`at`, `text`, `size`). The
+background is optional: a PNG, JPEG or WebP picture inside the file (at most
+3 MB), so the file stays one file. A valve is green when open, grey when
+closed, amber while moving, red on an error, dashed when not known; a device
+not answering is greyed; an item naming a device or reading that is not here
+says so. Loading a setup without a scheme keeps the experiment's;
+`"scheme": null` removes it.
+
 ### NI CompactDAQ chassis
 
 The port is `daqmx:<IP address or NI device name>`, e.g.
