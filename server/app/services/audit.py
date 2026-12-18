@@ -694,6 +694,11 @@ SENTENCES: Dict[str, Any] = {
     'slow_control.remove_device': 'Removed the slow-control device {device}',
     'slow_control.device_action': 'Sent "{action_label}" to {device}',
     'slow_control.start_discovery': 'Looked for slow-control devices on the serial ports',
+    'slow_control.connect_device': 'Asked {device} to connect (a chassis is never taken from another computer)',
+    # A setup file: which devices it added or changed (a refused one changed nothing).
+    'slow_control.load_setup': lambda a: (
+        f"Loaded a slow-control setup: added {a.get('added') or 'none'}, updated {a.get('updated') or 'none'}"
+        if a.ok else 'Tried to load a slow-control setup (nothing changed)'),
     'grafana.set_settings': 'Changed the Grafana settings',
     'grafana.update_alert_rule': 'Changed the Grafana alert rule {uid}',
     'stats.set_graphite_config': 'Changed where rates and trends are kept (Settings → Monitoring)',

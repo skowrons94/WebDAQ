@@ -4,7 +4,7 @@ import api from './client';
 // ── Slow control (server/app/routes/slow_control.py) ─────────────────────────
 // Gauges and pumps on serial ports: found, added, read and commanded.
 
-export type SlowReadingStatus = 'ok' | 'off' | 'underrange' | 'overrange' | 'error' | 'no_sensor';
+export type SlowReadingStatus = 'ok' | 'off' | 'underrange' | 'overrange' | 'error' | 'no_sensor' | 'unknown' | 'moving';
 
 export interface SlowReading {
     id: string;
@@ -32,6 +32,8 @@ export interface SlowAction {
     confirm?: boolean;
     danger?: boolean;
     params?: SlowActionParam[];
+    /** The reading it changes: its button is on that reading's row. */
+    reading?: string;
 }
 
 export interface SlowDevice {
@@ -48,7 +50,8 @@ export interface SlowDevice {
     connected?: boolean;
     last_ok?: number | string | null;
     error?: string | null;
-    state: 'ok' | 'stale' | 'error' | 'off' | string;
+    /** busy: held by another computer (a cDAQ reserved elsewhere); not tried again until Connect. */
+    state: 'ok' | 'stale' | 'error' | 'off' | 'busy' | string;
     readings: SlowReading[];
     actions: SlowAction[];
     /** What the device said when it was added: model, firmware, channels. */
@@ -69,6 +72,10 @@ export interface SlowDriver {
     actions?: SlowAction[];
     /** Which manual the protocol comes from (or that it is still to be checked). */
     source?: string;
+    /** 'serial', or 'daqmx' for an NI chassis. */
+    link?: string;
+    /** Named in a setup file (an NI chassis): not added from here. */
+    configured?: boolean;
 }
 
 export interface SlowPort { port: string; description?: string; hwid?: string; in_use_by?: string | null; simulated?: boolean }
@@ -124,11 +131,24 @@ export const slowDeviceAction = (id: string, action: string, params?: Record<str
              { ...(params ? { params } : {}), ...(confirm !== undefined ? { confirm } : {}) })
         .then(res => res.data as { ok: boolean; message?: string });
 
+/** One more try at a device another computer held: never taking it from there. */
+export const connectSlowDevice = (id: string) =>
+    api.post(`/slow_control/devices/${encodeURIComponent(id)}/connect`).then(res => res.data as SlowDevice);
+
 /** Every numeric slow-control reading, by the name it is stored under: for stats.csv and alert rules. */
 export interface SlowMetric { metric: string; device: string; device_label: string; reading: string; label: string; unit: string; kind: string; stored: boolean }
 
 export const getSlowMetrics = () =>
     api.get('/slow_control/metrics').then(res => res.data as SlowMetric[]);
+
+/** The devices as a setup file. */
+export const getSlowSetup = () =>
+    api.get('/slow_control/setup').then(res => res.data as { devices: unknown[] });
+
+/** Add (or update, by name) the devices of a setup file; `simulated`: on simulated ports. */
+export const loadSlowSetup = (setup: unknown, simulated = false) =>
+    api.post('/slow_control/setup', setup, { params: simulated ? { simulated: 1 } : {} })
+        .then(res => res.data as { added: string[]; updated: string[] });
 
 export const getSlowHistory = (device: string, reading: string, minutes = 60) =>
     api.get('/slow_control/history', { params: { device, reading, minutes } }).then(res => res.data as { t: number; v: number }[]);

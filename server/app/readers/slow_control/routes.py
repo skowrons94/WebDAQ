@@ -7,7 +7,7 @@ change and remove devices and look for new ones.
 
 from flask import Blueprint, g, jsonify, request
 
-from . import registry, service as slow_control
+from . import registry, service as slow_control, setups
 from .service import SlowControlError
 from ...utils.jwt_utils import current_account, experiment_admin_required, jwt_required_custom
 
@@ -95,6 +95,27 @@ def add_device():
     return jsonify(device), 201
 
 
+@bp.route('/slow_control/setup', methods=['GET'])
+@jwt_required_custom
+@experiment_admin_required
+def save_setup():
+    """The devices as a setup file."""
+    return jsonify(setups.export(slow_control.get_manager()))
+
+
+@bp.route('/slow_control/setup', methods=['POST'])
+@jwt_required_custom
+@experiment_admin_required
+def load_setup():
+    """Add (or update, by name) the devices of a setup file."""
+    try:
+        result = setups.load(slow_control.get_manager(), _body(), simulated=request.args.get('simulated') in ('1', 'true'))
+    except SlowControlError as e:
+        return _refused(e)
+    g.audit_extra = {'added': ', '.join(result['added'])[:200], 'updated': ', '.join(result['updated'])[:200]}
+    return jsonify(result)
+
+
 @bp.route('/slow_control/devices/<device_id>', methods=['PUT'])
 @jwt_required_custom
 @experiment_admin_required
@@ -170,6 +191,20 @@ def device_action(device_id, action):
     except SlowControlError as e:
         return _refused(e)
     return jsonify(result), 200 if result['ok'] else 502
+
+
+@bp.route('/slow_control/devices/<device_id>/connect', methods=['POST'])
+@jwt_required_custom
+def connect_device(device_id):
+    """One more try at a device another computer held: never overriding."""
+    manager = slow_control.get_manager()
+    device = manager.get(device_id)
+    if device is not None:
+        g.audit_extra = {'device': device['label']}
+    try:
+        return jsonify(manager.connect(device_id))
+    except SlowControlError as e:
+        return _refused(e)
 
 
 @bp.route('/slow_control/history', methods=['GET'])

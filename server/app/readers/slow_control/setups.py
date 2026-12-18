@@ -1,0 +1,113 @@
+"""
+A setup: the slow-control devices of one laboratory in one file, to load
+into an experiment (opt in) or save from it. Nothing in the server is
+particular to one setup; a device is removed to opt out.
+
+    {"devices": [{"label": "cDAQ", "driver": "ni_cdaq", "port": "daqmx:192.168.100.44",
+                  "poll_s": 1, "enabled": false, "config": {...},
+                  "readings": {"p_beamline": {"graphite": true}}}, ...]}
+
+Loading adds each device as an administrator would, without asking the
+hardware (it may not be connected yet); one the file has enabled starts
+reading once the whole file is in. A device whose name is already there
+gets the file's setup and readings (its id, and so its alert rules, stay;
+it keeps reading or not as now); its port and driver must be the same.
+"""
+
+from typing import Any, Dict, List
+
+from . import registry
+from .. import sink
+from .service import Manager, SlowControlError, _config
+
+KEYS = ('label', 'driver', 'port', 'address', 'serial', 'poll_s', 'enabled', 'config', 'readings')
+
+
+def export(manager: Manager) -> Dict[str, Any]:
+    with manager.lock:
+        return {'devices': [{k: d.get(k) for k in KEYS if d.get(k) not in (None, {}, '')} | {'enabled': d['enabled']}
+                            for d in manager.devices]}
+
+
+def simulated_port(raw: Dict[str, Any], n: int) -> str:
+    """The simulated port standing in for a device's real one."""
+    cls = registry.get(str(raw.get('driver') or ''))
+    if cls is not None and cls.link_kind == 'daqmx':
+        return f'sim:ni_cdaq:{n}'
+    return f'sim:{raw.get("driver")}:{n}'
+
+
+def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]:
+    """`simulated`: every device on a simulated port instead of its own (a
+    setup tried out before the hardware is there)."""
+    devices = data.get('devices') if isinstance(data, dict) else None
+    if not isinstance(devices, list) or not devices or not all(isinstance(d, dict) for d in devices):
+        raise SlowControlError('A setup file is {"devices": [...]}.')
+    if simulated:
+        devices = [dict(d, port=simulated_port(d, i + 1)) for i, d in enumerate(devices)]
+    added: List[str] = []
+    updated: List[str] = []
+    # Checked whole before anything changes: a file with one bad device
+    # changes nothing.
+    plan = []
+    with manager.lock:
+        by_label = {d['label'].casefold(): d for d in manager.devices}
+    for raw in devices:
+        label = ' '.join(str(raw.get('label') or '').split())
+        old = by_label.get(label.casefold())
+        if old is not None and (old['driver'] != raw.get('driver') or old['port'] != raw.get('port')):
+            raise SlowControlError(f'{label} is already here with another driver or port: remove it first.', 409)
+        plan.append((raw, old))
+        if old is not None and 'config' in raw:
+            _config(registry.get(old['driver']), raw['config'])
+    new_ids: List[str] = []
+    enable: List[Any] = []
+    # The devices this load changes, as they are now: put back on failure.
+    with manager.lock:
+        before = {old['id']: dict(old) for _, old in plan if old is not None}
+    try:
+        for raw, old in plan:
+            if old is None:
+                # Added switched off: nothing is read (no chassis reserved)
+                # until the whole file has gone in.
+                device = manager.add(dict({k: raw.get(k) for k in KEYS if k in raw}, enabled=False), probe=False)
+                new_ids.append(device['id'])
+                enable.append((device['id'], bool(raw.get('enabled', True))))
+                if raw.get('readings'):
+                    manager.update(device['id'], {'readings': raw['readings']})
+                added.append(device['label'])
+            else:
+                # A device already here keeps reading or not, as it does now.
+                change = {k: raw[k] for k in ('config', 'poll_s') if k in raw}
+                if raw.get('readings'):
+                    change['readings'] = raw['readings']
+                manager.update(old['id'], change)
+                updated.append(old['label'])
+    except Exception as e:
+        _restore(manager, before, new_ids)
+        status = e.status if isinstance(e, SlowControlError) else 500
+        raise SlowControlError(f'{raw.get("label") or raw.get("driver")}: {e} Nothing was loaded.', status)
+    for device_id, on in enable:
+        if on:
+            manager.update(device_id, {'enabled': True})
+    return {'added': added, 'updated': updated}
+
+
+def _restore(manager: Manager, before: Dict[str, Dict[str, Any]], new_ids: List[str]) -> None:
+    """The devices this load added removed, the ones it changed as they were
+    (with their stats.csv columns), and their readings forgotten."""
+    for device_id in new_ids:
+        try:
+            manager.remove(device_id)
+        except SlowControlError:
+            pass
+    with manager.lock:
+        for device_id, old in before.items():
+            now = manager.get(device_id)
+            if now is None:
+                continue
+            sink.sync_stats(manager._stats_paths(now), manager._stats_paths(old))
+            manager.devices = [old if d['id'] == device_id else d for d in manager.devices]
+            if now.get('config') != old.get('config'):
+                manager.forget_readings(device_id)
+        manager._save()

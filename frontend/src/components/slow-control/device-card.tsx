@@ -5,7 +5,9 @@ import { Cog } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { StatusBadge } from '@/components/ui/status-badge'
-import type { SlowDevice } from '@/lib/api'
+import { connectSlowDevice, type SlowDevice } from '@/lib/api'
+import { useToast } from '@/components/ui/use-toast'
+import { serverMessage } from '@/lib/logbook'
 import { agoText, commandsBlocked, deviceStatus, lastActionText, modelText, readingIsBad, readingText, shownActions, shownReadings } from '@/lib/slow-control'
 import { cn } from '@/lib/utils'
 import { ActionButton } from './action-button'
@@ -20,12 +22,32 @@ export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
   onChanged: () => void
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [connecting, setConnecting] = useState(false)
+  const { toast } = useToast()
+  // Held by another computer: one more try when asked, never on its own.
+  const connect = async () => {
+    setConnecting(true)
+    try {
+      const d = await connectSlowDevice(device.id)
+      if (d.state === 'busy') toast({ title: `${device.label}: still in use elsewhere`, description: d.error || undefined })
+      onChanged()
+    } catch (error) {
+      toast({ title: 'Not connected', description: serverMessage(error, 'The server did not answer.'), variant: 'destructive' })
+    } finally {
+      setConnecting(false)
+    }
+  }
   const status = deviceStatus(device.state)
   const ago = agoText(device.last_ok)
   const model = modelText(device)
   const last = lastActionText(device.last_action)
   const readings = shownReadings(device)
   const blocked = commandsBlocked(device)
+  const actions = canAct ? shownActions(device) : []
+  // A relay's or a valve's buttons sit on its own row.
+  const rowActions = (id: string) => actions.filter((a) => a.reading === id)
+  const shownIds = new Set(readings.map((r) => r.id))
+  const otherActions = actions.filter((a) => !a.reading || !shownIds.has(a.reading))
   // Switched off here: the last values are old, and look it.
   const off = device.state === 'off'
 
@@ -51,28 +73,42 @@ export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
         {device.error && device.state !== 'ok' && !off && (
           <p className="text-xs text-destructive">{device.error}</p>
         )}
+        {device.state === 'busy' && canAct && (
+          <div>
+            <Button size="sm" variant="outline" className="h-8" disabled={connecting} onClick={() => void connect()}>
+              {connecting ? 'Connecting…' : 'Connect'}
+            </Button>
+          </div>
+        )}
 
         {readings.length > 0 && (
           <dl className={cn('grid gap-1.5', off && 'opacity-50')}>
-            {readings.map((r) => (
-              <div key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto_5rem] items-center gap-2 text-sm">
-                <dt className="truncate text-muted-foreground" title={r.label}>{r.label}</dt>
-                <dd className={cn('text-right font-mono tabular-nums', readingIsBad(r) && 'text-destructive',
-                                  r.status !== 'ok' && !readingIsBad(r) && 'text-muted-foreground')}>
-                  {readingText(r)}
-                </dd>
-                <dd>
-                  {typeof r.value === 'number' || r.value === null
-                    ? <Sparkline device={device.id} reading={r.id} log={r.kind === 'pressure'} className="h-5 w-20 text-primary/70" />
-                    : <span />}
-                </dd>
-              </div>
-            ))}
+            {readings.map((r) => {
+              const own = rowActions(r.id)
+              return (
+                <div key={r.id} className={cn('grid items-center gap-2 text-sm',
+                                              own.length ? 'grid-cols-[minmax(0,1fr)_auto_auto]' : 'grid-cols-[minmax(0,1fr)_auto_5rem]')}>
+                  <dt className="truncate text-muted-foreground" title={r.label}>{r.label}</dt>
+                  <dd className={cn('text-right font-mono tabular-nums', readingIsBad(r) && 'text-destructive',
+                                    r.status !== 'ok' && !readingIsBad(r) && 'text-muted-foreground')}
+                      title={r.text || undefined}>
+                    {readingText(r)}
+                  </dd>
+                  <dd className={cn(own.length && 'flex gap-1')}>
+                    {own.length
+                      ? own.map((a) => <ActionButton key={a.id} device={device} action={a} onDone={onChanged} blocked={blocked} compact />)
+                      : typeof r.value === 'number' || r.value === null
+                        ? <Sparkline device={device.id} reading={r.id} log={r.kind === 'pressure'} className="h-5 w-20 text-primary/70" />
+                        : <span />}
+                  </dd>
+                </div>
+              )
+            })}
           </dl>
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          {canAct && shownActions(device).map((a) => (
+          {otherActions.map((a) => (
             <ActionButton key={a.id} device={device} action={a} onDone={onChanged} blocked={blocked} />
           ))}
           <span className="ml-auto text-xs text-muted-foreground">{ago && `Read ${ago}`}</span>

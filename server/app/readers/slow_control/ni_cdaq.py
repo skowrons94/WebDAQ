@@ -1,0 +1,377 @@
+"""
+An NI CompactDAQ chassis (cDAQ-9185 and the like) with relays, digital
+inputs, 4-20 mA inputs and RTDs, all named in the device's setup:
+
+    {"outputs":  [{"id": "venting_valve", "label": "Venting valve", "line": "Mod2/port0/line1",
+                   "on": "Open", "off": "Close", "invert": false,
+                   "feedback": {"on": "venting_open", "off": "venting_closed"}, "travel_s": 10,
+                   "cycle_s": 0, "danger": []}],
+     "inputs":   [{"id": "venting_open", "label": "Venting open", "line": "Mod1/port0/line2",
+                   "invert": false, "show": false}],
+     "currents": [{"id": "flow", "label": "Water flow", "channel": "Mod3/ai0", "unit": "l/min",
+                   "kind": "flow", "scale": [0.004, 0.0, 0.020, 10.0]}],
+     "rtds":     [{"id": "t1", "label": "Cold head", "channel": "Mod4/ai0", "rtd_type": "PT_3851",
+                   "wires": 4, "r0": 100, "min_c": -220, "max_c": 150}],
+     "requires": [{"action": "venting_valve_on", "when": [{"reading": "bypass_valve", "is": "Closed"}],
+                   "message": "Close the bypass valve first."}]}
+
+Nothing here is particular to one laboratory: the setup is (setups.py).
+An output with end switches shows where the valve is ("Open", "Closed",
+"Moving"), else what this server last wrote to it ("Unknown" until then:
+the chassis is not asked). A power
+cycle (cycle_s > 0) switches the output off, waits, and on again.
+"""
+
+import re
+import time
+from typing import Any, Dict, List, Optional
+
+from . import daqmx
+from .base import ActionSpec, DeviceError, DeviceRefused, Driver, ReadingSpec, value
+
+_ID = re.compile(r'^[a-z][a-z0-9_]{0,39}$')
+MAX_CHANNELS = 64
+MAX_CYCLE_S = 10.0
+KINDS = ('pressure', 'temperature', 'current', 'voltage', 'flow', 'power', 'speed', 'state')
+OPS = ('is', 'is_not', 'below', 'above')
+
+
+
+def _text(raw: Any, what: str, limit: int = 60, default: Optional[str] = None) -> str:
+    text = ' '.join(str(raw if raw is not None else (default or '')).split())[:limit]
+    if not text:
+        raise ValueError(f'{what} needs a name.')
+    return text
+
+
+def _number(raw: Any, what: str, low: float, high: float, default: Optional[float] = None) -> float:
+    if raw is None and default is not None:
+        return default
+    if isinstance(raw, bool):
+        raise ValueError(f'{what} is a number.')
+    try:
+        n = float(raw)
+    except (TypeError, ValueError):
+        raise ValueError(f'{what} is a number.')
+    if n != n or not low <= n <= high:
+        raise ValueError(f'{what} is from {low:g} to {high:g}.')
+    return n
+
+
+def _ids(entries: Any, what: str) -> List[Dict[str, Any]]:
+    if entries is None:
+        return []
+    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+        raise ValueError(f'{what} is a list of objects.')
+    if len(entries) > MAX_CHANNELS:
+        raise ValueError(f'At most {MAX_CHANNELS} {what}.')
+    for e in entries:
+        if not _ID.match(str(e.get('id') or '')):
+            raise ValueError(f'{what}: "{str(e.get("id"))[:40]}" is not an id (a-z, 0-9, _).')
+    return entries
+
+
+class NiCDaq(Driver):
+    key = 'ni_cdaq'
+    label = 'NI CompactDAQ chassis'
+    kind = 'io'
+    description = 'Relays, digital inputs, 4-20 mA inputs and RTDs of a cDAQ, named in a setup file.'
+    source = 'NI-DAQmx (nidaqmx Python package and the NI-DAQmx driver).'
+    link_kind = 'daqmx'
+    configured = True
+
+    # ── The setup ───────────────────────────────────────────────────────────
+    @classmethod
+    def check_config(cls, config: Any) -> Dict[str, Any]:
+        if not isinstance(config, dict):
+            raise ValueError('The setup is an object: outputs, inputs, currents, rtds, requires.')
+        unknown = set(config) - {'outputs', 'inputs', 'currents', 'rtds', 'requires', 'read_only'}
+        if unknown:
+            raise ValueError(f'The setup has no "{sorted(unknown)[0]}".')
+        out: Dict[str, Any] = {'outputs': [], 'inputs': [], 'currents': [], 'rtds': [], 'requires': [],
+                               'read_only': bool(config.get('read_only', False))}
+        seen: set = set()
+        lines: Dict[str, str] = {}
+
+        def take(e, kind, what):
+            if e['id'] in seen:
+                raise ValueError(f'"{e["id"]}" is used twice.')
+            seen.add(e['id'])
+            key = 'line' if kind == 'line' else 'channel'
+            ch = daqmx.canonical(e.get(key))
+            if not daqmx.channel_ok(ch, kind):
+                raise ValueError(f'{what} "{e["id"]}": {key} is like '
+                                 f'{"Mod2/port0/line3" if kind == "line" else "Mod3/ai0"}.')
+            if ch in lines:
+                raise ValueError(f'{ch} is used by "{lines[ch]}" and "{e["id"]}".')
+            lines[ch] = e['id']
+            return ch
+
+        for e in _ids(config.get('inputs'), 'inputs'):
+            out['inputs'].append({'id': e['id'], 'label': _text(e.get('label'), e['id'], default=e['id']),
+                                  'line': take(e, 'line', 'Input'), 'invert': bool(e.get('invert', False)),
+                                  'on': _text(e.get('on'), 'on', 20, 'On'), 'off': _text(e.get('off'), 'off', 20, 'Off'),
+                                  'show': bool(e.get('show', True))})
+        inputs = {i['id'] for i in out['inputs']}
+        for e in _ids(config.get('outputs'), 'outputs'):
+            fb = e.get('feedback')
+            if fb is not None:
+                if not isinstance(fb, dict) or set(fb) - {'on', 'off'} or not fb or \
+                        not all(isinstance(v, str) for v in fb.values()):
+                    raise ValueError(f'Output "{e["id"]}": feedback is {{"on": input id, "off": input id}}.')
+                for side in fb.values():
+                    if side not in inputs:
+                        raise ValueError(f'Output "{e["id"]}": no input "{str(side)[:40]}".')
+            danger = e.get('danger', [])
+            if not isinstance(danger, list) or not all(isinstance(d, str) for d in danger) or \
+                    set(danger) - {'on', 'off', 'cycle'}:
+                raise ValueError(f'Output "{e["id"]}": danger is a list of "on", "off", "cycle".')
+            out['outputs'].append({
+                'id': e['id'], 'label': _text(e.get('label'), e['id'], default=e['id']),
+                'line': take(e, 'line', 'Output'), 'invert': bool(e.get('invert', False)),
+                'on': _text(e.get('on'), 'on', 20, 'On'), 'off': _text(e.get('off'), 'off', 20, 'Off'),
+                'feedback': dict(fb) if fb else None,
+                'travel_s': _number(e.get('travel_s'), f'travel_s of "{e["id"]}"', 0, 600, 10.0),
+                'cycle_s': _number(e.get('cycle_s'), f'cycle_s of "{e["id"]}"', 0, MAX_CYCLE_S, 0.0),
+                'danger': sorted(set(danger))})
+        for e in _ids(config.get('currents'), 'currents'):
+            scale = e.get('scale')
+            if scale is not None:
+                if not (isinstance(scale, list) and len(scale) == 4):
+                    raise ValueError(f'Current "{e["id"]}": scale is [mA-low in A, value, mA-high in A, value].')
+                limit = 300 if e.get('log') else 1e12          # a decade: 10**300 at most
+                scale = [_number(x, f'scale of "{e["id"]}"', -1e12, 1e12) for x in scale[0::2]]
+                scale = [scale[0], _number(e['scale'][1], f'scale of "{e["id"]}"', -limit, limit),
+                         scale[1], _number(e['scale'][3], f'scale of "{e["id"]}"', -limit, limit)]
+                if scale[0] == scale[2]:
+                    raise ValueError(f'Current "{e["id"]}": the two currents of the scale differ.')
+            kind = str(e.get('kind') or 'current')
+            if kind not in KINDS:
+                raise ValueError(f'Current "{e["id"]}": kind is one of {", ".join(KINDS)}.')
+            out['currents'].append({'id': e['id'], 'label': _text(e.get('label'), e['id'], default=e['id']),
+                                    'channel': take(e, 'ai', 'Current'),
+                                    'unit': str(e.get('unit') or ('mA' if scale is None else ''))[:12],
+                                    'kind': kind, 'scale': scale, 'log': bool(e.get('log', False)),
+                                    'min_a': _number(e.get('min_a'), 'min_a', -0.025, 0.025, 0.0),
+                                    'max_a': _number(e.get('max_a'), 'max_a', -0.025, 0.025, 0.02),
+                                    'sim': _number(e.get('sim'), 'sim', -0.025, 0.025, 0.012)})
+        for e in _ids(config.get('rtds'), 'rtds'):
+            rtd_type = str(e.get('rtd_type') or 'PT_3851')
+            if rtd_type not in ('PT_3750', 'PT_3851', 'PT_3911', 'PT_3916', 'PT_3920', 'PT_3928'):
+                raise ValueError(f'RTD "{e["id"]}": rtd_type is PT_3851, PT_3750, PT_3916, ….')
+            wires = int(_number(e.get('wires'), 'wires', 2, 4, 4))
+            out['rtds'].append({'id': e['id'], 'label': _text(e.get('label'), e['id'], default=e['id']),
+                                'channel': take(e, 'ai', 'RTD'), 'rtd_type': rtd_type, 'wires': wires,
+                                'r0': _number(e.get('r0'), 'r0', 10, 10000, 100.0),
+                                'excitation_a': _number(e.get('excitation_a'), 'excitation_a', 0.0001, 0.01, 0.001),
+                                'min_c': _number(e.get('min_c'), 'min_c', -273, 1000, -200.0),
+                                'max_c': _number(e.get('max_c'), 'max_c', -273, 1000, 150.0),
+                                'sim': _number(e.get('sim'), 'sim', -273, 1000, 21.0)})
+        for c in out['currents']:
+            if c['min_a'] >= c['max_a']:
+                raise ValueError(f'Current "{c["id"]}": min_a is below max_a.')
+        for r in out['rtds']:
+            if r['min_c'] >= r['max_c']:
+                raise ValueError(f'RTD "{r["id"]}": min_c is below max_c.')
+        # What an interlock may look at: a reading the device measures (an
+        # output without end switches is only what was written to it).
+        states = {o['id'] for o in out['outputs'] if o['feedback']} | {i['id'] for i in out['inputs'] if i['show']}
+        numbers = {c['id'] for c in out['currents']} | {r['id'] for r in out['rtds']}
+        actions = {a for o in out['outputs'] for a in (f"{o['id']}_on", f"{o['id']}_off", f"{o['id']}_cycle")}
+        requires = config.get('requires') or []
+        if not isinstance(requires, list):
+            raise ValueError('requires is a list.')
+        for r in requires:
+            if not isinstance(r, dict) or not isinstance(r.get('action'), str) or r.get('action') not in actions:
+                raise ValueError(f'requires: no action "{str((r or {}).get("action"))[:40]}" '
+                                 f'(an output id with _on, _off or _cycle).')
+            when = r.get('when')
+            if not isinstance(when, list) or not when:
+                raise ValueError(f'requires of {r["action"]}: "when" is a list of conditions.')
+            conditions = []
+            for c in when:
+                if isinstance(c, dict) and set(c) == {'run'}:
+                    if c['run'] != 'stopped':
+                        raise ValueError(f'requires of {r["action"]}: the run condition is {{"run": "stopped"}}.')
+                    conditions.append({'run': 'stopped'})
+                    continue
+                ops = [op for op in OPS if isinstance(c, dict) and op in c]
+                if not isinstance(c, dict) or len(ops) != 1 or not str(c.get('reading') or ''):
+                    raise ValueError(f'requires of {r["action"]}: a condition is {{"reading": id, '
+                                     f'"is" | "is_not" | "below" | "above": value}}, with "device" for another device.')
+                op = ops[0]
+                own = states | numbers
+                if op in ('below', 'above'):
+                    _number(c[op], f'{op} in requires of {r["action"]}', -1e30, 1e30)
+                    own = numbers
+                elif isinstance(c[op], (dict, list)):
+                    raise ValueError(f'requires of {r["action"]}: {op} is a word or a number.')
+                if not c.get('device') and c['reading'] not in own:
+                    raise ValueError(f'requires of {r["action"]}: no {"number" if op in ("below", "above") else "reading"} '
+                                     f'"{str(c["reading"])[:40]}" measured by this device.')
+                conditions.append({'device': str(c.get('device') or '')[:60], 'reading': str(c['reading'])[:40],
+                                   op: c[op]})
+            out['requires'].append({'action': r['action'], 'when': conditions,
+                                    'message': str(r.get('message') or '')[:200]})
+        return out
+
+    # ── What it reads and does ──────────────────────────────────────────────
+    def _cfg(self, part: str) -> List[Dict[str, Any]]:
+        return list(self.config.get(part) or [])
+
+    @classmethod
+    def probe(cls, link, address: Optional[int] = None) -> Optional[Dict[str, Any]]:
+        if getattr(link, 'kind', '') != 'daqmx':
+            return None
+        return link.describe() or None
+
+    def readings(self) -> List[ReadingSpec]:
+        out = [ReadingSpec(o['id'], o['label'], '', 'state') for o in self._cfg('outputs')]
+        out += [ReadingSpec(i['id'], i['label'], '', 'state') for i in self._cfg('inputs') if i['show']]
+        out += [ReadingSpec(c['id'], c['label'], c['unit'], c['kind']) for c in self._cfg('currents')]
+        out += [ReadingSpec(r['id'], r['label'], '°C', 'temperature') for r in self._cfg('rtds')]
+        return out
+
+    def actions(self) -> List[ActionSpec]:
+        # Read only: connected to compare with what is there, nothing offered.
+        if self.config.get('read_only'):
+            return []
+        out = []
+        for o in self._cfg('outputs'):
+            out.append(ActionSpec(f"{o['id']}_on", o['on'], danger='on' in o['danger'], reading=o['id'],
+                                  description=f"{o['label']}: {o['on'].lower()}."))
+            out.append(ActionSpec(f"{o['id']}_off", o['off'], danger='off' in o['danger'], reading=o['id'],
+                                  description=f"{o['label']}: {o['off'].lower()}."))
+            if o['cycle_s']:
+                out.append(ActionSpec(f"{o['id']}_cycle", 'Power cycle',
+                                      danger='cycle' in o['danger'] or 'off' in o['danger'],
+                                      reading=o['id'],
+                                      description=f"{o['label']}: {o['off'].lower()}, {o['cycle_s']:g} s, "
+                                                  f"{o['on'].lower()}."))
+        return out
+
+    def requirements(self, action: str) -> List[Dict[str, Any]]:
+        # A power cycle switches off first: it obeys the "off" rules too.
+        names = {action} | ({action[:-len('_cycle')] + '_off'} if action.endswith('_cycle') else set())
+        return [dict(c, message=r['message']) for r in self._cfg('requires') if r['action'] in names
+                for c in r['when']]
+
+    def _follow(self) -> None:
+        """A simulated chassis moves the end switches as the valves would."""
+        if not hasattr(self.link, 'follow'):
+            return
+        inputs = {i['id']: i for i in self._cfg('inputs')}
+
+        def line(o, side):
+            i = inputs.get(o['feedback'].get(side, ''))
+            return i['line'] if i else ''
+        mapping = {}
+        for o in self._cfg('outputs'):
+            if o['feedback']:
+                # The line high means "on" unless the output is inverted.
+                on, off = line(o, 'on'), line(o, 'off')
+                mapping[o['line']] = (off, on, o['travel_s']) if o['invert'] else (on, off, o['travel_s'])
+        self.link.follow(mapping)
+
+    def read(self) -> Dict[str, Dict[str, Any]]:
+        self._follow()
+        inputs = self._cfg('inputs')
+        states = self.link.read_lines([i['line'] for i in inputs])
+        seen = {i['id']: bool(s) != i['invert'] for i, s in zip(inputs, states)}
+        out: Dict[str, Dict[str, Any]] = {}
+        for i in inputs:
+            if i['show']:
+                out[i['id']] = value(i['on'] if seen[i['id']] else i['off'])
+        for o in self._cfg('outputs'):
+            out[o['id']] = self._output_state(o, seen)
+        currents = self._cfg('currents')
+        for c, amps in zip(currents, self.link.read_currents(currents)):
+            out[c['id']] = _current_value(c, amps)
+        rtds = self._cfg('rtds')
+        for r, celsius in zip(rtds, self.link.read_rtds(rtds)):
+            out[r['id']] = value(round(celsius, 3)) if r['min_c'] - 5 <= celsius <= r['max_c'] + 5 else \
+                value(None, 'error', 'No sensor')
+        return out
+
+    def _output_state(self, o: Dict[str, Any], seen: Dict[str, bool]) -> Dict[str, Any]:
+        # The chassis is not asked (reading a relay back may need a task on
+        # the outputs): what this server wrote, until the chassis is reserved anew.
+        written = daqmx.recalled(self.link.name, o['line'])
+        asked = None if written is None else written[0]
+        if not o['feedback']:
+            # No feedback: what this server wrote since the chassis was reserved,
+            # not a measurement (the reading's text says so).
+            if asked is None:
+                return value(None, 'unknown', 'Unknown')
+            word = o['on'] if asked else o['off']
+            return value(word, 'set', f'{word} (set here)')
+        on = seen.get(o['feedback'].get('on', ''), None)
+        off = seen.get(o['feedback'].get('off', ''), None)
+        if on and off:
+            return value(None, 'error', 'Both switches on')
+        # A side without a switch is never guessed from the other one.
+        where = 'Open' if on else 'Closed' if off else None
+        travelling = written is not None and time.monotonic() - written[1] < o['travel_s']
+        expected = None if asked is None else ('Open' if asked else 'Closed')
+        if travelling and where != expected:
+            # Asked to move and not there yet: whatever the switches still say.
+            return value(None, 'moving', 'Moving')
+        if where is None:
+            if 'on' in o['feedback'] and 'off' in o['feedback']:
+                return value(None, 'error', 'Neither switch on')
+            return value(None, 'unknown', 'Not open' if 'on' in o['feedback'] else 'Not closed')
+        if expected and expected != where:
+            return value(where, 'error', f'{where} (asked {expected.lower()})')
+        return value(where)
+
+    def act(self, action: str, params: Dict[str, Any]) -> str:
+        if self.config.get('read_only'):
+            raise DeviceRefused('read only: its setup sends no commands.')
+        for o in self._cfg('outputs'):
+            for suffix, state in (('_on', True), ('_off', False), ('_cycle', None)):
+                if action != o['id'] + suffix or (state is None and not o['cycle_s']):
+                    continue
+                if state is None:
+                    self._write(o, False)
+                    time.sleep(o['cycle_s'])
+                    try:
+                        self._write(o, True)
+                    except DeviceError as e:
+                        raise DeviceError(f"{o['label']} was switched {o['off'].lower()} and could not be "
+                                          f"switched {o['on'].lower()} again: {e}")
+                    return f"{o['label']}: {o['off'].lower()}, {o['cycle_s']:g} s, {o['on'].lower()}."
+                self._write(o, state)
+                return f"{o['label']}: {(o['on'] if state else o['off']).lower()}."
+        raise DeviceRefused(f'no action "{action}".')
+
+    def _write(self, o: Dict[str, Any], state: bool) -> None:
+        self.link.write_line(o['line'], state != o['invert'])
+        daqmx.remember(self.link.name, o['line'], state)
+
+
+def _current_value(c: Dict[str, Any], amps: float) -> Dict[str, Any]:
+    if amps < -0.0005 or amps > 0.0235:
+        return value(None, 'error', 'Out of range')
+    if c['scale'] is None:
+        return value(round(amps * 1000, 4))
+    a0, v0, a1, v1 = c['scale']
+    if amps < 0.0035 and min(a0, a1) >= 0.004:
+        return value(None, 'error', 'Wire broken')
+
+    def scaled(a):
+        v = v0 + (a - a0) * (v1 - v0) / (a1 - a0)
+        return 10 ** v if c['log'] else v
+    # Outside the scale: the end of the scale is kept, as a gauge does, and
+    # called under or over by its value against the other end's.
+    low, high = sorted((a0, a1))
+    if amps < low - 0.0001 or amps > high + 0.0001:
+        end, other = (low, high) if amps < low else (high, low)
+        return value(scaled(end), 'underrange' if scaled(end) < scaled(other) else 'overrange')
+    return value(scaled(amps))
+
+
+def forget_written() -> None:
+    daqmx.forget()
+
+
+__all__ = ['NiCDaq', 'DeviceError']

@@ -5,6 +5,7 @@ same few calls (Link).
 """
 
 import logging
+import re
 import threading
 from typing import Any, Dict, List, Optional
 
@@ -13,6 +14,8 @@ from .base import DeviceError, SerialSettings
 logger = logging.getLogger(__name__)
 
 SIM_PREFIX = 'sim:'
+# A serial port on the network: socket://host:port, rfc2217://host:port.
+NETWORK = re.compile(r'^(socket|rfc2217)://[A-Za-z0-9.-]{1,253}:\d{1,5}$')
 
 
 class Link:
@@ -63,6 +66,9 @@ class Link:
 
 def open_link(name: str, settings: SerialSettings) -> Link:
     """Open a port by name. Raises DeviceError when it cannot be opened."""
+    from . import daqmx
+    if daqmx.handles(name):
+        return daqmx.open_link(name)
     if name.startswith(SIM_PREFIX):
         from . import simulators
         try:
@@ -77,9 +83,15 @@ def open_link(name: str, settings: SerialSettings) -> Link:
     bytesize = serial.SEVENBITS if settings.bytesize == 7 else serial.EIGHTBITS
     stopbits = serial.STOPBITS_TWO if settings.stopbits == 2 else serial.STOPBITS_ONE
     try:
-        port = serial.Serial(name, baudrate=settings.baudrate, bytesize=bytesize, parity=parity,
-                             stopbits=stopbits, timeout=settings.timeout, write_timeout=settings.timeout,
-                             exclusive=True)
+        if NETWORK.match(name):
+            # A serial device server (Moxa NPort and the like), raw TCP or RFC 2217.
+            port = serial.serial_for_url(name, baudrate=settings.baudrate, bytesize=bytesize, parity=parity,
+                                         stopbits=stopbits, timeout=settings.timeout,
+                                         write_timeout=settings.timeout)
+        else:
+            port = serial.Serial(name, baudrate=settings.baudrate, bytesize=bytesize, parity=parity,
+                                 stopbits=stopbits, timeout=settings.timeout, write_timeout=settings.timeout,
+                                 exclusive=True)
     except Exception as e:
         raise DeviceError(f'{name} could not be opened: {e}')
     return Link(port, name)

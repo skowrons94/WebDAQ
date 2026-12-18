@@ -12,6 +12,7 @@ export function deviceStatus(state: SlowDevice['state'] | undefined): { state: S
   switch (state) {
     case 'ok': return { state: 'ready', label: 'Reading' }
     case 'stale': return { state: 'warning', label: 'No answer' }
+    case 'busy': return { state: 'warning', label: 'In use elsewhere' }
     case 'error': return { state: 'error', label: 'Error' }
     case 'off': return { state: 'off', label: 'Off' }
     default: return { state: 'unknown', label: 'Waiting' }
@@ -84,6 +85,8 @@ export function shownReadings(d: SlowDevice): SlowReading[] {
  *  pump's state and speed, or its temperatures where it has no speed (a cryopump). */
 export function mainReadings(d: SlowDevice): SlowReading[] {
   const shown = shownReadings(d)
+  // A chassis: not the outputs whose state is not known (never set since it was reserved).
+  if (d.kind === 'io') return shown.filter((r) => r.status !== 'unknown')
   if (d.kind !== 'pump') return shown
   const speed = shown.filter((r) => r.kind === 'speed')
   const state = shown.filter((r) => r.kind === 'state').slice(0, 1)   // the device's own state
@@ -110,6 +113,7 @@ export function shownActions(d: SlowDevice): (SlowDevice['actions'][number])[] {
 /** Why the commands are not offered now, or null when they are. */
 export function commandsBlocked(d: Pick<SlowDevice, 'state' | 'connected' | 'label'>): string | null {
   if (d.state === 'off') return `Reading is off for ${d.label}. Switch it on first.`
+  if (d.state === 'busy') return `${d.label} is in use by another computer.`
   if (d.state !== 'ok' || d.connected === false) return `${d.label} has not answered recently.`
   return null
 }

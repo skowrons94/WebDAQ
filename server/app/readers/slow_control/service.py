@@ -31,8 +31,9 @@ import uuid
 from collections import deque
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
-from . import registry, transport
-from .base import DeviceError, DeviceRefused, SerialSettings, check_params
+from . import daqmx, registry, transport
+from .commands import Commands
+from .base import DeviceBusy, DeviceError, DeviceRefused, SerialSettings
 from .. import sink
 from ...utils.serial_ports import identity
 
@@ -52,7 +53,8 @@ TREND_KINDS = ('pressure', 'speed', 'temperature', 'power', 'current', 'voltage'
 # /dev/serial/by-id/… names, COM ports, and the simulated ones.
 _PORT_NAME = re.compile(r'^(/dev/(tty[\w.-]{1,40}|cu\.[\w.-]{1,60}|rfcomm\d{1,3}|'
                         r'serial/by-(id|path)/[\w.:+-]{1,120})|(?i:COM)\d{1,3}|\\\\\.\\(?i:COM)\d{1,3}|'
-                        r'sim:[a-z0-9_]+:\d{1,2})$')
+                        r'sim:[a-z0-9_]+:\d{1,2}|(socket|rfc2217)://[A-Za-z0-9.-]{1,253}:\d{1,5}|'
+                        r'daqmx:[A-Za-z0-9._-]{1,64})$')
 # How long stopping a device waits for its reading thread to finish.
 JOIN_S = 5.0
 
@@ -104,9 +106,11 @@ class _Runtime:
         self.thread: Optional[threading.Thread] = None
         self.stop = threading.Event()
         self.last_action: Optional[Dict[str, Any]] = None
+        # Held by another computer: not read, nor tried again, until Connect.
+        self.busy = False
 
 
-class Manager:
+class Manager(Commands):
     def __init__(self, path: str = CONF_FILE, clock: Callable[[], float] = time.time,
                  write_metrics: Optional[Callable[[List[Tuple[str, float, float]]], Any]] = None):
         self.path = path
@@ -150,7 +154,8 @@ class Manager:
                 'address': raw.get('address'), 'serial': dict(raw.get('serial') or {}),
                 'poll_s': _poll(raw.get('poll_s', DEFAULT_POLL_S)),
                 'enabled': bool(raw.get('enabled', True)), 'info': dict(raw.get('info') or {}),
-                'readings': {str(k): dict(v) for k, v in (raw.get('readings') or {}).items() if isinstance(v, dict)}}
+                'readings': {str(k): dict(v) for k, v in (raw.get('readings') or {}).items() if isinstance(v, dict)},
+                'config': _config(registry.get(raw['driver']), raw.get('config'))}
 
     def _save(self) -> None:
         # Whole or not at all, and kept as the last good copy (.bak).
@@ -210,6 +215,10 @@ class Manager:
                 device = self.get(device_id)
                 if device is None or not device['enabled']:
                     return
+                rt = self.runtime.get(device_id)
+                if rt is not None and rt.busy:
+                    stop.wait(device['poll_s'])     # waits for a person (connect)
+                    continue
                 try:
                     self._read(device, held, stop)
                 except Exception:       # never let one bad read end the thread
@@ -224,7 +233,8 @@ class Manager:
         return registry.get(device['driver']).serial.merged(device.get('serial'))
 
     def _driver_on(self, device: Dict[str, Any], link):
-        return registry.get(device['driver'])(link, device.get('address'), device.get('info'))
+        return registry.get(device['driver'])(link, device.get('address'), device.get('info'),
+                                              device.get('config'))
 
     def poll(self, device_id: str) -> None:
         """Read one device once, not keeping the port open (tests call it)."""
@@ -266,34 +276,47 @@ class Manager:
                     logger.warning(f"slow control: {device['label']}: {e}")
                 rt.error = (str(e) if expected else f'Unexpected error: {e}')[:300]
                 rt.connected = False
+                rt.busy = isinstance(e, DeviceBusy)
                 # Given back: opened again at the next read. Nothing is sent meanwhile.
                 if held[0]:
                     transport.release(port)
                     held[0] = False
                 return
-        now = self.clock()
-        with self.lock:
-            if stop is not None and stop.is_set() and self.get(device['id']) is None:
-                return
-            rt.last_ok, rt.error, rt.connected = now, None, True
-            specs = {r.id: r for r in driver.readings()}
-            for rid, v in read.items():
-                v = dict(v, at=now)
-                rt.values[rid] = v
-                number = v.get('value')
-                # A gauge below or above its range reports the end of its range:
-                # that bound is kept (stats.csv then says "at most 5e-4", not 0,
-                # and "sends no data" stays quiet). Alert rules know the gauge is
-                # out of range (alarm_sources.slow_control_reading), so the bound
-                # is never taken for the pressure there.
-                if isinstance(number, (int, float)) and not isinstance(number, bool):
-                    hist = rt.history.setdefault(rid, deque(maxlen=self._history_len(device)))
-                    hist.append((now, float(number)))
-                    spec = specs.get(rid)
-                    if spec and self._reading_flag(device, spec, 'graphite'):
-                        points.append((self.metric_path(device, rid, spec.label), float(number), now))
+            # Kept with the port still held: a command (which takes the port)
+            # never sees, nor is overtaken by, a value read before it.
+            now = self.clock()
+            with self.lock:
+                if stop is not None and stop.is_set():
+                    return              # switched off or removed meanwhile: not "answering"
+                self._keep(device, rt, driver, read, now, points)
         if points:
             self._push(points)
+
+    def _keep(self, device, rt, driver, read, now, points) -> None:
+        """Store one read's values (called with the port and self.lock held)."""
+        rt.last_ok, rt.error, rt.connected = now, None, True
+        specs = {r.id: r for r in driver.readings()}
+        for rid, v in read.items():
+            v = dict(v, at=now)
+            rt.values[rid] = v
+            number = v.get('value')
+            # A gauge below or above its range reports the end of its range:
+            # that bound is kept (stats.csv then says "at most 5e-4", not 0,
+            # and "sends no data" stays quiet). Alert rules know the gauge is
+            # out of range (alarm_sources.slow_control_reading), so the bound
+            # is never taken for the pressure there.
+            if isinstance(number, (int, float)) and not isinstance(number, bool):
+                hist = rt.history.setdefault(rid, deque(maxlen=self._history_len(device)))
+                hist.append((now, float(number)))
+                spec = specs.get(rid)
+                if spec and self._reading_flag(device, spec, 'graphite'):
+                    points.append((self.metric_path(device, rid, spec.label), float(number), now))
+
+    def forget_readings(self, device_id: str) -> None:
+        """Back to "never read": no command until the next read."""
+        rt = self.runtime.get(device_id)
+        if rt is not None:
+            rt.values, rt.last_ok, rt.connected = {}, None, False
 
     def _history_len(self, device: Dict[str, Any]) -> int:
         return int(min(20000, max(100, HISTORY_S / device['poll_s'])))
@@ -328,7 +351,7 @@ class Manager:
 
     def _specs(self, device: Dict[str, Any]):
         cls = registry.get(device['driver'])
-        return cls(None, device.get('address'), device.get('info'))
+        return cls(None, device.get('address'), device.get('info'), device.get('config'))
 
     # ── What the pages read ─────────────────────────────────────────────────
     def get(self, device_id: str) -> Optional[Dict[str, Any]]:
@@ -342,6 +365,8 @@ class Manager:
         rt = self.runtime.get(device['id'])
         if not device['enabled']:
             return 'off'
+        if rt is not None and rt.busy:
+            return 'busy'                   # held by another computer: waits for Connect
         if rt is None or rt.last_ok is None:
             return 'stale'                  # never answered: "No answer", not a fault of its own
         if rt.error:
@@ -462,8 +487,10 @@ class Manager:
         if cls is None:
             raise SlowControlError(f"Choose the kind of device: {', '.join(registry.drivers())}.")
         port = str(data.get('port') or '').strip()
-        if not port_name_ok(port):
-            raise SlowControlError('Give the serial port, e.g. /dev/ttyUSB0, /dev/serial/by-id/… or COM3.')
+        if not port_name_ok(port) or (cls.link_kind == 'daqmx') != daqmx.handles(port):
+            raise SlowControlError('Give the chassis, e.g. daqmx:192.168.100.44.' if cls.link_kind == 'daqmx' else
+                                   'Give the serial port, e.g. /dev/ttyUSB0, /dev/serial/by-id/… or COM3.')
+        config = _config(cls, data.get('config'))
         label = ' '.join(str(data.get('label') or cls.label).split())[:MAX_LABEL]
         address = self._address(cls, data.get('address'))
         serial = _serial_settings(cls, data.get('serial'))
@@ -480,8 +507,8 @@ class Manager:
         device = {'id': uuid.uuid4().hex[:8], 'label': label, 'driver': cls.key, 'port': port,
                   'address': address, 'serial': {k: v for k, v in serial.items()
                                                  if cls.serial.as_dict().get(k) != v},
-                  'poll_s': _poll(data.get('poll_s', DEFAULT_POLL_S)), 'enabled': True, 'info': info,
-                  'readings': {}}
+                  'poll_s': _poll(data.get('poll_s', DEFAULT_POLL_S)), 'enabled': bool(data.get('enabled', True)),
+                  'info': info, 'readings': {}, 'config': config}
         with self.lock:
             # Again: the probe ran without the lock, and someone (or a second
             # click) may have added the same port or name meanwhile.
@@ -564,10 +591,20 @@ class Manager:
                 changed['poll_s'] = _poll(data['poll_s'])
             if 'enabled' in data:
                 changed['enabled'] = bool(data['enabled'])
+                if changed['enabled'] and device_id in self.runtime:
+                    self.runtime[device_id].busy = False     # switched on: one more try
+            if 'config' in data:
+                changed['config'] = _config(registry.get(device['driver']), data['config'])
+                if changed['config'] != device.get('config'):
+                    # Read on the old setup: not kept, so no interlock judges by it.
+                    self.forget_readings(device_id)
+                # Readings the new setup has no more lose their names and flags.
+                known_now = {s.id for s in self._specs(changed).readings()}
+                changed['readings'] = {k: v for k, v in changed['readings'].items() if k in known_now}
             if 'readings' in data:
                 if not isinstance(data['readings'], dict):
                     raise SlowControlError('readings maps a reading to its name and where it goes.')
-                known = {s.id: s for s in self._specs(device).readings()}
+                known = {s.id: s for s in self._specs(changed).readings()}
                 for rid, given in data['readings'].items():
                     if rid not in known or not isinstance(given, dict):
                         raise SlowControlError(f'No reading "{str(rid)[:30]}" on this device.')
@@ -591,7 +628,8 @@ class Manager:
             # run's column would go empty. It waits for the run to end.
             renamed = changed['label'] != device['label'] or any(
                 self.reading_label(changed, sp.id, sp.label) != self.reading_label(device, sp.id, sp.label)
-                for sp in self._specs(device).readings())
+                for sp in self._specs(device).readings()) or \
+                {p['metric'] for p in before} - {p['metric'] for p in self._stats_paths(changed)}
             if renamed and before and _run_going():
                 raise SlowControlError('Its readings are in stats.csv: rename it once the run has stopped.', 409)
             # A new dict, swapped in at once: a reading thread sees the old
@@ -632,58 +670,6 @@ class Manager:
                             'alias': f"{device['label']} {self.reading_label(device, spec.id, spec.label)}"})
         return out
 
-    # ── Commands (operators) ────────────────────────────────────────────────
-    def act(self, device_id: str, action: str, params: Dict[str, Any], who: str = '',
-            confirm: Optional[str] = None) -> Dict[str, Any]:
-        device = self.get(device_id)
-        if device is None:
-            raise SlowControlError('No such device.', 404)
-        rt = self.runtime.get(device_id)
-        spec = self._specs(device).action(action)
-        if spec is None:
-            raise SlowControlError(f'{device["label"]} has no action "{str(action)[:30]}".', 404)
-        try:
-            values = check_params(spec, params or {})
-        except DeviceRefused as e:
-            raise SlowControlError(str(e))
-        # A dangerous command names the device it is for, as the page asks the
-        # person to type it: a script or a stale page cannot send it by mistake.
-        if spec.danger and ' '.join(str(confirm or '').split()).casefold() != \
-                ' '.join(device['label'].split()).casefold():
-            raise SlowControlError(f'{spec.label} needs the device name as confirmation: send '
-                                   f'"confirm": "{device["label"]}".', 400, 'confirm')
-        if not device['enabled']:
-            raise SlowControlError(f'Reading is off for {device["label"]}. Switch it on first.', 409)
-        port = device['port']
-        with _port_for_request(port):
-            # Checked here, with the port held: the last read is the one that counts.
-            if rt is None or not rt.connected or self._stale(device):
-                raise SlowControlError(f'{device["label"]} has not answered recently: nothing was sent.', 409)
-            try:
-                link = transport.acquire(port, self._settings(device))
-            except DeviceError as e:
-                raise SlowControlError(f'{device["label"]}: {e}. Nothing was sent.', 409)
-            try:
-                said = self._driver_on(device, link).act(action, values)
-            except DeviceRefused as e:
-                result = {'ok': False, 'message': f'{device["label"]} refused: {e}'}
-            except Exception as e:
-                # Not retried: whether it arrived is unknown, and a second
-                # start or stop is not what was asked. What may be left on the
-                # line is thrown away, and no command goes until a read succeeds.
-                if not isinstance(e, (DeviceError, OSError)):
-                    logger.exception(f"slow control: {device['label']}: {action} failed")
-                link.discard_input()
-                rt.connected = False
-                result = {'ok': False, 'message': f'{device["label"]} did not answer the command ({e}). '
-                                                  'Check its state before trying again.'}
-            else:
-                result = {'ok': True, 'message': said}
-            finally:
-                transport.release(port)
-        rt.last_action = {'action': action, 'label': spec.label, 'by': who, 'at': self.clock(), **result}
-        return result
-
     # ── Finding devices ─────────────────────────────────────────────────────
     def ports(self, simulated: bool) -> List[Dict[str, Any]]:
         used = self._ports_in_use()
@@ -714,8 +700,10 @@ class Manager:
             used = self._ports_in_use()
             names = [p['port'] for p in transport.list_ports(simulated)] if not ports else \
                 [str(p) for p in ports if port_name_ok(str(p))]
-            names = [n for n in names if identity(n) not in used]
-            keys = [k for k in (drivers or list(registry.drivers())) if registry.get(k)]
+            # Serial ports only: a chassis is named in a setup, not looked for.
+            names = [n for n in names if identity(n) not in used and not daqmx.handles(n)]
+            keys = [k for k in (drivers or list(registry.drivers()))
+                    if registry.get(k) and registry.get(k).link_kind == 'serial']
             self.discovery = {'state': 'running', 'found': [], 'tried': 0, 'total': len(names),
                               'message': f'Looking on {len(names)} port(s)…'}
         threading.Thread(target=self._discover, args=(names, keys), name='slowcontrol-discovery',
@@ -807,6 +795,18 @@ def _serial_settings(cls, given) -> Dict[str, Any]:
         if candidate not in allowed[key]:
             raise SlowControlError(f'{key} is one of {", ".join(map(str, allowed[key]))}.')
     return cls.serial.merged(given).as_dict()
+
+
+def _config(cls, raw) -> Dict[str, Any]:
+    """The device's setup, checked by its driver."""
+    if cls.configured and not raw:
+        raise SlowControlError(f'{cls.label} needs a setup: load a setup file (Slow control, Load setup).')
+    try:
+        return cls.check_config(raw if raw is not None else {})
+    except ValueError as e:
+        raise SlowControlError(f'Setup of {cls.label}: {e}')
+    except (TypeError, AttributeError, KeyError) as e:
+        raise SlowControlError(f'Setup of {cls.label}: not as described in doc/slow-control.md ({e}).')
 
 
 def _poll(raw) -> float:

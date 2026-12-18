@@ -1,0 +1,76 @@
+{
+  "notes": [
+    "12C+12C beamline at the IBF: the LabVIEW Vacuum Controller (12C12C_controller_devel) as a WebDAQ setup.",
+    "Load it in Slow control, Load setup. Every device starts switched off: switch each on once checked.",
+    "The cDAQ starts read only (no commands): compare its readings with LabVIEW's, then set read_only to false.",
+    "From the LabVIEW notes: relay module 2 DO0-DO7, end switches on DIO module 1, Maxi Gauge COM1, scroll COM2, cryo COM3.",
+    "To check on the hardware: module slots, the end-switch supply lines (DIO16-21), the RTD channels, the serial ports of this computer.",
+    "Left out, so WebDAQ never writes them: the cryo start and regeneration relays (DO4, DO5, a fallback for the serial line in LabVIEW) and DIO16-21/DIO31 of module 1 (wiring to confirm).",
+    "Interlocks as in LabVIEW's block diagram (Main.vi): the cryo valve, open or close, only with the bypass valve closed; the venting valve, open or close, only with the bypass valve closed and IBF OK. Added in WebDAQ: venting only with the cryo valve closed; the TetrAMM is not switched off during a run.",
+    "IBF OK is DI element 15 of LabVIEW's NI MAX task Switches, taken here as DIO15; the 4-20 mA inputs are scaled to 0-25 as LabVIEW does (update.vi); their channel order is to confirm in NI MAX."
+  ],
+  "devices": [
+    {
+      "label": "cDAQ",
+      "driver": "ni_cdaq",
+      "port": "daqmx:192.168.100.44",
+      "poll_s": 2,
+      "enabled": false,
+      "config": {
+        "read_only": true,
+        "outputs": [
+          {"id": "cryo_valve", "label": "Cryo valve", "line": "Mod2/port0/line0", "on": "Open", "off": "Close",
+           "feedback": {"on": "cryo_valve_open", "off": "cryo_valve_closed"}, "travel_s": 10, "danger": ["on", "off"]},
+          {"id": "venting_valve", "label": "Venting valve", "line": "Mod2/port0/line1", "on": "Open", "off": "Close",
+           "feedback": {"on": "venting_open", "off": "venting_closed"}, "travel_s": 10, "danger": ["on"]},
+          {"id": "bypass_valve", "label": "Bypass valve", "line": "Mod2/port0/line2", "on": "Open", "off": "Close",
+           "feedback": {"on": "bypass_open", "off": "bypass_closed"}, "travel_s": 10, "danger": ["on"]},
+          {"id": "tetramm_power", "label": "TetrAMM power", "line": "Mod2/port0/line3", "on": "On", "off": "Off",
+           "cycle_s": 5, "danger": ["off"]},
+          {"id": "inlet_valve", "label": "Inlet valve", "line": "Mod2/port0/line6", "on": "Open", "off": "Close",
+           "danger": ["on"]},
+          {"id": "outlet_valve", "label": "Outlet valve", "line": "Mod2/port0/line7", "on": "Open", "off": "Close",
+           "danger": ["on"]}
+        ],
+        "inputs": [
+          {"id": "cryo_valve_open", "label": "Cryo valve open", "line": "Mod1/port0/line0", "show": false},
+          {"id": "cryo_valve_closed", "label": "Cryo valve closed", "line": "Mod1/port0/line1", "show": false},
+          {"id": "venting_open", "label": "Venting open", "line": "Mod1/port0/line2", "show": false},
+          {"id": "venting_closed", "label": "Venting closed", "line": "Mod1/port0/line3", "show": false},
+          {"id": "bypass_open", "label": "Bypass open", "line": "Mod1/port0/line4", "show": false},
+          {"id": "bypass_closed", "label": "Bypass closed", "line": "Mod1/port0/line5", "show": false},
+          {"id": "ibf_ok", "label": "IBF OK", "line": "Mod1/port0/line15", "on": "OK", "off": "Not OK"}
+        ],
+        "currents": [
+          {"id": "inlet_i1", "label": "Inlet I1", "channel": "Mod3/ai0", "kind": "flow", "scale": [0.004, 0, 0.020, 25]},
+          {"id": "inlet_i2", "label": "Inlet I2", "channel": "Mod3/ai1", "kind": "flow", "scale": [0.004, 0, 0.020, 25]},
+          {"id": "outlet_i1", "label": "Outlet I1", "channel": "Mod3/ai2", "kind": "flow", "scale": [0.004, 0, 0.020, 25]},
+          {"id": "outlet_i2", "label": "Outlet I2", "channel": "Mod3/ai3", "kind": "flow", "scale": [0.004, 0, 0.020, 25]}
+        ],
+        "rtds": [
+          {"id": "t1", "label": "Temperature 1", "channel": "Mod4/ai0", "rtd_type": "PT_3851", "wires": 4, "min_c": -220, "max_c": 100, "sim": -201},
+          {"id": "t2", "label": "Temperature 2", "channel": "Mod4/ai1", "rtd_type": "PT_3851", "wires": 4, "min_c": -220, "max_c": 100, "sim": -211},
+          {"id": "t3", "label": "Temperature 3", "channel": "Mod4/ai2", "rtd_type": "PT_3851", "wires": 4, "min_c": -220, "max_c": 100, "sim": 20}
+        ],
+        "requires": [
+          {"action": "tetramm_power_off", "when": [{"run": "stopped"}], "message": "The TetrAMM gives the run's charge."},
+          {"action": "tetramm_power_cycle", "when": [{"run": "stopped"}], "message": "The TetrAMM gives the run's charge."},
+          {"action": "venting_valve_on", "when": [{"reading": "bypass_valve", "is": "Closed"}, {"reading": "ibf_ok", "is": "OK"}],
+           "message": "As LabVIEW: the bypass valve closed and IBF OK."},
+          {"action": "venting_valve_off", "when": [{"reading": "bypass_valve", "is": "Closed"}, {"reading": "ibf_ok", "is": "OK"}],
+           "message": "As LabVIEW: the bypass valve closed and IBF OK."},
+          {"action": "venting_valve_on", "when": [{"reading": "cryo_valve", "is": "Closed"}],
+           "message": "Added in WebDAQ: close the cryo valve before venting."},
+          {"action": "cryo_valve_on", "when": [{"reading": "bypass_valve", "is": "Closed"}],
+           "message": "As LabVIEW: bypass open, cannot do it."},
+          {"action": "cryo_valve_off", "when": [{"reading": "bypass_valve", "is": "Closed"}],
+           "message": "As LabVIEW: bypass open, cannot do it."}
+        ]
+      },
+      "readings": {"t1": {"graphite": true}, "t2": {"graphite": true}, "t3": {"graphite": true}}
+    },
+    {"label": "Maxi Gauge", "driver": "pfeiffer_tpg256", "port": "/dev/ttyUSB0", "poll_s": 2, "enabled": false},
+    {"label": "Scroll pump", "driver": "edwards_nxds", "port": "/dev/ttyUSB1", "poll_s": 2, "enabled": false},
+    {"label": "Cryopump", "driver": "leybold_cryo", "port": "/dev/ttyUSB2", "address": 1, "poll_s": 5, "enabled": false}
+  ]
+}

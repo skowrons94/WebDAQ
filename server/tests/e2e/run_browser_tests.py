@@ -16,6 +16,8 @@ checks, by what the pages show and what the server answers:
 * slow control with simulated devices: the turbo refused before the fore
   line is pumped, then started; a dangerous Stop needs the device's name;
   the Overview card lists the devices with their state;
+* the 12C12C cDAQ setup loaded on a simulated chassis: the TetrAMM power
+  cycled from its row; venting refused while the bypass valve is open;
 * a second current monitor on the Overview; the charge source cannot change
   during a run;
 * an ELOG logbook imported from a .zip, and imported again without doubles;
@@ -462,6 +464,39 @@ def slow_control_flow(server, browser, tokens, check):
     check('no console error in slow control', not browser.problems(EXPECTED), browser.problems())
 
 
+def cdaq_flow(server, browser, tokens, check):
+    print('cDAQ setup', flush=True)
+    admin, operator = tokens['admin'], tokens['operator']
+    path = os.path.join(os.path.dirname(SERVER), 'doc', 'examples', 'slow_control', '12C12C.json')
+    with open(path) as f:
+        setup = json.load(f)
+    setup['devices'] = [d for d in setup['devices'] if d['driver'] == 'ni_cdaq']
+    setup['devices'][0]['config']['read_only'] = False      # past the read-only first look
+    status, body = server.call('POST', '/slow_control/setup?simulated=1', setup, token=admin)
+    check('the 12C12C chassis setup loads', status == 200 and body.get('added') == ['cDAQ'], (status, body))
+    cdaq = [d for d in server.call('GET', '/slow_control/devices', token=admin)[1] if d['label'] == 'cDAQ'][0]
+    server.call('PUT', f"/slow_control/devices/{cdaq['id']}", {'enabled': True}, token=admin)
+    check('the chassis answers', wait(lambda: [d for d in server.call('GET', '/slow_control/devices', token=operator)[1]
+                                               if d['id'] == cdaq['id']][0]['state'] == 'ok', 30))
+    url = f"/slow_control/devices/{cdaq['id']}/actions/"
+    server.call('POST', url + 'bypass_valve_on', {'confirm': 'Bypass valve'}, token=operator)
+    status, body = server.call('POST', url + 'venting_valve_on', {'confirm': 'Venting valve'}, token=operator)
+    check('venting is refused while the bypass is open',
+          status == 409 and isinstance(body, dict) and body.get('code') == 'interlock', (status, body))
+    browser.login(operator)
+    browser.open('/slow-control', 'TetrAMM power')
+    browser.click('Power cycle', 'button', exact=True)
+    check('the power cycle asks first', wait(lambda: 'off, 5 s, on' in browser.text(), 10))
+    # Switching the TetrAMM off is dangerous: its name is typed.
+    browser.chrome.js("(() => { const i = document.querySelector('[role=dialog] input'); i && i.focus() })()")
+    browser.chrome.insert_text('TetrAMM power')
+    browser.chrome.js("""(() => { const d = document.querySelector('[role=dialog]');
+        const b = d && [...d.querySelectorAll('button')].find(b => b.innerText.trim() === 'Power cycle');
+        b && b.click() })()""")
+    check('the TetrAMM is power cycled', wait(lambda: 'Power cycle by olek' in browser.text(), 20), browser.text()[-400:])
+    check('no console error with the chassis', not browser.problems(EXPECTED), browser.problems())
+
+
 def monitor_flow(server, browser, tokens, check):
     print('Current monitors', flush=True)
     admin = tokens['admin']
@@ -587,7 +622,7 @@ def main():
         tokens = accounts(server, check)
         browser = Browser(server, free_port())
         check.browser = browser
-        for flow in (run_flow, viewer_flow, slow_control_flow, monitor_flow,
+        for flow in (run_flow, viewer_flow, slow_control_flow, cdaq_flow, monitor_flow,
                      lambda *a: elog_flow(*a, scratch), daq_settings_flow, phone_flow):
             if running(server, tokens['admin']):
                 server.call('POST', '/experiment/stop_run', token=tokens['admin'])

@@ -1,6 +1,8 @@
 # Slow control
 
-Vacuum gauges and pumps on serial ports (RS-232, RS-485 adapters, USB-serial),
+Vacuum gauges and pumps on serial ports (RS-232, RS-485 adapters, USB-serial,
+or a serial device server as `socket://host:port` or `rfc2217://host:port`), and
+NI CompactDAQ chassis (relays, valves, digital inputs, 4-20 mA inputs, RTDs),
 read and commanded from the **Slow control** page. The Overview shows one line per
 device.
 
@@ -34,6 +36,60 @@ Administrators press **Add device** (on an empty page, **Find devices**).
 **Simulated devices** (always on in demo mode) offers made-up ports with simulated gauges and pumps that
 speak the real protocols, to try the page without hardware.
 
+## Setup files
+
+A setup file lists the devices of one laboratory: drivers, ports, names and,
+for a cDAQ chassis, every channel and interlock. Nothing in WebDAQ is
+particular to one setup; an experiment opts in by loading the file and opts
+out by removing the devices.
+
+In **Setup** (administrators): **Load…** adds the file's devices, or updates
+the ones with the same name (same driver and port; the alert rules on them
+stay, and a device reading now keeps reading). A file with one bad device
+changes nothing. A new device the file has enabled starts reading once the
+whole file is in. **Load simulated…** puts every
+device on a simulated port, to try a setup before the hardware is there.
+**Save** downloads the experiment's devices as a setup file. An example is
+`doc/examples/slow_control/12C12C.json` (the 12C+12C beamline at the IBF).
+
+### NI CompactDAQ chassis
+
+The port is `daqmx:<IP address or NI device name>`, e.g.
+`daqmx:192.168.100.44`. It needs the NI-DAQmx driver and `pip install nidaqmx`
+on the server's computer. Channels are named by slot, as on the chassis:
+`Mod2/port0/line3`, `Mod3/ai0`. The device's `config`:
+
+| Part | Each entry | Shows | Commands |
+|---|---|---|---|
+| `outputs` | `id`, `label`, `line`; `on`/`off` button names; `invert`; `feedback` (`{"on": input, "off": input}`) and `travel_s`; `cycle_s` (at most 10 s); `danger` (any of `on`, `off`, `cycle`) | a valve with end switches: Open, Closed, Moving (asked, not there yet), an error when it does not arrive in `travel_s` or both switches are on; a side without a switch is never guessed. Without feedback: what WebDAQ wrote since it reserved the chassis, else Unknown | on, off, and Power cycle (off, `cycle_s`, on) when `cycle_s` is set |
+| `inputs` | `id`, `label`, `line`; `on`/`off` words; `invert`; `show` | the input's word | |
+| `currents` | `id`, `label`, `channel`; `unit`, `kind`; `scale` `[A, value, A, value]`; `log` (the value is a decade) | the scaled value; a broken wire below 3.5 mA | |
+| `rtds` | `id`, `label`, `channel`; `rtd_type` (`PT_3851`…), `wires`, `r0`, `min_c`, `max_c` | °C | |
+| `requires` | `action` (`<output>_on`, `_off`, `_cycle`), `when` (conditions), `message` | | the command is refused unless every condition holds |
+| `read_only` | `true`: connected and read, no commands at all | | |
+
+A condition is `{"reading": id, "is": "Closed"}`, `"is_not"`, `"below"` or
+`"above"` a number, with `"device": "<name>"` for another device's reading
+(`{"device": "Maxi Gauge", "reading": "p1", "below": 1e-3}`), or
+`{"run": "stopped"}` (no run going, starting or stopping). A condition that
+cannot be checked refuses: a device off or silent, a value Unknown or Moving,
+a run state that cannot be told. Commands go one at a time across all devices,
+and after each one the device is read again, so the next command's interlocks
+see what it did. A dangerous chassis command asks for the valve's or relay's
+name typed, not the chassis's.
+
+What WebDAQ never does with a chassis: take it from another computer. Its
+reservation is asked without override, once, when the device is switched on
+(or the server starts). If another computer holds the chassis (LabVIEW), the
+card says **In use elsewhere** with NI's message and WebDAQ stops there: no
+retries. **Connect** (operators) tries once more, for when it has been freed.
+Nor does it write when it connects or reads, reset it, or switch anything
+by itself. A command writes one line, in a task of its own. The chassis is
+reserved once; a reconnect does not reserve it again. Reserving a free chassis
+may set its outputs to their power-up states: take one over with the outputs
+in a safe state, and start with `read_only` to compare its readings with what
+is there.
+
 ## Reading
 
 Each device is read on its own cadence (2 s unless set otherwise in its
@@ -58,4 +114,6 @@ commands ask first; switching a gauge on does not. Stopping a pump, warming up
 the cryopump and starting a regeneration ask for the device's name to be typed,
 and the server refuses them without it. A device that has not answered recently refuses commands. A lost
 connection never switches anything, and nothing is sent again by itself. Every
-command is in the audit log with who sent it.
+command is in the audit log with who sent it. A chassis's valve and relay
+buttons are on their own rows; a command its interlocks refuse says which
+condition failed and sends nothing.

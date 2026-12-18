@@ -16,6 +16,7 @@ from ...core import plugins as plugin_files
 from .base import Driver
 from .edwards import NEXT, NXDS
 from .leybold_cryo import CoolDrive
+from .ni_cdaq import NiCDaq
 from .pfeiffer_gauge import TPG256, TPG36x
 from .pfeiffer_turbo import HiPace
 
@@ -25,7 +26,7 @@ ENTRY_POINT_GROUP = 'webdaq.slow_control_drivers'
 
 # Probe order matters on a port of unknown kind: the TPG 36x answers AYT,
 # which tells it from the MaxiGauge.
-BUILTINS = (TPG36x, TPG256, NXDS, NEXT, HiPace, CoolDrive)
+BUILTINS = (TPG36x, TPG256, NXDS, NEXT, HiPace, CoolDrive, NiCDaq)
 
 
 @dataclass(frozen=True)

@@ -64,8 +64,10 @@ class Protocols(unittest.TestCase):
             self.assertEqual(set(read), {r.id for r in driver.readings()}, key)
 
     def test_a_driver_does_not_take_another_devices_port(self):
+        # Serial ports only: a cDAQ chassis is not looked for (test_slow_control_cdaq).
+        serial = [k for k, c in registry.drivers().items() if c.link_kind == 'serial']
         for key, cls in registry.drivers().items():
-            for other in registry.drivers():
+            for other in serial:
                 if other == key:
                     continue
                 self.assertIsNone(cls.probe(link(other)), f'{key} on {other}')
@@ -233,7 +235,8 @@ class TheManager(unittest.TestCase):
         status = self.m.discovery_status()
         found = {f['port']: f['driver'] for f in status['found']}
         self.assertNotIn('sim:edwards_nxds:1', found)             # in use: left alone
-        self.assertEqual(found, {f'sim:{k}:1': k for k in registry.drivers() if k != 'edwards_nxds'})
+        self.assertEqual(found, {f'sim:{k}:1': k for k, c in registry.drivers().items()
+                                 if k != 'edwards_nxds' and c.link_kind == 'serial'})
 
     def test_a_reading_in_stats_is_stored_and_listed(self):
         gauges = self.add('pfeiffer_tpg36x', 'Gauges')

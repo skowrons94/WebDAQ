@@ -36,6 +36,7 @@ describe('slow control display', () => {
     expect(deviceStatus('stale')).toEqual({ state: 'warning', label: 'No answer' })
     expect(deviceStatus('error').state).toBe('error')
     expect(deviceStatus('off').state).toBe('off')
+    expect(deviceStatus('busy')).toEqual({ state: 'warning', label: 'In use elsewhere' })
     expect(deviceStatus(undefined).state).toBe('unknown')
   })
 
@@ -47,6 +48,16 @@ describe('slow control display', () => {
     } as SlowDevice
     expect(mainReadings(pump).map((r) => r.id)).toEqual(['s', 'f'])
     expect(mainReadings({ ...pump, kind: 'gauge' }).length).toBe(3)
+  })
+
+  it('leaves a chassis output never set off the Overview', () => {
+    const chassis = {
+      id: 'c', label: 'cDAQ', driver: 'ni_cdaq', kind: 'io', port: 'x', enabled: true, poll_s: 1, state: 'ok', actions: [],
+      readings: [reading({ id: 'valve', kind: 'state', value: 'Closed' }), reading({ id: 'relay', kind: 'state', value: null, status: 'unknown', text: 'Unknown' }),
+                 reading({ id: 'moving', kind: 'state', value: null, status: 'moving', text: 'Moving' }),
+                 reading({ id: 't1', kind: 'temperature', value: -201 })],
+    } as SlowDevice
+    expect(mainReadings(chassis).map((r) => r.id)).toEqual(['valve', 'moving', 't1'])
   })
 
   it('draws sparklines on a log scale for pressures and says how long ago', () => {
