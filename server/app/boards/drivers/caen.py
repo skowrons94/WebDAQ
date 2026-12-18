@@ -100,6 +100,10 @@ def _test_flag() -> bool:
 
 class CaenDriver(DaqDriver):
     key = 'caen'
+    # caendaq opens every board and writes its whole register file at start;
+    # a stop joins the readers and closes the files.
+    start_timeout_s = 120.0
+    stop_timeout_s = 120.0
     label = 'CAEN digitizer'
     description = 'CAEN digitizers with DPP-PHA or DPP-PSD firmware (USB, optical link, A4818)'
     default_channels = 16
@@ -492,6 +496,13 @@ class CaenDriver(DaqDriver):
                 "Build + install it into the env running the server "
                 "(cmake -DCAENDAQ_BUILD_PYTHON=ON ...; see server/native/README.md).")
             raise DriverError('The caendaq module is not available (see the server log).')
+        # caendaq would hang on it too, and a run start with it.
+        from ...utils import dgtz as dgtz_module
+        hung = dgtz_module.hung_links()
+        for board in ([] if run.test_mode else boards):
+            link = (_CONN_TYPE.get(board.get("link_type", "USB"), 0), int(board.get("link_num", 0)))
+            if link in hung:
+                raise DriverError(dgtz_module.hung_message(link, hung[link]))
         # The rates go where conf/stats.json says, in test mode too: the
         # simulated source's rates fill the rate trends of a test set-up.
         from ..acquisition import rate_target

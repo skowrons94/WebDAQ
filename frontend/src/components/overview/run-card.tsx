@@ -14,7 +14,7 @@ import { formatElapsed } from '@/components/run-status-indicator'
 import { useRunBadge } from '@/hooks/use-run-badge'
 import { useRunStatus } from '@/hooks/use-run-status'
 import { useAccount } from '@/hooks/use-account'
-import { runGoingRefusal, setRunNumber } from '@/lib/api'
+import { getRunMetadataIfAny, runGoingRefusal, setRunNumber } from '@/lib/api'
 import { runHref } from '@/lib/run-rows'
 import type { SaveMode } from '@/lib/save-mode'
 import type { Saving } from '@/hooks/use-saving'
@@ -23,6 +23,26 @@ import { cn } from '@/lib/utils'
 const TONE = {
   ok: 'text-muted-foreground', muted: 'text-muted-foreground',
   warning: 'font-semibold text-warning', danger: 'font-semibold text-destructive',
+}
+
+/** The last finished run (the one before the next number) and how many
+ *  seconds it lasted, while no run is going: people copy it into their notes. */
+function useLastRun(isRunning: boolean, runNumber: number | null): { number: number; seconds: number } | null {
+  const [last, setLast] = useState<{ number: number; seconds: number } | null>(null)
+  useEffect(() => {
+    if (isRunning || runNumber === null || runNumber < 1) { setLast(null); return }
+    let active = true
+    const number = runNumber - 1
+    getRunMetadataIfAny(number).then((res) => {
+      const r = res?.data
+      const start = r?.start_time ? new Date(r.start_time).getTime() : NaN
+      const end = r?.end_time ? new Date(r.end_time).getTime() : NaN
+      if (active) setLast(Number.isFinite(start) && Number.isFinite(end) && end >= start
+        ? { number, seconds: Math.floor((end - start) / 1000) } : null)
+    }).catch(() => { if (active) setLast(null) })
+    return () => { active = false }
+  }, [isRunning, runNumber])
+  return last
 }
 
 /**
@@ -79,6 +99,7 @@ export function RunCard({ runNumber, isRunning, elapsed, saving, onRunNumberChan
     }
   }
 
+  const lastRun = useLastRun(isRunning || checking, runNumber)
   const number = runBadge.tuning ? '—' : runNumber === null ? '…' : String(runNumber)
 
   return (
@@ -125,10 +146,15 @@ export function RunCard({ runNumber, isRunning, elapsed, saving, onRunNumberChan
         ) : (
           <span className="text-3xl font-semibold tabular-nums">{number}</span>
         )}
-        {isRunning && !checking && (
+        {isRunning && !checking ? (
           <time className="text-2xl font-semibold tabular-nums" title={`Run time, ${formatElapsed(elapsed)}`}>
             {Math.floor(elapsed)} s
           </time>
+        ) : lastRun && !runBadge.tuning && (
+          <span className="text-right leading-tight" title={`Run ${lastRun.number} lasted ${formatElapsed(lastRun.seconds)}`}>
+            <span className="block text-xs text-muted-foreground">Run {lastRun.number}</span>
+            <span className="text-2xl font-semibold tabular-nums text-muted-foreground">{lastRun.seconds} s</span>
+          </span>
         )}
       </div>
 

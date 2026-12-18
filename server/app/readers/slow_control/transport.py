@@ -23,10 +23,11 @@ class Link:
         self.name = name
 
     def write(self, data: bytes) -> None:
+        # No flush(): it waits for the line to drain and ignores the port's
+        # write timeout, so a wedged adapter would hold the port lock for good.
+        # The answer is read with its own timeout anyway.
         try:
             self.port.write(data)
-            if hasattr(self.port, 'flush'):
-                self.port.flush()
         except Exception as e:
             raise DeviceError(f'{self.name}: could not write ({e})')
 

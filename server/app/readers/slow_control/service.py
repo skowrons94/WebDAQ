@@ -25,6 +25,7 @@ import logging
 import os
 import re
 import threading
+from contextlib import contextmanager
 import time
 import uuid
 from collections import deque
@@ -58,6 +59,23 @@ JOIN_S = 5.0
 
 def port_name_ok(port: str) -> bool:
     return bool(_PORT_NAME.match(port)) and '..' not in port
+
+
+
+# How long a page's command or probe waits for a port that a reader holds:
+# a device that stopped answering must not hold the request for good.
+PORT_WAIT_S = 10.0
+
+
+@contextmanager
+def _port_for_request(port: str):
+    lock = transport.port_lock(port)
+    if not lock.acquire(timeout=PORT_WAIT_S):
+        raise SlowControlError(f'{port} is busy: a device on it does not answer. Nothing was sent.', 409)
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 class SlowControlError(ValueError):
@@ -497,7 +515,7 @@ class Manager:
     def _probe(self, cls, port: str, settings: SerialSettings, address) -> Optional[Dict[str, Any]]:
         # Through the shared handle: another device on the same RS-485 bus
         # may already hold the port open.
-        with transport.port_lock(port):
+        with _port_for_request(port):
             try:
                 link = transport.acquire(port, settings)
             except DeviceError as e:
@@ -637,7 +655,7 @@ class Manager:
         if not device['enabled']:
             raise SlowControlError(f'Reading is off for {device["label"]}. Switch it on first.', 409)
         port = device['port']
-        with transport.port_lock(port):
+        with _port_for_request(port):
             # Checked here, with the port held: the last read is the one that counts.
             if rt is None or not rt.connected or self._stale(device):
                 raise SlowControlError(f'{device["label"]} has not answered recently: nothing was sent.', 409)

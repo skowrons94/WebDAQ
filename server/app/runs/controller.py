@@ -137,7 +137,8 @@ def start(number, *, save, overwrite=False, by=(None, None), carry_over=None, no
                           (lambda: acq.start(), 'Failed to start acquisition')):
         if not step():
             daq_mgr.reacquire_digitizers()
-            return failed(message)
+            why = getattr(acq, 'last_start_error', '')
+            return failed(f'{message}: {why}' if why else message)
     daq_mgr.set_running_state(True)
     # Watches the boards' FAIL signal (alerts and the auto-restart).
     daq_mgr.start_board_monitoring()

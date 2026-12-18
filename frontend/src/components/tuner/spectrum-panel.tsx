@@ -3,7 +3,7 @@
 import { formatTime } from '@/lib/datetime'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Switch } from '@/components/ui/switch'
+import { LogScaleToggle } from '@/components/ui/log-scale-toggle'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -355,10 +355,7 @@ export function SpectrumPanel({
           <Button variant="outline" size="sm" onClick={restartHere} title="The saved spectrum is not touched">
             <RotateCcw className="mr-1 h-3.5 w-3.5" aria-hidden="true" />Restart from now
           </Button>
-          <div className="flex items-center gap-2">
-            <Switch id="tuner-spectrum-logy" checked={logY} onCheckedChange={setLogY} />
-            <Label htmlFor="tuner-spectrum-logy" className="text-sm">Log scale</Label>
-          </div>
+          <LogScaleToggle log={logY} onChange={setLogY} />
         </div>
       </CardHeader>
       <CardContent className="space-y-3">

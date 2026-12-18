@@ -460,6 +460,20 @@ class SupervisorTests(unittest.TestCase):
             with open(counter) as f:
                 return result, int(f.read()), waits
 
+    def test_the_server_finds_its_environments_programs_first(self):
+        # A service started at boot has no activated environment: ROOT's
+        # interpreter then found no compiler on PATH and crashed the server.
+        seen = {}
+
+        def popen(command, env):
+            seen['path'] = env['PATH']
+            return mock.Mock(pid=1)
+
+        with mock.patch.dict(os.environ, {'PATH': '/usr/bin'}), \
+                mock.patch.object(deploy, '_watch', return_value=(0, False, False)):
+            deploy.supervise('/opt/envs/daq/bin/python', ['main.py'], popen=popen)
+        self.assertEqual(seen['path'].split(os.pathsep), [os.path.abspath('/opt/envs/daq/bin'), '/usr/bin'])
+
     def test_a_server_that_was_stopped_on_purpose_stays_stopped(self):
         self.assertEqual(self.run_children([0]), (0, 1, []))
 

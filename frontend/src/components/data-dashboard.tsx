@@ -39,7 +39,7 @@ import { getRoiHistory, type RoiHistory } from "@/lib/roi-yield"
 import { alertCount, getAlertsByRun } from "@/lib/run-alerts"
 import { formatCharge } from "@/lib/format-charge"
 import { useRunStatus } from "@/hooks/use-run-status"
-import { formatElapsed, useElapsed } from "@/components/run-status-indicator"
+import { useElapsed } from "@/components/run-status-indicator"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   currentUnit, maxMagnitude, formatTick, formatValue,
@@ -78,6 +78,10 @@ const formatDuration = (seconds: number | null): string => {
   const s = Math.floor(seconds % 60)
   return h > 0 ? `${h} h ${m} min` : `${m} min ${s} s`
 }
+
+/** "3725 s": whole seconds, as people copy a run's length into their notes. */
+const formatSeconds = (seconds: number | null): string =>
+  seconds === null || seconds === undefined ? "—" : `${Math.floor(seconds)} s`
 
 /** A run time, as the installation shows times (lib/datetime). */
 const formatTime = (iso: string | null): string =>
@@ -131,7 +135,7 @@ function useRunDuration(detail: RunDetail): string {
   const startTime = useRunStatus((s) => s.startTime)
   const live = !detail.complete && isRunning && current === detail.run_number
   const elapsed = useElapsed(live, startTime)
-  return live ? formatElapsed(elapsed) : formatDuration(detail.duration_s)
+  return live ? `${elapsed} s` : formatSeconds(detail.duration_s)
 }
 
 /** One label/value row. */
@@ -1026,7 +1030,8 @@ function OverviewTab({ detail }: { detail: RunDetail }) {
           <Field label="Stopped by" value={detail.stopped_by === "server" ? "the server" : detail.stopped_by ?? undefined} />
           <Field label="Started" value={formatTime(detail.start_time)} />
           <Field label="Stopped" value={formatTime(detail.end_time)} />
-          <Field label="Duration" value={formatDuration(detail.duration_s)} />
+          <Field label="Duration" value={detail.duration_s === null ? undefined
+            : `${formatSeconds(detail.duration_s)} (${formatDuration(detail.duration_s)})`} />
           {/* What this run recorded, with the units it was recorded in. */}
           {Object.entries(detail.parameters ?? {}).map(([key, entry]) => (
             <Field key={key} label={entry.label} value={parameterText(entry)} hint={entry.description} />

@@ -57,6 +57,7 @@ import numpy as np
 
 from ...core.fields import (SettingError, SettingField, changed_settings,  # noqa: F401
                             default_settings, stored_settings)
+from ...core import hang_guard
 from ...utils.carbon import CarbonPusher
 
 logger = logging.getLogger(__name__)
@@ -76,6 +77,21 @@ MAX_GAP_S = 10.0
 RECONNECT_EVERY_S = 5.0
 
 MAX_CHANNELS = 16
+
+# The longest a module's initialize(), disconnect(), reset() or
+# stop_acquisition() is waited for (a TetrAMM that is off takes ~20 s to give
+# up a reset by itself). A module that does not answer within it is marked
+# hung (core/hang_guard.py): the server, a run start and the pages go on.
+LIFE_TIMEOUT_S = 30.0
+
+
+def life(ctrl, what: str) -> None:
+    """ctrl.<what>() (initialize, disconnect, reset, stop_acquisition), given
+    up after LIFE_TIMEOUT_S: a device that hangs costs one thread."""
+    name = getattr(ctrl, 'label', '') or getattr(ctrl, 'key', '') or type(ctrl).__name__
+    hang_guard.call(('current', id(ctrl)), f'{what}()', getattr(ctrl, what), LIFE_TIMEOUT_S,
+                    lambda w: f"The current module {name} does not answer ({w} hangs). "
+                              f"Check its cable or network, or switch it off and on.")
 
 Reading = Union[float, int, Sequence[float]]
 

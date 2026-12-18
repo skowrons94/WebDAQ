@@ -3,16 +3,19 @@ The beam-current routes (/current/...): what the pages call. The state and
 everything another part of the server needs is in service.py; the plots'
 history in history.py.
 """
+import logging
 import time
 
 from flask import Blueprint, jsonify, request
 
 from . import history as current_history, service
-from .base import SettingError
+from .base import SettingError, life
 from .rbd9103 import RBD9103Controller, list_serial_ports
 from ...services import monitoring
 from ...utils import conf_files, inputs, platform_hints
 from ...utils.jwt_utils import jwt_required_custom
+
+logger = logging.getLogger(__name__)
 
 bp = Blueprint('current', __name__)
 
@@ -143,8 +146,11 @@ def reset_device():
         return jsonify({"message": "A run is going: reset the current module once it has stopped.",
                         "code": "run_going"}), 409
     service.controller.set_save_data(False, "./")
-    service.controller.reset()
     service.running = False
+    try:
+        life(service.controller, 'reset')
+    except Exception as e:
+        return jsonify({"message": str(e)}), 503
     return jsonify({"message": "Device reset"}), 200
 
 @bp.route('/current/data', methods=['GET'])
@@ -214,7 +220,10 @@ def get_accumulated():
     
     # If thread dead, reset controller
     if( not service.controller.check_thread() ):
-        service.controller.reset( )
+        try:
+            life(service.controller, 'reset')
+        except Exception as e:
+            logger.warning(f"Restarting the current module: {e}")
     
     # Update accumulated charge in TetrAMM controller
     accumulated_charge = service.controller.get_accumulated_charge()
@@ -485,7 +494,7 @@ def update_module_settings():
 
             if needs_reconnect and service.controller:
                 try:
-                    service.controller.reset()
+                    life(service.controller, 'reset')
                 except Exception as e:
                     print(f"Failed to reset RBD 9103 after settings change: {e}")
                 # The settings are saved either way, but a port that would not
