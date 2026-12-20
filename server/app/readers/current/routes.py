@@ -215,19 +215,9 @@ def get_current_history():
 @bp.route('/current/accumulated', methods=['GET'])
 @jwt_required_custom
 def get_accumulated():
-    if( not service.controller.is_connected() ):
-        return jsonify(service.controller.get_accumulated_charge())
-    
-    # If thread dead, reset controller
-    if( not service.controller.check_thread() ):
-        try:
-            life(service.controller, 'reset')
-        except Exception as e:
-            logger.warning(f"Restarting the current module: {e}")
-    
-    # Update accumulated charge in TetrAMM controller
-    accumulated_charge = service.controller.get_accumulated_charge()
-    return jsonify(accumulated_charge)
+    # Only reads: a stopped sampling thread is started again by
+    # service.supervise(), never by a page or an app asking.
+    return jsonify(service.controller.get_accumulated_charge())
 
 @bp.route('/current/total_accumulated', methods=['GET'])
 @jwt_required_custom
