@@ -58,6 +58,17 @@ button on a card also opens:
 | Size | Card height: small, medium, large. |
 | Visible | Hide a card without losing its ROIs. Hidden spectra are not fetched, so hiding is also how you make a crowded dashboard lighter. |
 
+### Coincidence spectra
+
+When coincidence gates are set (Coincidences page), **Singles | Coincidences**
+appears in the toolbar. The Coincidences tab shows, for every enabled gate, the
+gated (or vetoed) spectrum of each of its channels and its sum spectrum when the
+gate makes one. ROIs work on them as on any card: they are counted from the
+gate's spectrum, show on the Overview, and are written to `roi.json` with the
+gate they belong to. Change a gate on the Coincidences page and its cards
+follow; remove it and its cards go, but their ROIs are kept for when it comes
+back.
+
 Cards can be dragged into whatever order you want; the order is stored with
 everything else. The eye on a card hides it (its ROIs are kept). The arrows
 **enlarge** a card to the full width, with the table of its ROIs underneath;
