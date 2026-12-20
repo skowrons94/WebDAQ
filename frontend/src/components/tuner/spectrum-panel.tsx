@@ -243,7 +243,7 @@ export function SpectrumPanel({
           zoomedFor.current = `${boardId}:${channel}`
           const { occupiedUpper } = await import('@/lib/peak-fit')
           const hi = occupiedUpper(shown, cur.xmin, cur.xmax)
-          if (hi < cur.xmax) await painter?.zoom?.(cur.xmin, hi)
+          if (hi < cur.xmax) await painter?.getFramePainter?.()?.zoom?.(cur.xmin, hi, 0, 0)
         }
 
         // Peaks and the fit: loaded on first use.
