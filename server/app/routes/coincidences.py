@@ -18,6 +18,7 @@ from app.utils.jwt_utils import jwt_required_custom
 from ..services import coincidences
 from ..services.coincidences import MATRIX_BINS, get_coincidence_builder
 from ..boards.spy import get_spy_manager
+from ..services.histogram_config import get_histogram_config
 
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
 
@@ -94,12 +95,15 @@ def put_config():
         return jsonify({'error': problem, 'message': problem}), 400
     payload.pop('revision', None)
     try:
-        return jsonify(_with_revision(_builder().set_config(payload, base_revision=base))), 200
+        saved = _builder().set_config(payload, base_revision=base)
     except coincidences.StaleConfig as e:
         return jsonify({'error': str(e), 'message': str(e), 'code': 'stale',
                         'config': _with_revision(_builder().get_config())}), 409
     except ValueError as e:
         return jsonify({'error': str(e), 'message': str(e)}), 400
+    # The Histograms page shows the gates' spectra, with their ROIs.
+    get_histogram_config().sync_coincidences(saved.get('gates', []))
+    return jsonify(_with_revision(saved)), 200
 
 
 @bp.route('/coincidences/status', methods=['GET'])

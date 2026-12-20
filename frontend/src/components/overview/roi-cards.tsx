@@ -34,6 +34,8 @@ interface Row {
   boardId: string
   channel: number
   detector: string
+  /** A coincidence sum spectrum: in keV whatever the channel's calibration. */
+  keV?: boolean
   name: string
   color: string
   low: number
@@ -121,7 +123,7 @@ export function useRoiReadings(isRunning: boolean, runNumber: number | null, ela
         const byKey = new Map(integrals.map((r) => [roiKey(r.histogramId, r.roiId), r]))
         const next: Row[] = []
         for (const h of config.histograms) {
-          if (!h.visible || !h.rois?.length) continue
+          if (!h.visible || !h.rois?.length || (h.coinc && !h.coinc.active)) continue
           const board = boardsRef.current.find((b) => String(b.id) === String(h.boardId))
           for (const roi of h.rois) {
             if (!roi.enabled) continue
@@ -133,7 +135,10 @@ export function useRoiReadings(isRunning: boolean, runNumber: number | null, ela
               roiId: roi.id,
               boardId: String(h.boardId),
               channel: h.channel,
-              detector: h.customLabel || channelLabel(board, h.channel, h.boardId),
+              detector: h.customLabel || (h.coinc
+                ? (h.coinc.sum ? h.label : `${h.label.replace(/: Board .*$/, '')}: ${channelLabel(board, h.channel, h.boardId)}`)
+                : channelLabel(board, h.channel, h.boardId)),
+              keV: !!h.coinc?.sum,
               name: roi.name,
               color: roi.color,
               low: roi.low,
@@ -179,7 +184,7 @@ export function useRoiReadings(isRunning: boolean, runNumber: number | null, ela
 
   const unsavedJustNow = !isRunning && unsavedRun !== null && unsavedRun === runNumber
   const basis = unsavedJustNow ? `Run ${unsavedRun}, not saved` : runBasis(isRunning, runNumber, lastRecord)
-  const unit = (r: Row) => calib?.[r.boardId]?.[r.channel]?.calibrated ? 'keV' : 'ADC'
+  const unit = (r: Row) => r.keV || calib?.[r.boardId]?.[r.channel]?.calibrated ? 'keV' : 'ADC'
   const withCharge = !!history?.charge_known
   // A click while the plot is hidden shows it with that ROI alone.
   const toggle = (key: string) => {

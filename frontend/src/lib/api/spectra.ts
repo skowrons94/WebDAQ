@@ -152,6 +152,9 @@ export const getCoincSpectrum = (gateId: string, boardId: string, channel: numbe
 // partner: 'board:channel' or '*' (all partners together)
 export const getCoincDt = (gateId: string, boardId: string, channel: number | '*', partner: string) =>
     live.get(`/coincidences/${gateId}/dt/${boardId}/${channel}/${encodeURIComponent(partner)}`, {}, spectrum).then(r => r.data as any);
+// The spectrum of a Histograms card of a gate, with its change flag.
+export const getCoincLive = (gateId: string, sum: boolean, boardId: string, channel: number): Promise<LiveResult<any>> =>
+    live.get(sum ? `/coincidences/${gateId}/sum` : `/coincidences/${gateId}/spectrum/${boardId}/${channel}`, {}, spectrum);
 export const getCoincSum = (gateId: string) =>
     live.get(`/coincidences/${gateId}/sum`, {}, spectrum).then(r => r.data as any);
 export const getCoincMatrix = (gateId: string) =>

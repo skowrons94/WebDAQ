@@ -5,7 +5,7 @@ import { useDashboardTabStore } from '@/store/dashboard-tab-store'
 import Link from "next/link"
 import { useState, useEffect, useMemo, useRef, useCallback } from "react"
 import { isCaen, offersPsd, type DriverBoard } from "@/lib/daq-drivers"
-import { getBoardsWithDrivers, getCalibStatus, getExperimentStats, getHistogramLive, getRebinFactor, setRebinFactor, type CalibStatus } from "@/lib/api"
+import { getBoardsWithDrivers, getCalibStatus, getCoincLive, getExperimentStats, getHistogramLive, getRebinFactor, setRebinFactor, type CalibStatus } from "@/lib/api"
 import { CalibrationDialog } from "@/components/calibration-dialog"
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
@@ -240,11 +240,18 @@ const SortableHistogramCard = ({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => onCalibrate(config)}><Ruler className="mr-2 h-4 w-4" />Energy calibration</DropdownMenuItem>
+                {!config.coinc?.sum && (
+                  <DropdownMenuItem onClick={() => onCalibrate(config)}><Ruler className="mr-2 h-4 w-4" />Energy calibration</DropdownMenuItem>
+                )}
                 <DropdownMenuItem onClick={() => onROIFromView(config.id)}><Crosshair className="mr-2 h-4 w-4" />ROI from the view</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => onResetZoom(config.id)}><RotateCcw className="mr-2 h-4 w-4" />Reset this plot</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onEditHistogram(config)}><Edit className="mr-2 h-4 w-4" />Edit</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onHide(config.id)}><EyeOff className="mr-2 h-4 w-4" />Hide</DropdownMenuItem>
+                {/* A gate's spectrum follows its gate: changed on the Coincidences page. */}
+                {!config.coinc && (
+                  <>
+                    <DropdownMenuItem onClick={() => onEditHistogram(config)}><Edit className="mr-2 h-4 w-4" />Edit</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => onHide(config.id)}><EyeOff className="mr-2 h-4 w-4" />Hide</DropdownMenuItem>
+                  </>
+                )}
                 {/* For the whole run so far: the server keeps these events apart. */}
                 {splitsEvents && (
                   <>
@@ -275,7 +282,8 @@ const SortableHistogramCard = ({
               {stats.satu > 0 && <Stat label="Saturated" value={formatRate(stats.satu)} warn />}
             </>
           ) : (
-            <span className="text-muted-foreground">{running ? "No rates for this channel" : "No run"}</span>
+            config.coinc?.sum ? null
+              : <span className="text-muted-foreground">{running ? "No rates for this channel" : "No run"}</span>
           )}
           <Stat label="Counts" value={counts === undefined || unavailable ? "—" : Math.round(counts).toLocaleString()} />
         </div>
@@ -904,6 +912,8 @@ export default function EnhancedHistogramDashboard() {
   const loadConfig = useHistogramStore((state) => state.load)
   const refreshIntegrals = useHistogramStore((state) => state.refreshIntegrals)
   const histogramsRef = useRef<HistogramConfig[]>([])
+  // Singles, or the spectra of the coincidence gates (made by the server).
+  const [view, setView] = useState<"singles" | "coinc">("singles")
 
   // The card wants a plain number per ROI; `net` is gross minus background once
   // an estimator exists, and equals gross until then.
@@ -987,7 +997,7 @@ export default function EnhancedHistogramDashboard() {
   const setLinked = useDashboardTabStore((st) => st.setSelection)
   useEffect(() => {
     if (!linked) return
-    const match = histograms.find((h) => h.visible && h.boardId === linked.board
+    const match = histograms.find((h) => !h.coinc && h.visible && h.boardId === linked.board
       && (linked.channel === undefined || h.channel === linked.channel))
     if (!match) return
     setExpandedId(match.id)
@@ -1081,7 +1091,7 @@ export default function EnhancedHistogramDashboard() {
         if (!histogramPainters.current[config.id]) initializeHistogram(config)
       })
     }
-  }, [jsrootLoaded, histograms])
+  }, [jsrootLoaded, histograms, view])
 
   // Auto-update histograms and ROI integrals. Reads from histogramsRef so ROI-integral
   // mutations don't tear down and re-create the interval each tick.
@@ -1349,7 +1359,9 @@ export default function EnhancedHistogramDashboard() {
         : initialZoom && initialZoom.xmin < initialZoom.xmax ? { lo: initialZoom.xmin, hi: initialZoom.xmax } : {}),
     }
     const { data: histogramData, changed } = await withTimeout(
-      getHistogramLive(config.boardId, config.channel.toString(), query),
+      config.coinc
+        ? getCoincLive(config.coinc.gate, config.coinc.sum, config.boardId, config.channel)
+        : getHistogramLive(config.boardId, config.channel.toString(), query),
       15000,
       `getHistogram(${config.boardId}/${config.channel})`,
     )
@@ -1622,7 +1634,7 @@ export default function EnhancedHistogramDashboard() {
   // The unit of a plot's x axis: keV once its channel is calibrated, ADC
   // channels before. A range is only shared between plots of one unit.
   const axisUnit = (h: HistogramConfig): "keV" | "ADC" =>
-    calibStatusRef.current?.[h.boardId]?.[h.channel]?.calibrated ? "keV" : "ADC"
+    h.coinc?.sum || calibStatusRef.current?.[h.boardId]?.[h.channel]?.calibrated ? "keV" : "ADC"
 
   // Put the shown plots of one unit on [xmin, xmax], each
   // saved and fetched anew with the bins for that range.
@@ -1853,7 +1865,7 @@ export default function EnhancedHistogramDashboard() {
     const previous = pendingChannels.current.get(key) ?? Promise.resolve()
     const run = previous.then(async () => {
       const store = useHistogramStore.getState()
-      const matches = store.histograms.filter((h) => h.boardId === boardId && h.channel === channel)
+      const matches = store.histograms.filter((h) => !h.coinc && h.boardId === boardId && h.channel === channel)
       const show = wanted === "toggle" ? !matches.some((m) => m.visible) : wanted
       if (!show) {
         // Hide every histogram of the channel (a Custom one too), as the chip shows.
@@ -2066,7 +2078,7 @@ export default function EnhancedHistogramDashboard() {
   }
 
   // The views on screen whose board can leave events out: what "All plots" acts on.
-  const splittingViews = histograms.filter((h) => h.visible && eventClasses[h.boardId])
+  const splittingViews = histograms.filter((h) => !h.coinc && h.visible && eventClasses[h.boardId])
   const allPileup = allViewsInclude(splittingViews, "includePileup")
   const allSaturated = allViewsInclude(splittingViews, "includeSaturated")
   const setAllViews = (key: EventKey, include: boolean) =>
@@ -2130,7 +2142,7 @@ export default function EnhancedHistogramDashboard() {
     if (dashboardSettings.layout === "custom") return "grid-cols-1"
     // Never more columns than plots: two spectra in a three-column grid left
     // a third of the width empty instead of giving it to the plots.
-    const shown = histograms.filter((h) => h.visible).length
+    const shown = visibleHistograms.length
     const n = Math.max(1, Math.min(dashboardSettings.gridCols, 4, shown || 1))
     return `grid-cols-1 ${n > 1 ? "md:grid-cols-2" : ""} ${LG_GRID_COLS[n]}`
   }
@@ -2150,11 +2162,19 @@ export default function EnhancedHistogramDashboard() {
   const titleOf = (h: HistogramConfig) => {
     if (h.customLabel) return h.customLabel
     const board = boards.find((b) => b.id === String(h.boardId))
+    if (h.coinc) {
+      // "Gate: Board 0 - Channel 3" from the server, named as elsewhere.
+      return !h.coinc.sum && board ? `${h.label.replace(/: Board .*$/, "")}: ${channelLabel(board, h.channel)}` : h.label
+    }
     return board ? channelLabel(board, h.channel) : h.label
   }
 
+  // The gates' spectra, on their own tab: shown while their gate makes them.
+  const coincHistograms = histograms.filter((h) => h.coinc?.active)
+  const inCoinc = view === "coinc" && coincHistograms.length > 0
+  const singles = histograms.filter((h) => !h.coinc)
   // An enlarged histogram comes first, so it opens in view.
-  const visibleHistograms = histograms.filter((h) => h.visible).sort((a, b) =>
+  const visibleHistograms = (inCoinc ? coincHistograms : singles.filter((h) => h.visible)).sort((a, b) =>
     (a.id === expandedId ? -1 : b.id === expandedId ? 1 : 0) || a.order - b.order)
 
   return (
@@ -2165,14 +2185,25 @@ export default function EnhancedHistogramDashboard() {
             is not a screen away; on a wider screen they are buttons. */}
         <div className="flex flex-wrap justify-between items-center mb-4 gap-2 sm:gap-4">
           <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={() => setBrowserOpen((v) => !v)} size="sm" variant={browserOpen ? "default" : "outline"}>
-              <ListChecks className="h-4 w-4 mr-2" />
-              Channels
-            </Button>
-            <Button onClick={addHistogram} size="sm" variant="outline">
-              <Plus className="h-4 w-4 mr-2" />
-              Custom
-            </Button>
+            {coincHistograms.length > 0 && (
+              <ToggleGroup type="single" size="sm" variant="outline" value={inCoinc ? "coinc" : "singles"}
+                           onValueChange={(v) => v && setView(v as "singles" | "coinc")}>
+                <ToggleGroupItem value="singles">Singles</ToggleGroupItem>
+                <ToggleGroupItem value="coinc">Coincidences</ToggleGroupItem>
+              </ToggleGroup>
+            )}
+            {!inCoinc && (
+              <>
+                <Button onClick={() => setBrowserOpen((v) => !v)} size="sm" variant={browserOpen ? "default" : "outline"}>
+                  <ListChecks className="h-4 w-4 mr-2" />
+                  Channels
+                </Button>
+                <Button onClick={addHistogram} size="sm" variant="outline">
+                  <Plus className="h-4 w-4 mr-2" />
+                  Custom
+                </Button>
+              </>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button size="sm" variant={allPileup && allSaturated ? "outline" : "secondary"}>
@@ -2253,10 +2284,10 @@ export default function EnhancedHistogramDashboard() {
           </div>
         </div>
 
-        {browserOpen && (
+        {browserOpen && !inCoinc && (
           <ChannelBrowser
             boards={boards}
-            histograms={histograms}
+            histograms={singles}
             statsFor={statsFor}
             running={running}
             onToggle={toggleChannel}
@@ -2300,7 +2331,7 @@ export default function EnhancedHistogramDashboard() {
                     title={titleOf(config)}
                     caenRegisters={isCaen(boards.find((b) => String(b.id) === config.boardId))}
                     roiIntegrals={roiIntegrals}
-                    stats={statsFor(config.boardId, config.channel)}
+                    stats={config.coinc?.sum ? null : statsFor(config.boardId, config.channel)}
                     counts={entries[config.id]}
                     unavailable={failures[config.id]}
                     emptyReason={emptyReasons[config.id] || undefined}
@@ -2308,7 +2339,7 @@ export default function EnhancedHistogramDashboard() {
                     expanded={expandedId === config.id}
                     onAddROI={addROI}
                     onROIFromView={(id) => void roiFromView(id)}
-                    calibrated={calibStatus?.[config.boardId]?.[config.channel]?.calibrated}
+                    calibrated={config.coinc?.sum ? undefined : calibStatus?.[config.boardId]?.[config.channel]?.calibrated}
                     markingROIs={markingROIs}
                     onMarkROI={(id, from, to, plot) => void markROI(id, from, to, plot)}
                     frameRect={frameRect}
@@ -2323,7 +2354,7 @@ export default function EnhancedHistogramDashboard() {
                     dashboardSettings={dashboardSettings}
                     getHistogramSize={getHistogramSize}
                     histogramRefs={histogramRefs}
-                    splitsEvents={!!eventClasses[config.boardId]}
+                    splitsEvents={!config.coinc && !!eventClasses[config.boardId]}
                     onEventChoice={(id, choice) => void setEventChoice([id], choice)}
                   />
                 ))}

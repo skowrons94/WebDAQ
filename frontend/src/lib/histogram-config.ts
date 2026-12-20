@@ -58,6 +58,9 @@ export interface HistogramConfig {
   /** Whether this view counts pile-up / saturated events (src/lib/event-classes.ts). */
   includePileup: boolean
   includeSaturated: boolean
+  /** A coincidence gate's spectrum (its channel's, or its sum), made by the
+   *  server from the gates; inactive once the gate no longer makes it. */
+  coinc?: { gate: string; sum: boolean; active: boolean } | null
 }
 
 export interface DashboardSettings {

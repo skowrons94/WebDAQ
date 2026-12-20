@@ -1,5 +1,6 @@
 import math
 # app/routes/histograms.py
+import logging
 import os
 from ..boards.spy import WaveformsBusy, pulse_shape
 from flask import Blueprint, request, jsonify
@@ -14,6 +15,7 @@ from ..services.histogram_config import StaleRoi, get_histogram_config
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
 
 
+logger = logging.getLogger(__name__)
 bp = Blueprint('histograms', __name__)
 
 # Initialize managers
@@ -40,6 +42,11 @@ def get_dashboard_config():
     Also 'eventClasses': for each board, whether its spectra can leave pile-up
     and saturated events out — the page offers the switches only there. Not
     part of the stored configuration (a PUT drops it)."""
+    from ..services.coincidences import get_coincidence_builder
+    try:
+        histogram_config.sync_coincidences(get_coincidence_builder().get_config().get('gates', []))
+    except Exception as e:
+        logger.warning(f"Coincidence spectra not listed: {e}")
     config = histogram_config.get_config()
     acq = board_domain.get_acquisition()
     classes = {}

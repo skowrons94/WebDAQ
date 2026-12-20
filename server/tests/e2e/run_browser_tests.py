@@ -535,6 +535,47 @@ def monitor_flow(server, browser, tokens, check):
     check('no console error with the monitors', not browser.problems(EXPECTED), browser.problems())
 
 
+def coincidence_histograms_flow(server, browser, tokens, check):
+    print('Coincidence spectra on Histograms', flush=True)
+    admin = tokens['admin']
+    status, cfg = server.call('GET', '/coincidences/config', token=admin)
+    gate = {'id': 'e2e', 'name': 'E2E gate', 'enabled': True, 'mode': 'coincidence',
+            'channels': [{'board': '0', 'channel': 0}], 'partners': [{'board': '0', 'channel': 1}],
+            'min_partners': 1, 'window_ns': 500.0, 'sum': True}
+    body = {**{k: v for k, v in (cfg or {}).items() if k != 'revision'}, 'gates': [gate],
+            'baseRevision': (cfg or {}).get('revision')}
+    status, saved = server.call('PUT', '/coincidences/config', body, token=admin)
+    check('a gate is saved', status == 200, (status, saved))
+    browser.login(tokens['operator'])
+    browser.open('/dashboard?tab=histograms', 'Singles')
+    browser.click('Coincidences', selector='[role=radio]', exact=True)
+    check('the Coincidences tab shows the gate\'s spectra',
+          wait(lambda: 'E2E gate: sum' in browser.text() and 'E2E gate:' in browser.text().replace('E2E gate: sum', ''), 20),
+          browser.text()[:400])
+    status, roi = server.call('POST', '/histograms/config/histograms/coinc_e2e_sum/rois',
+                              {'name': 'Sum ROI', 'low': 0, 'high': 10000}, token=admin)
+    check('an ROI is added to the sum spectrum', status == 201, (status, roi))
+    check('the card shows it', wait(lambda: 'Sum ROI' in browser.text(), 20))
+    status, body = server.call('POST', '/experiment/start_run', token=admin)
+    check('a run starts with the gate', status == 200, (status, body))
+
+    def counted():
+        rows = (server.call('GET', '/histograms/roi_integrals', token=admin)[1] or {}).get('results', [])
+        row = next((r for r in rows if r.get('roiId') == (roi or {}).get('id')), None)
+        return row is not None and not row['unread']
+    check('its integral is read from the gate', wait(counted, 20))
+    server.call('POST', '/experiment/stop_run', token=admin)
+    status, body = server.call('PUT', '/coincidences/config',
+                               {**{k: v for k, v in (saved or {}).items() if k != 'revision'}, 'gates': [],
+                                'baseRevision': (saved or {}).get('revision')}, token=admin)
+    check('the gate is removed', status == 200, (status, body))
+    browser.open('/dashboard?tab=histograms')
+    check('the tab goes with it, the ROI is kept', wait(lambda: not browser.has('Coincidences', selector='[role=radio]', exact=True), 20)
+          and any(r['id'] == (roi or {}).get('id') for h in (server.call('GET', '/histograms/config', token=admin)[1] or {}).get('histograms', [])
+                  for r in h.get('rois', [])))
+    check('no console error with coincidence spectra', not browser.problems(EXPECTED), browser.problems())
+
+
 def elog_flow(server, browser, tokens, check, scratch):
     print('ELOG import', flush=True)
     path = os.path.join(scratch, 'Physics.zip')
@@ -640,7 +681,7 @@ def main():
         tokens = accounts(server, check)
         browser = Browser(server, free_port())
         check.browser = browser
-        for flow in (run_flow, viewer_flow, slow_control_flow, cdaq_flow, monitor_flow,
+        for flow in (run_flow, viewer_flow, slow_control_flow, cdaq_flow, monitor_flow, coincidence_histograms_flow,
                      lambda *a: elog_flow(*a, scratch), daq_settings_flow, phone_flow):
             if running(server, tokens['admin']):
                 server.call('POST', '/experiment/stop_run', token=tokens['admin'])
