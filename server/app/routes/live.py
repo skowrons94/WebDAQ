@@ -44,7 +44,8 @@ ALLOWED = re.compile(
     # The run state and the status lines that every page polls.
     r'|experiment/(?:get_run_status|get_start_time|get_run_number|get_save_data'
     r'|get_board_status|file_bandwidth)'
-    r'|histograms/config|waveforms/status_per_board|stats/run/status|digitizer/connectivity'
+    # The dashboard's configuration, and its revision, asked every few seconds.
+    r'|histograms/config(?:/revision)?|waveforms/status_per_board|stats/run/status|digitizer/connectivity'
     r')$'
 )
 
