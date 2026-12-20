@@ -4,9 +4,8 @@ import { useRunStatus } from '@/hooks/use-run-status'
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { hasPage, isCaen, offersWaveforms } from '@/lib/daq-drivers'
 import { useAccount } from '@/hooks/use-account'
-import { getBoardsWithDrivers, getExperimentStats, getWaveform1, getWaveform2, getProbe1, getProbe2, getBoardSettings, setSetting, readViewCache, writeViewCache, type WaveformKind } from '@/lib/api'
+import { getBoardsWithDrivers, getExperimentStats, getWaveform1, getWaveform2, getProbe1, getProbe2, getBoardSettings, setSetting, readViewCache, writeViewCache } from '@/lib/api'
 import { pickChannel } from '@/components/tuner/use-channel-rates'
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Pause, Play } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -16,11 +15,16 @@ import { useToast } from "@/components/ui/use-toast"
 import { loadJSROOT } from '@/lib/load-jsroot'
 import { useVisualizationStore } from '@/store/visualization-settings-store'
 import { useJsrootTheme } from '@/lib/jsroot-theme'
-import { plotHex, seriesOption } from '@/lib/jsroot-style'
-import { boardTiming, timingKnown } from '@/components/tuner/units'
+import { boardTiming, channelTraceSettings, timingKnown } from '@/components/tuner/units'
 import { boardLabel } from '@/lib/board-label'
 import { registerContext } from '@/lib/caen-family'
 import { ProbeControls } from '@/components/tuner/waveform-panel'
+import { probeBits, probeSet, type ProbeSet } from '@/components/tuner/probes'
+import { drawTrace } from '@/components/tuner/trace-plot'
+import { EventKindPicker, KIND_LABELS, useEventKind } from '@/components/tuner/event-kind'
+import { TraceNumbers, traceNumbers, type TraceNumber } from '@/components/tuner/trace-numbers'
+import { findRegKey } from '@/components/tuner/controls-panel'
+import { inputMetrics, trapezoidMetrics, windowOnTop } from '@/lib/trace-metrics'
 import { formatHz } from '@/lib/format-rate'
 import { frozenAge } from '@/lib/hardware-views'
 
@@ -40,11 +44,6 @@ type BoardData = {
   generic?: boolean;
   capabilities?: import('@/lib/api').DaqCapabilities | null;
 }
-
-const KIND_LABELS: Record<WaveformKind, string> = {
-  any: "Latest", good: "Clean", pileup: "Pile-up", saturated: "Saturated",
-}
-const KIND_STORAGE_KEY = 'waveform-event-kind'
 
 // The site's one rate format (lib/format-rate.ts).
 const rateText = formatHz
@@ -90,6 +89,23 @@ export default function WaveformDashboard() {
   // making it a dependency that restarts the refresh.
   const boardSettingsRef = useRef(boardSettings)
   useEffect(() => { boardSettingsRef.current = boardSettings }, [boardSettings])
+  useEffect(() => {
+    if (!isRunning) { setRunCfgs((r) => (Object.keys(r).length ? {} : r)); return }
+    setRunCfgs((r) => {
+      const next = { ...r }
+      for (const [id, st] of Object.entries(boardSettings)) {
+        const c = boardConfigOf(st)
+        if (c && next[id] === undefined) next[id] = c.reg.value_dec
+      }
+      return Object.keys(next).length === Object.keys(r).length ? r : next
+    })
+  }, [isRunning, boardSettings]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** What a board's traces and probes are: as the run started, else as set. */
+  const probesOf = (board: BoardData, settings = boardSettingsRef.current, runs = runCfgsRef.current): ProbeSet | null => {
+    const c = boardConfigOf(settings[board.id])
+    const v = runs[board.id] ?? c?.reg.value_dec
+    return isCaen(board) && v !== undefined ? probeSet(v, board.dpp, registerContext(board.name, board.dpp, board.amc_firmware)) : null
+  }
   const histogramRefs = useRef<{[key: string]: HTMLDivElement | null}>({})
   const { toast } = useToast()
   // Viewers look; the board settings (dual trace, traces, probe) are not theirs.
@@ -103,16 +119,15 @@ export default function WaveformDashboard() {
   const waveConfigSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const waveConfigLoadedRef = useRef(false)
   const waveConfigSavedRef = useRef<string | null>(null)
-  // Which event's trace to show, remembered in this browser only.
-  const [eventKind, setEventKind] = useState<WaveformKind>(() => {
-    try {
-      const v = typeof window !== 'undefined' ? window.localStorage.getItem(KIND_STORAGE_KEY) : null
-      return (v && v in KIND_LABELS ? v : 'any') as WaveformKind
-    } catch { return 'any' }
-  })
-  useEffect(() => {
-    try { window.localStorage.setItem(KIND_STORAGE_KEY, eventKind) } catch { /* private mode */ }
-  }, [eventKind])
+  // Which event's trace to show, as on the Tuner (this browser only).
+  const [eventKind, setEventKind] = useEventKind()
+  // Board Configuration of each board at run start: the traces and probes on
+  // screen are those, while a change made now applies from the next run.
+  const [runCfgs, setRunCfgs] = useState<Record<string, number>>({})
+  const runCfgsRef = useRef(runCfgs)
+  useEffect(() => { runCfgsRef.current = runCfgs }, [runCfgs])
+  // The numbers read off each plot's trace.
+  const [traceNums, setTraceNums] = useState<{ [histoId: string]: TraceNumber[] }>({})
   // Frozen: keep the traces on screen to look at them.
   const [frozen, setFrozen] = useState(false)
   const frozenRef = useRef(false)
@@ -371,14 +386,18 @@ export default function WaveformDashboard() {
         try {
           const waveformNum = selectedWaveform[board.id] || 1
           // Only a CAEN board has probes to overlay: an SIS3316 or a board of
-          // an added driver delivers its samples and nothing else.
+          // an added driver delivers its samples and nothing else. The probes
+          // are of the latest event only (spy.py).
           const sis = !isCaen(board)
+          const names = probesOf(board)
+          const shown = names ? names.traces[waveformNum - 1] ?? names.traces[0] : null
+          const latest = eventKind === 'any'
           const [waveData, p1Data, p2Data] = await Promise.all([
             waveformNum === 1
               ? getWaveform1(board.id, channelIndex.toString(), eventKind)
               : getWaveform2(board.id, channelIndex.toString(), eventKind),
-            sis ? null : getProbe1(board.id, channelIndex.toString()).catch(() => null),
-            sis ? null : getProbe2(board.id, channelIndex.toString()).catch(() => null),
+            sis || !latest ? null : getProbe1(board.id, channelIndex.toString()).catch(() => null),
+            sis || !latest ? null : getProbe2(board.id, channelIndex.toString()).catch(() => null),
           ])
 
           if (stale()) return
@@ -387,59 +406,40 @@ export default function WaveformDashboard() {
           // canvas ("wave1_b0_ch0") only takes room. An explanation (an empty
           // trace says why) is kept.
           if (/^wave\d_b\d+_ch\d+(_dual)?$/.test(String(histogram.fTitle))) histogram.fTitle = ''
-          histogram.fStats = 0
-          // The server sends one bin per sample and no axis titles. Fonts and
-          // offsets come from lib/jsroot-style.ts; only the words are set here.
-          // Time is in ns, as on the Tuner, when the model's sample period
-          // is known (doubled in dual-trace mode, where each trace keeps
-          // every other sample); otherwise in samples rather than invented ns.
-          if (histogram.fName !== 'no_data') {
-            const timing = boardTiming(board.name ?? '')
-            const known = !sis && timingKnown(timing)
-            const xa = histogram.fXaxis
-            if (xa && known && !xa.fTitle) {
-              const n = Number(histogram.fXaxis.fNbins) || 0
-              // "_dual": this run records two traces (the server says so).
-              const dualNow = String(histogram.fName).endsWith('_dual')
-              setRecordsDual((d) => (d[board.id] === dualNow ? d : { ...d, [board.id]: dualNow }))
-              const ns = timing.sampleNs * (dualNow ? 2 : 1)
-              if (n > 0) { xa.fXmin = 0; xa.fXmax = n * ns }
-            }
-            if (xa && !xa.fTitle) xa.fTitle = known ? 'Time (ns)' : 'Time (samples)'
-            if (histogram.fYaxis && !histogram.fYaxis.fTitle) histogram.fYaxis.fTitle = 'ADC (LSB)'
+          // Time in ns, as on the Tuner, when the model's sample period is
+          // known (doubled in dual-trace mode, where each trace keeps every
+          // other sample); otherwise in samples rather than invented ns.
+          const timing = boardTiming(board.name ?? '', board.amc_firmware)
+          const known = !sis && timingKnown(timing)
+          // "_dual": this run records two traces (the server says so).
+          const dualNow = String(histogram.fName).endsWith('_dual')
+          if (histogram.fName !== 'no_data') setRecordsDual((d) => (d[board.id] === dualNow ? d : { ...d, [board.id]: dualNow }))
+          const ns = timing.sampleNs * (dualNow ? 2 : 1)
+          const parse = (d: unknown) => (d ? window.JSROOT.parse(d) : null)
+          const drawn = await drawTrace(histoElement, {
+            name: `wave_${histoId}`, trace: histogram, sampleNs: ns, timeKnown: known,
+            yTitle: shown ? `${shown.name} (LSB)` : 'ADC (LSB)',
+            probes: names ? [{ data: parse(p1Data), label: names.digital[0] ?? 'Probe 1' }, { data: parse(p2Data), label: names.digital[1] ?? 'Probe 2' }] : [],
+          })
+          // The numbers of this trace, from the channel's registers (CAEN only).
+          let nums: TraceNumber[] = []
+          const st = boardSettingsRef.current[board.id]
+          if (drawn.samples && shown && st && Object.keys(st).length) {
+            const ts = channelTraceSettings((a) => { const k = findRegKey(st, channelIndex, a); return k ? st[k].value_dec : null }, board.dpp, timing)
+            // Pre-trigger in points of this trace (half as many in dual trace).
+            const pre = ts.preSamples !== null ? ts.preSamples / (dualNow ? 2 : 1) : null
+            const x = drawn.samples
+            const input = shown.kind === 'input' ? inputMetrics(x, { preSamples: pre, adcMax: timing.adcMax, negative: ts.negative }) : null
+            const trap = shown.kind === 'trapezoid' && ts.riseNs ? trapezoidMetrics(x, { preSamples: pre, sampleNs: ns, riseNs: ts.riseNs, flatNs: ts.flatNs }) : null
+            const win = trap && names?.digital[0] === 'Peaking' && drawn.probes[0] ? windowOnTop(x, drawn.probes[0], { preSamples: pre }) : null
+            nums = traceNumbers({ input, trap, window: win, sampleNs: known ? ns : 1, adcMax: timing.adcMax, rangeMv: ts.rangeMv, decayNs: ts.decayNs })
           }
-          // Build a fresh TCanvas every tick so probes never stack from previous frames.
-          const canvas = window.JSROOT.create('TCanvas')
-          canvas.fName = `wave_${histoId}`
-          // The trace in the shared series colour; the probes in green and
-          // red as on the Tuner, given as hex pre-inverted for JSROOT's dark
-          // mode (an index such as 2 or 3 would come out cyan or magenta).
-          canvas.fPrimitives.Add(histogram, seriesOption('hist', false))
-
-          // The digital probes are 0/1 per sample: drawn as steps in the
-          // lower part of the trace's range, as on an oscilloscope.
-          const values: number[] = Array.from(histogram.fArray ?? []).slice(1, -1) as number[]
-          const lo = values.length ? Math.min(...values) : 0
-          const hi = values.length ? Math.max(...values) : 1
-          const span = hi > lo ? hi - lo : 1
-          const addProbe = (data: unknown, level: number, colour: string) => {
-            if (!data || histogram.fName === 'no_data') return
-            const probe = window.JSROOT.parse(data)
-            if (probe.fName === 'no_data' || !probe.fArray) return
-            probe.fArray = Array.from(probe.fArray as number[]).map((v: number, i: number, a: number[]) =>
-              i === 0 || i === a.length - 1 ? 0 : lo + (v ? level : 0) * span)
-            if (histogram.fXaxis && probe.fXaxis) { probe.fXaxis.fXmin = histogram.fXaxis.fXmin; probe.fXaxis.fXmax = histogram.fXaxis.fXmax }
-            canvas.fPrimitives.Add(probe, `hist same line_${plotHex(colour)}`)
-          }
-          addProbe(p1Data, 0.25, '16a34a')
-          addProbe(p2Data, 0.12, 'dc2626')
-
-          await window.JSROOT.redraw(histoElement, canvas)
+          setTraceNums((prev) => (JSON.stringify(prev[histoId] ?? []) === JSON.stringify(nums) ? prev : { ...prev, [histoId]: nums }))
           if (histogram.fName !== 'no_data') {
             lastDrawRef.current = Date.now()
             setHasTrace(true)
           }
-          // Why a plot is empty, said under it: the plot style shows no
+          // Why a plot is empty, said on it: the plot style shows no
           // canvas title, so the server's reason was never seen.
           const note = histogram.fName === 'no_data' ? String(histogram.fTitle || '') : ''
           setPlotNotes((prev) => (prev[histoId] ?? '') === note ? prev : { ...prev, [histoId]: note })
@@ -523,18 +523,7 @@ export default function WaveformDashboard() {
             {frozenLabel && <span className="ml-2 font-medium text-foreground">· {frozenLabel}</span>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-muted-foreground">Show</span>
-            <ToggleGroup type="single" value={eventKind} size="sm"
-                         onValueChange={(v) => v && setEventKind(v as WaveformKind)}
-                         aria-label="Event kind">
-              {(Object.keys(KIND_LABELS) as WaveformKind[]).map((k) => (
-                <ToggleGroupItem key={k} value={k} className="px-3 text-xs"
-                                 title={k === 'any' ? 'Latest event'
-                                       : `Latest ${KIND_LABELS[k].toLowerCase()} event`}>
-                  {KIND_LABELS[k]}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
+            <EventKindPicker value={eventKind} onChange={setEventKind} />
             <Button variant={frozen ? "default" : "outline"} size="sm" onClick={toggleFreeze}
                     disabled={!frozen && (!hasTrace || totalSelectedChannels === 0)}
                     title={frozen ? undefined : hasTrace ? undefined : "No trace yet"}>
@@ -560,6 +549,9 @@ export default function WaveformDashboard() {
         {boards.map((board: BoardData) => {
           const cfg = boardConfigOf(boardSettings[board.id])
           const dual = dualOf(boardSettings[board.id])
+          const names = probesOf(board, boardSettings, runCfgs)
+          const nextRun = isRunning && cfg !== null && runCfgs[board.id] !== undefined
+            && probeBits(runCfgs[board.id], board.dpp) !== probeBits(cfg.reg.value_dec, board.dpp)
           const selectedChannels = getSelectedChannels(board.id)
           const allChannels = Array.from({ length: parseInt(board.chan) }, (_, i) => i)
           const channelsToShow = selectedChannels // Only show explicitly selected channels
@@ -585,7 +577,7 @@ export default function WaveformDashboard() {
                             onClick={() => handleWaveformSwitch(board.id, n)}
                             className={`rounded px-3 py-1 transition-colors pointer-coarse:min-h-11 ${on ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
                           >
-                            Waveform {n}
+                            {names?.traces[n - 1]?.name ?? `Trace ${n}`}
                           </button>
                         )
                       })}
@@ -608,6 +600,7 @@ export default function WaveformDashboard() {
                       label={`, board ${board.id}`}
                       onChange={(v, label) => void writeBoardConfig(board.id, v, label)}
                     />
+                    {nextRun && <p className="mt-2 text-xs font-medium text-warning">Probe change applies from the next run.</p>}
                   </div>
                 )}
                 <div className="flex flex-col space-y-4 mt-4">
@@ -667,15 +660,23 @@ export default function WaveformDashboard() {
                               {frozenLabel && <span className="rounded-sm bg-muted px-1.5 py-0.5 text-foreground">{frozenLabel}</span>}
                               {st && <span>Rate <span className="font-mono text-foreground">{rateText(st.event)}</span></span>}
                               {st && <span>Pile-up <span className="font-mono text-foreground">{rateText(st.pileup)}</span></span>}
+                              {st && st.lost > 0 && <span className="font-medium text-warning">Lost <span className="font-mono">{rateText(st.lost)}</span></span>}
                             </div>
                           </div>
-                          <div
-                            ref={(el: HTMLDivElement | null) => { histogramRefs.current[histoId] = el }}
-                            className="w-full h-96 max-md:h-auto max-md:aspect-[4/3] border rounded-sm"
-                          ></div>
-                          {plotNotes[histoId] && !plotErrors[histoId] && (
-                            <p className="mt-1 text-sm text-muted-foreground">{plotNotes[histoId]}</p>
-                          )}
+                          <div className="relative">
+                            <div
+                              ref={(el: HTMLDivElement | null) => { histogramRefs.current[histoId] = el }}
+                              className="w-full h-96 max-md:h-auto max-md:aspect-[4/3] border rounded-sm"
+                            ></div>
+                            {/* Why the plot is empty (no event of this kind yet, trace 2 of
+                                Latest only), on the plot where it is seen. */}
+                            {plotNotes[histoId] && !plotErrors[histoId] && (
+                              <p className="pointer-events-none absolute inset-x-4 top-1/2 -translate-y-1/2 rounded-md bg-background/90 p-2 text-center text-sm text-muted-foreground">
+                                {plotNotes[histoId]}
+                              </p>
+                            )}
+                          </div>
+                          {!plotNotes[histoId] && <div className="mt-2"><TraceNumbers items={traceNums[histoId] ?? []} /></div>}
                           {plotErrors[histoId] && (
                             <p className="mt-1 text-xs text-destructive">{plotErrors[histoId]}</p>
                           )}

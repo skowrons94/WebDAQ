@@ -2,7 +2,7 @@
 
 import { serverMessage } from '@/lib/logbook'
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -20,31 +20,13 @@ import {
 } from '@/lib/api'
 import { getFieldOptions, type RegisterOption } from '@/lib/caen-registers'
 import type { RegisterContext } from '@/lib/caen-family'
-import { inputMetrics, median, trapezoidMetrics, traceSamples, type InputMetrics, type TrapezoidMetrics } from '@/lib/trace-metrics'
+import { inputMetrics, median, trapezoidMetrics, traceSamples, windowOnTop, type InputMetrics, type TrapezoidMetrics } from '@/lib/trace-metrics'
 import { formatNs } from '@/components/tuner/format'
-import { plotHex, seriesOption } from '@/lib/jsroot-style'
-import { getBits, setBits, type BoardTiming } from '@/components/tuner/units'
-
-/** Board Configuration (0x8000) fields that pick the traces, per firmware (UM5678/UM4380). */
-/** Selectable probe options: no "Reserved" codes and no repeated labels (the
- *  docs list e.g. PHA "Peaking" twice), unless the board is set to one. */
-function probeChoices(opts: RegisterOption[], current: number | null): RegisterOption[] {
-  const seen = new Set<string>()
-  // Sentence case ("Long gate", "Pile up"), acronyms kept ("Shaped TRG").
-  const sentence = (l: string) => l.split(' ').map((w, i) => (i > 0 && /^[A-Z][a-z]+$/.test(w) ? w.toLowerCase() : w)).join(' ')
-  return opts.map((o) => ({ ...o, label: sentence(o.label) })).filter((o) => {
-    if (o.value === current) { seen.add(o.label); return true }
-    if (/^reserved$/i.test(o.label) || seen.has(o.label)) return false
-    seen.add(o.label)
-    return true
-  })
-}
-
-export const PROBE_BITS = {
-  dual: [11, 11] as [number, number],
-  pha: { ap1: [12, 13] as [number, number], ap2: [14, 15] as [number, number], dp1: [20, 23] as [number, number] },
-  psd: { ap: [12, 13] as [number, number], dp1: [23, 25] as [number, number], dp2: [26, 28] as [number, number] },
-}
+import { getBits, setBits, timingKnown, type BoardTiming, type ChannelTraceSettings } from '@/components/tuner/units'
+import { PROBE_BITS, probeBits, probeChoices, probeSet } from '@/components/tuner/probes'
+import { drawTrace } from '@/components/tuner/trace-plot'
+import { EventKindPicker, useEventKind } from '@/components/tuner/event-kind'
+import { TraceNumbers, traceNumbers } from '@/components/tuner/trace-numbers'
 
 interface Props {
   boardId: string
@@ -64,13 +46,8 @@ interface Props {
   onBoardConfigChange: (newValue: number, label: string) => void
   /** A viewer: the probe and recording controls are shown, not offered. */
   readOnly?: boolean
-  /** Pre-trigger and record length, in samples (from the channel's registers). */
-  preSamples: number | null
-  recordSamples: number | null
-  /** Trapezoid shape (PHA), ns. */
-  riseNs: number | null
-  flatNs: number | null
-  negative: boolean
+  /** Pre-trigger, record, polarity, trapezoid and input range of the channel (units.ts). */
+  trace: ChannelTraceSettings
   onBaseline?: (baseline: number | null) => void
   /** The trace readout, for the guided flow. */
   onMetrics?: (m: TraceReadout | null) => void
@@ -78,23 +55,28 @@ interface Props {
 
 export interface TraceReadout { input: InputMetrics | null; trap: TrapezoidMetrics | null; n: number; clipped: number }
 
+const med = (v: (number | null)[]) => median(v.map((x) => (x === null ? NaN : x)))
+
 /**
- * The trace, with what it says in numbers (P4): baseline, clipping and
- * headroom on the input; flat top and pole-zero residual on the trapezoid;
- * whether the trapezoid fits in the record. Also the board's waveform switch
- * and the probe choice for the firmware.
+ * The trace, with what it says in numbers (P4): baseline, noise, pulse,
+ * headroom, rise and decay on the input; flat top, pole-zero residual and the
+ * peaking window on the trapezoid; whether the trapezoid fits in the record.
+ * Also the board's waveform switch, the event kind and the probe choice.
  */
 export function WaveformPanel(p: Props) {
   const { toast } = useToast()
   const psd = p.dpp.toUpperCase().includes('PSD')
   const ref = useRef<HTMLDivElement>(null)
   const [waveformNum, setWaveformNum] = useState<1 | 2>(1)
+  const [kind, setKind] = useEventKind()
   const [recording, setRecording] = useState<boolean | null>(null)
   const [switching, setSwitching] = useState(false)
   const [emptyReason, setEmptyReason] = useState<string | null>(null)
   const inputHist = useRef<InputMetrics[]>([])
   const trapHist = useRef<TrapezoidMetrics[]>([])
+  const windowHist = useRef<number[]>([])
   const [metrics, setMetrics] = useState<TraceReadout | null>(null)
+  const [onTop, setOnTop] = useState<number | null>(null)
   useEffect(() => { p.onMetrics?.(metrics) }, [metrics]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const cfg = p.boardConfig ?? 0
@@ -102,19 +84,20 @@ export function WaveformPanel(p: Props) {
   const ctx: RegisterContext = { family: p.timing.family ?? null, dpp: p.dpp, legacy: Boolean(p.timing.legacy) }
   const ap1 = psd ? getBits(cfg, PROBE_BITS.psd.ap) : getBits(cfg, PROBE_BITS.pha.ap1)
 
-  // What trace 1 is, for the diagnostics: what the board runs with, not a
-  // probe choice that only applies at the next run.
+  // What the traces are: what the board runs with, not a probe choice that
+  // only applies at the next run.
   const runCfg = p.running && p.runningConfig != null ? p.runningConfig : cfg
-  const runAp1 = psd ? getBits(runCfg, PROBE_BITS.psd.ap) : getBits(runCfg, PROBE_BITS.pha.ap1)
-  // The traces the board sends: dual trace interleaves them (from the running configuration).
-  const dual = getBits(runCfg, PROBE_BITS.dual) === 1
+  const names = probeSet(runCfg, p.dpp, ctx)
+  const dual = names.dual
+  // A probe choice made during the run: said, since the plot still shows the old one.
+  const nextRun = p.running && p.boardConfig !== null && probeBits(cfg, p.dpp) !== probeBits(runCfg, p.dpp)
   // Without dual trace there is no trace 2: back to trace 1, or the panel
   // waits for a trace that never comes (and its buttons are gone).
   useEffect(() => { if (!dual && waveformNum === 2) setWaveformNum(1) }, [dual, waveformNum])
-  const showsInput = runAp1 === 0
-  const showsTrapezoid = !psd && runAp1 === 3
+  const shown = names.traces[waveformNum - 1] ?? names.traces[0]
   // Dual trace interleaves the two traces: each has every other sample.
   const sampleNs = p.timing.sampleNs * (dual ? 2 : 1)
+  const { preSamples, recordSamples, riseNs, flatNs, negative } = p.trace
 
   // Waveform recording for this board (the dashboard's board-card switch).
   useEffect(() => {
@@ -130,8 +113,10 @@ export function WaveformPanel(p: Props) {
   useEffect(() => {
     inputHist.current = []
     trapHist.current = []
+    windowHist.current = []
     setMetrics(null)
-  }, [p.boardId, p.channel, runCfg, p.riseNs, p.flatNs, p.filterKey])
+    setOnTop(null)
+  }, [p.boardId, p.channel, runCfg, riseNs, flatNs, p.filterKey, waveformNum, kind])
 
   useEffect(() => {
     if (!p.jsrootLoaded || !p.boardId) return
@@ -141,77 +126,71 @@ export function WaveformPanel(p: Props) {
     const ch = String(p.channel)
     const run = async () => {
       try {
+        // The probes are of the latest event only (spy.py).
+        const latest = kind === 'any'
         const [waveData, p1Data, p2Data] = await Promise.all([
-          waveformNum === 1 ? getWaveform1(p.boardId, ch) : getWaveform2(p.boardId, ch),
-          getProbe1(p.boardId, ch).catch(() => null),
-          getProbe2(p.boardId, ch).catch(() => null),
+          waveformNum === 1 ? getWaveform1(p.boardId, ch, kind) : getWaveform2(p.boardId, ch, kind),
+          latest ? getProbe1(p.boardId, ch).catch(() => null) : null,
+          latest ? getProbe2(p.boardId, ch).catch(() => null) : null,
         ])
         if (!alive) return
         const parsed = window.JSROOT.parse(waveData)
-        const samples = traceSamples(parsed)
-        const hasData = !!samples && samples.some((v) => v !== 0)
+        const hasData = parsed?.fName !== 'no_data' && (traceSamples(parsed)?.some((v) => v !== 0) ?? false)
         setEmptyReason(hasData ? null : (parsed?.fTitle || 'No trace yet'))
-        if (samples && hasData) {
-          // Axes in physical units: time in ns, amplitude in ADC codes. The
-          // server marks traces of a dual-trace run "_dual" (every other sample).
-          const sampleNs = p.timing.sampleNs * (String(parsed.fName).endsWith('_dual') ? 2 : 1)
-          const n = samples.length
-          parsed.fXaxis.fXmin = 0
-          parsed.fXaxis.fXmax = n * sampleNs
-          parsed.fXaxis.fTitle = p.timing.sampleNs > 1 ? 'Time (ns)' : 'Time (samples)'
-          parsed.fYaxis.fTitle = 'ADC (LSB)'
-          if (waveformNum === 1) {
-            if (showsInput) {
-              const m = inputMetrics(samples, { preSamples: p.preSamples, adcMax: p.timing.adcMax, negative: p.negative })
-              if (m) inputHist.current = [...inputHist.current, m].slice(-10)
-            } else if (showsTrapezoid && p.riseNs) {
-              const m = trapezoidMetrics(samples, { preSamples: p.preSamples, sampleNs, riseNs: p.riseNs, flatNs: p.flatNs })
-              if (m) trapHist.current = [...trapHist.current, m].slice(-10)
-            }
-            const ih = inputHist.current, th = trapHist.current
-            setMetrics({
-              n: Math.max(ih.length, th.length),
-              clipped: ih.reduce((s, m) => s + (m.clipped > 0 ? 1 : 0), 0),
-              input: ih.length ? {
-                baseline: median(ih.map((m) => m.baseline)) ?? 0,
-                baselineSd: median(ih.map((m) => m.baselineSd)) ?? 0,
-                amplitude: Math.max(...ih.map((m) => m.amplitude)),
-                clipped: ih.reduce((s, m) => s + m.clipped, 0),
-                headroom: median(ih.map((m) => m.headroom)) ?? 0,
-              } : null,
-              trap: th.length ? {
-                height: median(th.map((m) => m.height)) ?? 0,
-                flatSlopePctPerUs: median(th.filter((m) => m.flatTopOk).map((m) => m.flatSlopePctPerUs)) ?? 0,
-                pzResidualPct: median(th.map((m) => m.pzResidualPct ?? NaN)),
-                // The majority decides: one pile-up trace must not void the rest.
-                cutOff: th.filter((m) => m.cutOff).length * 2 > th.length,
-                flatSamples: median(th.map((m) => m.flatSamples)) ?? 0,
-                flatTopOk: th.filter((m) => m.flatTopOk).length * 2 >= th.length,
-              } : null,
-            })
-            if (ih.length) p.onBaseline?.(median(ih.map((m) => m.baseline)))
-          }
+        // The server marks traces of a dual-trace run "_dual" (every other sample).
+        const ns = p.timing.sampleNs * (String(parsed.fName).endsWith('_dual') ? 2 : 1)
+        const drawn = await drawTrace(el, {
+          name: `tuner_wave_${p.boardId}_${p.channel}_${waveformNum}`,
+          trace: parsed, sampleNs: ns, timeKnown: timingKnown(p.timing), yTitle: `${shown.name} (LSB)`,
+          probes: [
+            { data: p1Data ? window.JSROOT.parse(p1Data) : null, label: names.digital[0] ?? 'Probe 1' },
+            { data: p2Data ? window.JSROOT.parse(p2Data) : null, label: names.digital[1] ?? 'Probe 2' },
+          ],
+        })
+        const samples = drawn.samples
+        if (!alive || !samples || !hasData) return
+        // Pre-trigger in points of this trace (half as many in dual trace).
+        const pre = preSamples !== null ? preSamples / (ns / p.timing.sampleNs) : null
+        if (shown.kind === 'input') {
+          const m = inputMetrics(samples, { preSamples: pre, adcMax: p.timing.adcMax, negative })
+          if (m) inputHist.current = [...inputHist.current, m].slice(-10)
+        } else if (shown.kind === 'trapezoid' && riseNs) {
+          const m = trapezoidMetrics(samples, { preSamples: pre, sampleNs: ns, riseNs, flatNs })
+          if (m) trapHist.current = [...trapHist.current, m].slice(-10)
+          const w = names.digital[0] === 'Peaking' && drawn.probes[0] ? windowOnTop(samples, drawn.probes[0], { preSamples: pre }) : null
+          if (w !== null) windowHist.current = [...windowHist.current, w].slice(-10)
         }
-        const canvas = window.JSROOT.create('TCanvas')
-        canvas.fName = `tuner_wave_${p.boardId}_${p.channel}_${waveformNum}`
-        // Colours as hex, pre-inverted for JSROOT's dark mode: an index such
-        // as 2 (red) or 3 (green) would come out cyan or magenta there.
-        canvas.fPrimitives.Add(parsed, seriesOption('hist', false))
-        if (p1Data) {
-          const d1 = window.JSROOT.parse(p1Data)
-          canvas.fPrimitives.Add(d1, `hist same line_${plotHex('16a34a')}`)
-        }
-        if (p2Data) {
-          const d2 = window.JSROOT.parse(p2Data)
-          canvas.fPrimitives.Add(d2, `hist same line_${plotHex('dc2626')}`)
-        }
-        if (alive) await window.JSROOT.redraw(el, canvas)
+        const ih = inputHist.current, th = trapHist.current
+        setOnTop(med(windowHist.current))
+        setMetrics({
+          n: Math.max(ih.length, th.length),
+          clipped: ih.reduce((s, m) => s + (m.clipped > 0 ? 1 : 0), 0),
+          input: ih.length ? {
+            baseline: median(ih.map((m) => m.baseline)) ?? 0,
+            baselineSd: median(ih.map((m) => m.baselineSd)) ?? 0,
+            amplitude: Math.max(...ih.map((m) => m.amplitude)),
+            clipped: ih.reduce((s, m) => s + m.clipped, 0),
+            headroom: median(ih.map((m) => m.headroom)) ?? 0,
+            riseSamples: med(ih.map((m) => m.riseSamples)),
+            decaySamples: med(ih.map((m) => m.decaySamples)),
+          } : null,
+          trap: th.length ? {
+            height: median(th.map((m) => m.height)) ?? 0,
+            flatSlopePctPerUs: median(th.filter((m) => m.flatTopOk).map((m) => m.flatSlopePctPerUs)) ?? 0,
+            pzResidualPct: median(th.map((m) => m.pzResidualPct ?? NaN)),
+            // The majority decides: one pile-up trace must not void the rest.
+            cutOff: th.filter((m) => m.cutOff).length * 2 > th.length,
+            flatSamples: median(th.map((m) => m.flatSamples)) ?? 0,
+            flatTopOk: th.filter((m) => m.flatTopOk).length * 2 >= th.length,
+          } : null,
+        })
+        if (ih.length) p.onBaseline?.(median(ih.map((m) => m.baseline)))
       } catch { /* the next tick tries again */ }
     }
     void run()
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.jsrootLoaded, p.refreshTick, p.boardId, p.channel, waveformNum, sampleNs])
+  }, [p.jsrootLoaded, p.refreshTick, p.boardId, p.channel, waveformNum, sampleNs, kind, runCfg])
 
   const recordWaveforms = async () => {
     setSwitching(true)
@@ -229,11 +208,15 @@ export function WaveformPanel(p: Props) {
 
   // Does the trapezoid fit the record? (pre-trigger + 2·rise + flat)
   const fit = (() => {
-    if (psd || !p.riseNs || p.flatNs === null || !p.recordSamples || p.preSamples === null) return null
-    const needNs = p.preSamples * p.timing.sampleNs + 2 * p.riseNs + p.flatNs
-    const haveNs = p.recordSamples * p.timing.sampleNs
+    if (psd || !riseNs || flatNs === null || !recordSamples || preSamples === null) return null
+    const needNs = preSamples * p.timing.sampleNs + 2 * riseNs + flatNs
+    const haveNs = recordSamples * p.timing.sampleNs
     return { needNs, haveNs, ok: needNs <= haveNs }
   })()
+
+  // One click to the trace 1 a check needs (from the next run).
+  const canPick = !p.readOnly && p.boardConfig !== null
+  const showTrace = (code: number, name: string) => p.onBoardConfigChange(setBits(cfg, psd ? PROBE_BITS.psd.ap : PROBE_BITS.pha.ap1, code), `Trace 1: ${name}`)
 
   return (
     <Card>
@@ -241,9 +224,10 @@ export function WaveformPanel(p: Props) {
         <CardTitle className="flex flex-wrap items-center justify-between gap-2">
           <span>Waveform</span>
           {dual && (
-            <div className="flex items-center gap-2">
-              <Button size="sm" variant={waveformNum === 1 ? 'default' : 'outline'} onClick={() => setWaveformNum(1)}>Trace 1</Button>
-              <Button size="sm" variant={waveformNum === 2 ? 'default' : 'outline'} onClick={() => setWaveformNum(2)}>Trace 2</Button>
+            <div className="flex items-center gap-2" role="group" aria-label="Trace shown">
+              {names.traces.map((t, i) => t && (
+                <Button key={i} size="sm" variant={waveformNum === i + 1 ? 'default' : 'outline'} onClick={() => setWaveformNum((i + 1) as 1 | 2)}>{t.name}</Button>
+              ))}
             </div>
           )}
         </CardTitle>
@@ -265,9 +249,10 @@ export function WaveformPanel(p: Props) {
         )}
         <ProbeControls dpp={p.dpp} ctx={ctx} boardConfig={p.boardConfig} readOnly={p.readOnly}
                        onChange={p.onBoardConfigChange} />
-        <p className="text-xs text-muted-foreground">
-          {p.online ? 'Applies from the next run, even when Online.' : 'Applies from the next run.'}
+        <p className={`text-xs ${nextRun ? 'font-medium text-warning' : 'text-muted-foreground'}`}>
+          {nextRun ? 'Probe change applies from the next run.' : p.online ? 'Applies from the next run, even when Online.' : 'Applies from the next run.'}
         </p>
+        <EventKindPicker value={kind} onChange={setKind} />
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="relative">
@@ -278,93 +263,60 @@ export function WaveformPanel(p: Props) {
             </p>
           )}
         </div>
-        <TraceReadout
-          psd={psd}
-          showsInput={showsInput}
-          showsTrapezoid={showsTrapezoid}
+        <TraceNumbers items={traceNumbers({
+          input: metrics?.input ?? null, trap: metrics?.trap ?? null, window: onTop,
+          sampleNs: timingKnown(p.timing) ? sampleNs : 1, adcMax: p.timing.adcMax, rangeMv: p.trace.rangeMv, decayNs: p.trace.decayNs,
+        })} />
+        <TraceAdvice
           metrics={metrics}
           fit={fit}
-          timing={p.timing}
-          onShowTrapezoid={!psd && !showsTrapezoid && ap1 !== 3 && !p.readOnly && p.boardConfig !== null ? () => p.onBoardConfigChange(setBits(cfg, PROBE_BITS.pha.ap1, 3), 'Trace 1') : undefined}
+          showInput={canPick && shown.kind !== 'input' && ap1 !== 0 ? () => showTrace(0, 'Input') : undefined}
+          showTrapezoid={canPick && !psd && shown.kind !== 'trapezoid' && ap1 !== 3 ? () => showTrace(3, 'Trapezoid') : undefined}
         />
       </CardContent>
     </Card>
   )
 }
 
-function Ok({ ok, children }: { ok: boolean; children: React.ReactNode }) {
+function Warn({ children }: { children: React.ReactNode }) {
   return (
-    <span className={`inline-flex items-center gap-1 ${ok ? '' : 'font-medium text-warning'}`}>
+    <span className="inline-flex items-center gap-1 font-medium text-warning">
       {/* shrink-0: next to text that wraps, the icon was squeezed to a dot. */}
-      {ok ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" /> : <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+      <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       {children}
     </span>
   )
 }
 
-function TraceReadout({
-  psd, showsInput, showsTrapezoid, metrics, fit, timing, onShowTrapezoid,
-}: {
-  psd: boolean
-  showsInput: boolean
-  showsTrapezoid: boolean
-  metrics: { input: InputMetrics | null; trap: TrapezoidMetrics | null; n: number; clipped: number } | null
+/** What to do about the numbers, only when something is wrong; the other trace one click away. */
+function TraceAdvice({ metrics, fit, showInput, showTrapezoid }: {
+  metrics: TraceReadout | null
   fit: { needNs: number; haveNs: number; ok: boolean } | null
-  timing: BoardTiming
-  onShowTrapezoid?: () => void
+  showInput?: () => void
+  showTrapezoid?: () => void
 }) {
   const rows: React.ReactNode[] = []
-  if (fit) {
-    rows.push(
-      <Ok key="fit" ok={fit.ok}>
-        {fit.ok
-          ? `Trapezoid fits the record, ${formatNs(fit.needNs)} of ${formatNs(fit.haveNs)}`
-          : `Pre-trigger + trapezoid = ${formatNs(fit.needNs)} > record ${formatNs(fit.haveNs)}. Raise Record Length.`}
-      </Ok>,
-    )
+  if (fit && !fit.ok) {
+    rows.push(<Warn key="fit">Pre-trigger + trapezoid = {formatNs(fit.needNs)} &gt; record {formatNs(fit.haveNs)}. Raise Record Length.</Warn>)
   }
-  const i = metrics?.input
-  if (showsInput && i) {
-    const pct = Math.round((i.headroom / timing.adcMax) * 100)
-    rows.push(
-      <span key="bl">Baseline {Math.round(i.baseline)} ± {i.baselineSd.toFixed(1)} LSB · largest pulse {Math.round(i.amplitude)} LSB</span>,
-      <Ok key="hr" ok={pct >= 15 && i.amplitude < i.headroom * 0.95}>
-        Headroom {Math.round(i.headroom)} LSB ({pct} % of full scale)
-      </Ok>,
-      <Ok key="clip" ok={(metrics?.clipped ?? 0) === 0}>
-        {(metrics?.clipped ?? 0) === 0
-          ? `No clipped samples in the last ${metrics?.n ?? 0} traces`
-          : `${metrics?.clipped} of the last ${metrics?.n} traces clip the ADC. Move the DC offset.`}
-      </Ok>,
-    )
+  if (metrics && metrics.clipped > 0) {
+    rows.push(<Warn key="clip">{metrics.clipped} of the last {metrics.n} traces clip the ADC. Move the DC offset.</Warn>)
   }
   const t = metrics?.trap
-  if (showsTrapezoid && t) {
-    rows.push(
-      // No verdict on the top while the trapezoid does not fit the record.
-      fit && !fit.ok
-        ? <span key="flat" className="text-muted-foreground">Flat top not judged. The trapezoid does not fit the record.</span>
-        : !t.flatTopOk
-        ? <Ok key="flat" ok={false}>No flat top. Lengthen it or check the decay time.</Ok>
-        : <Ok key="flat" ok={Math.abs(t.flatSlopePctPerUs) < 1}>
-        Flat-top slope {t.flatSlopePctPerUs >= 0 ? '+' : ''}{t.flatSlopePctPerUs.toFixed(2)} %/µs{Math.abs(t.flatSlopePctPerUs) >= 1 ? ' (pole-zero or ballistic deficit)' : ''}
-      </Ok>,
-      t.pzResidualPct === null || t.cutOff
-        ? <Ok key="pz" ok={false}>Pole-zero not measurable. The trapezoid does not return to the baseline inside the record.</Ok>
-        : <Ok key="pz" ok={Math.abs(t.pzResidualPct) < 1}>
-            Pole-zero residual {t.pzResidualPct >= 0 ? '+' : ''}{t.pzResidualPct.toFixed(1)} % {Math.abs(t.pzResidualPct) >= 1 ? '(adjust the decay time)' : ''}
-          </Ok>,
-    )
+  if (t && (!fit || fit.ok)) {
+    if (!t.flatTopOk) rows.push(<Warn key="flat">No flat top. Lengthen it or check the decay time.</Warn>)
+    else if (t.pzResidualPct !== null && !t.cutOff && Math.abs(t.pzResidualPct) >= 1) rows.push(<Warn key="pz">Pole-zero off. Adjust the decay time.</Warn>)
   }
-  if (!psd && !showsTrapezoid && onShowTrapezoid) {
+  if (showInput || showTrapezoid) {
     rows.push(
       <span key="sel" className="inline-flex flex-wrap items-center gap-2 text-muted-foreground">
-        Pole-zero and flat top need the trapezoid trace.
-        <Button size="sm" variant="outline" className="h-7" onClick={onShowTrapezoid}>Show the trapezoid (next run)</Button>
+        Next run:
+        {showInput && <Button size="sm" variant="outline" className="h-7" onClick={showInput}>Show the input</Button>}
+        {showTrapezoid && <Button size="sm" variant="outline" className="h-7" onClick={showTrapezoid}>Show the trapezoid</Button>}
       </span>,
     )
   }
-  if (!rows.length) return null
+  if (!rows.length && !(metrics && metrics.n > 0)) return null
   return (
     <div className="flex flex-col gap-1 text-sm" aria-label="Trace diagnostics">
       {rows}
