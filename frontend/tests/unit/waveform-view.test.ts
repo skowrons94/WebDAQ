@@ -170,4 +170,16 @@ describe('the default view of a spectrum', () => {
     expect(occupiedUpper(new Array(10).fill(0), 0, 10)).toBe(10)
     expect(occupiedUpper(new Array(10).fill(1), 0, 10)).toBe(10)
   })
+
+  it('an HPGe line on a hump of scattered gammas is the first peak (Cs-137, 32 k bins)', async () => {
+    const { findPeaks, binCenters } = await import('@/lib/peak-fit')
+    const y = new Array(32768).fill(0)
+    for (let i = 150; i < 700; i++) {
+      y[i] += 400 * Math.exp(-0.5 * ((i - 430) / 160) ** 2)       // Compton continuum
+      y[i] += 600 * Math.exp(-0.5 * ((i - 640) / 15) ** 2)        // small-angle scatter
+      y[i] += 20000 * Math.exp(-0.5 * ((i - 662) / 0.9) ** 2)     // the line, 2 keV FWHM
+    }
+    const first = findPeaks(binCenters(y.length, 0, y.length), y)[0]
+    expect(Math.abs(first.x - 662)).toBeLessThan(2)
+  })
 })

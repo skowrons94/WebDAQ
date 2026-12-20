@@ -95,10 +95,16 @@ function smooth(y: ArrayLike<number>, half: number): Float64Array {
  * noise.
  */
 export function findPeaks(xIn: ArrayLike<number>, yIn: ArrayLike<number>, max = 8): PeakCandidate[] {
-  // Fine spectra (32 k bins) have a few counts per bin: look for peaks on a
-  // copy of at most 1024 bins.
-  const k = Math.max(1, Math.ceil(yIn.length / 1024))
-  const { x, y } = group(xIn, yIn, k)
+  // Only where the counts are: 1024 groups of a whole 15-bit HPGe spectrum
+  // are 32 keV wide, and a 2 keV line drowns in them.
+  const nIn = yIn.length
+  const last = Math.min(nIn, Math.ceil(occupiedUpper(yIn, 0, nIn)))
+  const xs = Array.prototype.slice.call(xIn, 0, last)
+  const ys = Array.prototype.slice.call(yIn, 0, last)
+  // Fine spectra have a few counts per bin: look for peaks on a copy of at
+  // most 1024 bins.
+  const k = Math.max(1, Math.ceil(ys.length / 1024))
+  const { x, y } = group(xs, ys, k)
   const n = y.length
   if (n < 16) return []
   const w = (x[n - 1] - x[0]) / (n - 1)
@@ -123,11 +129,12 @@ export function findPeaks(xIn: ArrayLike<number>, yIn: ArrayLike<number>, max = 
     for (let k = Math.max(0, i - fw); k <= Math.min(n - 1, i + fw); k++) net += Math.max(0, y[k] - bg)
     found.push({ x: x[i], fwhm: fw * w, net })
   }
-  // Merge maxima closer than a FWHM (keep the bigger).
-  found.sort((p, q) => q.net - p.net)
+  // Tallest first (counts per FWHM): a line before the broad hump of
+  // scattered gammas under it. Maxima closer than the narrower FWHM are one.
+  found.sort((p, q) => q.net / q.fwhm - p.net / p.fwhm)
   const out: PeakCandidate[] = []
   for (const p of found) {
-    if (out.some((q) => Math.abs(q.x - p.x) < Math.max(q.fwhm, p.fwhm))) continue
+    if (out.some((q) => Math.abs(q.x - p.x) < Math.min(q.fwhm, p.fwhm))) continue
     out.push(p)
     if (out.length >= max) break
   }
