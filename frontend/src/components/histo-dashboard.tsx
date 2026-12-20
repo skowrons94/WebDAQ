@@ -997,9 +997,12 @@ export default function EnhancedHistogramDashboard() {
   const setLinked = useDashboardTabStore((st) => st.setSelection)
   useEffect(() => {
     if (!linked) return
-    const match = histograms.find((h) => !h.coinc && h.visible && h.boardId === linked.board
-      && (linked.channel === undefined || h.channel === linked.channel))
+    const match = linked.histogram
+      ? histograms.find((h) => h.id === linked.histogram && h.coinc?.active)
+      : histograms.find((h) => !h.coinc && h.visible && h.boardId === linked.board
+        && (linked.channel === undefined || h.channel === linked.channel))
     if (!match) return
+    setView(match.coinc ? "coinc" : "singles")
     setExpandedId(match.id)
     setLinked(null)
   }, [linked, histograms, setLinked])

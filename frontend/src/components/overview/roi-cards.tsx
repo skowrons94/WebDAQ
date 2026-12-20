@@ -276,7 +276,7 @@ export function RoiCards({ roi }: { roi: RoiReadings }) {
             <p className="truncate text-xs text-muted-foreground">
               {/* The spectrum of this channel, selected on arrival. */}
               <span onClick={(e) => e.stopPropagation()}>
-                <ChannelLink view="histograms" selection={{ board: r.boardId, channel: r.channel }}
+                <ChannelLink view="histograms" selection={{ board: r.boardId, channel: r.channel, ...(r.histogramId.startsWith('coinc_') ? { histogram: r.histogramId } : {}) }}
                              title={`Spectrum of ${r.detector}`} className="hover:underline">
                   {r.detector}
                 </ChannelLink>
