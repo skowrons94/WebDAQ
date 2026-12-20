@@ -52,6 +52,24 @@ export function erfc(x: number): number {
 }
 
 /** Bin centres of a TH1 axis. */
+/**
+ * Where the counts of a spectrum end, for the default view: the x below which
+ * all but `tail` of the counts lie, with a margin, never past `xmax`. A
+ * 15-bit spectrum drawn whole puts a 662 keV line in its first 3 %.
+ */
+export function occupiedUpper(y: ArrayLike<number>, xmin: number, xmax: number, tail = 1e-3): number {
+  let total = 0
+  for (let i = 0; i < y.length; i++) total += y[i]
+  if (total <= 0 || y.length === 0) return xmax
+  const w = (xmax - xmin) / y.length
+  let acc = 0
+  for (let i = 0; i < y.length; i++) {
+    acc += y[i]
+    if (acc >= total * (1 - tail)) return Math.min(xmax, xmin + (i + 1) * w * 1.3)
+  }
+  return xmax
+}
+
 export function binCenters(nbins: number, xmin: number, xmax: number): Float64Array {
   const w = (xmax - xmin) / nbins
   const x = new Float64Array(nbins)

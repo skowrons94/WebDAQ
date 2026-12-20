@@ -133,6 +133,7 @@ export function SpectrumPanel({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const zoomRef = useRef<HTMLDivElement>(null)
+  const zoomedFor = useRef<string | null>(null)
   const [calibrated, setCalibrated] = useState(false)
   const [logY, setLogY] = useState(false)
   const [mode, setMode] = useState<'since' | 'whole'>('since')
@@ -236,7 +237,14 @@ export function SpectrumPanel({
         if (h.fXaxis) h.fXaxis.fTitle = spectrumAxisTitle(psd, calibrated)
         if (h.fYaxis) h.fYaxis.fTitle = 'Counts / bin'
         // The site's series colour (lib/jsroot-style), as on the histogram cards.
-        await window.JSROOT.redraw(el, h, seriesOption('hist') + (logY ? ';logy' : ''))
+        const painter = await window.JSROOT.redraw(el, h, seriesOption('hist') + (logY ? ';logy' : ''))
+        // Open on where the counts are, once per channel; the plot's own zoom stays free after that.
+        if (sum > 0 && zoomedFor.current !== `${boardId}:${channel}`) {
+          zoomedFor.current = `${boardId}:${channel}`
+          const { occupiedUpper } = await import('@/lib/peak-fit')
+          const hi = occupiedUpper(shown, cur.xmin, cur.xmax)
+          if (hi < cur.xmax) await painter?.zoom?.(cur.xmin, hi)
+        }
 
         // Peaks and the fit: loaded on first use.
         if (sum <= 0) { setFit(null); return }

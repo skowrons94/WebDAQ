@@ -124,9 +124,11 @@ export function ControlsPanel({
   }
 
   const byId = (id: string) => rows.find((r) => r.spec.id === id)
+  // Pulses going down on the Input trace: not on the x724, whose probe shows
+  // the signal after the inversion (units.ts channelTraceSettings).
   const negative = (() => {
     const r = byId('invert')
-    return r ? valueOf(r.spec, r.key) === 1 : false
+    return r ? valueOf(r.spec, r.key) === 1 && timing.family !== 'x724' : false
   })()
 
   if (rows.length === 0) {

@@ -158,3 +158,15 @@ describe('the trace settings of a channel, from its registers', () => {
     expect(x730.pulsesDown).toBe(true)
   })
 })
+
+describe('the default view of a spectrum', () => {
+  it('ends where the counts end, with a margin; empty or full spectra stay whole', async () => {
+    const { occupiedUpper } = await import('@/lib/peak-fit')
+    const y = new Array(32768).fill(0)
+    for (let i = 600; i < 720; i++) y[i] = 100
+    y[30000] = 1 // a stray count past the line does not stretch the view
+    expect(occupiedUpper(y, 0, 32768)).toBeCloseTo(720 * 1.3, 0)
+    expect(occupiedUpper(new Array(10).fill(0), 0, 10)).toBe(10)
+    expect(occupiedUpper(new Array(10).fill(1), 0, 10)).toBe(10)
+  })
+})
