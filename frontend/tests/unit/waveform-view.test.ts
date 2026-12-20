@@ -165,6 +165,7 @@ describe('the default view of a spectrum', () => {
     const y = new Array(32768).fill(0)
     for (let i = 600; i < 720; i++) y[i] = 100
     y[30000] = 1 // a stray count past the line does not stretch the view
+    y[32767] = 400 // nor do saturated pulses in the last bin
     expect(occupiedUpper(y, 0, 32768)).toBeCloseTo(720 * 1.3, 0)
     expect(occupiedUpper(new Array(10).fill(0), 0, 10)).toBe(10)
     expect(occupiedUpper(new Array(10).fill(1), 0, 10)).toBe(10)
