@@ -200,7 +200,7 @@ export function CalibrationDialog({ open, onOpenChange, boardId, channel, label,
               {open && (
                 <RootPlot fetch={() => getRawHistogram(boardId, channel, psd ? 'qlong' : 'energy')}
                           deps={[boardId, channel, psd]} logy={logy} height={280}
-                          xRange={cardRange} xTitle="ADC channel" yTitle="Counts / bin"
+                          xRange={cardRange} fitCounts xTitle="ADC channel" yTitle="Counts / bin"
                           onPainter={(p) => { painter.current = p }} />
               )}
             </div>
