@@ -134,6 +134,8 @@ export function SpectrumPanel({
   const ref = useRef<HTMLDivElement>(null)
   const zoomRef = useRef<HTMLDivElement>(null)
   const zoomedFor = useRef<string | null>(null)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const painterRef = useRef<any>(null)
   const [calibrated, setCalibrated] = useState(false)
   const [logY, setLogY] = useState(false)
   const [mode, setMode] = useState<'since' | 'whole'>('since')
@@ -237,14 +239,21 @@ export function SpectrumPanel({
         if (h.fXaxis) h.fXaxis.fTitle = spectrumAxisTitle(psd, calibrated)
         if (h.fYaxis) h.fYaxis.fTitle = 'Counts / bin'
         // The site's series colour (lib/jsroot-style), as on the histogram cards.
+        // The operator's zoom is carried over each refresh; with none, the
+        // view opens where the counts are (once per channel).
+        const here = `${boardId}:${channel}`
+        const prev = zoomedFor.current === here ? painterRef.current?.getFramePainter?.() : null
+        const kept = prev && prev.zoom_xmin !== prev.zoom_xmax ? [prev.zoom_xmin, prev.zoom_xmax] as [number, number] : null
         const painter = await window.JSROOT.redraw(el, h, seriesOption('hist') + (logY ? ';logy' : ''))
-        // Open on where the counts are, once per channel; the plot's own zoom stays free after that.
-        if (sum > 0 && zoomedFor.current !== `${boardId}:${channel}`) {
-          zoomedFor.current = `${boardId}:${channel}`
+        painterRef.current = painter
+        let range = kept
+        if (!range && zoomedFor.current !== here && sum > 0) {
           const { occupiedUpper } = await import('@/lib/peak-fit')
           const hi = occupiedUpper(shown, cur.xmin, cur.xmax)
-          if (hi < cur.xmax) await painter?.getFramePainter?.()?.zoom?.(cur.xmin, hi, 0, 0)
+          if (hi < cur.xmax) range = [cur.xmin, hi]
         }
+        if (sum > 0) zoomedFor.current = here
+        if (range) await painter?.getFramePainter?.()?.zoom?.(range[0], range[1], 0, 0)
 
         // Peaks and the fit: loaded on first use.
         if (sum <= 0) { setFit(null); return }
