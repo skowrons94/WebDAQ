@@ -429,7 +429,7 @@ export default function WaveformDashboard() {
             // Pre-trigger in points of this trace (half as many in dual trace).
             const pre = ts.preSamples !== null ? ts.preSamples / (dualNow ? 2 : 1) : null
             const x = drawn.samples
-            const input = shown.kind === 'input' ? inputMetrics(x, { preSamples: pre, adcMax: timing.adcMax, negative: ts.negative }) : null
+            const input = shown.kind === 'input' ? inputMetrics(x, { preSamples: pre, adcMax: timing.adcMax, negative: ts.pulsesDown }) : null
             const trap = shown.kind === 'trapezoid' && ts.riseNs ? trapezoidMetrics(x, { preSamples: pre, sampleNs: ns, riseNs: ts.riseNs, flatNs: ts.flatNs }) : null
             const win = trap && names?.digital[0] === 'Peaking' && drawn.probes[0] ? windowOnTop(x, drawn.probes[0], { preSamples: pre }) : null
             nums = traceNumbers({ input, trap, window: win, sampleNs: known ? ns : 1, adcMax: timing.adcMax, rangeMv: ts.rangeMv, decayNs: ts.decayNs })

@@ -407,6 +407,9 @@ export interface ChannelTraceSettings {
   preSamples: number | null
   recordSamples: number | null
   negative: boolean
+  /** The pulses go down on the Input trace: on the x724 family the probe
+   *  shows the signal after Invert Input (V1724G, measured), so never. */
+  pulsesDown: boolean
   /** Trapezoid rise, flat top and decay time (PHA), ns. */
   riseNs: number | null
   flatNs: number | null
@@ -419,10 +422,12 @@ export interface ChannelTraceSettings {
 export function channelTraceSettings(reg: (address: number) => number | null, dpp: string, t: BoardTiming): ChannelTraceSettings {
   const psd = dpp.toUpperCase().includes('PSD')
   const pre = reg(preAddress(t)), rec = reg(recordAddress(t)), algo = reg(0x1080)
+  const negative = algo !== null && getBits(algo, [16, 16]) === 1
   return {
     preSamples: pre !== null ? pre * preSamplesPerUnit(t) : null,
     recordSamples: rec !== null ? rec * recordSamplesPerUnit(t) : null,
-    negative: algo !== null && getBits(algo, [16, 16]) === 1,
+    negative,
+    pulsesDown: negative && t.family !== 'x724',
     riseNs: psd ? null : phaTimeNs('rise', reg(0x105c), algo, dpp, t),
     flatNs: psd ? null : phaTimeNs('flat', reg(0x1060), algo, dpp, t),
     decayNs: psd ? null : phaTimeNs('decay', reg(0x1068), algo, dpp, t),

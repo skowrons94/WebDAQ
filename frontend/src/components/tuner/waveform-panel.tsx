@@ -97,7 +97,7 @@ export function WaveformPanel(p: Props) {
   const shown = names.traces[waveformNum - 1] ?? names.traces[0]
   // Dual trace interleaves the two traces: each has every other sample.
   const sampleNs = p.timing.sampleNs * (dual ? 2 : 1)
-  const { preSamples, recordSamples, riseNs, flatNs, negative } = p.trace
+  const { preSamples, recordSamples, riseNs, flatNs, pulsesDown } = p.trace
 
   // Waveform recording for this board (the dashboard's board-card switch).
   useEffect(() => {
@@ -152,7 +152,7 @@ export function WaveformPanel(p: Props) {
         // Pre-trigger in points of this trace (half as many in dual trace).
         const pre = preSamples !== null ? preSamples / (ns / p.timing.sampleNs) : null
         if (shown.kind === 'input') {
-          const m = inputMetrics(samples, { preSamples: pre, adcMax: p.timing.adcMax, negative })
+          const m = inputMetrics(samples, { preSamples: pre, adcMax: p.timing.adcMax, negative: pulsesDown })
           if (m) inputHist.current = [...inputHist.current, m].slice(-10)
         } else if (shown.kind === 'trapezoid' && riseNs) {
           const m = trapezoidMetrics(samples, { preSamples: pre, sampleNs: ns, riseNs, flatNs })

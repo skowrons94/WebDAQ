@@ -148,4 +148,13 @@ describe('the trace settings of a channel, from its registers', () => {
     const s = channelTraceSettings((a) => regs[a] ?? null, 'DPP-PHA', boardTiming('V1730'))
     expect(s).toMatchObject({ preSamples: 200, recordSamples: 800, negative: true, riseNs: 400, flatNs: 200, decayNs: 4000, rangeMv: 500 })
   })
+
+  it('x724 PHA: the Input probe shows the signal after the inversion, so its pulses go up', () => {
+    // Measured on a V1724G (AMC 128.81, 2026-12-20): with Invert Input on, the
+    // Input trace has a low baseline and positive pulses.
+    const s = channelTraceSettings((a) => (a === 0x1080 ? 1 << 16 : null), 'DPP-PHA', boardTiming('V1724G', '128.81'))
+    expect(s).toMatchObject({ negative: true, pulsesDown: false })
+    const x730 = channelTraceSettings((a) => (a === 0x1080 ? 1 << 16 : null), 'DPP-PHA', boardTiming('V1730'))
+    expect(x730.pulsesDown).toBe(true)
+  })
 })
