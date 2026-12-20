@@ -366,7 +366,12 @@ def run_flow(server, browser, tokens, check):
     check('the record names who started and stopped it',
           status == 200 and record.get('username') == 'olek' and record.get('stopped_by') == 'olek',
           (status, record))
-    check('the run has a charge', status == 200 and (record.get('accumulated_charge') or 0) > 0, record)
+    # The charge is written by a run listener just after the state turns idle.
+    def charged():
+        nonlocal record
+        record = server.call('GET', f'/experiment/get_run_metadata/{run}', token=tokens['operator'])[1] or {}
+        return (record.get('accumulated_charge') or 0) > 0
+    check('the run has a charge', wait(charged, 10), record.get('accumulated_charge'))
 
     status, body = server.call('POST', '/experiment/stop_run', token=tokens['operator'])
     check('a second Stop is "No run is going"',
