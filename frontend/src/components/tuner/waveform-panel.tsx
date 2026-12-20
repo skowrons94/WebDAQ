@@ -19,6 +19,7 @@ import {
   getWaveformStatusPerBoard,
 } from '@/lib/api'
 import { getFieldOptions, type RegisterOption } from '@/lib/caen-registers'
+import type { RegisterContext } from '@/lib/caen-family'
 import { inputMetrics, median, trapezoidMetrics, traceSamples, type InputMetrics, type TrapezoidMetrics } from '@/lib/trace-metrics'
 import { formatNs } from '@/components/tuner/format'
 import { plotHex, seriesOption } from '@/lib/jsroot-style'
@@ -39,7 +40,7 @@ function probeChoices(opts: RegisterOption[], current: number | null): RegisterO
   })
 }
 
-const PROBE_BITS = {
+export const PROBE_BITS = {
   dual: [11, 11] as [number, number],
   pha: { ap1: [12, 13] as [number, number], ap2: [14, 15] as [number, number], dp1: [20, 23] as [number, number] },
   psd: { ap: [12, 13] as [number, number], dp1: [23, 25] as [number, number], dp2: [26, 28] as [number, number] },
@@ -97,15 +98,9 @@ export function WaveformPanel(p: Props) {
   useEffect(() => { p.onMetrics?.(metrics) }, [metrics]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const cfg = p.boardConfig ?? 0
-  // The menu shows the configured (next-run) choice.
-  const dualConfigured = p.boardConfig !== null && getBits(cfg, PROBE_BITS.dual) === 1
+  // The probe codes differ by family and firmware (x724 current, x724 legacy, x725/x730).
+  const ctx: RegisterContext = { family: p.timing.family ?? null, dpp: p.dpp, legacy: Boolean(p.timing.legacy) }
   const ap1 = psd ? getBits(cfg, PROBE_BITS.psd.ap) : getBits(cfg, PROBE_BITS.pha.ap1)
-  const ap2 = psd ? null : getBits(cfg, PROBE_BITS.pha.ap2)
-  const dp1 = psd ? getBits(cfg, PROBE_BITS.psd.dp1) : getBits(cfg, PROBE_BITS.pha.dp1)
-
-  const ap1Options: RegisterOption[] = (psd ? getFieldOptions('Analog Probe', p.dpp) : getFieldOptions('Analog Probe 1', p.dpp)) ?? []
-  const ap2Options: RegisterOption[] = psd ? [] : getFieldOptions('Analog Probe 2', p.dpp) ?? []
-  const dp1Options: RegisterOption[] = getFieldOptions('Digital Virtual Probe 1', p.dpp) ?? []
 
   // What trace 1 is, for the diagnostics: what the board runs with, not a
   // probe choice that only applies at the next run.
@@ -218,11 +213,6 @@ export function WaveformPanel(p: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.jsrootLoaded, p.refreshTick, p.boardId, p.channel, waveformNum, sampleNs])
 
-  const setField = (bits: [number, number], v: number, label: string) => {
-    if (p.boardConfig === null) return
-    p.onBoardConfigChange(setBits(cfg, bits, v), label)
-  }
-
   const recordWaveforms = async () => {
     setSwitching(true)
     try {
@@ -273,43 +263,8 @@ export function WaveformPanel(p: Props) {
             </p>
           </div>
         )}
-        <fieldset disabled={p.readOnly} className="contents">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <div className="flex items-center gap-2">
-            <Switch id="dual-trace-switch" checked={dualConfigured} onCheckedChange={(c) => setField(PROBE_BITS.dual, c ? 1 : 0, 'Dual trace')} />
-            <Label htmlFor="dual-trace-switch" className="text-sm">Dual trace</Label>
-          </div>
-          <div className="flex items-center gap-2">
-            <Label className="text-sm">{psd ? 'Analog probe' : 'Trace 1'}</Label>
-            <Select value={String(ap1)} onValueChange={(v) => setField(psd ? PROBE_BITS.psd.ap : PROBE_BITS.pha.ap1, Number(v), psd ? 'Analog probe' : 'Trace 1')}>
-              <SelectTrigger className="h-8 w-48 text-xs" aria-label={psd ? 'Analog probe' : 'Trace 1'}><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {probeChoices(ap1Options, ap1).map((o) => <SelectItem key={o.value} value={String(o.value)}>{o.label}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          {!psd && dualConfigured && ap2 !== null && (
-            <div className="flex items-center gap-2">
-              <Label className="text-sm">Trace 2</Label>
-              <Select value={String(ap2)} onValueChange={(v) => setField(PROBE_BITS.pha.ap2, Number(v), 'Trace 2')}>
-                <SelectTrigger className="h-8 w-48 text-xs" aria-label="Trace 2"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {probeChoices(ap2Options, ap2).map((o) => <SelectItem key={o.value} value={String(o.value)}>{o.label}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          <div className="flex items-center gap-2">
-            <Label className="text-sm">Digital probe</Label>
-            <Select value={String(dp1)} onValueChange={(v) => setField(psd ? PROBE_BITS.psd.dp1 : PROBE_BITS.pha.dp1, Number(v), 'Digital probe')}>
-              <SelectTrigger className="h-8 w-48 text-xs" aria-label="Digital probe"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {probeChoices(dp1Options, dp1).map((o) => <SelectItem key={o.value} value={String(o.value)}>{o.label}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-        </fieldset>
+        <ProbeControls dpp={p.dpp} ctx={ctx} boardConfig={p.boardConfig} readOnly={p.readOnly}
+                       onChange={p.onBoardConfigChange} />
         <p className="text-xs text-muted-foreground">
           {p.online ? 'Applies from the next run, even when Online.' : 'Applies from the next run.'}
         </p>
@@ -330,7 +285,7 @@ export function WaveformPanel(p: Props) {
           metrics={metrics}
           fit={fit}
           timing={p.timing}
-          onShowTrapezoid={!psd && !showsTrapezoid && ap1 !== 3 && !p.readOnly ? () => setField(PROBE_BITS.pha.ap1, 3, 'Trace 1') : undefined}
+          onShowTrapezoid={!psd && !showsTrapezoid && ap1 !== 3 && !p.readOnly && p.boardConfig !== null ? () => p.onBoardConfigChange(setBits(cfg, PROBE_BITS.pha.ap1, 3), 'Trace 1') : undefined}
         />
       </CardContent>
     </Card>
@@ -415,5 +370,57 @@ function TraceReadout({
       {rows}
       {metrics && metrics.n > 0 && <span className="text-xs text-muted-foreground">Median of the last {metrics.n} traces.</span>}
     </div>
+  )
+}
+
+/**
+ * Dual trace, the analog traces and the digital probe of a CAEN DPP board
+ * (Board Configuration, 0x8000), with the codes of its family and firmware.
+ * Used by the Tuner and the Waveforms page.
+ */
+export function ProbeControls({ dpp, ctx, boardConfig, onChange, readOnly, label = '' }: {
+  dpp: string
+  ctx: RegisterContext
+  boardConfig: number | null
+  onChange: (newValue: number, label: string) => void
+  readOnly?: boolean
+  /** Added to the accessible names, e.g. ", board 2". */
+  label?: string
+}) {
+  const psd = dpp.toUpperCase().includes('PSD')
+  const cfg = boardConfig ?? 0
+  const dual = boardConfig !== null && getBits(cfg, PROBE_BITS.dual) === 1
+  const ap1 = psd ? getBits(cfg, PROBE_BITS.psd.ap) : getBits(cfg, PROBE_BITS.pha.ap1)
+  const ap2 = psd ? null : getBits(cfg, PROBE_BITS.pha.ap2)
+  const dp1 = psd ? getBits(cfg, PROBE_BITS.psd.dp1) : getBits(cfg, PROBE_BITS.pha.dp1)
+  const ap1Options: RegisterOption[] = getFieldOptions(psd ? 'Analog Probe' : 'Analog Probe 1', dpp, ctx) ?? []
+  const ap2Options: RegisterOption[] = psd ? [] : getFieldOptions('Analog Probe 2', dpp, ctx) ?? []
+  const dp1Options: RegisterOption[] = getFieldOptions('Digital Virtual Probe 1', dpp, ctx) ?? []
+  const set = (bits: [number, number], v: number, what: string) => {
+    if (boardConfig !== null) onChange(setBits(cfg, bits, v), what)
+  }
+  const pick = (name: string, value: number, options: RegisterOption[], bits: [number, number]) => (
+    <div className="flex w-full items-center gap-2 sm:w-auto">
+      <Label className="min-w-16 text-sm">{name}</Label>
+      <Select value={String(value)} onValueChange={(v) => set(bits, Number(v), name)}>
+        <SelectTrigger className="h-8 min-w-0 flex-1 text-xs sm:w-48 sm:flex-none" aria-label={`${name}${label}`}><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {probeChoices(options, value).map((o) => <SelectItem key={o.value} value={String(o.value)}>{o.label}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
+  )
+  return (
+    <fieldset disabled={readOnly || boardConfig === null} className="contents">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex items-center gap-2">
+          <Switch checked={dual} aria-label={`Dual trace${label}`} onCheckedChange={(c) => set(PROBE_BITS.dual, c ? 1 : 0, 'Dual trace')} />
+          <Label className="text-sm">Dual trace</Label>
+        </div>
+        {pick(psd ? 'Analog probe' : 'Trace 1', ap1, ap1Options, psd ? PROBE_BITS.psd.ap : PROBE_BITS.pha.ap1)}
+        {!psd && dual && ap2 !== null && pick('Trace 2', ap2, ap2Options, PROBE_BITS.pha.ap2)}
+        {pick('Digital probe', dp1, dp1Options, psd ? PROBE_BITS.psd.dp1 : PROBE_BITS.pha.dp1)}
+      </div>
+    </fieldset>
   )
 }

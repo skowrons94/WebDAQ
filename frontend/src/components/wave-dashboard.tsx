@@ -12,7 +12,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useToast } from "@/components/ui/use-toast"
 import { loadJSROOT } from '@/lib/load-jsroot'
 import { useVisualizationStore } from '@/store/visualization-settings-store'
@@ -20,6 +19,8 @@ import { useJsrootTheme } from '@/lib/jsroot-theme'
 import { plotHex, seriesOption } from '@/lib/jsroot-style'
 import { boardTiming, timingKnown } from '@/components/tuner/units'
 import { boardLabel } from '@/lib/board-label'
+import { registerContext } from '@/lib/caen-family'
+import { ProbeControls } from '@/components/tuner/waveform-panel'
 import { formatHz } from '@/lib/format-rate'
 import { frozenAge } from '@/lib/hardware-views'
 
@@ -31,6 +32,7 @@ type BoardData = {
   link_num: string;
   dpp: string;
   chan: string;
+  amc_firmware?: string;
   vendor?: string;   // 'sis3316': raw ADC samples, no CAEN probes or trace registers
   // The board's driver, from /daq/boards: only a CAEN board has probes and trace registers.
   driver?: string;
@@ -59,51 +61,6 @@ interface BoardSettings {
   [reg_name: string]: RegisterData
 }
 
-interface WaveformConfig {
-  dualTrace: boolean
-  trace1Type: string
-  trace2Type: string
-  digitalProbe: number
-}
-
-// Trace type options for different board types
-const PHA_TRACE1_OPTIONS = [
-  { value: 0, label: "Input" },
-  { value: 1, label: "RC-CR" },
-  { value: 2, label: "RC-CR2" },
-  { value: 3, label: "Trapezoid" }
-]
-
-const PHA_TRACE2_OPTIONS = [
-  { value: 0, label: "Input" },
-  { value: 1, label: "Threshold" },
-  { value: 2, label: "Trapezoid - Baseline" },
-  { value: 3, label: "Baseline" }
-]
-
-const PSD_TRACE1_OPTIONS = [
-  { value: 0, label: "Input" },
-  { value: 1, label: "CFD" },
-  { value: 2, label: "Input" },
-  { value: 3, label: "Reserved" }
-]
-
-const PSD_TRACE2_OPTIONS = [
-  { value: 0, label: "Baseline" },
-  { value: 1, label: "Baseline" },
-  { value: 2, label: "CFD" },
-  { value: 3, label: "Reserved" }
-]
-
-const DIGITAL_PROBE_OPTIONS = [
-  { value: 0,  label: "Peaking" },
-  { value: 1,  label: "RC-CR2 Crossing" },
-  { value: 3,  label: "Pile-up" },
-  { value: 6,  label: "Baseline Freeze" },
-  { value: 7,  label: "Trigger Hold-Off" },
-  { value: 10, label: "RC-CR Crossing" },
-]
-
 export default function WaveformDashboard() {
   const [boards, setBoards] = useState<BoardData[]>([])
   // From the app's shared run-status poller (hooks/use-run-status.ts).
@@ -120,11 +77,19 @@ export default function WaveformDashboard() {
   // trace 2 stays on offer when Dual trace is unticked for the next run.
   const [recordsDual, setRecordsDual] = useState<Record<string, boolean>>({})
   const [boardSettings, setBoardSettings] = useState<{[boardId: string]: BoardSettings}>({})
-  const [waveformConfigs, setWaveformConfigs] = useState<{[boardId: string]: WaveformConfig}>({})
+  // Board Configuration (0x8000) of each CAEN board: dual trace and the probes.
+  const boardConfigOf = (settings: BoardSettings | undefined): { key: string, reg: RegisterData } | null => {
+    const key = Object.keys(settings ?? {}).find((k) => (settings![k] as RegisterData).name?.includes('Board Configuration'))
+    return key ? { key, reg: settings![key] as RegisterData } : null
+  }
+  const dualOf = (settings: BoardSettings | undefined) => {
+    const c = boardConfigOf(settings)
+    return c ? (c.reg.value_dec & (1 << 11)) !== 0 : false
+  }
   // Read by the drawing pass (dual trace halves the sample rate) without
   // making it a dependency that restarts the refresh.
-  const waveformConfigsRef = useRef(waveformConfigs)
-  useEffect(() => { waveformConfigsRef.current = waveformConfigs }, [waveformConfigs])
+  const boardSettingsRef = useRef(boardSettings)
+  useEffect(() => { boardSettingsRef.current = boardSettings }, [boardSettings])
   const histogramRefs = useRef<{[key: string]: HTMLDivElement | null}>({})
   const { toast } = useToast()
   // Viewers look; the board settings (dual trace, traces, probe) are not theirs.
@@ -309,93 +274,13 @@ export default function WaveformDashboard() {
 
     const results = await Promise.all(settingsPromises)
     const newBoardSettings: {[boardId: string]: BoardSettings} = {}
-    const newWaveformConfigs: {[boardId: string]: WaveformConfig} = {}
 
     results.forEach(({ boardId, settings }) => {
       newBoardSettings[boardId] = settings
-      newWaveformConfigs[boardId] = parseWaveformConfig(settings)
     })
 
     setBoardSettings(newBoardSettings)
-    setWaveformConfigs(newWaveformConfigs)
   }
-
-  const parseWaveformConfig = (settings: BoardSettings): WaveformConfig => {
-    // Look for "Board Configuration" register
-    const boardConfigReg = Object.values(settings).find(
-      (reg): reg is RegisterData => (reg as RegisterData).name?.includes("Board Configuration")
-    )
-
-    if (!boardConfigReg) {
-      return {
-        dualTrace: false,
-        trace1Type: "Input",
-        trace2Type: "Input",
-        digitalProbe: 0
-      }
-    }
-
-    const value = boardConfigReg.value_dec
-    const dualTrace = (value & (1 << 11)) !== 0
-
-    // Find the board type from settings to determine PHA vs PSD
-    const isPSD = Object.values(settings).some((reg): reg is RegisterData =>
-      (reg as RegisterData).name?.toLowerCase().includes('psd')
-    )
-
-    const bits12_13 = (value >> 12) & 0x3
-    const bits14_15 = (value >> 14) & 0x3
-
-    let trace1Type: string
-    let trace2Type: string
-
-    if (isPSD) {
-      // PSD waveform types
-      switch (bits12_13) {
-        case 0: trace1Type = "Input"; break
-        case 1: trace1Type = "CFD"; break
-        case 2: trace1Type = "Input"; break
-        case 3: trace1Type = "Reserved"; break
-        default: trace1Type = "Input"
-      }
-
-      switch (bits14_15) {
-        case 0: trace2Type = "Baseline"; break
-        case 1: trace2Type = "Baseline"; break
-        case 2: trace2Type = "CFD"; break
-        case 3: trace2Type = "Reserved"; break
-        default: trace2Type = "Baseline"
-      }
-    } else {
-      // PHA waveform types
-      switch (bits12_13) {
-        case 0: trace1Type = "Input"; break
-        case 1: trace1Type = "RC-CR"; break
-        case 2: trace1Type = "RC-CR2"; break
-        case 3: trace1Type = "Trapezoid"; break
-        default: trace1Type = "Input"
-      }
-
-      switch (bits14_15) {
-        case 0: trace2Type = "Input"; break
-        case 1: trace2Type = "Threshold"; break
-        case 2: trace2Type = "Trapezoid - Baseline"; break
-        case 3: trace2Type = "Baseline"; break
-        default: trace2Type = "Input"
-      }
-    }
-
-    const digitalProbe = (value >> 20) & 0xF
-
-    return {
-      dualTrace,
-      trace1Type,
-      trace2Type,
-      digitalProbe
-    }
-  }
-
-
 
   const createBlankHistogram = useCallback((name: string) => {
     if (window.JSROOT) {
@@ -591,212 +476,29 @@ export default function WaveformDashboard() {
     }))
   }
 
-  const handleDualTraceToggle = async (boardId: string, enabled: boolean) => {
+  // Dual trace and the probes (Board Configuration, 0x8000): saved at once,
+  // the board takes them at the next run.
+  const writeBoardConfig = async (boardId: string, newValue: number, label: string) => {
+    const settings = boardSettings[boardId]
+    const c = boardConfigOf(settings)
+    if (!c) {
+      toast({ title: "Board Configuration register not found", variant: "destructive" })
+      return
+    }
     try {
-      const settings = boardSettings[boardId]
-      const boardConfigReg = Object.values(settings).find(
-        (reg): reg is RegisterData => (reg as RegisterData).name?.includes("Board Configuration")
-      )
-
-      if (!boardConfigReg) {
-        toast({
-          title: "Board Configuration register not found",
-          variant: "destructive",
-        })
-        return
-      }
-
-      // Find the register name key
-      const regName = Object.keys(settings).find(key => settings[key] === boardConfigReg)
-      if (!regName) return
-
-      // Toggle bit 11 (dual trace)
-      let newValue = boardConfigReg.value_dec
-      if (enabled) {
-        newValue |= (1 << 11) // Set bit 11
-      } else {
-        newValue &= ~(1 << 11) // Clear bit 11
-        // Also switch to waveform 1 if dual trace is disabled
+      await setSetting(boardId, c.key, newValue.toString())
+      setBoardSettings(prev => ({
+        ...prev,
+        [boardId]: { ...settings, [c.key]: { ...c.reg, value_dec: newValue, value_hex: `0x${newValue.toString(16).toUpperCase()}` } },
+      }))
+      // Without dual trace there is no trace 2 to show.
+      if (!(newValue & (1 << 11))) {
         userPickedRef.current = true
-        setSelectedWaveform(prev => ({
-          ...prev,
-          [boardId]: 1
-        }))
+        setSelectedWaveform(prev => ({ ...prev, [boardId]: 1 }))
       }
-
-      // Update the register
-      await setSetting(boardId, regName, newValue.toString())
-
-      // Update local state
-      const updatedSettings = {
-        ...settings,
-        [regName]: {
-          ...boardConfigReg,
-          value_dec: newValue,
-          value_hex: `0x${newValue.toString(16).toUpperCase()}`
-        }
-      }
-
-      setBoardSettings(prev => ({
-        ...prev,
-        [boardId]: updatedSettings
-      }))
-
-      setWaveformConfigs(prev => ({
-        ...prev,
-        [boardId]: parseWaveformConfig(updatedSettings)
-      }))
-
-      toast({
-        title: `Dual trace ${enabled ? 'on' : 'off'}, ${boardTitle(boardId)}`,
-        description: isRunning ? 'From the next run' : undefined,
-      })
+      toast({ title: `${label} set, ${boardTitle(boardId)}`, description: isRunning ? 'From the next run' : undefined })
     } catch (error) {
-      toast({
-        title: "Dual trace not changed",
-        variant: "destructive",
-      })
-    }
-  }
-
-  const handleTraceTypeChange = async (boardId: string, traceNumber: 1 | 2, newValue: number) => {
-    try {
-      const settings = boardSettings[boardId]
-      const boardConfigReg = Object.values(settings).find(
-        (reg): reg is RegisterData => (reg as RegisterData).name?.includes("Board Configuration")
-      )
-
-      if (!boardConfigReg) {
-        toast({
-          title: "Board Configuration register not found",
-          variant: "destructive",
-        })
-        return
-      }
-
-      // Find the register name key
-      const regName = Object.keys(settings).find(key => settings[key] === boardConfigReg)
-      if (!regName) return
-
-      let newRegValue = boardConfigReg.value_dec
-
-      // Update the appropriate bits based on trace number
-      if (traceNumber === 1) {
-        // Clear bits 12-13 and set new value
-        newRegValue = (newRegValue & ~(0x3 << 12)) | (newValue << 12)
-      } else {
-        // Clear bits 14-15 and set new value
-        newRegValue = (newRegValue & ~(0x3 << 14)) | (newValue << 14)
-      }
-
-      // Update the register
-      await setSetting(boardId, regName, newRegValue.toString())
-
-      // Update local state
-      const updatedSettings = {
-        ...settings,
-        [regName]: {
-          ...boardConfigReg,
-          value_dec: newRegValue,
-          value_hex: `0x${newRegValue.toString(16).toUpperCase()}`
-        }
-      }
-
-      setBoardSettings(prev => ({
-        ...prev,
-        [boardId]: updatedSettings
-      }))
-
-      setWaveformConfigs(prev => ({
-        ...prev,
-        [boardId]: parseWaveformConfig(updatedSettings)
-      }))
-
-      toast({
-        title: `Trace ${traceNumber} set, ${boardTitle(boardId)}`,
-        description: isRunning ? 'From the next run' : undefined,
-      })
-    } catch (error) {
-      toast({
-        title: `Trace ${traceNumber} not changed`,
-        variant: "destructive",
-      })
-    }
-  }
-
-  const getTraceOptions = (boardId: string, traceNumber: 1 | 2) => {
-    const settings = boardSettings[boardId]
-    if (!settings) return []
-
-    const isPSD = Object.values(settings).some((reg): reg is RegisterData =>
-      (reg as RegisterData).name?.toLowerCase().includes('psd')
-    )
-
-    if (traceNumber === 1) {
-      return isPSD ? PSD_TRACE1_OPTIONS : PHA_TRACE1_OPTIONS
-    } else {
-      return isPSD ? PSD_TRACE2_OPTIONS : PHA_TRACE2_OPTIONS
-    }
-  }
-
-
-  const getCurrentTraceValue = (boardId: string, traceNumber: 1 | 2) => {
-    const settings = boardSettings[boardId]
-    if (!settings) return 0
-
-    const boardConfigReg = Object.values(settings).find(
-      (reg): reg is RegisterData => (reg as RegisterData).name?.includes("Board Configuration")
-    )
-    if (!boardConfigReg) return 0
-
-    const value = boardConfigReg.value_dec
-    if (traceNumber === 1) {
-      return (value >> 12) & 0x3
-    } else {
-      return (value >> 14) & 0x3
-    }
-  }
-
-  const getCurrentDigitalProbeValue = (boardId: string) => {
-    const settings = boardSettings[boardId]
-    if (!settings) return 0
-    const boardConfigReg = Object.values(settings).find(
-      (reg): reg is RegisterData => (reg as RegisterData).name?.includes("Board Configuration")
-    )
-    if (!boardConfigReg) return 0
-    return (boardConfigReg.value_dec >> 20) & 0xF
-  }
-
-  const handleDigitalProbeChange = async (boardId: string, newValue: number) => {
-    try {
-      const settings = boardSettings[boardId]
-      const boardConfigReg = Object.values(settings).find(
-        (reg): reg is RegisterData => (reg as RegisterData).name?.includes("Board Configuration")
-      )
-      if (!boardConfigReg) {
-        toast({ title: "Board Configuration register not found", variant: "destructive" })
-        return
-      }
-      const regName = Object.keys(settings).find(key => settings[key] === boardConfigReg)
-      if (!regName) return
-
-      const newRegValue = (boardConfigReg.value_dec & ~(0xF << 20)) | (newValue << 20)
-      await setSetting(boardId, regName, newRegValue.toString())
-
-      const updatedSettings = {
-        ...settings,
-        [regName]: {
-          ...boardConfigReg,
-          value_dec: newRegValue,
-          value_hex: `0x${newRegValue.toString(16).toUpperCase()}`
-        }
-      }
-      setBoardSettings(prev => ({ ...prev, [boardId]: updatedSettings }))
-      setWaveformConfigs(prev => ({ ...prev, [boardId]: parseWaveformConfig(updatedSettings) }))
-
-      toast({ title: `Digital probe set, ${boardTitle(boardId)}`, description: isRunning ? 'From the next run' : undefined })
-    } catch (error) {
-      toast({ title: "Digital probe not changed", variant: "destructive" })
+      toast({ title: `${label} not changed`, variant: "destructive" })
     }
   }
 
@@ -856,7 +558,8 @@ export default function WaveformDashboard() {
           </div>
         </div>
         {boards.map((board: BoardData) => {
-          const config = waveformConfigs[board.id]
+          const cfg = boardConfigOf(boardSettings[board.id])
+          const dual = dualOf(boardSettings[board.id])
           const selectedChannels = getSelectedChannels(board.id)
           const allChannels = Array.from({ length: parseInt(board.chan) }, (_, i) => i)
           const channelsToShow = selectedChannels // Only show explicitly selected channels
@@ -870,7 +573,7 @@ export default function WaveformDashboard() {
                   {/* Which trace is drawn. With one trace there is nothing to
                       choose, so nothing is shown; with two, a neutral
                       segmented switch (not a primary action button). */}
-                  {config && (config.dualTrace || (isRunning && recordsDual[board.id])) ? (
+                  {cfg && (dual || (isRunning && recordsDual[board.id])) ? (
                     <div role="group" aria-label={`Trace shown, board ${board.id}`} className="inline-flex rounded-md border p-0.5 text-sm font-normal">
                       {[1, 2].map(n => {
                         const on = (selectedWaveform[board.id] || 1) === n
@@ -895,82 +598,16 @@ export default function WaveformDashboard() {
                     so Saturated stays empty.
                   </p>
                 )}
-                {config && isCaen(board) && (
-                  <div className="text-sm text-muted-foreground space-y-2">
-                    <div className="flex items-center space-x-4">
-                      <div className="flex items-center space-x-2">
-                        <Checkbox
-                          aria-label={`Dual trace, board ${board.id}`}
-                          checked={config.dualTrace}
-                          onCheckedChange={(checked: boolean) => handleDualTraceToggle(board.id, checked)}
-                          disabled={!canOperate}
-                        />
-                        <Label className="text-sm cursor-pointer" onClick={() => handleDualTraceToggle(board.id, !config.dualTrace)}>
-                          Dual trace
-                        </Label>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                      <div className="flex w-full items-center gap-2 sm:w-auto">
-                        <Label className="min-w-16 text-sm">Trace 1:</Label>
-                        <Select
-                          value={getCurrentTraceValue(board.id, 1).toString()}
-                          onValueChange={(value: string) => handleTraceTypeChange(board.id, 1, parseInt(value))}
-                          disabled={!canOperate}
-                        >
-                          <SelectTrigger className="h-8 min-w-0 flex-1 text-xs sm:w-48 sm:flex-none" aria-label={`Trace 1, board ${board.id}`}>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {getTraceOptions(board.id, 1).map((option) => (
-                              <SelectItem key={option.value} value={option.value.toString()}>
-                                {option.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      {config.dualTrace && (
-                        <div className="flex w-full items-center gap-2 sm:w-auto">
-                          <Label className="min-w-16 text-sm">Trace 2:</Label>
-                          <Select
-                            value={getCurrentTraceValue(board.id, 2).toString()}
-                            onValueChange={(value: string) => handleTraceTypeChange(board.id, 2, parseInt(value))}
-                          disabled={!canOperate}
-                          >
-                            <SelectTrigger className="h-8 min-w-0 flex-1 text-xs sm:w-48 sm:flex-none" aria-label={`Trace 2, board ${board.id}`}>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {getTraceOptions(board.id, 2).map((option) => (
-                                <SelectItem key={option.value} value={option.value.toString()}>
-                                  {option.label}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      )}
-                      <div className="flex w-full items-center gap-2 sm:w-auto">
-                        <Label className="min-w-16 text-sm">Digital probe:</Label>
-                        <Select
-                          value={getCurrentDigitalProbeValue(board.id).toString()}
-                          onValueChange={(value: string) => handleDigitalProbeChange(board.id, parseInt(value))}
-                          disabled={!canOperate}
-                        >
-                          <SelectTrigger className="h-8 min-w-0 flex-1 text-xs sm:w-48 sm:flex-none" aria-label={`Digital probe, board ${board.id}`}>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {DIGITAL_PROBE_OPTIONS.map((option) => (
-                              <SelectItem key={option.value} value={option.value.toString()}>
-                                {option.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
+                {cfg && isCaen(board) && (
+                  <div className="text-sm text-muted-foreground">
+                    <ProbeControls
+                      dpp={board.dpp}
+                      ctx={registerContext(board.name, board.dpp, board.amc_firmware)}
+                      boardConfig={cfg.reg.value_dec}
+                      readOnly={!canOperate}
+                      label={`, board ${board.id}`}
+                      onChange={(v, label) => void writeBoardConfig(board.id, v, label)}
+                    />
                   </div>
                 )}
                 <div className="flex flex-col space-y-4 mt-4">
