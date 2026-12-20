@@ -27,6 +27,14 @@ histogram_config = get_histogram_config()
 roi_analysis.register_run_hook()
 # Sample the ROI counts with the charge while a run goes (roi_history.csv).
 roi_history.register_run_hook()
+# The spectra of the coincidence gates as they are now; a saved change of the
+# gates syncs them again (routes/coincidences.py). Not on a read: reading the
+# configuration must not change it.
+try:
+    from ..services.coincidences import get_coincidence_builder
+    histogram_config.sync_coincidences(get_coincidence_builder().get_config().get('gates', []))
+except Exception as e:
+    logger.warning(f"Coincidence spectra not listed: {e}")
 
 
 # ─────────────────────────────────────────────── dashboard configuration
@@ -42,11 +50,6 @@ def get_dashboard_config():
     Also 'eventClasses': for each board, whether its spectra can leave pile-up
     and saturated events out — the page offers the switches only there. Not
     part of the stored configuration (a PUT drops it)."""
-    from ..services.coincidences import get_coincidence_builder
-    try:
-        histogram_config.sync_coincidences(get_coincidence_builder().get_config().get('gates', []))
-    except Exception as e:
-        logger.warning(f"Coincidence spectra not listed: {e}")
     config = histogram_config.get_config()
     acq = board_domain.get_acquisition()
     classes = {}
