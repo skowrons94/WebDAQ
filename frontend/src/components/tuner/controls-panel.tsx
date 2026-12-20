@@ -180,8 +180,16 @@ export function ControlsPanel({
               }
               if (spec.id === 'peaking') {
                 const flat = byId('flat')
-                if (flat && v >= valueOf(flat.spec, flat.key)) {
-                  notes.push({ text: 'Longer than the flat top. The energy is sampled on the falling edge.', warn: true })
+                const mean = byId('peakmean')
+                if (flat) {
+                  // The peak mean averages from the sampling point on: all of it must sit on the flat top.
+                  const meanNs = mean ? [1, 4, 16, 64][valueOf(mean.spec, mean.key) & 3] * timing.sampleNs : 0
+                  const flatNs = toDisplay(valueOf(flat.spec, flat.key), 'step', tOf(flat.spec))
+                  if (toDisplay(v, 'step', tOf(spec)) + meanNs > flatNs) {
+                    notes.push({ text: mean && meanNs > timing.sampleNs
+                      ? `With the peak mean (${Math.round(meanNs)} ns) it runs past the flat top. The energy is averaged on the falling edge.`
+                      : 'Longer than the flat top. The energy is sampled on the falling edge.', warn: true })
+                  }
                 }
               }
               if (spec.id === 'sgate') {
