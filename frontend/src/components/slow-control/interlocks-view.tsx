@@ -107,7 +107,7 @@ function DeviceInterlocks({ device, devices, canEdit, canAct }: {
                       trigger={<Button size="sm" variant="outline" className="h-7" disabled={!!t.danger_now}
                                        title={t.danger_now ? `Still: ${t.danger_now}` : undefined}>Acknowledge</Button>}
                       title={`Acknowledge the trip of ${t.target}?`}
-                      description="It may be opened again by a person; nothing is opened now."
+                      description="A person may switch it again; nothing is switched now."
                       confirmLabel="Acknowledge" onConfirm={() => acknowledge(t.index, t.action)} />
                   )}
                   {canEdit && (

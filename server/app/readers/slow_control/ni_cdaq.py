@@ -488,17 +488,27 @@ def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], names: Di
     for kind, rules in (('interlock', requires), ('trip', protect)):
         for r in rules if isinstance(rules, list) else []:
             for c in (r.get('when') if isinstance(r, dict) and isinstance(r.get('when'), list) else []):
-                w = unshown(c, words)
-                if w is None and isinstance(c, dict) and not c.get('device') and c.get('reading') in numbers \
-                        and ('is' in c or 'is_not' in c) and not interlocks._word_test_tells_value(c):
-                    w = c.get('is', c.get('is_not'))        # a word on a number: never told either
-                if w is not None:
+                why = never_told(c, words, numbers, names)
+                if why is not None:
                     found[interlocks.condition_key(r.get('action'), c)] = (
-                        f'the {kind} of {names.get(r.get("action"), r.get("action"))}: "{w}" is not a state of '
-                        f'{names.get(c["reading"], c["reading"])}: '
+                        f'the {kind} of {names.get(r.get("action"), r.get("action"))}: {why}: '
                         f'it cannot be told ({"refused" if kind == "interlock" else "fires after its lost wait"}) '
                         f'until the rule is changed')
     return found
+
+
+def never_told(c: Any, words: Dict[str, set], numbers: set, names: Optional[Dict[str, str]] = None) -> Optional[str]:
+    """Why a condition on a device's own reading (an older stored rule) can never
+    be told, or None: a word its reading never shows, or a word test on a
+    number. The load and the prune of spared rules both ask this."""
+    name = (names or {}).get(c.get('reading'), c.get('reading')) if isinstance(c, dict) else None
+    w = unshown(c, words)
+    if w is not None:
+        return f'"{w}" is not a state of {name}'
+    if isinstance(c, dict) and not c.get('device') and c.get('reading') in numbers \
+            and ('is' in c or 'is_not' in c) and not interlocks._word_test_tells_value(c):
+        return f'"{c.get("is", c.get("is_not"))}" is a word, {name} a number'
+    return None
 
 
 def unshown(c: Any, words: Dict[str, set]) -> Optional[str]:

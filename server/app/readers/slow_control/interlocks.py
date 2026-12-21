@@ -550,7 +550,6 @@ def prune_grandfathered(manager) -> None:
     is still not shown: changed, removed or now valid, they are judged as any
     other from then on (call with the manager's lock held)."""
     import json
-    from .ni_cdaq import unshown
     by_id = {d['id']: d for d in manager.devices}
     for device_id, keys in list(manager.grandfathered.items()):
         d = by_id.get(device_id)
@@ -571,8 +570,11 @@ def prune_grandfathered(manager) -> None:
                     keys[key] = (f'{rule_what(manager, d, present[key], action)}: {still}: '
                                  f'{spared_note(still, _word_test_tells_value(c))}')
             else:
-                words = getattr(manager._specs(d), 'state_words', None)
-                still = unshown(c, words()) if words else None
+                # As at load (the same question): a word never shown, or a word on a number.
+                from .ni_cdaq import never_told
+                driver = manager._specs(d)
+                words = driver.state_words() if hasattr(driver, 'state_words') else {}
+                still = never_told(c, words, rule_kinds(driver)[1])
             if still is None:
                 del keys[key]
         if not keys and d is None:

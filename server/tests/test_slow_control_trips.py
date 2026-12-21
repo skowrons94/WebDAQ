@@ -1189,9 +1189,15 @@ class Upgrade(unittest.TestCase):
         m = self.stored([cdaq] + self.setup['devices'][1:])
         notes = [n for keys in m.grandfathered.values() for n in keys.values()]
         self.assertTrue(any('"cold"' in n for n in notes), notes)
-        config = copy.deepcopy(m.devices[0]['config'])
-        config['protect'][1]['lost_s'] = 20
-        m.update(m.devices[0]['id'], {'config': config})            # another rule saved
+        for lost in (20, 30):                                       # other rules saved, twice
+            config = copy.deepcopy(m.devices[0]['config'])
+            config['protect'][1]['lost_s'] = lost
+            m.update(m.devices[0]['id'], {'config': config})
+        m.update(m.devices[1]['id'], {'poll_s': 3})                 # and another device
+        config['protect'][1]['lost_s'] = 40
+        m.update(m.devices[0]['id'], {'config': config})
+        notes = [n for keys in m.grandfathered.values() for n in keys.values()]
+        self.assertTrue(any('number' in n for n in notes), notes)
 
     def test_a_setup_with_an_old_word_is_saved_and_loaded_back(self):
         cdaq = copy.deepcopy(self.setup['devices'][0])
