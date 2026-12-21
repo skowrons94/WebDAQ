@@ -148,7 +148,8 @@ class Driver:
         raise DeviceRefused(f'{self.label} has no action "{action}".')
 
     @classmethod
-    def check_config(cls, config: Any, stored: bool = False, notes: Optional[List[str]] = None) -> Dict[str, Any]:
+    def check_config(cls, config: Any, stored: bool = False, notes: Optional[List[str]] = None,
+                     before: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """The setup, checked and cleaned; ValueError says what is wrong. A
         device of any kind may carry interlocks ({"requires": [...]})."""
         if not config:

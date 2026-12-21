@@ -19,7 +19,7 @@ MAX_AGE_S = 60.0
 
 def check_requires(requires: Any, actions: set, states: set, numbers: set,
                    what_action: str = 'a command of this device',
-                   words: Optional[Dict[str, set]] = None) -> List[Dict[str, Any]]:
+                   words: Optional[Dict[str, set]] = None, kept: Optional[set] = None) -> List[Dict[str, Any]]:
     """A device's interlocks, checked and cleaned: each names one of its
     `actions`; a condition on its own readings names one it measures (a word
     for `states`, a number for `numbers`); one on another device is checked
@@ -64,6 +64,10 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
                                  f'"{str(c["reading"])[:40]}" measured by this device.')
             # A word this device's reading can show: a typo would be a rule that never matches.
             known = (words or {}).get(c['reading']) if not c.get('device') and op in ('is', 'is_not') else None
+            # A condition stored as it is (an older rule) is not refused for its
+            # word when other rules are saved: it is judged "cannot be told".
+            if known and condition_key(r['action'], c) in (kept or set()):
+                known = None
             if known and not any(_matches(c[op], w) for w in known):
                 raise ValueError(f'requires of {r["action"]}: "{str(c[op])[:30]}" is not a state of '
                                  f'{c["reading"]} (it shows {", ".join(sorted(known))}).')
@@ -71,6 +75,22 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
             other = str(c.get('device') or '').strip()[:60]
             conditions.append({**({'device': other} if other else {}), 'reading': str(c['reading'])[:40], op: c[op]})
         out.append({'action': r['action'], 'when': conditions, 'message': str(r.get('message') or '')[:200]})
+    return out
+
+
+def condition_key(action: Any, c: Any) -> str:
+    """One condition of one command, comparable across saves."""
+    import json
+    return json.dumps([action, {k: v for k, v in (c or {}).items() if v != ''}], sort_keys=True, default=str)
+
+
+def stored_keys(config: Any) -> set:
+    """Every condition of a stored setup's interlocks and trips."""
+    out = set()
+    for kind in ('requires', 'protect'):
+        for r in (config or {}).get(kind) or [] if isinstance(config, dict) else []:
+            for c in r.get('when') or [] if isinstance(r, dict) else []:
+                out.add(condition_key(r.get('action'), c))
     return out
 
 
@@ -160,10 +180,14 @@ def holds(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[bool]:
         shown = v.get('value') if v.get('value') is not None else v.get('text')
         if shown is None or status not in WORD_STATUS + KNOWN_NOT:
             return None
-        if status in KNOWN_NOT:
-            # Moving, neither switch, a fault: known not to be any clean state
-            # (a valve leaving Closed is "not Closed" at once, not "lost").
+        if status in KNOWN_NOT and v.get('value') is None:
+            # Moving, neither switch: known not to be any clean state (a valve
+            # leaving Closed is "not Closed" at once, not "lost"). One that has
+            # a value in error ("Open (asked closed)", a pump's "fault") is
+            # compared by its value below.
             return False if 'is' in c else True
+        if status in KNOWN_NOT:
+            shown = v.get('value')
         return _matches(shown, c['is']) if 'is' in c else not _matches(shown, c['is_not'])
     number = v.get('value')
     if not isinstance(number, (int, float)) or isinstance(number, bool):
@@ -347,6 +371,28 @@ def follow_rename(manager, old: str, new: str) -> None:
     if manager.scheme:
         manager.scheme = dict(manager.scheme, items=[dict(i, device=new) if same(i.get('device')) else i
                                                      for i in manager.scheme['items']])
+
+
+def foreign_word_problems(manager, devices: List[Dict[str, Any]], kept: Optional[set] = None) -> List[str]:
+    """Conditions naming another device's state reading with a word that
+    device never shows (a typo, or that device's words changed): the rule
+    would never hold, or a trip would release on "cannot be told"."""
+    from .ni_cdaq import unshown
+    out = []
+    for d in devices:
+        config = d.get('config') or {}
+        for kind in ('requires', 'protect'):
+            for r in config.get(kind) or []:
+                for c in r.get('when') or []:
+                    if not c.get('device') or condition_key(r['action'], c) in (kept or set()):
+                        continue
+                    other = _named(manager, c['device'])
+                    words = getattr(manager._specs(other), 'state_words', None) if other else None
+                    w = unshown(dict(c, device=''), words()) if words else None
+                    if w is not None:
+                        out.append(f'{d["label"]}: {"interlock" if kind == "requires" else "trip"} of {r["action"]}: '
+                                   f'"{w}" is not a state {c["device"]} shows for {c["reading"]}')
+    return out
 
 
 def rules_naming(manager, device_id: str) -> List[str]:

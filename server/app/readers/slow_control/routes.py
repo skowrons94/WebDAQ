@@ -158,7 +158,9 @@ def load_status():
     had that is read otherwise now: shown at the top of the page."""
     manager = slow_control.get_manager()
     return jsonify({'unloaded': [{'label': str(d.get('label') or ''), 'driver': str(d.get('driver') or ''),
-                                  'port': str(d.get('port') or '')} for d in manager.unloaded if isinstance(d, dict)],
+                                  'port': str(d.get('port') or ''),
+                                  'why': manager.unloaded_why.get(str(d.get('label')), '')}
+                                 for d in manager.unloaded if isinstance(d, dict)],
                     'load_error': manager.load_error, 'notes': list(manager.load_notes)})
 
 
@@ -171,10 +173,13 @@ def remove_unloaded(label):
     manager = slow_control.get_manager()
     g.audit_extra = {'device': label[:60]}
     with manager.lock:
-        kept = [d for d in manager.unloaded if not (isinstance(d, dict) and str(d.get('label') or '') == label)]
-        if len(kept) == len(manager.unloaded):
+        gone = [d for d in manager.unloaded if isinstance(d, dict) and str(d.get('label') or '') == label]
+        if not gone:
             return jsonify({'message': 'No such stored device.'}), 404
-        manager.unloaded = kept
+        manager.unloaded = [d for d in manager.unloaded if not any(d is x for x in gone)]
+        for d in gone:
+            if d.get('id'):
+                manager.retired[slow_control.slug(label)] = str(d['id'])[:16]
         manager._save()
     return jsonify({'removed': label})
 
@@ -278,7 +283,11 @@ def device_action(device_id, action):
     device = manager.get(device_id)
     if device is not None:
         spec = manager._specs(device).action(action)
-        g.audit_extra = {'device': device['label'], 'action_label': spec.label if spec else action}
+        # The valve or relay it is for, with the command: "Venting valve: Open".
+        what = manager.confirm_word(device, spec) if spec else ''
+        label = spec.label if spec else action
+        g.audit_extra = {'device': device['label'],
+                         'action_label': f'{what}: {label}' if what and what != device['label'] else label}
     account = current_account()
     body = _body()
     params = body.get('params') or {}

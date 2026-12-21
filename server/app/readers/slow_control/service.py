@@ -32,6 +32,7 @@ from collections import deque
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
 from . import daqmx, interlocks, protection, registry, transport
+from .checks import _config, _watchdog_fits
 from .commands import Commands
 from .scheme import check as scheme_check
 from .base import DeviceBusy, DeviceError, DeviceRefused, SerialSettings
@@ -130,6 +131,8 @@ class Manager(Commands):
         self.load_error: Optional[str] = None
         self.unloaded: List[Dict[str, Any]] = []     # stored devices that could not be loaded: kept as they are
         self.load_notes: List[str] = []              # what an older stored setup had that is read otherwise now
+        self.unloaded_why: Dict[str, str] = {}       # label of a stored device not loaded -> why
+        self.retired: Dict[str, str] = {}            # name -> id of one taken out unloaded (see add)
         self.guard = protection.Guard(self)          # the trips
         self._load()
 
@@ -157,12 +160,15 @@ class Manager(Commands):
                 # Not run, but never lost: written back as it was at every save
                 # (an upgrade with stricter checks must not erase a setup).
                 self.unloaded.append(raw)
+                self.unloaded_why[str(raw.get('label') if isinstance(raw, dict) else '?')] = str(e)[:300]
                 logger.error(f'slow control: a stored device is not loaded (kept in the file as it is): {e}')
                 self.load_error = f'A stored device is not loaded: {e}'[:300]
         for d in self.devices:
             self.runtime[d['id']] = _Runtime()
         if isinstance(stored, dict):
             self.guard.restore(stored.get('trips'))
+            if isinstance(stored.get('retired'), dict):
+                self.retired = {str(k)[:60]: str(v)[:16] for k, v in stored['retired'].items()}
 
     def _clean_stored(self, raw: Dict[str, Any]) -> Dict[str, Any]:
         if not isinstance(raw, dict) or registry.get(str(raw.get('driver'))) is None:
@@ -183,6 +189,8 @@ class Manager(Commands):
         stored: Dict[str, Any] = {'devices': self.devices + self.unloaded}
         if self.scheme is not None:
             stored['scheme'] = self.scheme
+        if self.retired:
+            stored['retired'] = self.retired
         latched = self.guard.latched()
         if latched:
             stored['trips'] = latched           # a trip waiting for its acknowledgement survives a restart
@@ -570,7 +578,10 @@ class Manager(Commands):
                     raise SlowControlError(f'No {cls.label} answered on {port}. Check the cable and the '
                                            f'serial settings, or add it anyway.', 409, 'no_answer')
                 info = {}
-        device = {'id': uuid.uuid4().hex[:8], 'label': label, 'driver': cls.key, 'port': port,
+        # A device taken out of the file unloaded, added again by its name: its
+        # id comes back, and with it any trip it had latched.
+        device = {'id': self.retired.pop(slug(label), None) or uuid.uuid4().hex[:8], 'label': label,
+                  'driver': cls.key, 'port': port,
                   'address': address, 'serial': {k: v for k, v in serial.items()
                                                  if cls.serial.as_dict().get(k) != v},
                   'poll_s': _poll(data.get('poll_s', DEFAULT_POLL_S)), 'enabled': bool(data.get('enabled', True)),
@@ -675,7 +686,7 @@ class Manager(Commands):
                 if isinstance(raw, dict) and isinstance(device.get('config'), dict):
                     raw = dict(raw, **{k: device['config'][k] for k in ('requires', 'protect')
                                        if k not in raw and k in device['config']})
-                changed['config'] = _config(registry.get(device['driver']), raw)
+                changed['config'] = _config(registry.get(device['driver']), raw, before=device.get('config'))
                 # Read on the old setup: not kept, so no interlock judges by it
                 # (forgotten once the change is in: a refused one keeps them).
                 forget = changed['config'] != device.get('config')
@@ -714,6 +725,18 @@ class Manager(Commands):
             if renamed and before and _run_going():
                 raise SlowControlError('Its readings are in stats.csv: rename it once the run has stopped.', 409)
             _watchdog_fits(changed)
+            if 'config' in data:
+                # Words naming another device's states, both ways: this device's
+                # rules on others, and others' rules on this device's (changed) words.
+                trial = [changed if d['id'] == device_id else d for d in self.devices]
+                kept = set().union(*(interlocks.stored_keys(d.get('config')) for d in self.devices))
+                saved, self.devices = self.devices, trial          # judged as it would be
+                try:
+                    problems = interlocks.foreign_word_problems(self, trial, kept)
+                finally:
+                    self.devices = saved
+                if problems:
+                    raise SlowControlError(problems[0] + '.')
             if 'config' in data and forget:
                 self.forget_readings(device_id)
             # A new dict, swapped in at once: a reading thread sees the old
@@ -881,31 +904,6 @@ def _serial_settings(cls, given) -> Dict[str, Any]:
         if candidate not in allowed[key]:
             raise SlowControlError(f'{key} is one of {", ".join(map(str, allowed[key]))}.')
     return cls.serial.merged(given).as_dict()
-
-
-def _config(cls, raw, stored: bool = False, notes: Optional[List[str]] = None, who: str = '') -> Dict[str, Any]:
-    """The device's setup, checked by its driver."""
-    if cls.configured and not raw:
-        raise SlowControlError(f'{cls.label} needs a setup: load a setup file (Slow control, Load setup).')
-    try:
-        # A stored setup (an older version's) is read as leniently as safety allows.
-        said: List[str] = []
-        out = cls.check_config(raw if raw is not None else {}, stored=stored, notes=said)
-        if notes is not None:
-            notes.extend(f'{who}: {n}' for n in said)
-        return out
-    except ValueError as e:
-        raise SlowControlError(f'Setup of {cls.label}: {e}')
-    except (TypeError, AttributeError, KeyError) as e:
-        raise SlowControlError(f'Setup of {cls.label}: not as described in doc/slow-control.md ({e}).')
-
-
-def _watchdog_fits(device: Dict[str, Any]) -> None:
-    """A watchdog is fed by the reads: at least two reads within its time."""
-    wd = (device.get('config') or {}).get('watchdog_s') or 0
-    if wd and device['poll_s'] * 2 > wd:
-        raise SlowControlError(f'The watchdog ({wd:g} s) needs the chassis read at least every {wd / 2:g} s '
-                               f'(now every {device["poll_s"]:g} s).')
 
 
 def _poll(raw) -> float:

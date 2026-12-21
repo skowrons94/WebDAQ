@@ -98,7 +98,8 @@ class NiCDaq(Driver):
 
     # ── The setup ───────────────────────────────────────────────────────────
     @classmethod
-    def check_config(cls, config: Any, stored: bool = False, notes: Optional[List[str]] = None) -> Dict[str, Any]:
+    def check_config(cls, config: Any, stored: bool = False, notes: Optional[List[str]] = None,
+                     before: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """`stored`: a setup kept by an older version, read leniently where that
         is safe (its trips on one output merged, words not checked, a rule on a
         release dropped and said); one given now is refused instead."""
@@ -221,9 +222,10 @@ class NiCDaq(Driver):
             # An older setup's word its reading cannot show: kept as written,
             # judged "cannot be told" (state_words below). Said.
             _unshown_words(requires, protect, words, notes if notes is not None else [])
+        kept = interlocks.stored_keys(before)       # conditions saved before, unchanged: not re-judged for words
         out['requires'] = interlocks.check_requires(requires, actions, states, numbers,
                                                      'an output id with _on, _off or _cycle',
-                                                     words=None if stored else words)
+                                                     words=None if stored else words, kept=kept)
         # Releasing a relay (closing a valve that closes without power) is
         # always allowed: an interlock on it could stop an emergency close.
         # A setup that has one (an older one: LabVIEW's venting rule) keeps
@@ -256,7 +258,7 @@ class NiCDaq(Driver):
                     group = [x for x in protect if isinstance(x, dict) and x.get('action') == r.get('action')]
                     if len(group) < 2:
                         continue
-                    waits = sorted({x.get('lost_s', protection.DEFAULT_LOST_S) for x in group}, key=str)
+                    waits = sorted({str(x.get('lost_s', protection.DEFAULT_LOST_S)) for x in group})
                     said = f'the trips of {r.get("action")} were made one (all their conditions kept)'
                     if len(waits) > 1:
                         lost = r.get('lost_s')
@@ -265,7 +267,7 @@ class NiCDaq(Driver):
                     notes.append(said)
             protect = merged
         out['protect'] = protection.check_protect(protect, out['outputs'], states, numbers,
-                                                  None if stored else words)
+                                                  None if stored else words, kept)
         watchdog = config.get('watchdog_s', 0) or 0
         if isinstance(watchdog, bool) or not isinstance(watchdog, (int, float)) or not (watchdog == 0 or 2 <= watchdog <= 60):
             raise ValueError('The watchdog is 0 (off) or from 2 to 60 seconds.')

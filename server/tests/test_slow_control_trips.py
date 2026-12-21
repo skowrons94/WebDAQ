@@ -481,6 +481,66 @@ class RoundSix(Trips):
         self.assertEqual(self.m.unloaded, [])
 
 
+class PageSix(Trips):
+    def test_an_old_word_kept_does_not_block_saving_other_rules(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['requires'].append({'action': 'bypass_valve_on', 'when': [{'reading': 'ibf_ok', 'is_not': 'Good'}]})
+        cdaq = self.m.get(self.cdaq['id'])
+        self.m.devices = [dict(cdaq, config=dict(config)) if d['id'] == cdaq['id'] else d for d in self.m.devices]
+        changed = copy.deepcopy(config)
+        changed['requires'][0]['message'] = 'Edited elsewhere.'
+        self.m.update(self.cdaq['id'], {'config': changed})      # not refused for the old word
+        bad = copy.deepcopy(changed)
+        bad['requires'].append({'action': 'cryo_valve_on', 'when': [{'reading': 'ibf_ok', 'is': 'Fine'}]})
+        with self.assertRaises(service.SlowControlError):     # a new one still is
+            self.m.update(self.cdaq['id'], {'config': bad})
+
+    def test_trips_now_lists_only_what_would_be_released(self):
+        self.m.update(self.cdaq['id'], {'config': dict(self.m.get(self.cdaq['id'])['config'], read_only=True)})
+        self.vacuum(False)                                      # danger, the cryo valve already closed
+        self.check()
+        self.assertEqual(self.m.describe(self.m.get(self.cdaq['id']))['trips_now'], [])
+        self.assertTrue(self.trips()['cryo_valve_off']['released'])
+
+
+class RoundSeven(Trips):
+    def test_an_is_condition_fires_on_a_value_in_error(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'][1]['when'] = [{'reading': 'venting_valve', 'is': 'Open'}]
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.poll()
+        self.assertTrue(self.act('bypass_valve_on', 'Bypass valve')['ok'])
+        self.check()
+        self.chassis.writes.clear()
+        # The venting valve opened by hand: its switches say Open, its relay off.
+        self.chassis.follows.pop('Mod2/port0/line1', None)
+        self.chassis.follow = lambda mapping: None
+        self.chassis.lines.update({'Mod1/port0/line2': True, 'Mod1/port0/line3': False})
+        self.check()
+        self.assertEqual(self.value('venting_valve'), 'Open')
+        self.assertEqual(self.chassis.writes, [('Mod2/port0/line2', False)])
+
+    def test_another_devices_words_are_checked_both_ways(self):
+        cryo = [d for d in self.m.devices if d['label'] == 'Cryopump'][0]
+        self.assertTrue(hasattr(self.m._specs(self.m.get(self.cdaq['id'])), 'state_words'))
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        # A rule on the cDAQ naming itself by its name, with a word its IBF input never shows.
+        config['protect'][1]['when'].append({'device': 'cDAQ', 'reading': 'ibf_ok', 'is': 'Fine'})
+        with self.assertRaises(service.SlowControlError):
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertEqual(cryo['label'], 'Cryopump')
+
+    def test_a_device_taken_out_unloaded_gets_its_id_and_latch_back(self):
+        self.m.unloaded.append({'id': 'old1', 'label': 'Gauge B', 'driver': 'nope', 'port': 'x'})
+        self.m.guard.state[('old1', 'cryo_valve_off')] = dict(protection._fresh(), tripped=True, why='before')
+        self.m.unloaded = []
+        self.m.retired['gauge_b'] = 'old1'
+        self.m.guard.check_all()
+        self.assertIn('old1', self.m.guard.latched())
+        added = self.m.add({'driver': 'pfeiffer_tpg256', 'port': 'sim:pfeiffer_tpg256:7', 'label': 'Gauge B'}, probe=False)
+        self.assertEqual(added['id'], 'old1')
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 

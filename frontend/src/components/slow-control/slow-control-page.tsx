@@ -63,7 +63,8 @@ export function SlowControlPage() {
           {status.unloaded.map((d) => (
             <div key={d.label} className="flex flex-wrap items-center gap-2">
               <p className="font-medium text-destructive">
-                {d.label} is not loaded: its interlocks and trips do not run. {status.load_error}
+                {d.label} is not loaded ({d.why || status.load_error}):{' '}
+                {d.driver === 'ni_cdaq' ? 'its interlocks and trips do not run.' : 'rules that read it see it as not here.'}
               </p>
               {admin && (
                 <ConfirmAction
@@ -89,13 +90,16 @@ export function SlowControlPage() {
       )}
       {(scheme || hasChassis || (admin && !!devices?.length)) && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <ToggleGroup type="single" value={shown} size="sm" className="justify-start" aria-label="View"
-                       disabled={editing} title={editing ? 'Save or cancel the scheme first' : undefined}
-                       onValueChange={(v) => { if (v) { setView(v as View); setEditing(false) } }}>
-            {(scheme || editing) && <ToggleGroupItem value="scheme" className="px-3 text-xs">Scheme</ToggleGroupItem>}
-            <ToggleGroupItem value="devices" className="px-3 text-xs">Devices</ToggleGroupItem>
-            {hasChassis && <ToggleGroupItem value="interlocks" className="px-3 text-xs">Interlocks</ToggleGroupItem>}
-          </ToggleGroup>
+          {/* The reason on a wrapper: disabled items get no hover. */}
+          <span className="inline-flex" title={editing ? 'Save or cancel the scheme first' : undefined}>
+            <ToggleGroup type="single" value={shown} size="sm" className="justify-start" aria-label="View"
+                         disabled={editing}
+                         onValueChange={(v) => { if (v) { setView(v as View); setEditing(false) } }}>
+              {(scheme || editing) && <ToggleGroupItem value="scheme" className="px-3 text-xs">Scheme</ToggleGroupItem>}
+              <ToggleGroupItem value="devices" className="px-3 text-xs">Devices</ToggleGroupItem>
+              {hasChassis && <ToggleGroupItem value="interlocks" className="px-3 text-xs">Interlocks</ToggleGroupItem>}
+            </ToggleGroup>
+          </span>
           {admin && !editing && (shown === 'scheme' || !scheme) && devices && devices.length > 0 && (
             <Button size="sm" variant="outline" className="ml-auto h-8" onClick={() => { setEditing(true); setView('scheme') }}>
               <Pencil className="mr-1.5 h-3.5 w-3.5" />{scheme ? 'Edit scheme' : 'Draw scheme'}

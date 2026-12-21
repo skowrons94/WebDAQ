@@ -197,7 +197,7 @@ export interface SlowScheme { size: [number, number]; background?: string; items
 export type SchemeItemType = SlowSchemeItem['type'];
 
 /** Stored devices not loaded, and what an older stored setup had that is read otherwise now. */
-export interface SlowLoadStatus { unloaded: { label: string; driver: string; port: string }[]; load_error: string | null; notes: string[] }
+export interface SlowLoadStatus { unloaded: { label: string; driver: string; port: string; why: string }[]; load_error: string | null; notes: string[] }
 
 export const getSlowLoadStatus = () =>
     api.get('/slow_control/status').then(res => res.data as SlowLoadStatus);
@@ -243,6 +243,8 @@ export interface SlowTrip {
     conditions: { when: SlowCondition; text: string; holds: boolean | null; now: string }[];
     tripped: boolean; at: number | null; why: string | null; danger_now: string | null;
     sent: boolean | null; confirmed: boolean; failed: number | null;
+    /** Its output is already in its released state. */
+    released?: boolean;
 }
 
 export const putSlowProtect = (id: string, protect: SlowTripRule[]) =>

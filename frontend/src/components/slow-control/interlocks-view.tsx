@@ -15,7 +15,7 @@ import { TripEditor } from './trip-editor'
 /** A trip as one badge: tripped, danger now (already closed), a reading lost, or armed. */
 function tripBadge(t: SlowTrip): { state: StatusState; label: string } {
   if (t.tripped) return { state: 'error', label: 'Tripped' }
-  if (t.danger_now) return { state: 'warning', label: 'Would trip' }
+  if (t.danger_now) return t.released ? { state: 'warning', label: 'Danger, released' } : { state: 'warning', label: 'Would trip' }
   if (t.conditions.some((c) => c.holds === null)) return { state: 'unknown', label: 'Reading lost' }
   return { state: 'ready', label: 'Armed' }
 }
@@ -86,11 +86,14 @@ function DeviceInterlocks({ device, devices, canEdit, canAct }: {
               <h3 className="font-medium">Trips</h3>
               <span className="text-xs text-muted-foreground">released by WebDAQ by itself</span>
               {canEdit && (
-                <Button size="sm" variant="outline" className="ml-auto h-8" onClick={() => setTrip('new')}
-                        disabled={!data.safe_actions.some((a) => !data.protect.some((r) => r.action === a.id))}
-                        title={data.safe_actions.some((a) => !data.protect.some((r) => r.action === a.id)) ? undefined : 'Every output has its trip'}>
-                  <Plus className="mr-1.5 h-3.5 w-3.5" />Trip
-                </Button>
+                // The reason on a wrapper: a disabled button gets no hover.
+                <span className="ml-auto inline-flex"
+                      title={data.safe_actions.some((a) => !data.protect.some((r) => r.action === a.id)) ? undefined : 'Every output has its trip'}>
+                  <Button size="sm" variant="outline" className="h-8" onClick={() => setTrip('new')}
+                          disabled={!data.safe_actions.some((a) => !data.protect.some((r) => r.action === a.id))}>
+                    <Plus className="mr-1.5 h-3.5 w-3.5" />Trip
+                  </Button>
+                </span>
               )}
             </div>
             {data.trips.length === 0 && <p className="text-sm text-muted-foreground">None: nothing is released by itself.</p>}

@@ -47,7 +47,7 @@ def safe_actions(outputs: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
 
 
 def check_protect(raw: Any, outputs: List[Dict[str, Any]], states: set, numbers: set,
-                  words: Optional[Dict[str, set]] = None) -> List[Dict[str, Any]]:
+                  words: Optional[Dict[str, set]] = None, kept: Optional[set] = None) -> List[Dict[str, Any]]:
     """The trips of a chassis, checked and cleaned; ValueError says what is wrong."""
     raw = raw or []
     if not isinstance(raw, list):
@@ -68,7 +68,7 @@ def check_protect(raw: Any, outputs: List[Dict[str, Any]], states: set, numbers:
         if any(isinstance(c, dict) and 'run' in c for c in (r.get('when') or [])):
             raise ValueError(f'protect of {r["action"]}: a trip watches readings, not the run.')
         checked = interlocks.check_requires([{'action': r['action'], 'when': r.get('when'), 'message': r.get('message')}],
-                                            {r['action']}, states, numbers, words=words)[0]
+                                            {r['action']}, states, numbers, words=words, kept=kept)[0]
         lost = r.get('lost_s', DEFAULT_LOST_S)
         if isinstance(lost, bool) or not isinstance(lost, (int, float)) or not (lost == 0 or 1 <= lost <= 600):
             raise ValueError(f'protect of {r["action"]}: lost_s is 0 (a lost reading is announced, nothing '
@@ -198,7 +198,7 @@ class Guard:
                     logger.exception(f"slow control: the trip {rule['action']} of {device['label']} could not be checked")
         # A stored device that could not be loaded: its trips do not run. Said
         # once; its latches are kept for when it loads again.
-        kept = {str(d.get('id')) for d in self.m.unloaded if isinstance(d, dict)}
+        kept = {str(d.get('id')) for d in self.m.unloaded if isinstance(d, dict)} | set(self.m.retired.values())
         if self.m.unloaded and not self.unloaded_told:
             self.unloaded_told = True
             for d in self.m.unloaded:
@@ -488,7 +488,7 @@ class Guard:
         with self.lock:
             for rule in self.rules(device):
                 st = self.state.get((device['id'], rule['action']))
-                if st and st.get('now'):
+                if st and st.get('now') and not self._safe_already(device, rule):
                     o = self._output(device, rule)
                     out.append(f"{o['label'] if o else rule['action']}: {st['now']}")
         return out
@@ -506,7 +506,8 @@ class Guard:
                                         'holds': interlocks.holds(self.m, device, c),
                                         'now': interlocks._now(self.m, device, c)} for c in rule['when']],
                         'tripped': st['tripped'], 'at': st.get('at'), 'why': st.get('why'), 'danger_now': st.get('now'),
-                        'sent': st.get('sent'), 'confirmed': st.get('confirmed'), 'failed': st.get('failed')})
+                        'sent': st.get('sent'), 'confirmed': st.get('confirmed'), 'failed': st.get('failed'),
+                        'released': self._safe_already(device, rule)})
         return out
 
     def acknowledge(self, device_id: str, index: int) -> Dict[str, Any]:
