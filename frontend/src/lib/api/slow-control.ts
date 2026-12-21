@@ -251,8 +251,8 @@ export interface SlowTrip {
 export const putSlowProtect = (id: string, protect: SlowTripRule[]) =>
     api.put(`/slow_control/devices/${encodeURIComponent(id)}/protect`, { protect }).then(res => res.data as SlowInterlocks);
 
-export const ackSlowTrip = (id: string, index: number) =>
-    api.post(`/slow_control/devices/${encodeURIComponent(id)}/trips/${index}/ack`).then(res => res.data as SlowInterlocks);
+export const ackSlowTrip = (id: string, index: number, action: string) =>
+    api.post(`/slow_control/devices/${encodeURIComponent(id)}/trips/${index}/ack`, { action }).then(res => res.data as SlowInterlocks);
 
 export const getSlowInterlocks = (id: string) =>
     api.get(`/slow_control/devices/${encodeURIComponent(id)}/interlocks`).then(res => res.data as SlowInterlocks);

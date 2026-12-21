@@ -60,11 +60,13 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
                 own = numbers
             elif isinstance(c[op], (dict, list)) or c[op] is None or str(c[op]).strip() == '':
                 raise ValueError(f'the {kind} of {r["action"]}: {op} is a word or a number.')
-            if not c.get('device') and c['reading'] not in own:
+            # The name as it is stored decides: a blank one is this device's own reading.
+            other = str(c.get('device') or '').strip()[:60]
+            if not other and c['reading'] not in own:
                 raise ValueError(f'the {kind} of {r["action"]}: no {"number" if op in ("below", "above") else "reading"} '
                                  f'"{str(c["reading"])[:40]}" measured by this device.')
             # A word this device's reading can show: a typo would be a rule that never matches.
-            known = (words or {}).get(c['reading']) if not c.get('device') and op in ('is', 'is_not') else None
+            known = (words or {}).get(c['reading']) if not other and op in ('is', 'is_not') else None
             # A condition stored as it is (an older rule) is not refused for its
             # word when other rules are saved: it is judged "cannot be told".
             if known and condition_key(r['action'], c) in (kept or set()):
@@ -73,7 +75,6 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
                 raise ValueError(f'the {kind} of {r["action"]}: "{str(c[op])[:30]}" is not a state of '
                                  f'{c["reading"]} (it shows {", ".join(sorted(known))}).')
             # "device" only when it names another one: the file reads as written.
-            other = str(c.get('device') or '').strip()[:60]
             conditions.append({**({'device': other} if other else {}), 'reading': str(c['reading'])[:40], op: c[op]})
         out.append({'action': r['action'], 'when': conditions, 'message': str(r.get('message') or '')[:200]})
     return out

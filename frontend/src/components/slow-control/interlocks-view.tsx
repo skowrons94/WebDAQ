@@ -49,9 +49,9 @@ function DeviceInterlocks({ device, devices, canEdit, canAct }: {
   const [editing, setEditing] = useState<Action | null>(null)
   // A trip being edited: its index, or 'new'.
   const [trip, setTrip] = useState<number | 'new' | null>(null)
-  const acknowledge = async (index: number) => {
+  const acknowledge = async (index: number, action: string) => {
     try {
-      setData(await ackSlowTrip(device.id, index))
+      setData(await ackSlowTrip(device.id, index, action))
       toast({ title: 'Trip acknowledged' })
     } catch (error) {
       toast({ title: 'Not acknowledged', description: serverMessage(error, 'The server did not answer.'), variant: 'destructive' })
@@ -108,7 +108,7 @@ function DeviceInterlocks({ device, devices, canEdit, canAct }: {
                                        title={t.danger_now ? `Still: ${t.danger_now}` : undefined}>Acknowledge</Button>}
                       title={`Acknowledge the trip of ${t.target}?`}
                       description="It may be opened again by a person; nothing is opened now."
-                      confirmLabel="Acknowledge" onConfirm={() => acknowledge(t.index)} />
+                      confirmLabel="Acknowledge" onConfirm={() => acknowledge(t.index, t.action)} />
                   )}
                   {canEdit && (
                     <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Edit trip ${t.index + 1}, of ${t.target}`}

@@ -731,6 +731,40 @@ class RoundEleven(Trips):
         self.assertIsNotNone(self.m.get(gauge['id']))
 
 
+class RoundTwelve(Trips):
+    def test_a_blank_device_name_is_this_devices_own_reading(self):
+        for blank in ('   ', '\t', '\u00a0'):
+            config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+            config['protect'][1]['when'].append({'device': blank, 'reading': 'p1', 'above': 0.01})
+            with self.assertRaises(service.SlowControlError, msg=repr(blank)):
+                self.m.update(self.cdaq['id'], {'config': config})
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'][1]['when'].append({'device': ' ', 'reading': 'ibf_ok', 'is': 'Not OK'})
+        self.m.update(self.cdaq['id'], {'config': config})        # its own reading: saved without the name
+        self.assertIn({'reading': 'ibf_ok', 'is': 'Not OK'}, self.m.get(self.cdaq['id'])['config']['protect'][1]['when'])
+
+    def test_a_failed_load_keeps_the_old_conditions_spared(self):
+        cdaq = self.m.get(self.cdaq['id'])
+        self.m.grandfathered[cdaq['id']] = {'["x", {}]': 'old'}
+        bad = copy.deepcopy(self.setup)
+        bad['devices'] = [dict(copy.deepcopy(self.setup['devices'][1]), label='New gauge', port='sim:pfeiffer_tpg256:9',
+                               poll_s=-1)]
+        with self.assertRaises(service.SlowControlError):
+            setups.load(self.m, bad, simulated=True)
+        self.assertEqual(self.m.grandfathered[cdaq['id']], {'["x", {}]': 'old'})
+
+    def test_two_words_that_read_the_same_are_refused(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        out = next(o for o in config['outputs'] if o['id'] == 'tetramm_power')
+        out.update(on='Close', off='Closed')
+        with self.assertRaises(service.SlowControlError):
+            self.m.update(self.cdaq['id'], {'config': config})
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        next(i for i in config['inputs'] if i['id'] == 'ibf_ok').update(on='OK', off='ok')
+        with self.assertRaises(service.SlowControlError):
+            self.m.update(self.cdaq['id'], {'config': config})
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 

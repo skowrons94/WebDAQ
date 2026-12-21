@@ -939,6 +939,17 @@ class TheSetupRoutes(InItsOwnExperiment):
         entries = self.client.get('/audit', headers=self.ana).get_json()['entries']
         self.assertTrue([e for e in entries if e['summary'].startswith('Took cDAQ over') and e['user'] == 'ana'])
 
+    def test_an_acknowledge_names_the_trip_it_saw(self):
+        self.client.post('/slow_control/setup?simulated=1', json=self.setup, headers=self.ana)
+        cdaq = self.m.devices[0]
+        first = cdaq['config']['protect'][0]['action']
+        url = f"/slow_control/devices/{cdaq['id']}/trips/0/ack"
+        r = self.client.post(url, json={'action': 'not_this_one'}, headers=self.olek)
+        self.assertEqual(r.status_code, 409, r.get_json())
+        self.assertIn('changed meanwhile', r.get_json()['message'])
+        r = self.client.post(url, json={'action': first}, headers=self.olek)
+        self.assertNotIn('changed meanwhile', r.get_json()['message'] if r.status_code >= 400 else '')
+
     def test_everyone_who_reads_sees_the_interlocks(self):
         self.make('vera', 'viewer')
         self.client.post('/slow_control/setup?simulated=1', json=self.setup, headers=self.ana)

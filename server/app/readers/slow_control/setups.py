@@ -137,6 +137,7 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
     with manager.lock:
         before = {old['id']: dict(old) for _, old in plan if old is not None}
         retired = dict(manager.retired)
+        spared = {k: dict(v) for k, v in manager.grandfathered.items()}
     manager.loading = threading.get_ident()     # devices named by a rule may come later in the file
     raw = None
     try:
@@ -167,6 +168,7 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
         manager.loading = None
         _restore(manager, before, new_ids)
         manager.retired = retired           # ids a device of the failed load took come back
+        manager.grandfathered = spared      # and the old conditions it made judged are spared again
         status = e.status if isinstance(e, SlowControlError) else 500
         who = f'{raw.get("label") or raw.get("driver")}: ' if raw else ''
         raise SlowControlError(f'{who}{e} Nothing was loaded.', status)

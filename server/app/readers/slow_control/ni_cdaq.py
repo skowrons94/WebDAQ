@@ -212,6 +212,15 @@ class NiCDaq(Driver):
             states.add('watchdog')
         numbers = {c['id'] for c in out['currents']} | {r['id'] for r in out['rtds']}
         actions = {a for o in out['outputs'] for a in (f"{o['id']}_on", f"{o['id']}_off", f"{o['id']}_cycle")}
+        # Two words reading the same: its state could not be told (a trip would never send).
+        for e, on, off in [(o, _state_word(o['on']), _state_word(o['off'])) for o in out['outputs']] + \
+                [(i, i['on'], i['off']) for i in out['inputs']]:
+            if on.strip().lower() == off.strip().lower():
+                said = f'{e["label"]}: "{e["on"]}" and "{e["off"]}" read the same; give them different words'
+                if not stored:
+                    raise ValueError(said + '.')
+                if notes is not None:
+                    notes.append(said)
         # The words each of its own state readings can show.
         words = {o['id']: ({'Open', 'Closed'} if o['feedback'] else {_state_word(o['on']), _state_word(o['off'])})
                  for o in out['outputs']}

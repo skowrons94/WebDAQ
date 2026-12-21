@@ -432,6 +432,10 @@ def acknowledge_trip(device_id, index):
     rules = (device.get('config') or {}).get('protect') or []
     g.audit_extra = {'device': device['label'],
                      'trip': rules[index]['action'] if 0 <= index < len(rules) else str(index)}
+    # The trip the page showed: the list may have changed since.
+    wanted = (request.get_json(silent=True) or {}).get('action')
+    if wanted is not None and not (0 <= index < len(rules) and rules[index]['action'] == wanted):
+        return jsonify({'message': 'The trips were changed meanwhile: look again.'}), 409
     try:
         manager.guard.acknowledge(device_id, index)
     except SlowControlError as e:
