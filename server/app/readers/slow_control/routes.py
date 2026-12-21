@@ -161,7 +161,21 @@ def load_status():
                                   'port': str(d.get('port') or ''),
                                   'why': manager.unloaded_why.get(str(d.get('label')), '')}
                                  for d in manager.unloaded if isinstance(d, dict)],
-                    'load_error': manager.load_error, 'notes': list(manager.load_notes)})
+                    'load_error': manager.load_error,
+                    # A note on an old condition goes once its rule no longer has it.
+                    'notes': list(manager.load_notes) + [note for key, note in manager.grandfathered.items()
+                                                         if key in _conditions_now(manager)]})
+
+
+def _conditions_now(manager) -> set:
+    out = set()
+    with manager.lock:
+        for d in manager.devices:
+            for kind in ('requires', 'protect'):
+                for r in (d.get('config') or {}).get(kind) or []:
+                    for c in r.get('when') or []:
+                        out.add(interlocks.condition_key(r['action'], c))
+    return out
 
 
 @bp.route('/slow_control/unloaded/<path:label>', methods=['DELETE'])

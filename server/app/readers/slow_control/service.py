@@ -136,7 +136,7 @@ class Manager(Commands):
         # Conditions an older stored setup had with a word its reading never
         # shows, as they were loaded: judged "cannot be told", and not refused
         # when other rules are saved. Changed, they are judged as any other.
-        self.grandfathered: set = set()
+        self.grandfathered: Dict[str, str] = {}      # condition key -> its note on the page
         self.guard = protection.Guard(self)          # the trips
         self._load()
 
@@ -694,7 +694,7 @@ class Manager(Commands):
                 if isinstance(raw, dict) and isinstance(device.get('config'), dict):
                     raw = dict(raw, **{k: device['config'][k] for k in ('requires', 'protect')
                                        if k not in raw and k in device['config']})
-                changed['config'] = _config(registry.get(device['driver']), raw, kept=set(self.grandfathered))
+                changed['config'] = _config(registry.get(device['driver']), raw, kept=dict(self.grandfathered))
                 # Read on the old setup: not kept, so no interlock judges by it
                 # (forgotten once the change is in: a refused one keeps them).
                 forget = changed['config'] != device.get('config')

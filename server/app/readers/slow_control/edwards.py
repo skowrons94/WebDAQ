@@ -136,6 +136,10 @@ class NXDS(Driver):
         out['hours'] = value(_int(hours[0]))
         return out
 
+    def state_words(self) -> Dict[str, set]:
+        """The words its state reading can show (rules on it are checked against them)."""
+        return {'state': {'running', 'starting', 'standby', 'stopping', 'stopped', 'fault'}}
+
     @staticmethod
     def _state(speed: int, sys1: int, sys2: int, fault: int):
         if sys2 & _ALARM or fault:
@@ -194,6 +198,9 @@ class NEXT(Driver):
         return [ActionSpec('start', 'Start', confirm=True,
                            description='Start only with the backing pump running and the pressure low.'),
                 ActionSpec('stop', 'Stop', confirm=True, danger=True)]
+
+    def state_words(self) -> Dict[str, set]:
+        return {'state': {'running', 'starting', 'stopping', 'stopped'}}
 
     def read(self) -> Dict[str, Dict[str, Any]]:
         fields = _fields(query(self.link, '?V852'))

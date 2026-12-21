@@ -489,7 +489,7 @@ class PageSix(Trips):
         self.m.devices = [dict(cdaq, config=dict(config)) if d['id'] == cdaq['id'] else d for d in self.m.devices]
         from app.readers.slow_control import interlocks
         # As a stored setup of an older version is loaded: the old word is grandfathered.
-        self.m.grandfathered.add(interlocks.condition_key('bypass_valve_on', {'reading': 'ibf_ok', 'is_not': 'Good'}))
+        self.m.grandfathered[interlocks.condition_key('bypass_valve_on', {'reading': 'ibf_ok', 'is_not': 'Good'})] = 'old'
         changed = copy.deepcopy(config)
         changed['requires'][0]['message'] = 'Edited elsewhere.'
         self.m.update(self.cdaq['id'], {'config': changed})      # not refused for the old word
@@ -576,6 +576,17 @@ class RoundEight(Trips):
         self.assertEqual(self.m.retired, {'gauge_b': 'old1'})
 
 
+class PageSeven(Trips):
+    def test_a_pump_word_typo_is_refused(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'][1]['when'].append({'device': 'Cryopump', 'reading': 'state', 'is': 'faulty'})
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertIn('faulty', str(e.exception))
+        config['protect'][1]['when'][-1]['is'] = 'fault'
+        self.m.update(self.cdaq['id'], {'config': config})
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 
@@ -613,7 +624,7 @@ class Upgrade(unittest.TestCase):
         self.assertIn({'reading': 'ibf_ok', 'is_not': 'Good'}, bypass['when'])
         held = [r for r in config['requires'] if r['action'] == 'bypass_valve_on'][0]
         self.assertEqual(held['when'][0], {'reading': 'ibf_ok', 'is_not': 'Good'})
-        self.assertTrue(any('Good' in n for n in m.load_notes), m.load_notes)
+        self.assertTrue(any('Good' in n for n in m.grandfathered.values()), m.grandfathered)
         from app.readers.slow_control import interlocks
         m.runtime[m.devices[0]['id']].values['ibf_ok'] = {'value': 'OK', 'status': 'ok'}
         m.runtime[m.devices[0]['id']].last_ok = m.clock()

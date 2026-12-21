@@ -95,6 +95,10 @@ class HiPace(Driver):
             pass
         return info
 
+    def state_words(self) -> Dict[str, set]:
+        """The words its state reading can show (rules on it are checked against them)."""
+        return {'state': {'running', 'starting', 'stopping', 'stopped', 'fault'}}
+
     def readings(self) -> List[ReadingSpec]:
         return [ReadingSpec('state', 'State', '', 'state'),
                 ReadingSpec('speed', 'Speed', 'Hz', 'speed'),

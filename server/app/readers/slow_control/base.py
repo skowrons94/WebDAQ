@@ -159,9 +159,11 @@ class Driver:
         from . import interlocks
         sample = cls(None, None, {})
         readings = sample.readings()
+        words = sample.state_words() if hasattr(sample, 'state_words') else None
         requires = interlocks.check_requires(
             config.get('requires'), {a.id for a in sample.actions()},
-            {r.id for r in readings if r.kind == 'state'}, {r.id for r in readings if r.kind != 'state'})
+            {r.id for r in readings if r.kind == 'state'}, {r.id for r in readings if r.kind != 'state'},
+            words=None if stored else words, kept=kept)
         return {'requires': requires} if requires else {}
 
     def requirements(self, action: str) -> List[Dict[str, Any]]:

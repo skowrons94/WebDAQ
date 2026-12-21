@@ -92,6 +92,11 @@ class CoolDrive(Driver):
         return {'model': 'COOL.DRIVE' if version.startswith('CD') else 'COOLVAC', 'firmware': version,
                 'address': addr}
 
+    def state_words(self) -> Dict[str, set]:
+        """The words its state readings can show (rules on them are checked against them)."""
+        return {'state': set(STATES.values()) | {'fault', 'off', 'unknown'}, 'motor': {'on', 'off'},
+                'valve': {'open', 'closed'}}
+
     def readings(self) -> List[ReadingSpec]:
         return [ReadingSpec('state', 'State', '', 'state'),
                 ReadingSpec('t1', 'First stage', 'K', 'temperature'),

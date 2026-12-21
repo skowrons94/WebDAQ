@@ -221,9 +221,9 @@ class NiCDaq(Driver):
         if stored:
             # An older setup's word its reading cannot show: kept as written,
             # judged "cannot be told" (state_words below). Said.
-            found = _unshown_words(requires, protect, words, notes if notes is not None else [])
-            if kept is not None:
-                kept |= found           # these, as they are, are not refused when other rules are saved
+            found = _unshown_words(requires, protect, words, [])
+            if kept is not None and hasattr(kept, 'update'):
+                kept.update(found)      # these, as they are, are not refused when other rules are saved
         out['requires'] = interlocks.check_requires(requires, actions, states, numbers,
                                                      'an output id with _on, _off or _cycle',
                                                      words=None if stored else words, kept=kept)
@@ -457,20 +457,20 @@ class NiCDaq(Driver):
         daqmx.remember(self.link.name, o['line'], state)
 
 
-def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], notes: List[str]) -> set:
+def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], notes: List[str]) -> Dict[str, str]:
     """See check_config (stored): an older setup's word its own reading cannot
     show. The rules stay as written; such a condition cannot be told when
     judged (an interlock refuses, a trip fires after its lost wait). Said."""
-    found: set = set()
+    found: Dict[str, str] = {}          # condition -> what is said about it
     for kind, rules in (('interlock', requires), ('trip', protect)):
         for r in rules if isinstance(rules, list) else []:
             for c in (r.get('when') if isinstance(r, dict) and isinstance(r.get('when'), list) else []):
                 w = unshown(c, words)
                 if w is not None:
-                    found.add(interlocks.condition_key(r.get('action'), c))
-                    notes.append(f'the {kind} of {r.get("action")}: "{w}" is not a state of {c["reading"]}: '
-                                 f'it cannot be told ({"refused" if kind == "interlock" else "fires after its lost wait"}) '
-                                 f'until the rule is changed')
+                    found[interlocks.condition_key(r.get('action'), c)] = (
+                        f'the {kind} of {r.get("action")}: "{w}" is not a state of {c["reading"]}: '
+                        f'it cannot be told ({"refused" if kind == "interlock" else "fires after its lost wait"}) '
+                        f'until the rule is changed')
     return found
 
 
