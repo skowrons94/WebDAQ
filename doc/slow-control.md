@@ -135,10 +135,12 @@ and drops its reservation, so LabVIEW can reserve it; **Connect** or **Take
 over** takes it again. A serial device on a Moxa NPort is given back by
 switching its reading off. Nor does it write when it connects or reads (but for its `supply` lines), reset it, or switch anything
 by itself. A command writes one line, in a task of its own. The chassis is
-reserved once; a reconnect does not reserve it again. Reserving a free chassis
-may set its outputs to their power-up states: take one over with the outputs
-in a safe state, and start with `read_only` to compare its readings with what
-is there.
+reserved once; a reconnect does not reserve it again. NI resets a network
+chassis when a computer reserves it (WebDAQ or LabVIEW): every relay goes
+off until switched again, which closes spring-return valves. Switching the
+device on, **Connect** and **Take over** all reserve it (the last two ask
+first): do it with the setup in a state that is safe with every relay off,
+and start with `read_only` to compare its readings with what is there.
 
 ## Reading
 

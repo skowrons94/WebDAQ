@@ -15,6 +15,9 @@ import { ActionButton } from './action-button'
 import { DeviceSettings } from './device-settings'
 import { Sparkline } from './sparkline'
 
+// NI resets a network chassis when a computer reserves it.
+const RESERVE_RESETS = 'Reserving the chassis resets it: every relay switches off (valves on their spring, TetrAMM and water as wired) until switched again.'
+
 /** One device: its state, readings with the last hour, its commands and settings. */
 export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
   device: SlowDevice
@@ -94,14 +97,24 @@ export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
         )}
         {(device.state === 'busy' || device.state === 'released') && canAct && (
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" className="h-8" disabled={connecting} onClick={() => void connect()}>
-              {connecting ? 'Connecting…' : 'Connect'}
-            </Button>
+            {chassis ? (
+              <ConfirmAction
+                trigger={<Button size="sm" variant="outline" className="h-8" disabled={connecting}>{connecting ? 'Connecting…' : 'Connect'}</Button>}
+                title={`Connect ${device.label}?`}
+                description={RESERVE_RESETS}
+                confirmLabel="Connect"
+                onConfirm={connect}
+              />
+            ) : (
+              <Button size="sm" variant="outline" className="h-8" disabled={connecting} onClick={() => void connect()}>
+                {connecting ? 'Connecting…' : 'Connect'}
+              </Button>
+            )}
             {chassis && canConfigure && (
               <ConfirmAction
                 trigger={<Button size="sm" variant="outline" className="h-8 text-destructive">Take over</Button>}
                 title={`Take ${device.label} over?`}
-                description="The other computer (LabVIEW) loses the chassis and stops reading and switching it. No output changes."
+                description={`The other computer (LabVIEW) loses the chassis. ${RESERVE_RESETS}`}
                 confirmLabel="Take over"
                 onConfirm={takeOver}
               />
