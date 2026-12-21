@@ -1256,7 +1256,15 @@ class OneSwitch(Trips):
         with self.assertRaises(service.SlowControlError) as e:
             self.m.add({'driver': 'ni_cdaq', 'port': 'sim:ni_cdaq:5', 'label': 'cDAQ B', 'config': other},
                        probe=False)
-        self.assertIn('needs both end switches', str(e.exception))
+        self.assertIn('only one end switch', str(e.exception))
+
+    def test_two_switches_on_one_input_are_refused(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        o = next(x for x in config['outputs'] if x['id'] == 'venting_valve')
+        o['feedback'] = {'on': o['feedback']['on'], 'off': o['feedback']['on']}
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertIn('one input', str(e.exception))
 
     def test_it_is_shown(self):
         self.one_switch('venting_valve')
@@ -1371,7 +1379,7 @@ class Upgrade(unittest.TestCase):
         m = self.stored([cdaq] + self.setup['devices'][1:])
         self.assertEqual([d['label'] for d in m.unloaded], [])                    # the chassis loads
         notes = [n for keys in m.grandfathered.values() for n in keys.values()]
-        self.assertTrue(any('only one end switch' in n for n in notes), notes)
+        self.assertTrue(any('only one end switch' in n and 'lost wait' in n for n in notes), notes)
         config = copy.deepcopy(m.devices[0]['config'])
         config['protect'][1]['lost_s'] = 20
         m.update(m.devices[0]['id'], {'config': config})                          # other rules saved

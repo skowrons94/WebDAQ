@@ -150,6 +150,9 @@ class NiCDaq(Driver):
                 for side in fb.values():
                     if side not in inputs:
                         raise ValueError(f'Output "{e["id"]}": no input "{str(side)[:40]}".')
+                if len(fb) == 2 and fb['on'] == fb['off'] and not stored:
+                    # (A stored one loads: always in error, so trips count as firing.)
+                    raise ValueError(f'Output "{e["id"]}": its two end switches are one input.')
             danger = e.get('danger', [])
             if not isinstance(danger, list) or not all(isinstance(d, str) for d in danger) or \
                     set(danger) - {'on', 'off', 'cycle'}:
@@ -501,7 +504,7 @@ def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], names: Di
                 if why is not None:
                     found[interlocks.condition_key(r.get('action'), c)] = (
                         f'the {kind} of {names.get(r.get("action"), r.get("action"))}: {why}: ' + (
-                            'judged on that switch (not known while it is off) until the rule is changed'
+                            'judged on that switch until the rule is changed; while it is off it is not known (a trip acts after its lost wait, with 0 never)'
                             if why.endswith('only one end switch') else
                             f'it cannot be told ({"refused" if kind == "interlock" else "fires after its lost wait"}) '
                             f'until the rule is changed'))

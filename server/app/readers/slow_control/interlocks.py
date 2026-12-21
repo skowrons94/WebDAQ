@@ -489,9 +489,14 @@ SPARED = 'it cannot be told until the rule is changed'
 JUDGED = 'judged as before until the rule is changed'
 
 
+ONE_SWITCH = 'judged on that switch until the rule is changed; while it is off it is not known (a trip acts after its lost wait, with 0 never)'
+
+
 def spared_note(problem: str, numeric: bool = False) -> str:
     """The note on a stored rule another device's reading no longer allows:
     one on a relay without switches or a word on a number is still judged."""
+    if problem.endswith('has only one end switch'):
+        return ONE_SWITCH
     still = problem.endswith('(it needs both end switches)') or \
         (problem.endswith('is a number, not a word') and numeric)
     return JUDGED if still else SPARED
@@ -515,6 +520,9 @@ def _foreign_problem(manager, c: Dict[str, Any], missing: bool) -> Optional[str]
     states, numbers = rule_kinds(driver)
     name = f'{c["device"]}: {_label(manager, other, c["reading"])}'
     if c['reading'] not in states | numbers:
+        from .ni_cdaq import one_switches
+        if c['reading'] in one_switches(other.get('config') or {}):
+            return f'{name} has only one end switch'
         return f'{name} is not measured (it needs both end switches)'
     if ('below' in c or 'above' in c) and c['reading'] not in numbers:
         return f'{name} is a word, not a number'

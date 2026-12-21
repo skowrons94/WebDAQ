@@ -165,7 +165,8 @@ written back as it was except where said here:
   relay without them is only what was written to it, one with a single
   switch cannot tell moving from arrived; no rule may name either. A stored
   rule on a valve with one switch (an older version) is kept and said, and
-  judged on that switch (not known while it is off) until it is changed.
+  judged on that switch until it is changed: while the switch is off it is
+  not known, so its trip acts only after its lost wait (with 0, never).
 - **A rule naming a device that is not here** is refused when saved (a typo
   would otherwise make a trip close its output after its lost wait). A setup
   file is judged once it is all in, so a device may come later in the file.
