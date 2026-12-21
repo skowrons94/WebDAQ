@@ -12,7 +12,9 @@ What a link never does:
   chose Take over for it (one override, then as before); otherwise a refusal
   leaves the chassis as it was;
 * write when it opens or reads: a write is one line, in a task of its own,
-  only when a person asked (service.py: act);
+  only when a person asked (service.py: act). The one exception is the
+  setup's "supply" lines, held high to feed end switches;
+* write when it reads the outputs back (a task of its own, read and closed);
 * reset the chassis.
 
 Release (an administrator) gives the reservation back, so another computer
@@ -164,6 +166,16 @@ class Link:
     def write_line(self, line: str, value: bool) -> None:
         raise NotImplementedError
 
+    def supply(self, lines: List[str]) -> bool:
+        """Hold lines high (the supply of end switches wired between them and
+        an input); True when they were set now, not already."""
+        return False
+
+    def read_outputs(self, lines: List[str]) -> List[Optional[bool]]:
+        """The outputs' states as the chassis has them, without writing; None
+        where it cannot tell."""
+        return [None] * len(lines)
+
     def read_currents(self, channels: List[Dict[str, Any]]) -> List[float]:
         raise NotImplementedError
 
@@ -196,6 +208,7 @@ class NiLink(Link):
         self.nidaqmx, self.constants = nidaqmx, constants
         self._tasks: Dict[Tuple, Any] = {}
         self._lock = threading.Lock()
+        self._no_readback = False
         try:
             self.device = _find(nidaqmx, target)
             with _reserved_lock:
@@ -283,6 +296,45 @@ class NiLink(Link):
             except Exception as e:
                 self._lost(e)
                 raise DeviceError(f'{self.name}: {_short(e)}')
+
+    def supply(self, lines: List[str]) -> bool:
+        if not lines:
+            return False
+        names = ','.join(self.physical(x) for x in lines)
+        key = ('supply', names)
+        group = self.constants.LineGrouping.CHAN_PER_LINE
+        with self._lock:
+            if key in self._tasks:
+                return False
+            try:
+                # Kept open: the lines stay high while this server holds the chassis.
+                task = self._task(key, lambda t: t.do_channels.add_do_chan(names, line_grouping=group))
+                task.write([True] * len(lines) if len(lines) > 1 else True, auto_start=True)
+            except Exception as e:
+                self._drop(key)
+                self._lost(e)
+                raise DeviceError(f'{self.name}: {_short(e)}')
+        return True
+
+    def read_outputs(self, lines: List[str]) -> List[Optional[bool]]:
+        if not lines or self._no_readback:
+            return [None] * len(lines)
+        names = ','.join(self.physical(x) for x in lines)
+        with self._lock:
+            try:
+                # A task of its own, read and closed: nothing is written.
+                with self.nidaqmx.Task() as task:
+                    task.do_channels.add_do_chan(names, line_grouping=self.constants.LineGrouping.CHAN_PER_LINE)
+                    data = task.read()
+            except Exception as e:
+                self._lost(e)
+                if 'reserv' in str(e).lower():
+                    raise DeviceError(f'{self.name}: {_short(e)}')
+                logger.warning(f'slow control: {self.name}: the outputs cannot be read back ({_short(e)})')
+                self._no_readback = True
+                return [None] * len(lines)
+        data = list(data) if isinstance(data, (list, tuple)) else [data]
+        return [bool(v) for v in data[:len(lines)]] + [None] * (len(lines) - len(data))
 
     def _lost(self, e: Exception) -> None:
         """A chassis that no longer counts as ours (rebooted, taken): reserved
@@ -389,6 +441,8 @@ class SimChassis(Link):
         self.opens = 0
         self.is_open = False
         self.reserved = False           # by this server (release() gives it back)
+        self.supplied: List[str] = []   # lines held high (supply), not in writes
+        self.readback = True            # the outputs can be read back
         self.lock = threading.Lock()
 
     def follow(self, mapping: Dict[str, Tuple[str, str, float]]) -> None:
@@ -429,6 +483,22 @@ class SimChassis(Link):
             if self.lines.get(line) != bool(value):
                 self.changed[line] = time.monotonic()
             self.lines[line] = bool(value)
+
+    def supply(self, lines: List[str]) -> bool:
+        with self.lock:
+            self._check()
+            new = [x for x in lines if x not in self.supplied]
+            self.supplied += new
+            for x in new:
+                self.lines[x] = True
+            return bool(new)
+
+    def read_outputs(self, lines: List[str]) -> List[Optional[bool]]:
+        with self.lock:
+            self._check()
+            if not self.readback:
+                return [None] * len(lines)
+            return [bool(self.lines.get(x, False)) for x in lines]
 
     def _wander(self, channel: str, centre: float, spread: float) -> float:
         v = self.analog.get(channel, centre)

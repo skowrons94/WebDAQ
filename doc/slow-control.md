@@ -106,6 +106,11 @@ on the server's computer. Channels are named by slot, as on the chassis:
 | `rtds` | `id`, `label`, `channel`; `rtd_type` (`PT_3851`…), `wires`, `r0`, `min_c`, `max_c` | °C | |
 | `requires` | `action` (`<output>_on`, `_off`, `_cycle`), `when` (conditions), `message` | | the command is refused unless every condition holds |
 | `read_only` | `true`: connected and read, no commands at all | | |
+| `supply` | lines held high while WebDAQ holds the chassis: the supply of end switches wired between such a line and an input | | |
+
+A relay without end switches shows its state as the chassis reports it (read
+back, nothing written). `invert` is for a relay that does its "on" when
+released, such as a supply cut while the relay is on.
 
 A condition is `{"reading": id, "is": "Closed"}`, `"is_not"`, `"below"` or
 `"above"` a number, with `"device": "<name>"` for another device's reading
@@ -128,7 +133,7 @@ confirmed) reserves it with override, once: the other computer's tasks stop.
 **Release** (administrators, confirmed) gives it back: WebDAQ stops reading
 and drops its reservation, so LabVIEW can reserve it; **Connect** or **Take
 over** takes it again. A serial device on a Moxa NPort is given back by
-switching its reading off. Nor does it write when it connects or reads, reset it, or switch anything
+switching its reading off. Nor does it write when it connects or reads (but for its `supply` lines), reset it, or switch anything
 by itself. A command writes one line, in a task of its own. The chassis is
 reserved once; a reconnect does not reserve it again. Reserving a free chassis
 may set its outputs to their power-up states: take one over with the outputs

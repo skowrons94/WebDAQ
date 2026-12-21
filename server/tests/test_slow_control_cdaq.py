@@ -130,10 +130,39 @@ class TheChassis(unittest.TestCase):
     def test_reading_never_writes(self):
         v = self.values()
         self.assertEqual(v['bypass'], 'Closed')
-        self.assertEqual(v['tetramm'], 'Unknown')
+        self.assertEqual(v['tetramm'], 'Off')          # the relay, read back
         self.assertAlmostEqual(v['t1'], -200, delta=2)
         self.assertGreater(v['p'], 0)
         self.assertEqual(self.chassis.writes, [])
+
+    def test_a_relay_is_read_back_as_it_is_inverted_or_not(self):
+        self.chassis.lines['Mod2/port0/line3'] = True
+        self.assertEqual(self.values()['tetramm'], 'On')
+        config = copy.deepcopy(VALVES)
+        config['outputs'][2]['invert'] = True        # the relay cuts the power when on
+        self.m.update(self.d['id'], {'config': config})
+        v = self.m.runtime[self.d['id']].values
+        self.values()
+        self.assertEqual((v['tetramm']['value'], v['tetramm']['status']), ('Off', 'ok'))
+        self.assertEqual(self.chassis.writes, [])
+
+    def test_close_is_shown_as_closed(self):
+        config = copy.deepcopy(VALVES)
+        config['outputs'][2].update(on='Open', off='Close')
+        self.m.update(self.d['id'], {'config': config})
+        self.assertEqual(self.values()['tetramm'], 'Closed')
+
+    def test_the_switches_supply_is_held_high_read_only_too(self):
+        config = dict(copy.deepcopy(VALVES), read_only=True,
+                      supply=['Mod1/port0/line18', 'Mod01/port0/line19'])
+        self.m.update(self.d['id'], {'config': config})
+        self.values()
+        self.values()
+        self.assertEqual(self.chassis.supplied, ['Mod1/port0/line18', 'Mod1/port0/line19'])
+        self.assertEqual(self.chassis.writes, [])
+        for spoil in (['Mod1/port0/line2'], ['Mod3/ai0'], 'Mod1/port0/line18'):
+            with self.subTest(spoil), self.assertRaises(ValueError):
+                ni_cdaq.NiCDaq.check_config(dict(copy.deepcopy(VALVES), supply=spoil))
 
     def test_a_command_writes_its_one_line(self):
         self.values()
@@ -245,6 +274,7 @@ class TheChassis(unittest.TestCase):
             self.act('bypass_on')
 
     def test_an_output_without_feedback_is_shown_as_set_not_measured(self):
+        self.chassis.readback = False               # a module that cannot tell
         self.values()
         self.act('tetramm_off')
         v = self.m.runtime[self.d['id']].values['tetramm']
@@ -578,6 +608,19 @@ class TheRealLink(unittest.TestCase):
             # Opened again: reserved again, without override.
             daqmx.open_link('daqmx:192.168.100.44')
             self.assertEqual([c for c in ni.calls if c[0] == 'reserve'], [('reserve', False)])
+
+    def test_supply_is_written_once_and_outputs_read_back_without_writing(self):
+        ni = FakeNi()
+        with ni.patch():
+            link = daqmx.open_link('daqmx:192.168.100.44')
+            ni.calls.clear()
+            self.assertTrue(link.supply(['Mod1/port0/line16', 'Mod1/port0/line17']))
+            self.assertFalse(link.supply(['Mod1/port0/line16', 'Mod1/port0/line17']))
+            self.assertEqual([c for c in ni.calls if c[0] == 'write'], [('write', [True, True])])
+            ni.calls.clear()
+            self.assertEqual(link.read_outputs(['Mod2/port0/line3', 'Mod2/port0/line6']), [False, True])
+            self.assertFalse([c for c in ni.calls if c[0] == 'write'])
+            self.assertIn(('do', 'cDAQ9185-1F00Mod2/port0/line3,cDAQ9185-1F00Mod2/port0/line6', 'per line'), ni.calls)
 
     def test_a_chassis_reserved_elsewhere_is_left_alone(self):
         ni = FakeNi(reserved_elsewhere=True)

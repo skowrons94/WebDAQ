@@ -13,13 +13,16 @@ inputs, 4-20 mA inputs and RTDs, all named in the device's setup:
      "rtds":     [{"id": "t1", "label": "Cold head", "channel": "Mod4/ai0", "rtd_type": "PT_3851",
                    "wires": 4, "r0": 100, "min_c": -220, "max_c": 150}],
      "requires": [{"action": "venting_valve_on", "when": [{"reading": "bypass_valve", "is": "Closed"}],
-                   "message": "Close the bypass valve first."}]}
+                   "message": "Close the bypass valve first."}],
+     "supply":   ["Mod1/port0/line18", "Mod1/port0/line19"]}
 
 Nothing here is particular to one laboratory: the setup is (setups.py).
 An output with end switches shows where the valve is ("Open", "Closed",
-"Moving"), else what this server last wrote to it ("Unknown" until then:
-the chassis is not asked). A power
-cycle (cycle_s > 0) switches the output off, waits, and on again.
+"Moving"); one without shows the relay's state, read back from the chassis
+(or, where it cannot be read back, what this server last wrote to it). A
+power cycle (cycle_s > 0) switches the output off, waits, and on again.
+"supply" lines are held high while the chassis is held: end switches wired
+between such a line and an input read only then.
 """
 
 import re
@@ -32,6 +35,7 @@ from .base import ActionSpec, DeviceError, DeviceRefused, Driver, ReadingSpec, v
 _ID = re.compile(r'^[a-z][a-z0-9_]{0,39}$')
 MAX_CHANNELS = 64
 MAX_CYCLE_S = 10.0
+SUPPLY_SETTLE_S = 0.1
 KINDS = ('pressure', 'temperature', 'current', 'voltage', 'flow', 'power', 'speed', 'state')
 OPS = ('is', 'is_not', 'below', 'above')
 
@@ -85,11 +89,11 @@ class NiCDaq(Driver):
     def check_config(cls, config: Any) -> Dict[str, Any]:
         if not isinstance(config, dict):
             raise ValueError('The setup is an object: outputs, inputs, currents, rtds, requires.')
-        unknown = set(config) - {'outputs', 'inputs', 'currents', 'rtds', 'requires', 'read_only'}
+        unknown = set(config) - {'outputs', 'inputs', 'currents', 'rtds', 'requires', 'read_only', 'supply'}
         if unknown:
             raise ValueError(f'The setup has no "{sorted(unknown)[0]}".')
         out: Dict[str, Any] = {'outputs': [], 'inputs': [], 'currents': [], 'rtds': [], 'requires': [],
-                               'read_only': bool(config.get('read_only', False))}
+                               'read_only': bool(config.get('read_only', False)), 'supply': []}
         seen: set = set()
         lines: Dict[str, str] = {}
 
@@ -107,6 +111,13 @@ class NiCDaq(Driver):
             lines[ch] = e['id']
             return ch
 
+        supply = config.get('supply') or []
+        if not isinstance(supply, list) or len(supply) > MAX_CHANNELS:
+            raise ValueError('supply is a list of lines.')
+        for raw in supply:
+            seen.discard('supply')
+            out['supply'].append(take({'id': 'supply', 'line': raw}, 'line', 'Supply'))
+        seen.discard('supply')
         for e in _ids(config.get('inputs'), 'inputs'):
             out['inputs'].append({'id': e['id'], 'label': _text(e.get('label'), e['id'], default=e['id']),
                                   'line': take(e, 'line', 'Input'), 'invert': bool(e.get('invert', False)),
@@ -275,6 +286,10 @@ class NiCDaq(Driver):
 
     def read(self) -> Dict[str, Dict[str, Any]]:
         self._follow()
+        # The end switches' supply, held from the first read (read only too):
+        # switches just fed get a moment before they are read.
+        if self._cfg('supply') and self.link.supply(self._cfg('supply')):
+            time.sleep(SUPPLY_SETTLE_S)
         inputs = self._cfg('inputs')
         states = self.link.read_lines([i['line'] for i in inputs])
         seen = {i['id']: bool(s) != i['invert'] for i, s in zip(inputs, states)}
@@ -282,8 +297,9 @@ class NiCDaq(Driver):
         for i in inputs:
             if i['show']:
                 out[i['id']] = value(i['on'] if seen[i['id']] else i['off'])
-        for o in self._cfg('outputs'):
-            out[o['id']] = self._output_state(o, seen)
+        outputs = self._cfg('outputs')
+        for o, level in zip(outputs, self.link.read_outputs([o['line'] for o in outputs])):
+            out[o['id']] = self._output_state(o, seen, level)
         currents = self._cfg('currents')
         for c, amps in zip(currents, self.link.read_currents(currents)):
             out[c['id']] = _current_value(c, amps)
@@ -293,18 +309,17 @@ class NiCDaq(Driver):
                 value(None, 'error', 'No sensor')
         return out
 
-    def _output_state(self, o: Dict[str, Any], seen: Dict[str, bool]) -> Dict[str, Any]:
-        # The chassis is not asked (reading a relay back may need a task on
-        # the outputs): what this server wrote, until the chassis is reserved anew.
+    def _output_state(self, o: Dict[str, Any], seen: Dict[str, bool], level: Optional[bool] = None) -> Dict[str, Any]:
+        # The relay as the chassis has it (`level`, read back), else what this
+        # server wrote, until the chassis is reserved anew.
         written = daqmx.recalled(self.link.name, o['line'])
-        asked = None if written is None else written[0]
+        asked = (level != o['invert']) if level is not None else None if written is None else written[0]
         if not o['feedback']:
-            # No feedback: what this server wrote since the chassis was reserved,
-            # not a measurement (the reading's text says so).
             if asked is None:
                 return value(None, 'unknown', 'Unknown')
-            word = o['on'] if asked else o['off']
-            return value(word, 'set', f'{word} (set here)')
+            word = _state_word(o['on'] if asked else o['off'])
+            # Not read back: what this server wrote, not a measurement (the text says so).
+            return value(word) if level is not None else value(word, 'set', f'{word} (set here)')
         on = seen.get(o['feedback'].get('on', ''), None)
         off = seen.get(o['feedback'].get('off', ''), None)
         if on and off:
@@ -347,6 +362,11 @@ class NiCDaq(Driver):
     def _write(self, o: Dict[str, Any], state: bool) -> None:
         self.link.write_line(o['line'], state != o['invert'])
         daqmx.remember(self.link.name, o['line'], state)
+
+
+def _state_word(button: str) -> str:
+    """A button's name as a state: "Close" -> "Closed"."""
+    return 'Closed' if button.strip().lower() == 'close' else button
 
 
 def _current_value(c: Dict[str, Any], amps: float) -> Dict[str, Any]:
