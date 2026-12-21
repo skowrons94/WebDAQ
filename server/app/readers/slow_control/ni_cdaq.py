@@ -215,7 +215,7 @@ class NiCDaq(Driver):
         # Two words reading the same: its state could not be told (a trip would never send).
         for e, on, off in [(o, _state_word(o['on']), _state_word(o['off'])) for o in out['outputs']] + \
                 [(i, i['on'], i['off']) for i in out['inputs']]:
-            if on.strip().lower() == off.strip().lower():
+            if on.strip().casefold() == off.strip().casefold():
                 said = f'{e["label"]}: "{e["on"]}" and "{e["off"]}" read the same; give them different words'
                 if not stored:
                     raise ValueError(said + '.')

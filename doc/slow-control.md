@@ -190,8 +190,9 @@ rules each name a command and the conditions that fire it:
 - **When.** A trip fires when any one condition holds, checked every second
   by the server whether or not the page is open. It also fires when a
   condition cannot be told for `lost_s` seconds (a gauge silent, off or in
-  error). With `lost_s` 0, a lost reading is only announced and nothing
-  closes.
+  error); each condition counts its own time, so two short gaps of two
+  readings do not add up. With `lost_s` 0, a lost reading is only announced
+  and nothing closes.
 - **Only releasing.** A trip only releases a relay (the "off" of an output,
   the "on" of an inverted one): the state the setup has without power. For
   a valve that closes without power, it closes; for one that opens without

@@ -84,7 +84,7 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
 def condition_key(action: Any, c: Any) -> str:
     """One condition of one command, comparable across saves."""
     import json
-    return json.dumps([action, {k: v for k, v in (c or {}).items() if v != ''}], sort_keys=True, default=str)
+    return json.dumps([action, {k: v for k, v in (c or {}).items() if v not in ('', None)}], sort_keys=True, default=str)
 
 
 def _matches(text: Any, expected: Any) -> bool:

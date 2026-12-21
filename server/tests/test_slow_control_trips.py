@@ -144,6 +144,23 @@ class Trips(unittest.TestCase):
         self.assertEqual(self.chassis.writes, [('Mod2/port0/line0', False)])
         self.assertIn('not known for 10 s', self.trips()['cryo_valve_off']['why'])
 
+    def test_two_short_gaps_of_two_readings_do_not_add_up(self):
+        self.open_cryo()
+        gauge = [d for d in self.m.devices if d['label'] == 'Maxi Gauge'][0]
+        cryo = [d for d in self.m.devices if d['label'] == 'Cryopump'][0]
+        self.m.update(gauge['id'], {'enabled': False})
+        self.check(1)                                          # t=1: the gauge unknown
+        self.check(4)                                          # t=5
+        self.m.update(cryo['id'], {'enabled': False})
+        self.check(1)                                          # t=6: the cryopump unknown too
+        self.m.update(gauge['id'], {'enabled': True})
+        self.check(0)                                          # the gauge back
+        self.check(5)                                          # t=11: 10 s of some reading, 5 s of this one
+        self.assertEqual(self.chassis.writes, [])
+        self.check(6)                                          # t=17: the cryopump 11 s
+        self.assertEqual(self.chassis.writes, [('Mod2/port0/line0', False)])
+        self.assertIn('Cryopump', self.trips()['cryo_valve_off']['why'])
+
     def test_lost_s_0_only_tells(self):
         config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
         config['protect'][0]['lost_s'] = 0

@@ -232,7 +232,7 @@ class Guard:
                 # drop (a read missed, a long command) restarts nothing: a
                 # chassis that flaps must not keep a dead gauge from tripping.
                 if now - st['own_bad_since'] >= (rule['lost_s'] or DEFAULT_LOST_S):
-                    st['unknown_since'] = None
+                    st['unknown_since'] = {}
                 st['own_bad_since'] = None
         why, lost = self._danger(device, key, rule, now)
         with self.lock:
@@ -290,28 +290,31 @@ class Guard:
 
     def _danger(self, device, key, rule, now) -> Tuple[Optional[str], bool]:
         """Why the rule fires now (and whether only for a reading lost), or (None, False)."""
-        unknown = None
+        unknown = []                    # conditions that cannot be told now (each as it is written)
         own_silent = not device['enabled'] or self.m.state_of(device) != 'ok'
         for c in rule['when']:
             h = interlocks.holds(self.m, device, c)
             if h is True:
                 with self.lock:
-                    self.state.setdefault(key, _fresh())['unknown_since'] = None
+                    self.state.setdefault(key, _fresh())['unknown_since'] = {}
                 return interlocks._text(self.m, device, c) + f' (now {interlocks._now(self.m, device, c)})', False
             # A reading of the chassis itself while the chassis is not read: it
             # could not be closed anyway; when it answers again its readings say.
-            if h is None and unknown is None and not (own_silent and not c.get('device')):
-                unknown = c
+            if h is None and not (own_silent and not c.get('device')):
+                unknown.append(interlocks.condition_key(rule['action'], c))
         told = None
         with self.lock:
             st = self.state.setdefault(key, _fresh())
-            if unknown is None:
-                st['unknown_since'] = None
+            # Each condition's own time unknown: two short gaps of two readings never add up.
+            since = {i: t for i, t in (st.get('unknown_since') or {}).items() if i in unknown}
+            since.update({i: now for i in unknown if i not in since})
+            st['unknown_since'] = since
+            if not unknown:
                 st['lost_told'] = False
                 return None, False
-            if st['unknown_since'] is None:
-                st['unknown_since'] = now
-            waited = now - st['unknown_since']
+            longest = min(unknown, key=lambda k: since[k])
+            unknown = next(c for c in rule['when'] if interlocks.condition_key(rule['action'], c) == longest)
+            waited = now - since[longest]
             if not rule['lost_s']:
                 # Lost: announced once (after the usual 10 s), nothing closed.
                 if waited >= DEFAULT_LOST_S and not st.get('lost_told'):
@@ -539,5 +542,5 @@ class Guard:
 
 
 def _fresh() -> Dict[str, Any]:
-    return {'tripped': False, 'at': None, 'why': None, 'now': None, 'unknown_since': None, 'lost': False,
+    return {'tripped': False, 'at': None, 'why': None, 'now': None, 'unknown_since': {}, 'lost': False,
             'sent_at': None, 'sent': None, 'confirmed': False, 'failed': None, 'fail_told': False}
