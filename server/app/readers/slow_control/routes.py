@@ -431,7 +431,8 @@ def acknowledge_trip(device_id, index):
         return jsonify({'message': 'No such device.'}), 404
     rules = (device.get('config') or {}).get('protect') or []
     g.audit_extra = {'device': device['label'],
-                     'trip': rules[index]['action'] if 0 <= index < len(rules) else str(index)}
+                     'trip': interlocks.action_text(manager, device, rules[index]['action'])
+                     if 0 <= index < len(rules) else str(index)}
     # The trip the page showed: the list may have changed since.
     body = request.get_json(silent=True)
     wanted = body.get('action') if isinstance(body, dict) else None

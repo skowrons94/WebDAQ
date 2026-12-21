@@ -123,14 +123,15 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
         label = ' '.join(str(raw.get('label') or '').split())
         old = by_label.get(label.casefold())
         if old is not None and (old['driver'] != raw.get('driver') or old['port'] != raw.get('port')):
-            raise SlowControlError(f'{label} is already here with another driver or port: remove it first.', 409)
+            raise SlowControlError(f'{label} is already here with another driver or port: remove it first. '
+                                   f'Nothing was loaded.', 409)
         plan.append((raw, old))
         if old is not None and 'config' in raw:
             try:
-                _config(registry.get(old['driver']), raw['config'],
+                _config(registry.get(old['driver']), raw['config'], who=label,
                         kept=dict(manager.grandfathered.get(old['id'], {})))
             except SlowControlError as e:
-                raise SlowControlError(f'{label}: {e} Nothing was loaded.', e.status)
+                raise SlowControlError(f'{e} Nothing was loaded.', e.status)
     new_ids: List[str] = []
     enable: List[Any] = []
     # The devices this load changes, as they are now: put back on failure.
@@ -170,8 +171,10 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
         manager.retired = retired           # ids a device of the failed load took come back
         manager.grandfathered = spared      # and the old conditions it made judged are spared again
         status = e.status if isinstance(e, SlowControlError) else 500
-        who = f'{raw.get("label") or raw.get("driver")}: ' if raw else ''
-        raise SlowControlError(f'{who}{e} Nothing was loaded.', status)
+        name = f'{raw.get("label") or raw.get("driver")}: ' if raw else ''
+        said = str(e)
+        # Most messages name their device already ("cDAQ: the trip of ..."): not twice.
+        raise SlowControlError(f'{"" if said.startswith(name) else name}{said} Nothing was loaded.', status)
     if 'scheme' in data:
         manager.set_scheme(new_scheme)
     for device_id, on in enable:

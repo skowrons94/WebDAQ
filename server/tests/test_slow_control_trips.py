@@ -161,6 +161,38 @@ class Trips(unittest.TestCase):
         self.assertEqual(self.chassis.writes, [('Mod2/port0/line0', False)])
         self.assertIn('Cryopump', self.trips()['cryo_valve_off']['why'])
 
+    def test_lost_s_0_tells_each_reading_lost(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'][0]['lost_s'] = 0
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.poll()
+        gauge = [d for d in self.m.devices if d['label'] == 'Maxi Gauge'][0]
+        cryo = [d for d in self.m.devices if d['label'] == 'Cryopump'][0]
+        self.m.update(gauge['id'], {'enabled': False})
+        self.check(1)
+        self.check(11)
+        self.m.update(cryo['id'], {'enabled': False})
+        self.check(1)
+        self.m.update(gauge['id'], {'enabled': True})
+        self.check(0)
+        self.check(11)
+        lost = [t for t in self.told if 'lost' in t]
+        self.assertEqual(len(lost), 2, self.told)
+        self.assertIn('Cryopump', lost[1])
+
+    def test_an_error_in_the_check_does_not_end_the_trips(self):
+        calls = []
+
+        def once(*a):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError('a bug')
+        stop = mock.MagicMock()
+        stop.wait.side_effect = [False, False, True]
+        with mock.patch.object(self.m.guard, 'check_all', side_effect=once):
+            self.m.guard._loop(stop)
+        self.assertEqual(len(calls), 2)
+
     def test_lost_s_0_only_tells(self):
         config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
         config['protect'][0]['lost_s'] = 0
@@ -789,7 +821,7 @@ class PageNine(Trips):
         with self.assertRaises(service.SlowControlError) as e:
             self.m.update(self.cdaq['id'], {'config': config})
         text = str(e.exception)
-        self.assertTrue(text.startswith('The interlock of Venting valve: Open'), text)
+        self.assertTrue(text.startswith('cDAQ: the interlock of Venting valve: Open'), text)
         self.assertIn('state of Bypass valve', text)
         self.assertNotIn('Setup of', text)
         self.assertNotIn('venting_valve_on', text)
@@ -813,6 +845,46 @@ class PageNine(Trips):
         note = self.m.grandfathered[cdaq['id']][key]
         self.assertIn('Future pump has no reading p1', note)
         self.assertTrue(note.startswith('cDAQ: the trip of'), note)
+
+
+class PageTen(Trips):
+    def refused(self, config):
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        return str(e.exception)
+
+    def test_a_number_test_on_another_devices_word_is_refused(self):
+        for kind in ('protect', 'requires'):
+            config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+            config[kind][1]['when'].append({'device': 'Cryopump', 'reading': 'state', 'above': 2})
+            self.assertIn('is a word, not a number', self.refused(config))
+
+    def test_own_refusals_are_written_one_way(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['requires'].append({'action': 'venting_valve_on', 'when': [{'reading': 'bypass_valve', 'below': 1}]})
+        text = self.refused(config)
+        self.assertTrue(text.startswith('cDAQ: the interlock of Venting valve: Open'), text)
+        self.assertIn('Bypass valve is a word, not a number', text)
+        config['requires'][-1]['when'] = [{'reading': 'gone', 'is': 'OK'}]
+        self.assertIn('no channel "gone"', self.refused(config))
+        config['requires'][-1]['when'] = [{'reading': 'ibf_ok', 'is_not': ''}]
+        self.assertIn('"is not" takes a word or a number', self.refused(config))
+
+    def test_a_load_names_each_device_once(self):
+        setup = copy.deepcopy(self.setup)
+        setup['devices'][0]['config']['protect'][1]['when'].append(
+            {'device': 'Cryopump', 'reading': 'state', 'is': 'chilly'})
+        with self.assertRaises(service.SlowControlError) as e:
+            setups.load(self.m, setup, simulated=True)
+        text = str(e.exception)
+        self.assertTrue(text.startswith('cDAQ: the trip of'), text)
+        self.assertEqual(text.count('cDAQ'), 1, text)
+        pump = copy.deepcopy(self.setup)
+        scroll = next(d for d in pump['devices'] if d['label'] == 'Scroll pump')
+        scroll['config'] = {'requires': [{'action': 'start', 'when': [{'reading': 'state', 'is': 'flying'}]}]}
+        with self.assertRaises(service.SlowControlError) as e:
+            setups.load(self.m, pump, simulated=True)
+        self.assertEqual(str(e.exception).count('Scroll pump'), 1, str(e.exception))
 
 
 class Upgrade(unittest.TestCase):

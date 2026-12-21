@@ -17,6 +17,9 @@ MAX_CONDITIONS = 20
 MAX_AGE_S = 60.0
 
 
+OP_WORDS = {'is': 'is', 'is_not': 'is not', 'below': 'below', 'above': 'above'}
+
+
 def check_requires(requires: Any, actions: set, states: set, numbers: set,
                    what_action: str = 'a command of this device',
                    words: Optional[Dict[str, set]] = None, kept: Optional[set] = None,
@@ -57,15 +60,17 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
             if op in ('below', 'above'):
                 v = c[op]
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not -1e30 <= v <= 1e30:
-                    raise ValueError(f'{op} in the {kind} of {n(r["action"])} is a number.')
+                    raise ValueError(f'the {kind} of {n(r["action"])}: "{OP_WORDS[op]}" takes a number.')
                 own = numbers
             elif isinstance(c[op], (dict, list)) or c[op] is None or str(c[op]).strip() == '':
-                raise ValueError(f'the {kind} of {n(r["action"])}: {op} is a word or a number.')
+                raise ValueError(f'the {kind} of {n(r["action"])}: "{OP_WORDS[op]}" takes a word or a number.')
             # The name as it is stored decides: a blank one is this device's own reading.
             other = str(c.get('device') or '').strip()[:60]
             if not other and c['reading'] not in own:
-                raise ValueError(f'the {kind} of {n(r["action"])}: no {"number" if op in ("below", "above") else "reading"} '
-                                 f'"{str(c["reading"])[:40]}" measured by this device.')
+                raise ValueError(
+                    f'the {kind} of {n(r["action"])}: {n(str(c["reading"])[:40])} is a word, not a number.'
+                    if op in ('below', 'above') and c['reading'] in states else
+                    f'the {kind} of {n(r["action"])}: this device has no channel "{str(c["reading"])[:40]}".')
             # A word this device's reading can show: a typo would be a rule that never matches.
             known = (words or {}).get(c['reading']) if not other and op in ('is', 'is_not') else None
             # A condition stored as it is (an older rule) is not refused for its
@@ -336,11 +341,10 @@ def _label(manager, device: Dict[str, Any], reading: str) -> str:
 
 
 def action_text(manager, device: Dict[str, Any], action: str) -> str:
-    """A command as the page shows it ("Inlet valve: Open"), read only or not."""
+    """A command as the page shows it ("Inlet valve: Open", a pump's "Start"), read only or not."""
     spec = manager._specs(device).action(action)
     if spec is not None:
-        target = _label(manager, device, spec.reading) if getattr(spec, 'reading', '') else device['label']
-        return f'{target}: {spec.label}'
+        return f'{_label(manager, device, spec.reading)}: {spec.label}' if getattr(spec, 'reading', '') else spec.label
     for o in (device.get('config') or {}).get('outputs') or []:
         for suffix, word in (('_on', o.get('on')), ('_off', o.get('off')), ('_cycle', 'Power cycle')):
             if action == f"{o.get('id')}{suffix}":
@@ -443,8 +447,12 @@ def _foreign_problem(manager, c: Dict[str, Any], missing: bool) -> Optional[str]
     other = _named(manager, c['device'])
     if other is None:
         return f'no device "{c["device"]}" here' if missing else None
-    if c.get('reading') not in {s.id for s in manager._specs(other).readings()}:
+    specs = {s.id: s for s in manager._specs(other).readings()}
+    if c.get('reading') not in specs:
         return f'{c["device"]} has no reading {c.get("reading")}'
+    if ('below' in c or 'above' in c) and specs[c['reading']].kind == 'state':
+        # As on its own readings: a number test on a word could never be told.
+        return f'{_label(manager, other, c["reading"])} of {c["device"]} is a word, not a number'
     words = getattr(manager._specs(other), 'state_words', None)
     w = unshown(dict(c, device=''), words()) if words else None
     return (f'"{w}" is not a state {c["device"]} shows for {_label(manager, other, c["reading"])}'

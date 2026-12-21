@@ -581,8 +581,8 @@ class Manager(Commands):
         if not port_name_ok(port) or (cls.link_kind == 'daqmx') != daqmx.handles(port):
             raise SlowControlError('Give the chassis, e.g. daqmx:192.168.100.44.' if cls.link_kind == 'daqmx' else
                                    'Give the serial port, e.g. /dev/ttyUSB0, /dev/serial/by-id/… or COM3.')
-        config = _config(cls, data.get('config'))
         label = ' '.join(str(data.get('label') or cls.label).split())[:MAX_LABEL]
+        config = _config(cls, data.get('config'), who=label)
         address = self._address(cls, data.get('address'))
         serial = _serial_settings(cls, data.get('serial'))
         with self.lock:
@@ -702,7 +702,7 @@ class Manager(Commands):
                 if isinstance(raw, dict) and isinstance(device.get('config'), dict):
                     raw = dict(raw, **{k: device['config'][k] for k in ('requires', 'protect')
                                        if k not in raw and k in device['config']})
-                changed['config'] = _config(registry.get(device['driver']), raw,
+                changed['config'] = _config(registry.get(device['driver']), raw, who=changed['label'],
                                             kept=dict(self.grandfathered.get(device_id, {})))
                 # Read on the old setup: not kept, so no interlock judges by it
                 # (forgotten once the change is in: a refused one keeps them).

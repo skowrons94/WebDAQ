@@ -142,7 +142,11 @@ class Guard:
 
     def _loop(self, stop: threading.Event) -> None:
         while not stop.wait(CHECK_S):
-            self.check_all()
+            try:
+                self.check_all()
+            except Exception:
+                # Never the end of the trips: said, and checked again in a second.
+                logger.exception('slow control: the trips could not be checked')
 
     def rules(self, device: Dict[str, Any]) -> List[Dict[str, Any]]:
         return list((device.get('config') or {}).get('protect') or [])
@@ -310,17 +314,21 @@ class Guard:
             since.update({i: now for i in unknown if i not in since})
             st['unknown_since'] = since
             if not unknown:
-                st['lost_told'] = False
+                st['lost_told'] = set()
                 return None, False
-            longest = min(unknown, key=lambda k: since[k])
+            keys = list(unknown)            # every condition not told now
+            longest = min(keys, key=lambda k: since[k])
             unknown = next(c for c in rule['when'] if interlocks.condition_key(rule['action'], c) == longest)
             waited = now - since[longest]
             if not rule['lost_s']:
-                # Lost: announced once (after the usual 10 s), nothing closed.
-                if waited >= DEFAULT_LOST_S and not st.get('lost_told'):
-                    st['lost_told'] = told = True
-                else:
-                    told = False
+                # Lost: each reading announced once (after the usual 10 s), nothing closed.
+                said = {k for k in (st.get('lost_told') or set()) if k in since}
+                due = [k for k in keys if now - since[k] >= DEFAULT_LOST_S and k not in said]
+                told = bool(due)
+                if due:
+                    unknown = next(c for c in rule['when'] if interlocks.condition_key(rule['action'], c) == due[0])
+                    said.add(due[0])
+                st['lost_told'] = said
             elif waited < rule['lost_s']:
                 return None, False
         if told is not None:
