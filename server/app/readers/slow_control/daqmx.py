@@ -8,8 +8,9 @@ Channels are named by slot, as on the chassis: "Mod2/port0/line3",
 "Mod3/ai0". The link turns them into the module names NI-DAQmx gave.
 
 What a link never does:
-* take a chassis another computer has reserved: the reservation is asked
-  without override, and a refusal leaves the chassis as it was;
+* take a chassis another computer has reserved, unless an administrator
+  chose Take over for it (one override, then as before); otherwise a refusal
+  leaves the chassis as it was;
 * write when it opens or reads: a write is one line, in a task of its own,
   only when a person asked (service.py: act);
 * reset the chassis.
@@ -73,6 +74,24 @@ def channel_ok(text: str, kind: str) -> bool:
     return bool(m) and (m.group(3) is not None if kind == 'line' else m.group(4) is not None)
 
 
+# Chassis an administrator chose to take from another computer: the next
+# reservation of each overrides, once.
+_take_over: set = set()
+
+
+def allow_take_over(name: str) -> None:
+    with _reserved_lock:
+        _take_over.add(name)
+
+
+def _taking_over(name: str) -> bool:
+    """Whether this open may override (and uses up the permission)."""
+    if name in _take_over:
+        _take_over.discard(name)
+        return True
+    return False
+
+
 def open_link(name: str) -> 'Link':
     if name.startswith(SIM_PREFIX):
         return simulated(name)
@@ -128,10 +147,12 @@ class NiLink(Link):
             self.device = self._find(nidaqmx.system.System.local(), target)
             with _reserved_lock:
                 if self._is_network(self.device) and name not in _reserved:
-                    # Never taken from another computer: that would stop its
-                    # tasks and may jolt the outputs.
-                    self.device.reserve_network_device(override_reservation=False)
+                    # Taken from another computer only when an administrator
+                    # chose to (Take over): it stops that computer's tasks.
+                    self.device.reserve_network_device(override_reservation=_taking_over(name))
                     _reserved.add(name)
+                else:
+                    _taking_over(name)
             # Opened afresh (after an error, a switch-off, another computer
             # meanwhile): what was written before is not taken as still there.
             forget(name)
@@ -412,6 +433,9 @@ def simulated(name: str) -> SimChassis:
             chassis = _sims[name] = SimChassis(name)
             forget(name)
         chassis.opens += 1
+        with _reserved_lock:
+            if _taking_over(name):
+                chassis.held_elsewhere = False
         if chassis.held_elsewhere:
             raise DeviceBusy(f'{name} is reserved by another computer (LabVIEW?): nothing was changed. '
                              f'Free it there, then Connect.')

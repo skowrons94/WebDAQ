@@ -369,6 +369,19 @@ class TheChassis(unittest.TestCase):
         self.assertEqual(self.m.connect(self.d['id'])['state'], 'ok')
         self.assertEqual(self.chassis.writes, [])
 
+    def test_take_over_frees_a_chassis_held_elsewhere_once_and_writes_nothing(self):
+        self.values()
+        self.chassis.held_elsewhere = True
+        self.m.poll(self.d['id'])
+        self.assertEqual(self.m.state_of(self.m.get(self.d['id'])), 'busy')
+        self.assertEqual(self.m.connect(self.d['id'], take_over=True)['state'], 'ok')
+        self.assertEqual(self.chassis.writes, [])
+        # Only that once: taken back there, it is busy again until asked.
+        self.chassis.held_elsewhere = True
+        transport.forget_all()
+        self.m.poll(self.d['id'])
+        self.assertEqual(self.m.connect(self.d['id'])['state'], 'busy')
+
     def test_a_chassis_that_stops_answering(self):
         self.values()
         self.chassis.fail = 'device not found'
@@ -723,6 +736,23 @@ class TheSetupRoutes(InItsOwnExperiment):
         self.assertEqual(self.client.post(url, headers=self.olek).get_json()['state'], 'ok')
         entries = self.client.get('/audit', headers=self.ana).get_json()['entries']
         self.assertTrue([e for e in entries if e['summary'].startswith('Asked cDAQ to connect') and e['user'] == 'olek'])
+
+    def test_take_over_is_for_administrators_named_and_recorded(self):
+        self.client.post('/slow_control/setup?simulated=1', json=self.setup, headers=self.ana)
+        cdaq = self.m.devices[0]
+        self.m.update(cdaq['id'], {'enabled': True})
+        chassis = daqmx.simulated('sim:ni_cdaq:1')
+        chassis.held_elsewhere = True
+        self.m.poll(cdaq['id'])
+        url = f"/slow_control/devices/{cdaq['id']}/take_over"
+        self.assertEqual(self.client.post(url, json={'confirm': 'cDAQ'}, headers=self.olek).status_code, 403)
+        self.assertEqual(self.client.post(url, json={}, headers=self.ana).status_code, 400)
+        self.assertEqual(self.m.state_of(self.m.get(cdaq['id'])), 'busy')
+        r = self.client.post(url, json={'confirm': 'cDAQ'}, headers=self.ana)
+        self.assertEqual((r.status_code, r.get_json()['state']), (200, 'ok'), r.get_json())
+        self.assertEqual(chassis.writes, [])
+        entries = self.client.get('/audit', headers=self.ana).get_json()['entries']
+        self.assertTrue([e for e in entries if e['summary'].startswith('Took cDAQ over') and e['user'] == 'ana'])
 
     def test_an_interlock_refusal_is_409_with_its_code(self):
         self.setup['devices'][0]['config']['read_only'] = False

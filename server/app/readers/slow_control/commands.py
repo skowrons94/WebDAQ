@@ -9,7 +9,7 @@ import logging
 import threading
 from typing import Any, Dict, Optional
 
-from . import interlocks, transport
+from . import daqmx, interlocks, transport
 from .base import DeviceError, DeviceRefused, check_params
 
 logger = logging.getLogger(__name__)
@@ -54,15 +54,20 @@ class Commands:
         finally:
             _commands.release()
 
-    def connect(self, device_id: str) -> Dict[str, Any]:
+    def connect(self, device_id: str, take_over: bool = False) -> Dict[str, Any]:
         """One more try at a device held by another computer (a cDAQ reserved
-        elsewhere): one attempt, never overriding; it stays "in use
-        elsewhere" if still held."""
+        elsewhere): one attempt; it stays "in use elsewhere" if still held.
+        `take_over`: a cDAQ is taken from the other computer (once). Nothing
+        is written to it either way."""
         device = self.get(device_id)
         if device is None:
             raise service.SlowControlError('No such device.', 404)
         if not device['enabled']:
             raise service.SlowControlError(f'Reading is off for {device["label"]}. Switch it on first.', 409)
+        if take_over:
+            if not daqmx.handles(device['port']):
+                raise service.SlowControlError(f'{device["label"]} is not a chassis: nothing to take over.', 400)
+            daqmx.allow_take_over(device['port'])
         rt = self.runtime.setdefault(device_id, service._Runtime())
         rt.busy = False
         with service._port_for_request(device['port']):

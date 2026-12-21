@@ -698,6 +698,12 @@ SENTENCES: Dict[str, Any] = {
                                            'Removed the slow-control scheme') if a.ok else
                                           'Tried to change the slow-control scheme'),
     'slow_control.connect_device': 'Asked {device} to connect (a chassis is never taken from another computer)',
+    'slow_control.take_over_device': lambda a: (f"Took {a.get('device')} over from another computer" if a.ok else
+                                                f"Tried to take {a.get('device')} over from another computer"),
+    'slow_control.load_stored_setup': lambda a: (
+        f"Loaded the slow-control setup {a.get('setup')}: added {a.get('added') or 'none'}, "
+        f"updated {a.get('updated') or 'none'}" if a.ok else 'Tried to load a slow-control setup (nothing changed)'),
+    'slow_control.save_stored_setup': 'Saved the slow-control setup {setup} on the DAQ computer',
     # A setup file: which devices it added or changed (a refused one changed nothing).
     'slow_control.load_setup': lambda a: (
         f"Loaded a slow-control setup: added {a.get('added') or 'none'}, updated {a.get('updated') or 'none'}"

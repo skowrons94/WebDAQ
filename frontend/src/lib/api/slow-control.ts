@@ -135,6 +135,10 @@ export const slowDeviceAction = (id: string, action: string, params?: Record<str
 export const connectSlowDevice = (id: string) =>
     api.post(`/slow_control/devices/${encodeURIComponent(id)}/connect`).then(res => res.data as SlowDevice);
 
+/** A chassis another computer holds, taken from it; `confirm` is the device's name. */
+export const takeOverSlowDevice = (id: string, confirm: string) =>
+    api.post(`/slow_control/devices/${encodeURIComponent(id)}/take_over`, { confirm }).then(res => res.data as SlowDevice);
+
 /** A drawing of the setup (server: readers/slow_control/scheme.py), in its own units. */
 export interface SlowSchemeItem {
     type: 'valve' | 'pump' | 'relay' | 'gauge' | 'value' | 'pipe' | 'text' | 'box';

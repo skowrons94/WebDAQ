@@ -5,7 +5,8 @@ import { Cog } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { StatusBadge } from '@/components/ui/status-badge'
-import { connectSlowDevice, type SlowDevice } from '@/lib/api'
+import { ConfirmAction } from '@/components/ui/confirm-action'
+import { connectSlowDevice, takeOverSlowDevice, type SlowDevice } from '@/lib/api'
 import { useToast } from '@/components/ui/use-toast'
 import { serverMessage } from '@/lib/logbook'
 import { agoText, commandsBlocked, deviceStatus, lastActionText, modelText, readingIsBad, readingText, shownActions, shownReadings } from '@/lib/slow-control'
@@ -37,6 +38,16 @@ export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
       setConnecting(false)
     }
   }
+  const takeOver = async () => {
+    try {
+      const d = await takeOverSlowDevice(device.id, device.label)
+      if (d.state === 'busy') toast({ title: `${device.label}: still in use elsewhere`, description: d.error || undefined })
+      onChanged()
+    } catch (error) {
+      toast({ title: 'Not taken over', description: serverMessage(error, 'The server did not answer.'), variant: 'destructive' })
+    }
+  }
+  const chassis = device.port.startsWith('daqmx:') || device.port.startsWith('sim:ni_cdaq:')
   const status = deviceStatus(device.state)
   const ago = agoText(device.last_ok)
   const model = modelText(device)
@@ -74,10 +85,19 @@ export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
           <p className="text-xs text-destructive">{device.error}</p>
         )}
         {device.state === 'busy' && canAct && (
-          <div>
+          <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" className="h-8" disabled={connecting} onClick={() => void connect()}>
               {connecting ? 'Connecting…' : 'Connect'}
             </Button>
+            {chassis && canConfigure && (
+              <ConfirmAction
+                trigger={<Button size="sm" variant="outline" className="h-8 text-destructive">Take over</Button>}
+                title={`Take ${device.label} over?`}
+                description="The other computer (LabVIEW) loses the chassis and stops reading and switching it. No output changes."
+                confirmLabel="Take over"
+                onConfirm={takeOver}
+              />
+            )}
           </div>
         )}
 

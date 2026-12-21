@@ -112,11 +112,14 @@ and after each one the device is read again, so the next command's interlocks
 see what it did. A dangerous chassis command asks for the valve's or relay's
 name typed, not the chassis's.
 
-What WebDAQ never does with a chassis: take it from another computer. Its
+WebDAQ does not take a chassis from another computer by itself. Its
 reservation is asked without override, once, when the device is switched on
 (or the server starts). If another computer holds the chassis (LabVIEW), the
 card says **In use elsewhere** with NI's message and WebDAQ stops there: no
 retries. **Connect** (operators) tries once more, for when it has been freed.
+A reservation stays on the chassis after the program that made it closes
+(free it in NI MAX there: Unreserve Chassis). **Take over** (administrators,
+confirmed) reserves it with override, once: the other computer's tasks stop.
 Nor does it write when it connects or reads, reset it, or switch anything
 by itself. A command writes one line, in a task of its own. The chassis is
 reserved once; a reconnect does not reserve it again. Reserving a free chassis
