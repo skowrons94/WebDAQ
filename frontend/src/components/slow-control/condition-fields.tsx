@@ -29,7 +29,8 @@ export function ConditionFields({ row, device, devices, allowRun, onChange, onRe
   onRemove: () => void
 }) {
   const target = row.device ? devices.find((d) => d.label === row.device) : device
-  const readings = (target?.readings ?? []).filter((r) => suits(r, row.op))
+  // The row's own reading is always listed (an older rule on one that does not suit is shown, not blank).
+  const readings = (target?.readings ?? []).filter((r) => suits(r, row.op) || r.id === row.reading)
   const reading = target?.readings.find((r) => r.id === row.reading)
   const numeric = row.op === 'below' || row.op === 'above'
   // The words this reading shows, when its device names them; none before a reading is chosen.

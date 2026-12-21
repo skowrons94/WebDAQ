@@ -169,7 +169,7 @@ def _check(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[str]:
             f"{name} must be {c['is']} (it is {shown if shown is not None else 'unknown'})."
     if 'is_not' in c:
         return None if known and shown is not None and not _matches(shown, c['is_not']) else \
-            f"{name} must not be {c['is_not']}."
+            f"{name} must not be {c['is_not']} (it is {shown if shown is not None else 'unknown'})."
     number = v.get('value')
     if not isinstance(number, (int, float)) or isinstance(number, bool):
         return f'{name} has no value now.'
@@ -604,6 +604,15 @@ def removed_but_named(manager, device: Dict[str, Any], raw: Any) -> Optional[str
                     what = rule_what(manager, device, kind, r.get('action'))
                     if what not in out.setdefault(rid, []):
                         out[rid].append(what)
+    # Its own rules on a command of an output taken out (its interlocks, its trip).
+    for kind in ('requires', 'protect'):
+        for r in raw.get(kind) or []:
+            action = str(r.get('action')) if isinstance(r, dict) else ''
+            for oid in labels:
+                if oid not in now and action in (f'{oid}_on', f'{oid}_off', f'{oid}_cycle'):
+                    what = rule_what(manager, device, kind, action)
+                    if what not in out.setdefault(oid, []):
+                        out[oid].append(what)
     for d in manager.devices:
         if d['id'] == device['id']:
             continue

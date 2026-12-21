@@ -266,8 +266,12 @@ class NiCDaq(Driver):
                     group = [x for x in protect if isinstance(x, dict) and x.get('action') == r.get('action')]
                     if len(group) < 2:
                         continue
-                    waits = sorted({str(x.get('lost_s', protection.DEFAULT_LOST_S)) for x in group})
-                    said = f'the trips of {r.get("action")} were made one (all their conditions kept)'
+                    raw_waits = [x.get('lost_s', protection.DEFAULT_LOST_S) for x in group]
+                    # Compared as numbers (10 and 10.0 are one wait).
+                    waits = sorted({f'{w:g}' if isinstance(w, (int, float)) and not isinstance(w, bool) else str(w)
+                                    for w in raw_waits})
+                    said = (f'the trips of {names.get(r.get("action"), r.get("action"))} were made one '
+                            f'(all their conditions kept)')
                     if len(waits) > 1:
                         lost = r.get('lost_s')
                         said += (f'; a lost reading now releases after {lost:g} s (they had {", ".join(map(str, waits))})'

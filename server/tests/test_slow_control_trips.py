@@ -1163,6 +1163,23 @@ class RoundTwenty(Trips):
         self.assertIn(('Mod2/port0/line0', False), self.chassis.writes)
 
 
+class PageFifteen(Trips):
+    def test_a_relay_its_own_rules_name_is_kept_with_its_name(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config.pop('requires'); config.pop('protect')
+        config['outputs'] = [o for o in config['outputs'] if o['id'] != 'tetramm_power']
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertTrue(str(e.exception).startswith('TetrAMM power is named by cDAQ: the '), str(e.exception))
+
+    def test_a_must_not_refusal_says_what_it_is(self):
+        from app.readers.slow_control import interlocks
+        self.poll()
+        cdaq = self.m.get(self.cdaq['id'])
+        text = interlocks._check(self.m, cdaq, {'reading': 'venting_valve', 'is_not': 'Closed'})
+        self.assertIn('(it is Closed)', text)
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 
@@ -1234,6 +1251,14 @@ class Upgrade(unittest.TestCase):
         m = self.stored([cdaq] + self.setup['devices'][1:])
         setups.load(m, setups.export(m))
         self.assertIn({'reading': 'ibf_ok', 'is_not': 'Good'}, m.devices[0]['config']['protect'][1]['when'])
+
+    def test_equal_waits_of_merged_trips_are_one_wait(self):
+        cdaq = copy.deepcopy(self.setup['devices'][0])
+        cdaq['config']['protect'][1]['lost_s'] = 10
+        cdaq['config']['protect'].append(dict(copy.deepcopy(cdaq['config']['protect'][1]), lost_s=10.0))
+        m = self.stored([cdaq] + self.setup['devices'][1:])
+        said = [n for n in m.load_notes if 'made one' in n]
+        self.assertTrue(said and 'lost reading now' not in said[0] and 'Bypass valve: Close' in said[0], m.load_notes)
 
     def test_two_trips_on_one_output_become_one_and_old_words_load(self):
         cdaq = copy.deepcopy(self.setup['devices'][0])
