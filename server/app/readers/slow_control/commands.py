@@ -22,7 +22,9 @@ class Commands:
     """Mixed into service.Manager."""
 
     def act(self, device_id: str, action: str, params: Dict[str, Any], who: str = '',
-            confirm: Optional[str] = None) -> Dict[str, Any]:
+            confirm: Optional[str] = None, protective: bool = False) -> Dict[str, Any]:
+        """`protective`: a trip releasing a relay (protection.py): no typed
+        name, no interlock (closing is always allowed)."""
         device = self.get(device_id)
         if device is None:
             raise service.SlowControlError('No such device.', 404)
@@ -37,20 +39,24 @@ class Commands:
         # or relay of a chassis), as the page asks the person to type it: a
         # script or a stale page cannot send it by mistake.
         target = self.confirm_word(device, spec)
-        if spec.danger and ' '.join(str(confirm or '').split()).casefold() != \
+        if not protective and spec.danger and ' '.join(str(confirm or '').split()).casefold() != \
                 ' '.join(target.split()).casefold():
             what = 'the device name' if target == device['label'] else f'"{target}"'
             raise service.SlowControlError(f'{spec.label} needs {what} as confirmation: send '
                                    f'"confirm": "{target}".', 400, 'confirm')
         if not device['enabled']:
             raise service.SlowControlError(f'Reading is off for {device["label"]}. Switch it on first.', 409)
+        if not protective:
+            held = self.guard.blocks(device_id, action)
+            if held:
+                raise service.SlowControlError(held, 409, 'tripped')
         port = device['port']
         # One command at a time across devices: an interlock reading another
         # device must not pass while a command to that device is under way.
         if not _commands.acquire(timeout=service.PORT_WAIT_S):
             raise service.SlowControlError('Another command is being sent. Nothing was sent.', 409)
         try:
-            return self._act_held(device_id, action, values, who, spec, port)
+            return self._act_held(device_id, action, values, who, spec, port, protective)
         finally:
             _commands.release()
 
@@ -123,7 +129,7 @@ class Commands:
         return device['label']
 
     def _act_held(self, device_id: str, action: str, values: Dict[str, float], who: str, spec,
-                  port: str) -> Dict[str, Any]:
+                  port: str, protective: bool = False) -> Dict[str, Any]:
         with service._port_for_request(port):
             # The device as it is now: a setup changed since the request came
             # in is the one used, or the command is refused.
@@ -137,7 +143,7 @@ class Commands:
             if rt is None or not rt.connected or self._stale(device):
                 raise service.SlowControlError(f'{device["label"]} has not answered recently: nothing was sent.', 409)
             # Interlocks, on the last readings: one that cannot be checked refuses.
-            refusal = interlocks.refusal(self, device, self._specs(device).requirements(action))
+            refusal = None if protective else interlocks.refusal(self, device, self._specs(device).requirements(action))
             if refusal:
                 raise service.SlowControlError(f'{spec.label} refused: {refusal} Nothing was sent.', 409, 'interlock')
             try:

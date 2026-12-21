@@ -79,7 +79,13 @@ export function SchemeView({ scheme, devices, canAct, onChanged }: {
               <p className="text-xs text-muted-foreground">{chosen.device}</p>
             </div>
             <span className="font-mono tabular-nums">{chosenState.text}</span>
-            <div className="ml-auto flex flex-wrap gap-2">
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              {canAct && chosenState.device && ['valve', 'pump', 'relay'].includes(chosen.type) &&
+                schemeActions(chosen, chosenState.device).length === 0 && (
+                <span className="text-xs text-muted-foreground">
+                  {chosenState.device.driver === 'ni_cdaq' && !chosenState.device.actions.length ? 'Read only: no commands.' : 'No commands.'}
+                </span>
+              )}
               {canAct && chosenState.device && schemeActions(chosen, chosenState.device).map((a) => (
                 <ActionButton key={a.id} device={chosenState.device!} action={a} onDone={onChanged}
                               blocked={commandsBlocked(chosenState.device!)} />

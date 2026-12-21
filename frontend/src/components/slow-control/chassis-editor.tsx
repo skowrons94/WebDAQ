@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -54,7 +54,10 @@ export function ChassisEditor({ device, open, onOpenChange, onChanged }: {
     if (!config) return
     setSaving(true)
     try {
-      await updateSlowDevice(device.id, { config })
+      // The rules are not sent: the server keeps its own (one changed meanwhile is not undone).
+      const { requires: _r, protect: _p, ...channels } = config
+      void _r; void _p
+      await updateSlowDevice(device.id, { config: channels as ChassisConfig })
       toast({ title: `${device.label} saved` })
       onOpenChange(false)
       onChanged()
@@ -70,7 +73,7 @@ export function ChassisEditor({ device, open, onOpenChange, onChanged }: {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-5xl">
+      <DialogContent className="max-h-[92vh] overflow-y-auto overflow-x-hidden sm:max-w-6xl">
         <DialogHeader>
           <DialogTitle>{device.label}: channels</DialogTitle>
           <DialogDescription>Lines by slot, as on the chassis: Mod2/port0/line3, Mod3/ai0.</DialogDescription>
@@ -79,12 +82,28 @@ export function ChassisEditor({ device, open, onOpenChange, onChanged }: {
         {!config && !failed && <p className="text-sm text-muted-foreground">Loading…</p>}
         {config && (
           <div className="grid gap-4">
-            <label className="flex items-center gap-2 text-sm">
-              <Switch checked={config.read_only} onCheckedChange={(on) => set('read_only', on)} />
-              Read only (no commands at all)
-            </label>
+            <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+              <label className="flex items-center gap-2 pb-2 text-sm">
+                <Switch checked={config.read_only} onCheckedChange={(on) => set('read_only', on)} />
+                Read only (no commands; supply lines still held)
+              </label>
+              <Field label="Watchdog (s, 0: off)">
+                <NumericInput className="w-28" min={0} max={60} step={1} value={config.watchdog_s ?? 0}
+                              onValueChange={(v) => set('watchdog_s', v)} />
+              </Field>
+              <label className="flex items-center gap-2 pb-2 text-sm">
+                <Switch checked={!!config.watchdog_network} disabled={!config.watchdog_s}
+                        onCheckedChange={(on) => set('watchdog_network', on)} />
+                Also when the network is lost
+              </label>
+            </div>
+            {!!config.watchdog_s && (
+              <p className="-mt-2 text-xs text-muted-foreground">
+                If WebDAQ stops reading the chassis for {config.watchdog_s} s, the chassis switches every relay off by itself.
+              </p>
+            )}
             <Tabs defaultValue="outputs">
-              <TabsList className="flex-wrap">
+              <TabsList className="h-auto flex-wrap justify-start">
                 <TabsTrigger value="outputs">Relays ({config.outputs.length})</TabsTrigger>
                 <TabsTrigger value="inputs">Inputs ({config.inputs.length})</TabsTrigger>
                 <TabsTrigger value="currents">4-20 mA ({config.currents.length})</TabsTrigger>
@@ -106,8 +125,9 @@ export function ChassisEditor({ device, open, onOpenChange, onChanged }: {
               <TabsContent value="inputs" className="grid gap-2">
                 <p className="text-xs text-muted-foreground">An end switch is an input not shown, named as a relay&apos;s open or closed switch.</p>
                 {config.inputs.map((x, i) => (
-                  <InputRow key={i} x={x} fixed={stored.has(x.id)} taken={chassisIds(config)} onChange={(part) => set('inputs', edit(config.inputs, i, part))}
-                            onRemove={() => set('inputs', config.inputs.filter((_, j) => j !== i))} />
+                  <InputRow key={i} x={x} fixed={stored.has(x.id)} taken={chassisIds(config)}
+                            onChange={(part) => setConfig((c) => c && withInput(c, i, part))}
+                            onRemove={() => setConfig((c) => c && withInput(c, i, null))} />
                 ))}
                 <AddButton label="Input" onClick={() => set('inputs', [...config.inputs, {
                   id: channelId('input', chassisIds(config)), label: 'Input', line: '', on: 'On', off: 'Off', invert: false, show: true }])} />
@@ -154,6 +174,22 @@ export function ChassisEditor({ device, open, onOpenChange, onChanged }: {
       </DialogContent>
     </Dialog>
   )
+}
+
+/** An input changed or removed (null), and the relays that use it as an end switch with it. */
+function withInput(c: ChassisConfig, i: number, part: Partial<ChassisInput> | null): ChassisConfig {
+  const old = c.inputs[i].id
+  const id = part === null ? null : part.id ?? old
+  const outputs = id === old ? c.outputs : c.outputs.map((o) => {
+    if (!o.feedback) return o
+    const fb = { ...o.feedback }
+    for (const side of ['on', 'off'] as const) {
+      if (fb[side] === old) { if (id) fb[side] = id; else delete fb[side] }
+    }
+    return { ...o, feedback: fb.on || fb.off ? fb : null }
+  })
+  const inputs = part === null ? c.inputs.filter((_, j) => j !== i) : c.inputs.map((x, j) => (j === i ? { ...x, ...part } : x))
+  return { ...c, inputs, outputs }
 }
 
 function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
@@ -220,7 +256,7 @@ function OutputRow({ o, inputs, fixed, taken, onChange, onRemove }: {
   const toggleDanger = (d: 'on' | 'off' | 'cycle', on: boolean) =>
     onChange({ danger: on ? Array.from(new Set([...o.danger, d])) : o.danger.filter((x) => x !== d) })
   return (
-    <div className="grid gap-2 rounded-md border p-3 md:grid-cols-6">
+    <div className="grid gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
       <Name label={o.label} id={o.id} fixed={fixed} taken={taken} onChange={onChange} />
       <Line value={o.line} onChange={(line) => onChange({ line })} />
       <Field label="On button"><Input value={o.on} maxLength={20} onChange={(e) => onChange({ on: e.target.value })} /></Field>
@@ -249,7 +285,7 @@ function OutputRow({ o, inputs, fixed, taken, onChange, onRemove }: {
       <Field label="Power cycle (s, 0: none)">
         <NumericInput min={0} max={10} step={0.5} value={o.cycle_s} onValueChange={(cycle_s) => onChange({ cycle_s })} />
       </Field>
-      <div className="flex items-end gap-4 pb-2 text-sm md:col-span-3">
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-2 pb-2 text-sm sm:col-span-2 lg:col-span-2 xl:col-span-3">
         <label className="flex items-center gap-2"><Switch checked={o.invert} onCheckedChange={(invert) => onChange({ invert })} />Inverted</label>
         <span className="text-xs text-muted-foreground">Name typed for:</span>
         {(['on', 'off', 'cycle'] as const).map((d) => (
@@ -266,7 +302,7 @@ function OutputRow({ o, inputs, fixed, taken, onChange, onRemove }: {
 
 function InputRow({ x, fixed, taken, onChange, onRemove }: { x: ChassisInput; fixed: boolean; taken: Set<string>; onChange: (part: Partial<ChassisInput>) => void; onRemove: () => void }) {
   return (
-    <div className="grid gap-2 rounded-md border p-3 md:grid-cols-[repeat(4,minmax(0,1fr))_auto_auto_auto] md:items-end">
+    <div className="grid gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto_auto_auto] lg:items-end">
       <Name label={x.label} id={x.id} fixed={fixed} taken={taken} onChange={onChange} />
       <Line value={x.line} onChange={(line) => onChange({ line })} />
       <Field label="When on"><Input value={x.on} maxLength={20} onChange={(e) => onChange({ on: e.target.value })} /></Field>
@@ -279,10 +315,12 @@ function InputRow({ x, fixed, taken, onChange, onRemove }: { x: ChassisInput; fi
 }
 
 function CurrentRow({ c, fixed, taken, onChange, onRemove }: { c: ChassisCurrent; fixed: boolean; taken: Set<string>; onChange: (part: Partial<ChassisCurrent>) => void; onRemove: () => void }) {
-  const scale = c.scale ?? [0.004, 0, 0.02, 100]
+  // Unscaled and scaled again: the scale and unit it had come back.
+  const kept = useRef<{ scale: ChassisCurrent['scale']; unit: string }>({ scale: c.scale, unit: c.unit })
+  const scale = c.scale ?? kept.current.scale ?? [0.004, 0, 0.02, 100]
   const setScale = (k: number, v: number) => onChange({ scale: scale.map((x, j) => (j === k ? v : x)) as ChassisCurrent['scale'] })
   return (
-    <div className="grid gap-2 rounded-md border p-3 md:grid-cols-[repeat(4,minmax(0,1fr))_auto] md:items-end">
+    <div className="grid gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto] lg:items-end">
       <Name label={c.label} id={c.id} fixed={fixed} taken={taken} onChange={onChange} />
       <Line analog value={c.channel} onChange={(channel) => onChange({ channel })} />
       <Field label="Unit"><Input value={c.unit} maxLength={12} placeholder="l/min" onChange={(e) => onChange({ unit: e.target.value })} /></Field>
@@ -294,7 +332,10 @@ function CurrentRow({ c, fixed, taken, onChange, onRemove }: { c: ChassisCurrent
       </Field>
       <RemoveButton what={c.label} onClick={onRemove} />
       <label className="flex items-center gap-2 pb-2 text-sm md:col-span-1">
-        <Switch checked={!!c.scale} onCheckedChange={(on) => onChange({ scale: on ? scale : null, unit: on ? c.unit : 'mA' })} />Scaled
+        <Switch checked={!!c.scale} onCheckedChange={(on) => {
+          if (!on) kept.current = { scale: c.scale, unit: c.unit }
+          onChange(on ? { scale, unit: kept.current.unit === 'mA' ? '' : kept.current.unit } : { scale: null, unit: 'mA' })
+        }} />Scaled
       </label>
       {c.scale && (
         <>
@@ -313,7 +354,7 @@ function CurrentRow({ c, fixed, taken, onChange, onRemove }: { c: ChassisCurrent
 
 function RtdRow({ r, fixed, taken, onChange, onRemove }: { r: ChassisRtd; fixed: boolean; taken: Set<string>; onChange: (part: Partial<ChassisRtd>) => void; onRemove: () => void }) {
   return (
-    <div className="grid gap-2 rounded-md border p-3 md:grid-cols-[repeat(6,minmax(0,1fr))_auto] md:items-end">
+    <div className="grid gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-[repeat(6,minmax(0,1fr))_auto] lg:items-end">
       <Name label={r.label} id={r.id} fixed={fixed} taken={taken} onChange={onChange} />
       <Line analog value={r.channel} onChange={(channel) => onChange({ channel })} />
       <Field label="Type">

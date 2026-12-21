@@ -517,9 +517,44 @@ def cdaq_flow(server, browser, tokens, check):
     check('the interlocks say why the cryo valve may not open',
           wait(lambda: 'Maxi Gauge: p1 below 0.01' in browser.text() and 'now: not here' in browser.text(), 10),
           browser.text()[-600:])
+    check('the trips are shown, a lost gauge said so', wait(lambda: 'Trips' in browser.text() and 'Reading lost' in browser.text(), 10),
+          browser.text()[-400:])
+    trips_flow(server, browser, admin, check)
     drag_flow(server, browser, admin, check)
     channels_flow(server, browser, admin, check)
     check('no console error with the chassis', not browser.problems(EXPECTED), browser.problems())
+
+
+def trips_flow(server, browser, admin, check):
+    """A trip added on the page: what it closes and when; saved, then removed."""
+    browser.login(admin)
+    browser.open('/slow-control', 'Scheme')
+    browser.click('Interlocks', '[role=radio]', exact=True)
+    wait(lambda: browser.has('Trip', 'button', exact=True), 10)
+    cdaq = [d for d in server.call('GET', '/slow_control/devices', token=admin)[1] if d['label'] == 'cDAQ'][0]
+    before = len(server.call('GET', f"/slow_control/devices/{cdaq['id']}/interlocks", token=admin)[1]['protect'])
+    browser.click('Trip', 'button', exact=True)
+    check('the trip editor opens on what a trip may close', wait(lambda: 'A trip only closes' in browser.text(), 10))
+    browser.click('Condition', 'button', exact=True)
+    # A condition on the chassis's own IBF signal: "IBF OK is not OK".
+    def pick(label, option):
+        browser.chrome.js(f"""(() => {{ const t = [...document.querySelectorAll('[role=dialog] [aria-label="{label}"]')].pop(); t && t.click() }})()""")
+        time.sleep(0.4)
+        browser.chrome.js(f"""(() => {{ const o = [...document.querySelectorAll('[role=option]')].find(x => x.innerText.trim() === {json.dumps(option)}); o && o.click() }})()""")
+        time.sleep(0.4)
+    pick('Test', 'is not')
+    pick('Reading', 'IBF OK')
+    browser.chrome.js("""(() => { const i = document.querySelector('[role=dialog] input[aria-label="Value"]'); i && i.focus() })()""")
+    browser.chrome.insert_text('OK')
+    browser.chrome.js("""(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop();
+        const b = [...d.querySelectorAll('button')].find(b => b.innerText.trim() === 'Save'); b && b.click() })()""")
+    def saved():
+        p = server.call('GET', f"/slow_control/devices/{cdaq['id']}/interlocks", token=admin)[1]['protect']
+        return len(p) == before + 1 and p[-1]['when'] == [{'reading': 'ibf_ok', 'is_not': 'OK'}]
+    check('a trip made on the page is saved', wait(saved, 10),
+          server.call('GET', f"/slow_control/devices/{cdaq['id']}/interlocks", token=admin)[1]['protect'][-1:])
+    protect = server.call('GET', f"/slow_control/devices/{cdaq['id']}/interlocks", token=admin)[1]['protect'][:before]
+    server.call('PUT', f"/slow_control/devices/{cdaq['id']}/protect", {'protect': protect}, token=admin)
 
 
 def channels_flow(server, browser, admin, check):

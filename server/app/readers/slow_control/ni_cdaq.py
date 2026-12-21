@@ -29,7 +29,7 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
-from . import daqmx, interlocks
+from . import daqmx, interlocks, protection
 from .base import ActionSpec, DeviceError, DeviceRefused, Driver, ReadingSpec, value
 
 _ID = re.compile(r'^[a-z][a-z0-9_]{0,39}$')
@@ -61,6 +61,15 @@ def _number(raw: Any, what: str, low: float, high: float, default: Optional[floa
     return n
 
 
+def _flag(raw: Any, what: str, default: bool) -> bool:
+    """true or false, nothing else: "false" as text would be taken as true."""
+    if raw is None:
+        return default
+    if not isinstance(raw, bool):
+        raise ValueError(f'{what} is true or false.')
+    return raw
+
+
 def _ids(entries: Any, what: str) -> List[Dict[str, Any]]:
     if entries is None:
         return []
@@ -88,11 +97,12 @@ class NiCDaq(Driver):
     def check_config(cls, config: Any) -> Dict[str, Any]:
         if not isinstance(config, dict):
             raise ValueError('The setup is an object: outputs, inputs, currents, rtds, requires.')
-        unknown = set(config) - {'outputs', 'inputs', 'currents', 'rtds', 'requires', 'read_only', 'supply'}
+        unknown = set(config) - {'outputs', 'inputs', 'currents', 'rtds', 'requires', 'read_only', 'supply',
+                                 'protect', 'watchdog_s', 'watchdog_network'}
         if unknown:
             raise ValueError(f'The setup has no "{sorted(unknown)[0]}".')
         out: Dict[str, Any] = {'outputs': [], 'inputs': [], 'currents': [], 'rtds': [], 'requires': [],
-                               'read_only': bool(config.get('read_only', False)), 'supply': []}
+                               'read_only': _flag(config.get('read_only'), 'read_only', False), 'supply': []}
         seen: set = set()
         lines: Dict[str, str] = {}
 
@@ -119,9 +129,9 @@ class NiCDaq(Driver):
         seen.discard('supply')
         for e in _ids(config.get('inputs'), 'inputs'):
             out['inputs'].append({'id': e['id'], 'label': _text(e.get('label'), e['id'], default=e['id']),
-                                  'line': take(e, 'line', 'Input'), 'invert': bool(e.get('invert', False)),
+                                  'line': take(e, 'line', 'Input'), 'invert': _flag(e.get('invert'), f'invert of "{e["id"]}"', False),
                                   'on': _text(e.get('on'), 'on', 20, 'On'), 'off': _text(e.get('off'), 'off', 20, 'Off'),
-                                  'show': bool(e.get('show', True))})
+                                  'show': _flag(e.get('show'), f'show of "{e["id"]}"', True)})
         inputs = {i['id'] for i in out['inputs']}
         for e in _ids(config.get('outputs'), 'outputs'):
             fb = e.get('feedback')
@@ -138,12 +148,16 @@ class NiCDaq(Driver):
                 raise ValueError(f'Output "{e["id"]}": danger is a list of "on", "off", "cycle".')
             out['outputs'].append({
                 'id': e['id'], 'label': _text(e.get('label'), e['id'], default=e['id']),
-                'line': take(e, 'line', 'Output'), 'invert': bool(e.get('invert', False)),
+                'line': take(e, 'line', 'Output'), 'invert': _flag(e.get('invert'), f'invert of "{e["id"]}"', False),
                 'on': _text(e.get('on'), 'on', 20, 'On'), 'off': _text(e.get('off'), 'off', 20, 'Off'),
                 'feedback': dict(fb) if fb else None,
                 'travel_s': _number(e.get('travel_s'), f'travel_s of "{e["id"]}"', 0, 600, 10.0),
                 'cycle_s': _number(e.get('cycle_s'), f'cycle_s of "{e["id"]}"', 0, MAX_CYCLE_S, 0.0),
                 'danger': sorted(set(danger))})
+        names = [o['label'].casefold() for o in out['outputs']]
+        twice = next((o['label'] for o in out['outputs'] if names.count(o['label'].casefold()) > 1), None)
+        if twice:
+            raise ValueError(f'Two outputs are called "{twice}": the name typed to confirm must say which.')
         for e in _ids(config.get('currents'), 'currents'):
             scale = e.get('scale')
             if scale is not None:
@@ -161,7 +175,7 @@ class NiCDaq(Driver):
             out['currents'].append({'id': e['id'], 'label': _text(e.get('label'), e['id'], default=e['id']),
                                     'channel': take(e, 'ai', 'Current'),
                                     'unit': str(e.get('unit') or ('mA' if scale is None else ''))[:12],
-                                    'kind': kind, 'scale': scale, 'log': bool(e.get('log', False)),
+                                    'kind': kind, 'scale': scale, 'log': _flag(e.get('log'), f'log of "{e["id"]}"', False),
                                     'min_a': _number(e.get('min_a'), 'min_a', -0.025, 0.025, 0.0),
                                     'max_a': _number(e.get('max_a'), 'max_a', -0.025, 0.025, 0.02),
                                     'sim': _number(e.get('sim'), 'sim', -0.025, 0.025, 0.012)})
@@ -186,10 +200,30 @@ class NiCDaq(Driver):
         # What an interlock may look at: a reading the device measures (an
         # output without end switches is only what was written to it).
         states = {o['id'] for o in out['outputs'] if o['feedback']} | {i['id'] for i in out['inputs'] if i['show']}
+        if config.get('watchdog_s'):
+            states.add('watchdog')
         numbers = {c['id'] for c in out['currents']} | {r['id'] for r in out['rtds']}
         actions = {a for o in out['outputs'] for a in (f"{o['id']}_on", f"{o['id']}_off", f"{o['id']}_cycle")}
         out['requires'] = interlocks.check_requires(config.get('requires'), actions, states, numbers,
                                                      'an output id with _on, _off or _cycle')
+        # A supply line feeds end switches: on a module of inputs, never on
+        # one with relays (a typo there would switch a relay on).
+        slots = lambda lines: {daqmx.slot_of(x) for x in lines}
+        relay_slots = slots(o['line'] for o in out['outputs'])
+        input_slots = slots(i['line'] for i in out['inputs'])
+        for line in out['supply']:
+            if daqmx.slot_of(line) in relay_slots:
+                raise ValueError(f'Supply {line}: its module has relays (outputs); a supply line goes on the '
+                                 f'module of the end switches.')
+            if daqmx.slot_of(line) not in input_slots:
+                raise ValueError(f'Supply {line}: no input on its module to feed.')
+        out['protect'] = protection.check_protect(config.get('protect'), out['outputs'], states, numbers)
+        watchdog = config.get('watchdog_s', 0) or 0
+        if isinstance(watchdog, bool) or not isinstance(watchdog, (int, float)) or not (watchdog == 0 or 2 <= watchdog <= 60):
+            raise ValueError('watchdog_s is 0 (none) or from 2 to 60 seconds.')
+        out['watchdog_s'] = float(watchdog)
+        # Off unless asked: a network that drops does not mean the vacuum is in danger.
+        out['watchdog_network'] = _flag(config.get('watchdog_network'), 'watchdog_network', False)
         return out
 
     # ── What it reads and does ──────────────────────────────────────────────
@@ -207,6 +241,8 @@ class NiCDaq(Driver):
         out += [ReadingSpec(i['id'], i['label'], '', 'state') for i in self._cfg('inputs') if i['show']]
         out += [ReadingSpec(c['id'], c['label'], c['unit'], c['kind']) for c in self._cfg('currents')]
         out += [ReadingSpec(r['id'], r['label'], '°C', 'temperature') for r in self._cfg('rtds')]
+        if self.config.get('watchdog_s'):
+            out.append(ReadingSpec('watchdog', 'Watchdog', '', 'state'))
         return out
 
     def actions(self) -> List[ActionSpec]:
@@ -214,22 +250,27 @@ class NiCDaq(Driver):
         if self.config.get('read_only'):
             return []
         out = []
+        if self.config.get('watchdog_s'):
+            out.append(ActionSpec('watchdog_clear', 'Clear watchdog', confirm=True, reading='watchdog',
+                                  description='The relays stay as the watchdog left them (off) until switched.'))
         for o in self._cfg('outputs'):
             out.append(ActionSpec(f"{o['id']}_on", o['on'], danger='on' in o['danger'], reading=o['id'],
                                   description=f"{o['label']}: {o['on'].lower()}."))
             out.append(ActionSpec(f"{o['id']}_off", o['off'], danger='off' in o['danger'], reading=o['id'],
                                   description=f"{o['label']}: {o['off'].lower()}."))
             if o['cycle_s']:
+                # It ends switched on: as dangerous as "on" is, and as "off".
                 out.append(ActionSpec(f"{o['id']}_cycle", 'Power cycle',
-                                      danger='cycle' in o['danger'] or 'off' in o['danger'],
+                                      danger=bool({'cycle', 'off', 'on'} & set(o['danger'])),
                                       reading=o['id'],
                                       description=f"{o['label']}: {o['off'].lower()}, {o['cycle_s']:g} s, "
                                                   f"{o['on'].lower()}."))
         return out
 
     def requirements(self, action: str) -> List[Dict[str, Any]]:
-        # A power cycle switches off first: it obeys the "off" rules too.
-        names = {action} | ({action[:-len('_cycle')] + '_off'} if action.endswith('_cycle') else set())
+        # A power cycle switches off, then on: it obeys the "off" and the "on" rules too.
+        base = action[:-len('_cycle')] if action.endswith('_cycle') else None
+        names = {action} | ({base + '_off', base + '_on'} if base else set())
         return [dict(c, message=r['message']) for r in self._cfg('requires') if r['action'] in names
                 for c in r['when']]
 
@@ -254,8 +295,12 @@ class NiCDaq(Driver):
         self._follow()
         # The end switches' supply, held from the first read (read only too):
         # switches just fed get a moment before they are read.
-        if self._cfg('supply') and self.link.supply(self._cfg('supply')):
+        # Called with no lines too: lines a changed setup no longer lists go low.
+        if self.link.supply(self._cfg('supply')):
             time.sleep(SUPPLY_SETTLE_S)
+        # The watchdog over every relay: armed, or disarmed when the setup has none.
+        self.link.watchdog(self.config.get('watchdog_s') or 0, [o['line'] for o in self._cfg('outputs')],
+                           bool(self.config.get('watchdog_network')))
         inputs = self._cfg('inputs')
         states = self.link.read_lines([i['line'] for i in inputs])
         seen = {i['id']: bool(s) != i['invert'] for i, s in zip(inputs, states)}
@@ -269,6 +314,9 @@ class NiCDaq(Driver):
         currents = self._cfg('currents')
         for c, amps in zip(currents, self.link.read_currents(currents)):
             out[c['id']] = _current_value(c, amps)
+        if self.config.get('watchdog_s'):
+            out['watchdog'] = value('Expired', 'error', 'Expired: relays switched off') \
+                if self.link.watchdog_expired() else value('OK')
         rtds = self._cfg('rtds')
         for r, celsius in zip(rtds, self.link.read_rtds(rtds)):
             out[r['id']] = value(round(celsius, 3)) if r['min_c'] - 5 <= celsius <= r['max_c'] + 5 else \
@@ -308,13 +356,20 @@ class NiCDaq(Driver):
     def act(self, action: str, params: Dict[str, Any]) -> str:
         if self.config.get('read_only'):
             raise DeviceRefused('read only: its setup sends no commands.')
+        if action == 'watchdog_clear' and self.config.get('watchdog_s'):
+            self.link.clear_watchdog()
+            return 'Watchdog cleared: the relays stay off until switched.'
         for o in self._cfg('outputs'):
             for suffix, state in (('_on', True), ('_off', False), ('_cycle', None)):
                 if action != o['id'] + suffix or (state is None and not o['cycle_s']):
                     continue
                 if state is None:
                     self._write(o, False)
-                    time.sleep(o['cycle_s'])
+                    # Waiting, alive: the watchdog is fed meanwhile.
+                    until = time.monotonic() + o['cycle_s']
+                    while time.monotonic() < until:
+                        self.link.touch()
+                        time.sleep(min(0.5, max(0.0, until - time.monotonic())))
                     try:
                         self._write(o, True)
                     except DeviceError as e:
@@ -343,6 +398,9 @@ def _current_value(c: Dict[str, Any], amps: float) -> Dict[str, Any]:
     a0, v0, a1, v1 = c['scale']
     if amps < 0.0035 and min(a0, a1) >= 0.004:
         return value(None, 'error', 'Wire broken')
+    if amps < 0.0038 and min(a0, a1) >= 0.004:
+        # NAMUR NE43: 3.5-3.8 mA is the transmitter saying it has a fault.
+        return value(None, 'error', 'Signal fault')
 
     def scaled(a):
         v = v0 + (a - a0) * (v1 - v0) / (a1 - a0)

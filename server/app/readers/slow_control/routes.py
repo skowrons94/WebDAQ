@@ -318,7 +318,50 @@ def put_interlocks(device_id):
     if not isinstance(requires, list):
         return jsonify({'message': 'requires is a list.'}), 400
     try:
-        manager.update(device_id, {'config': dict(device.get('config') or {}, requires=requires)})
+        with manager.lock:          # the setup as it is now, not as it was read before
+            current = manager.get(device_id)
+            manager.update(device_id, {'config': dict((current or device).get('config') or {}, requires=requires)})
+    except SlowControlError as e:
+        return _refused(e)
+    return jsonify(interlocks.status(manager, manager.get(device_id)))
+
+
+@bp.route('/slow_control/devices/<device_id>/protect', methods=['PUT'])
+@jwt_required_custom
+@experiment_admin_required
+def put_protect(device_id):
+    """The device's trips ({"protect": [...]}), checked as a setup file's."""
+    manager = slow_control.get_manager()
+    device = manager.get(device_id)
+    if device is None:
+        return jsonify({'message': 'No such device.'}), 404
+    g.audit_extra = {'device': device['label']}
+    protect = _body().get('protect')
+    if not isinstance(protect, list):
+        return jsonify({'message': 'protect is a list.'}), 400
+    try:
+        with manager.lock:
+            current = manager.get(device_id) or device
+            manager.update(device_id, {'config': dict(current.get('config') or {}, protect=protect)})
+    except SlowControlError as e:
+        return _refused(e)
+    return jsonify(interlocks.status(manager, manager.get(device_id)))
+
+
+@bp.route('/slow_control/devices/<device_id>/trips/<int:index>/ack', methods=['POST'])
+@jwt_required_custom
+def acknowledge_trip(device_id, index):
+    """A trip acknowledged (operators): its output may be commanded again,
+    only once its conditions no longer hold."""
+    manager = slow_control.get_manager()
+    device = manager.get(device_id)
+    if device is None:
+        return jsonify({'message': 'No such device.'}), 404
+    rules = (device.get('config') or {}).get('protect') or []
+    g.audit_extra = {'device': device['label'],
+                     'trip': rules[index]['action'] if 0 <= index < len(rules) else str(index)}
+    try:
+        manager.guard.acknowledge(device_id, index)
     except SlowControlError as e:
         return _refused(e)
     return jsonify(interlocks.status(manager, manager.get(device_id)))

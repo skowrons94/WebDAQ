@@ -253,6 +253,54 @@ export function snapPoint([x, y]: [number, number], [w, h]: [number, number]): [
   return [s(x, w), s(y, h)]
 }
 
+/** How far an item reaches from its point (half width, half height; a box from its corner). */
+export function itemReach(item: SlowSchemeItem): { left: number; right: number; up: number; down: number } {
+  if (item.type === 'box') {
+    const [bw, bh] = Array.isArray(item.size) ? item.size : [100, 60]
+    return { left: 0, right: bw, up: 0, down: bh }
+  }
+  if (item.type === 'text') {
+    const size = typeof item.size === 'number' ? item.size : 15
+    return { left: 0, right: Math.max(20, (item.text?.length ?? 4) * size * 0.55), up: size, down: size * 0.3 }
+  }
+  if (item.type === 'gauge' || item.type === 'value') return { left: 70, right: 70, up: 24, down: 24 }
+  // A valve, pump or relay with its name and state: beside it when turned, under it else.
+  const side = item.rotate === 90 || item.rotate === 270
+  return side ? { left: 30, right: 130, up: 30, down: 30 } : { left: 60, right: 60, up: 30, down: 66 }
+}
+
+/** The point of an item kept so all of it is inside the drawing (and on the grid). */
+function inside(item: SlowSchemeItem, [x, y]: [number, number], [w, h]: [number, number]): [number, number] {
+  const r = itemReach(item)
+  const fit = (v: number, lo: number, hi: number) => (hi < lo ? lo : Math.min(hi, Math.max(lo, v)))
+  const up = (v: number) => Math.ceil(v / GRID) * GRID
+  const down = (v: number) => Math.floor(v / GRID) * GRID
+  return [fit(Math.round(x / GRID) * GRID, up(r.left), down(w - r.right)),
+          fit(Math.round(y / GRID) * GRID, up(r.up), down(h - r.down))]
+}
+
+/** Why the drawing cannot be saved (the item it is about, by its place in the list), or null. */
+export function schemeProblem(scheme: { size: [number, number]; items: SlowSchemeItem[] }, devices: SlowDevice[]): { index: number; message: string } | null {
+  if (!scheme.items.length) return { index: -1, message: 'Nothing drawn: add an item, or remove the scheme.' }
+  const [w, h] = scheme.size
+  for (let i = 0; i < scheme.items.length; i++) {
+    const it = scheme.items[i]
+    const name = it.label || it.text || it.type
+    if (it.type === 'text' && !it.text?.trim()) return { index: i, message: 'A text has no words.' }
+    if (['valve', 'pump', 'relay', 'gauge', 'value'].includes(it.type)) {
+      // A device not loaded here is allowed (the page says "Not here"); one that is must have the reading.
+      const device = devices.find((d) => d.label === it.device)
+      if (!it.device) return { index: i, message: `${name}: choose its device.` }
+      if (!it.reading || (device && !device.readings.some((r) => r.id === it.reading))) return { index: i, message: `${name}: choose its reading.` }
+    }
+    const pts = it.type === 'pipe' ? it.points ?? [] : [it.at ?? [0, 0]]
+    if (pts.some(([x, y]) => x < 0 || y < 0 || x > w || y > h)) return { index: i, message: `${name} is outside the drawing: move it or make the drawing larger.` }
+    if (it.type === 'box' && Array.isArray(it.size) && ((it.at?.[0] ?? 0) + it.size[0] > w || (it.at?.[1] ?? 0) + it.size[1] > h))
+      return { index: i, message: `${name} runs past the drawing's edge.` }
+  }
+  return null
+}
+
 /** The item moved by (dx, dy), kept on the grid and inside the drawing (a pipe moves whole). */
 export function movedItem(item: SlowSchemeItem, dx: number, dy: number, size: [number, number]): SlowSchemeItem {
   if (item.type === 'pipe') {
@@ -264,7 +312,7 @@ export function movedItem(item: SlowSchemeItem, dx: number, dy: number, size: [n
     return { ...item, points: pts.map((p) => snapPoint([p[0] + mx, p[1] + my], size)) }
   }
   const [x, y] = item.at ?? [0, 0]
-  return { ...item, at: snapPoint([x + dx, y + dy], size) }
+  return { ...item, at: inside(item, [x + dx, y + dy], size) }
 }
 
 /** A new item of a type, at a point, on the first device with a reading that suits it. */
@@ -273,7 +321,10 @@ export function newSchemeItem(type: SlowSchemeItem['type'], at: [number, number]
   if (type === 'box') return { type, at, size: [200, 120], label: 'Chamber' }
   if (type === 'pipe') return { type, points: [at, [at[0] + 100, at[1]]] }
   const wanted = type === 'gauge' ? ['pressure'] : type === 'value' ? ['temperature', 'flow', 'pressure', 'current'] : ['state']
-  for (const d of devices) {
+  // A pump on a pump, a gauge on a gauge controller, a valve or relay on a chassis first.
+  const fits = (d: SlowDevice) => (type === 'pump' ? d.kind === 'pump' : type === 'gauge' ? d.kind === 'gauge'
+    : type === 'valve' || type === 'relay' ? d.driver === 'ni_cdaq' : false)
+  for (const d of [...devices.filter(fits), ...devices.filter((d) => !fits(d))]) {
     const r = d.readings.find((x) => wanted.includes(x.kind)) ?? (type === 'value' ? d.readings[0] : undefined)
     if (r) return { type, at, device: d.label, reading: r.id, ...(type === 'valve' ? { rotate: 0 as const } : {}) }
   }

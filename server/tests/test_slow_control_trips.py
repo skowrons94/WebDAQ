@@ -1,0 +1,308 @@
+"""
+Trips (protection.py) and the chassis watchdog, on the 12C12C setup with
+simulated devices: the cryo valve closes when the beamline or the cryopump
+is not as it must be, the bypass when the venting valve is not closed; a
+trip latches until acknowledged; nothing opens by itself.
+"""
+
+import copy
+import json
+import os
+import time
+import unittest
+from unittest import mock
+
+import tests  # noqa: F401
+from tests.test_slow_control_cdaq import SETUP_12C12C, VALVES, Clock, fresh
+from app.readers.slow_control import daqmx, ni_cdaq, protection, service, setups, simulators
+
+
+class Trips(unittest.TestCase):
+    def setUp(self):
+        fresh()
+        self.clock = Clock()
+        self.m = service.Manager(path=os.devnull + '.x', clock=self.clock, write_metrics=lambda p: None)
+        self.m._save = lambda: None
+        self.now = [0.0]
+        self.m.guard.clock = lambda: self.now[0]
+        self.told = []
+        patch = mock.patch.object(protection.Guard, '_announce', lambda g, d, r, text: self.told.append(text))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.world = simulators.reset_world(clock=lambda: 0.0)
+        self.addCleanup(simulators.reset_world)
+        with open(SETUP_12C12C) as f:
+            setup = json.load(f)
+        setup['devices'][0]['config']['read_only'] = False
+        for o in setup['devices'][0]['config']['outputs']:
+            o['travel_s'] = 0
+        self.setup = setup
+        setups.load(self.m, setup, simulated=True)
+        for d in self.m.devices:
+            self.m.update(d['id'], {'enabled': True})
+        self.cdaq = self.m.devices[0]
+        self.chassis = daqmx.simulated('sim:ni_cdaq:1')
+        self.vacuum(True)
+
+    def vacuum(self, good=True, t2=10.0):
+        self.world.chamber = 1e-6 if good else 1000.0
+        self.world.cryo['t2'] = t2
+        self.world.cryo['on'] = True
+        self.poll()
+
+    def poll(self):
+        for d in self.m.devices:
+            self.m.poll(d['id'])
+
+    def act(self, action, word):
+        return self.m.act(self.cdaq['id'], action, {}, confirm=word)
+
+    def value(self, reading):
+        self.m.poll(self.cdaq['id'])
+        return self.m.runtime[self.cdaq['id']].values[reading]['value']
+
+    def check(self, seconds=0.0):
+        self.now[0] += seconds
+        self.poll()
+        self.m.guard.check_all()
+        self.poll()
+
+    def open_cryo(self):
+        self.assertTrue(self.act('cryo_valve_on', 'Cryo valve')['ok'])
+        self.check()
+        self.assertEqual(self.value('cryo_valve'), 'Open')
+        self.chassis.writes.clear()
+
+    def trips(self):
+        return {t['action']: t for t in self.m.guard.describe(self.m.get(self.cdaq['id']))}
+
+    def test_the_cryo_valve_closes_when_the_beamline_loses_its_vacuum(self):
+        self.open_cryo()
+        self.check()
+        self.assertEqual(self.chassis.writes, [])            # all well: nothing written
+        self.vacuum(False)
+        self.check()
+        self.assertEqual(self.chassis.writes, [('Mod2/port0/line0', False)])
+        self.assertEqual(self.value('cryo_valve'), 'Closed')
+        trip = self.trips()['cryo_valve_off']
+        self.assertTrue(trip['tripped'])
+        self.assertIn('Gauge 1 above 0.01', trip['why'])
+        self.assertTrue(any('Cryo valve tripped' in t for t in self.told))
+        # Latched: opening is refused, also once the vacuum is back, until acknowledged.
+        self.vacuum(True)
+        with self.assertRaises(service.SlowControlError) as e:
+            self.act('cryo_valve_on', 'Cryo valve')
+        self.assertEqual(e.exception.code, 'tripped')
+        self.m.guard.acknowledge(self.cdaq['id'], 0)
+        self.assertTrue(self.act('cryo_valve_on', 'Cryo valve')['ok'])
+
+    def test_the_acknowledgement_waits_for_the_danger_to_pass(self):
+        self.open_cryo()
+        self.vacuum(False)
+        self.check()
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.guard.acknowledge(self.cdaq['id'], 0)
+        self.assertIn('Still', str(e.exception))
+        self.assertTrue(self.trips()['cryo_valve_off']['tripped'])
+        # Closing stays allowed while tripped; so does the other valves' business.
+        self.assertTrue(self.act('cryo_valve_off', 'Cryo valve')['ok'])
+
+    def test_a_warming_cryopump_closes_the_cryo_valve(self):
+        self.open_cryo()
+        self.vacuum(True, t2=40.0)
+        self.check()
+        self.assertEqual(self.value('cryo_valve'), 'Closed')
+        self.assertIn('Second stage above 20', self.trips()['cryo_valve_off']['why'])
+
+    def test_the_venting_valve_open_closes_the_cryo_valve_and_the_bypass(self):
+        self.open_cryo()
+        # The bypass and the venting valve opened behind WebDAQ's back (by hand).
+        self.chassis.lines.update({'Mod2/port0/line2': True, 'Mod2/port0/line1': True})
+        self.check()
+        self.assertEqual(self.value('cryo_valve'), 'Closed')
+        self.assertEqual(self.value('bypass_valve'), 'Closed')
+        self.assertEqual(sorted(self.chassis.writes), [('Mod2/port0/line0', False), ('Mod2/port0/line2', False)])
+        # Only ever closed: the venting valve is not touched by a trip.
+        self.assertFalse([w for w in self.chassis.writes if w[0] == 'Mod2/port0/line1'])
+
+    def test_a_closed_valve_does_not_trip(self):
+        self.vacuum(False)
+        self.check()
+        self.assertEqual(self.chassis.writes, [])
+        self.assertFalse(self.trips()['cryo_valve_off']['tripped'])
+        self.assertTrue(self.trips()['cryo_valve_off']['danger_now'])
+        self.assertEqual(self.told, [])
+
+    def test_a_lost_gauge_closes_the_cryo_valve_after_its_time(self):
+        self.open_cryo()
+        gauge = [d for d in self.m.devices if d['label'] == 'Maxi Gauge'][0]
+        self.m.update(gauge['id'], {'enabled': False})
+        self.check(1)                                          # found silent: the count starts
+        self.check(5)
+        self.assertEqual(self.chassis.writes, [])              # not yet
+        self.check(5)
+        self.assertEqual(self.chassis.writes, [('Mod2/port0/line0', False)])
+        self.assertIn('not known for 10 s', self.trips()['cryo_valve_off']['why'])
+
+    def test_lost_s_0_only_tells(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'][0]['lost_s'] = 0
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.poll()
+        self.open_cryo()
+        gauge = [d for d in self.m.devices if d['label'] == 'Maxi Gauge'][0]
+        self.m.update(gauge['id'], {'enabled': False})
+        self.check(1)
+        self.check(30)
+        self.assertEqual(self.chassis.writes, [])
+        self.assertEqual(self.value('cryo_valve'), 'Open')
+        self.assertTrue(any('lost' in t and 'nothing closed' in t for t in self.told), self.told)
+
+    def test_a_read_only_chassis_is_not_written_but_the_trip_is_told(self):
+        self.open_cryo()
+        config = dict(self.m.get(self.cdaq['id'])['config'], read_only=True)
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.vacuum(False)
+        self.check()
+        self.assertEqual(self.chassis.writes, [])
+        self.assertTrue(any('could not be sent' in t for t in self.told), self.told)
+
+    def test_a_relay_switched_on_again_by_hand_is_released_again(self):
+        self.open_cryo()
+        self.vacuum(False)
+        self.check()
+        self.chassis.lines['Mod2/port0/line0'] = True          # someone on the chassis
+        self.check(protection.RESEND_S + 1)
+        self.assertEqual(self.chassis.lines['Mod2/port0/line0'], False)
+
+    def test_a_trip_can_only_close(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        for action in ('cryo_valve_on', 'tetramm_power_off', 'venting_valve_cycle', 'nothing'):
+            bad = dict(config, protect=[{'action': action, 'when': [{'reading': 'ibf_ok', 'is': 'OK'}]}])
+            with self.subTest(action), self.assertRaises(service.SlowControlError):
+                self.m.update(self.cdaq['id'], {'config': bad})
+        # The TetrAMM relay is inverted: released is "On".
+        good = dict(config, protect=[{'action': 'tetramm_power_on', 'when': [{'reading': 'ibf_ok', 'is': 'Not OK'}]}])
+        self.m.update(self.cdaq['id'], {'config': good})
+        with self.assertRaises(service.SlowControlError):
+            self.m.update(self.cdaq['id'], {'config': dict(config, protect=[{'action': 'cryo_valve_off',
+                                                                              'when': [{'run': 'stopped'}]}])})
+
+    def test_the_rules_are_the_setups(self):
+        self.assertEqual([r['action'] for r in self.setup['devices'][0]['config']['protect']],
+                         ['cryo_valve_off', 'bypass_valve_off'])
+        self.assertEqual(self.setup['devices'][0]['config']['watchdog_s'], 0)
+        self.assertEqual(setups.export(self.m)['devices'][0]['config']['protect'][1]['action'], 'bypass_valve_off')
+
+
+class Watchdog(unittest.TestCase):
+    def setUp(self):
+        fresh()
+
+    def test_a_silent_server_lets_the_chassis_release_its_relays(self):
+        chassis = daqmx.simulated('sim:ni_cdaq:1')
+        chassis.lines.update({'Mod2/port0/line0': True, 'Mod2/port0/line3': True})
+        chassis.watchdog(0.4, ['Mod2/port0/line0', 'Mod2/port0/line3'])
+        for _ in range(6):                                     # alive: reads keep it fed
+            chassis.read_lines(['Mod1/port0/line0'])
+            time.sleep(0.1)
+        self.assertFalse(chassis.watchdog_expired())
+        time.sleep(0.8)                                        # the server went silent
+        self.assertTrue(chassis.watchdog_expired())
+        self.assertEqual((chassis.lines['Mod2/port0/line0'], chassis.lines['Mod2/port0/line3']), (False, False))
+        with self.assertRaises(daqmx.DeviceError):
+            chassis.write_line('Mod2/port0/line0', True)
+        chassis.clear_watchdog()
+        chassis.write_line('Mod2/port0/line0', True)
+        chassis.close()
+
+    def test_closing_on_purpose_disarms_it(self):
+        chassis = daqmx.simulated('sim:ni_cdaq:1')
+        chassis.lines['Mod2/port0/line0'] = True
+        chassis.watchdog(0.3, ['Mod2/port0/line0'])
+        chassis.close()
+        time.sleep(0.6)
+        self.assertFalse(chassis.watchdog_expired())
+        self.assertTrue(chassis.lines['Mod2/port0/line0'])
+
+    def test_the_setup_arms_it_over_every_relay_and_shows_it(self):
+        m = service.Manager(path=os.devnull + '.x', write_metrics=lambda p: None)
+        m._save = lambda: None
+        d = m.add({'driver': 'ni_cdaq', 'port': 'sim:ni_cdaq:1', 'label': 'cDAQ', 'poll_s': 1,
+                   'config': dict(copy.deepcopy(VALVES), watchdog_s=5)}, probe=False)
+        m.running = True
+        m._start_device(m.get(d['id']))
+        time.sleep(0.3)
+        chassis = daqmx.simulated('sim:ni_cdaq:1')
+        self.assertEqual(chassis.wd_timeout, 5.0)
+        self.assertEqual(sorted(chassis.wd_lines), ['Mod2/port0/line1', 'Mod2/port0/line2', 'Mod2/port0/line3'])
+        self.assertEqual(m.runtime[d['id']].values['watchdog']['value'], 'OK')
+        self.assertIn('watchdog_clear', [a.id for a in m._specs(m.get(d['id'])).actions()])
+        m.stop()
+
+    def test_its_time_fits_the_reads_and_it_is_off_by_default(self):
+        m = service.Manager(path=os.devnull + '.x', write_metrics=lambda p: None)
+        m._save = lambda: None
+        with self.assertRaises(service.SlowControlError):
+            m.add({'driver': 'ni_cdaq', 'port': 'sim:ni_cdaq:1', 'label': 'cDAQ', 'poll_s': 5,
+                   'config': dict(copy.deepcopy(VALVES), watchdog_s=5)}, probe=False)
+        cleaned = ni_cdaq.NiCDaq.check_config(VALVES)
+        self.assertEqual((cleaned['watchdog_s'], cleaned['watchdog_network']), (0.0, False))
+        for bad in (1, 61, 'yes', True):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                ni_cdaq.NiCDaq.check_config(dict(copy.deepcopy(VALVES), watchdog_s=bad))
+
+    def test_the_real_link_arms_releases_on_purpose_and_only_watches_the_network_when_asked(self):
+        import sys
+        import types
+        from tests.test_slow_control_cdaq import FakeNi
+        ni = FakeNi()
+        made = []
+
+        class Task:
+            def __init__(self, device, timeout):
+                self.device, self.timeout, self.states, self.net, self.closed = device, timeout, None, None, False
+                self.expired = False
+                made.append(self)
+
+            def cfg_watchdog_do_expir_states(self, states):
+                self.states = states
+
+            @property
+            def expir_trig_trig_on_network_conn_loss(self):
+                return self.net
+
+            @expir_trig_trig_on_network_conn_loss.setter
+            def expir_trig_trig_on_network_conn_loss(self, v):
+                self.net = v
+
+            def start(self):
+                pass
+
+            def reset_timer(self):
+                pass
+
+            def close(self):
+                self.closed = True
+
+        modules = dict(ni.modules, **{
+            'nidaqmx.system.watchdog': types.SimpleNamespace(WatchdogTask=lambda name, timeout: Task(name, timeout)),
+            'nidaqmx.types': types.SimpleNamespace(DOExpirationState=lambda physical_channel, expiration_state:
+                                                   (physical_channel, expiration_state)),
+            'nidaqmx.constants': types.SimpleNamespace(**vars(ni.modules['nidaqmx.constants']),
+                                                       Level=types.SimpleNamespace(LOW='low'))})
+        with mock.patch.dict(sys.modules, modules):
+            link = daqmx.open_link('daqmx:192.168.100.44')
+            link.watchdog(5, ['Mod2/port0/line0'])
+            self.assertEqual(made[0].states, [('cDAQ9185-1F00Mod2/port0/line0', 'low')])
+            self.assertIsNone(made[0].net)                     # the network is not watched
+            link.watchdog(5, ['Mod2/port0/line0'], network=True)
+            self.assertTrue(made[0].closed)
+            self.assertTrue(made[1].net)
+            link.close()
+            self.assertTrue(made[1].closed)
+            self.assertFalse([c for c in ni.calls if c[0] == 'write'])
+
+
+if __name__ == '__main__':
+    unittest.main()

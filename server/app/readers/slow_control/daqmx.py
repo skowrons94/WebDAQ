@@ -73,6 +73,17 @@ def canonical(text: str) -> str:
     return re.sub(r'(?<=[a-z])0+(?=[0-9])', '', str(text or '').strip())
 
 
+READBACK_RETRY_S = 60.0
+# Modules whose lines are inputs or outputs as a task makes them.
+BIDIRECTIONAL = ('NI 9401', 'NI 9402', 'NI 9403')
+
+
+def slot_of(channel: str) -> int:
+    """"Mod2/port0/line3" -> 2 (0 when it is not a channel)."""
+    m = _CHANNEL.match(str(channel or ''))
+    return int(m.group(1)) if m else 0
+
+
 def channel_ok(text: str, kind: str) -> bool:
     """A channel by slot: lines "ModN/portP/lineL", analog inputs "ModN/aiK"."""
     m = _CHANNEL.match(str(text or ''))
@@ -101,28 +112,32 @@ def release(name: str) -> None:
     """Give a chassis back (its tasks closed by the caller): its reservation is
     dropped so another computer (LabVIEW) can reserve it. Nothing is written;
     the outputs stay as they are until someone reserves it."""
-    with _reserved_lock:
-        _reserved.discard(name)
-        _take_over.discard(name)
-    forget(name)
     if name.startswith(SIM_PREFIX):
         with _sims_lock:
             chassis = _sims.get(name)
         if chassis is not None:
+            if chassis.fail:
+                raise DeviceError(f'{name}: {chassis.fail}')
             chassis.reserved = chassis.is_open = False
-        return
-    try:
-        import nidaqmx
-        import nidaqmx.system
-    except ImportError:
-        raise DeviceError('NI-DAQmx is not installed on the server.')
-    target = name[len(PREFIX):].strip()
-    try:
-        _find(nidaqmx, target).unreserve_network_device()
-    except DeviceError:
-        raise
-    except Exception as e:
-        raise DeviceError(f'{target}: {_short(e)}')
+    else:
+        try:
+            import nidaqmx
+            import nidaqmx.system
+        except ImportError:
+            raise DeviceError('NI-DAQmx is not installed on the server.')
+        target = name[len(PREFIX):].strip()
+        try:
+            _find(nidaqmx, target).unreserve_network_device()
+        except DeviceError:
+            raise
+        except Exception as e:
+            raise DeviceError(f'{target}: {_short(e)}')
+    # Only once it is given back: a failed release keeps it ours, so it is
+    # not reserved again (which resets it) at the next read.
+    with _reserved_lock:
+        _reserved.discard(name)
+        _take_over.discard(name)
+    forget(name)
 
 
 def _find(nidaqmx, target: str):
@@ -192,6 +207,40 @@ class Link:
     def close(self) -> None:
         pass
 
+    # The chassis's watchdog: its relays released if this server goes silent.
+    def watchdog(self, timeout_s: float, lines: List[str], network: bool = False) -> None:
+        """Armed (timeout_s > 0) over these output lines, or disarmed (0);
+        `network`: it also expires when the chassis loses its network."""
+
+    def watchdog_expired(self) -> bool:
+        return False
+
+    def clear_watchdog(self) -> None:
+        pass
+
+    def touch(self) -> None:
+        """This server is alive (a long command waiting): the watchdog is fed."""
+
+
+class _Feeder:
+    """Resets a watchdog every quarter of its timeout while the link has been
+    alive (read, written or touched) within that timeout: a server that stops
+    reading, a computer or network that dies, all let it expire."""
+
+    def __init__(self, timeout_s: float, reset, alive):
+        self.timeout_s, self.reset, self.alive = timeout_s, reset, alive
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._run, name='slowcontrol-watchdog', daemon=True)
+        self.thread.start()
+
+    def _run(self) -> None:
+        while not self.stop.wait(self.timeout_s / 4):
+            if time.monotonic() - self.alive() < self.timeout_s:
+                try:
+                    self.reset()
+                except Exception as e:
+                    logger.warning(f'slow control: the watchdog could not be reset ({_short(e)})')
+
 
 # ── A real chassis ───────────────────────────────────────────────────────────
 
@@ -208,7 +257,12 @@ class NiLink(Link):
         self.nidaqmx, self.constants = nidaqmx, constants
         self._tasks: Dict[Tuple, Any] = {}
         self._lock = threading.Lock()
-        self._no_readback = False
+        self._no_readback_until = 0.0
+        self._alive = time.monotonic()
+        self._wd = None                 # the watchdog task, armed
+        self._wd_key = None
+        self._feeder: Optional[_Feeder] = None
+        self._products: Dict[int, str] = {}
         try:
             self.device = _find(nidaqmx, target)
             with _reserved_lock:
@@ -250,6 +304,10 @@ class NiLink(Link):
     def _task(self, key: Tuple, make) -> Any:
         task = self._tasks.get(key)
         if task is None:
+            # One task of each kind: the one of a setup changed since holds its channels.
+            if key[0] in ('di', 'ai', 'rtd'):
+                for old in [k for k in self._tasks if k[0] == key[0] and k != key]:
+                    self._drop(old)
             task = self.nidaqmx.Task()
             try:
                 make(task)
@@ -263,6 +321,7 @@ class NiLink(Link):
         with self._lock:
             try:
                 data = self._task(key, make).read()
+                self._alive = time.monotonic()
             except Exception as e:
                 self._drop(key)
                 self._lost(e)
@@ -293,18 +352,31 @@ class NiLink(Link):
                 with self.nidaqmx.Task() as task:
                     task.do_channels.add_do_chan(name, line_grouping=self.constants.LineGrouping.CHAN_PER_LINE)
                     task.write(bool(value), auto_start=True)
+                self._alive = time.monotonic()
             except Exception as e:
                 self._lost(e)
                 raise DeviceError(f'{self.name}: {_short(e)}')
 
     def supply(self, lines: List[str]) -> bool:
-        if not lines:
-            return False
         names = ','.join(self.physical(x) for x in lines)
         key = ('supply', names)
         group = self.constants.LineGrouping.CHAN_PER_LINE
         with self._lock:
             if key in self._tasks:
+                return False
+            # Exactly these lines: one no longer listed is set low, its task closed.
+            for old in [k for k in self._tasks if k[0] == 'supply']:
+                gone = [x for x in old[1].split(',') if x not in names.split(',')]
+                try:
+                    if gone:
+                        with self.nidaqmx.Task() as t:
+                            t.do_channels.add_do_chan(','.join(gone), line_grouping=group)
+                            self._drop(old)
+                            t.write([False] * len(gone) if len(gone) > 1 else False, auto_start=True)
+                except Exception as e:
+                    logger.warning(f'slow control: {self.name}: supply lines {",".join(gone)} not set low ({_short(e)})')
+                self._drop(old)
+            if not lines:
                 return False
             try:
                 # Kept open: the lines stay high while this server holds the chassis.
@@ -317,8 +389,15 @@ class NiLink(Link):
         return True
 
     def read_outputs(self, lines: List[str]) -> List[Optional[bool]]:
-        if not lines or self._no_readback:
+        if not lines or time.monotonic() < self._no_readback_until:
             return [None] * len(lines)
+        # A line of a module that goes both ways (NI 9401/9402/9403) would be
+        # made an output by a task on it: those are not read back.
+        both = [x for x in lines if self._product(slot_of(x)) in BIDIRECTIONAL]
+        if both:
+            asked = [x for x in lines if x not in both]
+            got = dict(zip(asked, self.read_outputs(asked))) if asked else {}
+            return [got.get(x) for x in lines]
         names = ','.join(self.physical(x) for x in lines)
         with self._lock:
             try:
@@ -330,11 +409,17 @@ class NiLink(Link):
                 self._lost(e)
                 if 'reserv' in str(e).lower():
                     raise DeviceError(f'{self.name}: {_short(e)}')
-                logger.warning(f'slow control: {self.name}: the outputs cannot be read back ({_short(e)})')
-                self._no_readback = True
+                logger.warning(f'slow control: {self.name}: the outputs cannot be read back ({_short(e)}); '
+                               f'tried again in {READBACK_RETRY_S:g} s')
+                self._no_readback_until = time.monotonic() + READBACK_RETRY_S
                 return [None] * len(lines)
         data = list(data) if isinstance(data, (list, tuple)) else [data]
         return [bool(v) for v in data[:len(lines)]] + [None] * (len(lines) - len(data))
+
+    def _product(self, slot: int) -> str:
+        if slot not in self._products:
+            self._products[slot] = _product(self.modules[slot], self.nidaqmx) if slot in self.modules else ''
+        return self._products[slot]
 
     def _lost(self, e: Exception) -> None:
         """A chassis that no longer counts as ours (rebooted, taken): reserved
@@ -351,7 +436,8 @@ class NiLink(Link):
     def read_currents(self, channels: List[Dict[str, Any]]) -> List[float]:
         if not channels:
             return []
-        key = ('ai', tuple(c['channel'] for c in channels))
+        # The settings are in the key: a channel changed in the setup gets a new task.
+        key = ('ai', tuple((c['channel'], c.get('min_a', 0.0), c.get('max_a', 0.02)) for c in channels))
 
         def make(task):
             for c in channels:
@@ -363,7 +449,8 @@ class NiLink(Link):
         if not channels:
             return []
         c = self.constants
-        key = ('rtd', tuple(x['channel'] for x in channels))
+        key = ('rtd', tuple((x['channel'], x['rtd_type'], x['wires'], x['r0'], x['min_c'], x['max_c'],
+                             x['excitation_a']) for x in channels))
         wires = {2: c.ResistanceConfiguration.TWO_WIRE, 3: c.ResistanceConfiguration.THREE_WIRE,
                  4: c.ResistanceConfiguration.FOUR_WIRE}
 
@@ -382,7 +469,75 @@ class NiLink(Link):
                 'device': d.name,
                 'modules': {str(slot): _product(name, self.nidaqmx) for slot, name in sorted(self.modules.items())}}
 
+    def touch(self) -> None:
+        self._alive = time.monotonic()
+
+    def watchdog(self, timeout_s: float, lines: List[str], network: bool = False) -> None:
+        key = (float(timeout_s or 0), tuple(lines), bool(network))
+        if key == self._wd_key:
+            return
+        self._disarm()
+        if not timeout_s or not lines:
+            self._wd_key = key
+            return
+        from nidaqmx.constants import Level
+        from nidaqmx.system.watchdog import WatchdogTask
+        from nidaqmx.types import DOExpirationState
+        with self._lock:
+            try:
+                task = WatchdogTask(self.device.name, timeout=float(timeout_s))
+                task.cfg_watchdog_do_expir_states([DOExpirationState(physical_channel=self.physical(x),
+                                                                     expiration_state=Level.LOW) for x in lines])
+                if network:
+                    try:
+                        task.expir_trig_trig_on_network_conn_loss = True
+                    except Exception as e:
+                        logger.warning(f'slow control: {self.name}: the watchdog cannot watch the network ({_short(e)})')
+                task.start()
+            except Exception as e:
+                try:
+                    task.close()
+                except Exception:
+                    pass
+                raise DeviceError(f'{self.name}: the watchdog could not be armed: {_short(e)}')
+            self._wd, self._wd_key = task, key
+        self._alive = time.monotonic()
+        self._feeder = _Feeder(float(timeout_s), self._reset_watchdog, lambda: self._alive)
+
+    def _reset_watchdog(self) -> None:
+        with self._lock:
+            if self._wd is not None:
+                self._wd.reset_timer()
+
+    def watchdog_expired(self) -> bool:
+        with self._lock:
+            try:
+                return bool(self._wd is not None and self._wd.expired)
+            except Exception:
+                return False
+
+    def clear_watchdog(self) -> None:
+        with self._lock:
+            if self._wd is not None:
+                self._wd.clear_expiration()
+        self._alive = time.monotonic()
+
+    def _disarm(self) -> None:
+        if self._feeder is not None:
+            self._feeder.stop.set()
+            self._feeder = None
+        with self._lock:
+            if self._wd is not None:
+                try:
+                    self._wd.close()
+                except Exception:
+                    pass
+            self._wd, self._wd_key = None, None
+
     def close(self) -> None:
+        # Closed on purpose (switched off, released, the server stopping): the
+        # watchdog is disarmed, it is not an expiry.
+        self._disarm()
         with self._lock:
             for key in list(self._tasks):
                 self._drop(key)
@@ -442,6 +597,12 @@ class SimChassis(Link):
         self.is_open = False
         self.reserved = False           # by this server (release() gives it back)
         self.supplied: List[str] = []   # lines held high (supply), not in writes
+        self.wd_timeout = 0.0           # the watchdog, as a chassis keeps it
+        self.wd_lines: List[str] = []
+        self.wd_fed = time.monotonic()
+        self.wd_expired = False
+        self.alive = time.monotonic()
+        self.feeder: Optional[_Feeder] = None
         self.readback = True            # the outputs can be read back
         self.lock = threading.Lock()
 
@@ -455,6 +616,7 @@ class SimChassis(Link):
                 self.lines.setdefault(off, not state)
 
     def _check(self) -> None:
+        self._expire()
         if self.held_elsewhere:
             raise DeviceBusy(f'{self.name} was taken by another computer: nothing more is sent. '
                              f'Free it there, then Connect.')
@@ -473,12 +635,16 @@ class SimChassis(Link):
     def read_lines(self, lines: List[str]) -> List[bool]:
         with self.lock:
             self._check()
+            self.alive = time.monotonic()
             self._settle()
             return [bool(self.lines.get(x, False)) for x in lines]
 
     def write_line(self, line: str, value: bool) -> None:
         with self.lock:
             self._check()
+            if self.wd_expired:
+                raise DeviceError(f'{self.name}: the watchdog expired; clear it to write again')
+            self.alive = time.monotonic()
             self.writes.append((line, bool(value)))
             if self.lines.get(line) != bool(value):
                 self.changed[line] = time.monotonic()
@@ -487,8 +653,11 @@ class SimChassis(Link):
     def supply(self, lines: List[str]) -> bool:
         with self.lock:
             self._check()
+            for x in self.supplied:
+                if x not in lines:
+                    self.lines[x] = False           # no longer listed: low
             new = [x for x in lines if x not in self.supplied]
-            self.supplied += new
+            self.supplied = list(lines)
             for x in new:
                 self.lines[x] = True
             return bool(new)
@@ -519,8 +688,50 @@ class SimChassis(Link):
     def describe(self) -> Dict[str, Any]:
         return {'model': 'cDAQ-9185 (simulated)', 'serial': '', 'device': self.name, 'modules': dict(self.MODULES)}
 
+    def _expire(self) -> None:
+        if self.wd_timeout and not self.wd_expired and time.monotonic() - self.wd_fed > self.wd_timeout:
+            self.wd_expired = True
+            for x in self.wd_lines:
+                self.lines[x] = False
+                self.changed[x] = time.monotonic()
+
+    def touch(self) -> None:
+        self.alive = time.monotonic()
+
+    def watchdog(self, timeout_s: float, lines: List[str], network: bool = False) -> None:
+        with self.lock:
+            if (float(timeout_s or 0), list(lines)) == (self.wd_timeout, self.wd_lines):
+                return
+            self._disarm()
+            self.wd_timeout, self.wd_lines = float(timeout_s or 0), list(lines)
+            self.wd_fed = self.alive = time.monotonic()
+        if self.wd_timeout:
+            self.feeder = _Feeder(self.wd_timeout, self._feed, lambda: self.alive)
+
+    def _feed(self) -> None:
+        with self.lock:
+            self._expire()
+            self.wd_fed = time.monotonic()
+
+    def watchdog_expired(self) -> bool:
+        with self.lock:
+            self._expire()
+            return self.wd_expired
+
+    def clear_watchdog(self) -> None:
+        with self.lock:
+            self.wd_expired = False
+            self.wd_fed = self.alive = time.monotonic()
+
+    def _disarm(self) -> None:
+        if self.feeder is not None:
+            self.feeder.stop.set()
+            self.feeder = None
+
     def close(self) -> None:
         self.is_open = False
+        self._disarm()
+        self.wd_timeout, self.wd_lines = 0.0, []
 
 
 _sims: Dict[str, SimChassis] = {}

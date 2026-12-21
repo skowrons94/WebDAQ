@@ -57,6 +57,7 @@ export function SlowControlPage() {
       {(scheme || hasChassis || (admin && !!devices?.length)) && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <ToggleGroup type="single" value={shown} size="sm" className="justify-start" aria-label="View"
+                       disabled={editing} title={editing ? 'Save or cancel the scheme first' : undefined}
                        onValueChange={(v) => { if (v) { setView(v as View); setEditing(false) } }}>
             {(scheme || editing) && <ToggleGroupItem value="scheme" className="px-3 text-xs">Scheme</ToggleGroupItem>}
             <ToggleGroupItem value="devices" className="px-3 text-xs">Devices</ToggleGroupItem>
@@ -76,14 +77,14 @@ export function SlowControlPage() {
       {showScheme && devices && !editing && scheme && (
         <SchemeView scheme={scheme} devices={devices} canAct={canAct} onChanged={() => void reload()} />
       )}
-      {shown === 'interlocks' && devices && <InterlocksView devices={devices} canEdit={admin} />}
+      {shown === 'interlocks' && devices && <InterlocksView devices={devices} canEdit={admin} canAct={canAct} />}
       {devices === null && !failed ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : shown !== 'devices' ? null : devices && devices.length === 0 ? (
         <EmptyState icon={Gauge} title="No devices yet"
           action={admin ? <Button onClick={() => setAdding(true)}><Plus className="mr-1.5 h-4 w-4" />Find devices</Button> : undefined} />
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-2 2xl:grid-cols-3">
           {(devices ?? []).map((d) => (
             <DeviceCard key={d.id} device={d} canAct={canAct} canConfigure={admin} onChanged={() => void reload()} />
           ))}

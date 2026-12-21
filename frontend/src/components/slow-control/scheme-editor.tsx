@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/components/ui/use-toast'
 import { putSlowScheme, type SlowDevice, type SlowScheme, type SchemeItemType, type SlowSchemeItem } from '@/lib/api'
 import { serverMessage } from '@/lib/logbook'
-import { movedItem, newSchemeItem, schemeState, snapPoint } from '@/lib/slow-control'
+import { itemReach, movedItem, newSchemeItem, schemeProblem, schemeState, snapPoint } from '@/lib/slow-control'
 import { cn } from '@/lib/utils'
 import { Box, Label as SchemeText, Live, Pipe } from './scheme-view'
 
@@ -62,9 +62,11 @@ export function SchemeEditor({ scheme, devices, onCancel, onSaved }: {
     setSelected(null)
   }
   const add = (type: SchemeItemType) => {
-    const centre = snapPoint([w / 2, h / 2], draft.size)
-    if (type === 'pipe') { setDrawing([]); setSelected(null); return }
-    setDraft((d) => ({ ...d, items: [...d.items, newSchemeItem(type, centre, devices)] }))
+    if (type === 'pipe') { if (!drawing) { setDrawing([]); setSelected(null) } return }
+    // Each new item a little lower and to the right: they do not hide each other.
+    const step = (draft.items.length % 8) * 30
+    const item = newSchemeItem(type, snapPoint([w / 2 - 120 + step, h / 2 - 120 + step], draft.size), devices)
+    setDraft((d) => ({ ...d, items: [...d.items, movedItem(item, 0, 0, d.size)] }))
     setSelected(draft.items.length)
   }
   const finishPipe = () => {
@@ -79,7 +81,7 @@ export function SchemeEditor({ scheme, devices, onCancel, onSaved }: {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest('input, textarea, [role=combobox], [role=listbox]')) return
-      if (e.key === 'Escape') { if (drawing) finishPipe(); else setSelected(null) }
+      if (e.key === 'Escape') { if (drawing) setDrawing(null); else setSelected(null) }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected !== null) { e.preventDefault(); remove(selected) }
       if (e.key === 'Enter' && drawing) finishPipe()
     }
@@ -109,6 +111,12 @@ export function SchemeEditor({ scheme, devices, onCancel, onSaved }: {
   const up = () => { drag.current = null }
 
   const save = async () => {
+    const problem = schemeProblem(draft, devices)
+    if (problem) {
+      if (problem.index >= 0) setSelected(problem.index)
+      toast({ title: 'Not saved', description: problem.message, variant: 'destructive' })
+      return
+    }
     setSaving(true)
     try {
       onSaved(await putSlowScheme(draft))
@@ -171,12 +179,18 @@ export function SchemeEditor({ scheme, devices, onCancel, onSaved }: {
                   <Pipe item={item} />
                 </g>
               ) : null)}
+              {draft.items.map((item, i) => item.type === 'box' ? (
+                <g key={i} className="cursor-move" onPointerDown={(e) => down(e, { kind: 'item', i, from: at(e), start: item })}>
+                  <Box item={item} />
+                  {selected === i && <Outline item={item} />}
+                </g>
+              ) : null)}
               {draft.items.map((item, i) => {
-                if (item.type === 'pipe') return null
+                if (item.type === 'pipe' || item.type === 'box') return null
                 const state = LIVE.includes(item.type) ? schemeState(item, devices) : null
                 return (
                   <g key={i} className="cursor-move" onPointerDown={(e) => down(e, { kind: 'item', i, from: at(e), start: item })}>
-                    {item.type === 'box' ? <Box item={item} /> : item.type === 'text' ? <SchemeText item={item} /> : (
+                    {item.type === 'text' ? <><HitArea item={item} /><SchemeText item={item} /></> : (
                       <Live item={item} tone={state!.tone} text={state!.text} chosen={false}
                             label={item.label || state!.reading?.label || item.reading || ''} />
                     )}
@@ -231,6 +245,13 @@ export function SchemeEditor({ scheme, devices, onCancel, onSaved }: {
   )
 }
 
+/** Something to click for an item that draws little (an emptied text). */
+function HitArea({ item }: { item: SlowSchemeItem }) {
+  const [x, y] = item.at ?? [0, 0]
+  const r = itemReach(item)
+  return <rect x={x - r.left - 4} y={y - r.up - 4} width={r.left + r.right + 8} height={r.up + r.down + 8} fill="transparent" />
+}
+
 // The grid as drawn: every 20 units (the snap is 10).
 const GRID_DRAWN = 20
 
@@ -275,7 +296,9 @@ function ItemForm({ item, devices, onChange, onRemove }: {
         <>
           <div className="grid gap-1.5">
             <Label>Device</Label>
-            <Select value={item.device || undefined} onValueChange={(v) => onChange({ ...item, device: v, reading: '' })}>
+            <Select value={item.device || undefined}
+                    onValueChange={(v) => onChange({ ...item, device: v,
+                      reading: newSchemeItem(item.type, [0, 0], devices.filter((d) => d.label === v)).reading ?? '' })}>
               <SelectTrigger aria-label="Device"><SelectValue placeholder="Device" /></SelectTrigger>
               <SelectContent>{devices.map((d) => <SelectItem key={d.id} value={d.label}>{d.label}</SelectItem>)}</SelectContent>
             </Select>

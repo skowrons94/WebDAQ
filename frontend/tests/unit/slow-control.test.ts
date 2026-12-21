@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agoText, channelId, commandsBlocked, conditionRows, deviceStatus, mainReadings, movedItem, newSchemeItem, plainNumber, pressureText, readingText, rowProblem, shownActions, snapPoint, sparkPoints, withConditions } from '@/lib/slow-control'
+import { agoText, channelId, commandsBlocked, conditionRows, schemeProblem, deviceStatus, mainReadings, movedItem, newSchemeItem, plainNumber, pressureText, readingText, rowProblem, shownActions, snapPoint, sparkPoints, withConditions } from '@/lib/slow-control'
 import type { SlowDevice, SlowReading } from '@/lib/api'
 
 const reading = (r: Partial<SlowReading>): SlowReading =>
@@ -156,5 +156,24 @@ describe('chassis channel ids', () => {
     expect(channelId('Bypass valve', new Set(['bypass_valve', 'bypass_valve_2']))).toBe('bypass_valve_3')
     expect(channelId('4-20 mA flow', new Set())).toBe('ch_4_20_ma_flow')
     expect(channelId('Température 1', new Set())).toMatch(/^[a-z][a-z0-9_]*$/)
+  })
+})
+
+describe('the scheme is checked before it is saved', () => {
+  const devices = [device({ label: 'Gauge', readings: [reading({ id: 'p1', kind: 'pressure' })] })]
+  const ok = { type: 'gauge' as const, at: [100, 100] as [number, number], device: 'Gauge', reading: 'p1' }
+
+  it('names the item that is wrong', () => {
+    expect(schemeProblem({ size: [400, 300], items: [ok] }, devices)).toBeNull()
+    expect(schemeProblem({ size: [400, 300], items: [] }, devices)?.message).toMatch(/Nothing drawn/)
+    expect(schemeProblem({ size: [400, 300], items: [ok, { ...ok, reading: '' }] }, devices)).toMatchObject({ index: 1 })
+    expect(schemeProblem({ size: [400, 300], items: [{ type: 'text', at: [10, 10], text: ' ' }] }, devices)?.message).toMatch(/no words/)
+    expect(schemeProblem({ size: [50, 300], items: [ok] }, devices)?.message).toMatch(/outside/)
+    expect(schemeProblem({ size: [400, 300], items: [{ type: 'box', at: [300, 10], size: [200, 50] }] }, devices)?.message).toMatch(/edge/)
+  })
+
+  it('keeps a whole item inside the drawing, not only its point', () => {
+    expect(movedItem(ok, -500, -500, [400, 300]).at).toEqual([70, 30])
+    expect(movedItem({ type: 'valve', at: [100, 100], rotate: 90 }, 900, 0, [400, 300]).at).toEqual([270, 100])
   })
 })

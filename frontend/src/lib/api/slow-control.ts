@@ -113,7 +113,11 @@ export interface ChassisCurrent {
 export interface ChassisRtd { id: string; label: string; channel: string; rtd_type: string; wires: number; min_c: number; max_c: number; [key: string]: unknown }
 export interface ChassisConfig {
     read_only: boolean; supply: string[]; outputs: ChassisOutput[]; inputs: ChassisInput[];
-    currents: ChassisCurrent[]; rtds: ChassisRtd[]; requires: SlowRule[];
+    currents: ChassisCurrent[]; rtds: ChassisRtd[];
+    /** Left out when the channels are saved: the server keeps the stored ones. */
+    requires?: SlowRule[]; protect?: SlowTripRule[];
+    /** The chassis's own watchdog: 0 off; `watchdog_network`: also on a lost network. */
+    watchdog_s: number; watchdog_network: boolean;
 }
 
 export const getSlowConfig = (id: string) =>
@@ -208,7 +212,28 @@ export interface SlowInterlocks {
         conditions: { when: SlowCondition; message: string; text: string; ok: boolean; why: string | null; now: string }[];
     }[];
     requires: SlowRule[];
+    /** Trips (server: protection.py): what closes by itself, and how each stands now. */
+    protect: SlowTripRule[];
+    trips: SlowTrip[];
+    /** The commands a trip may send: each releases a relay. */
+    safe_actions: { id: string; label: string }[];
 }
+
+export interface SlowTripRule { action: string; when: SlowCondition[]; lost_s: number; message?: string }
+
+export interface SlowTrip {
+    index: number; action: string; target: string; lost_s: number; message: string;
+    /** `holds`: the danger is there now (true), not (false), or cannot be told (null). */
+    conditions: { when: SlowCondition; text: string; holds: boolean | null; now: string }[];
+    tripped: boolean; at: number | null; why: string | null; danger_now: string | null;
+    sent: boolean | null; confirmed: boolean; failed: number | null;
+}
+
+export const putSlowProtect = (id: string, protect: SlowTripRule[]) =>
+    api.put(`/slow_control/devices/${encodeURIComponent(id)}/protect`, { protect }).then(res => res.data as SlowInterlocks);
+
+export const ackSlowTrip = (id: string, index: number) =>
+    api.post(`/slow_control/devices/${encodeURIComponent(id)}/trips/${index}/ack`).then(res => res.data as SlowInterlocks);
 
 export const getSlowInterlocks = (id: string) =>
     api.get(`/slow_control/devices/${encodeURIComponent(id)}/interlocks`).then(res => res.data as SlowInterlocks);

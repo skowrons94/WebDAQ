@@ -31,7 +31,7 @@ import uuid
 from collections import deque
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
-from . import daqmx, registry, transport
+from . import daqmx, protection, registry, transport
 from .commands import Commands
 from .scheme import check as scheme_check
 from .base import DeviceBusy, DeviceError, DeviceRefused, SerialSettings
@@ -128,6 +128,7 @@ class Manager(Commands):
         self._metric_failures = 0
         self.discovery: Dict[str, Any] = {'state': 'idle', 'found': [], 'tried': 0, 'total': 0, 'message': ''}
         self.load_error: Optional[str] = None
+        self.guard = protection.Guard(self)          # the trips
         self._load()
 
     # ── The file ────────────────────────────────────────────────────────────
@@ -193,10 +194,12 @@ class Manager(Commands):
             for d in self.devices:
                 if d['enabled']:
                     self._start_device(d)
+        self.guard.start()
 
     def stop(self) -> None:
         with self.lock:
             self.running = False
+            self.guard.halt()
             threads = [self._signal_stop(d['id']) for d in self.devices]
         self._join(threads)
 
@@ -312,6 +315,8 @@ class Manager(Commands):
             with self.lock:
                 if stop is not None and stop.is_set():
                     return              # switched off or removed meanwhile: not "answering"
+                if self.get(device['id']) is not device:
+                    return              # its setup changed meanwhile: read on the old one, not kept
                 self._keep(device, rt, driver, read, now, points)
         if points:
             self._push(points)
@@ -335,6 +340,25 @@ class Manager(Commands):
                 spec = specs.get(rid)
                 if spec and self._reading_flag(device, spec, 'graphite'):
                     points.append((self.metric_path(device, rid, spec.label), float(number), now))
+
+    def _renamed(self, old: str, new: str) -> None:
+        """Rules and scheme items naming a device follow its new name (call
+        with the lock held): a rename never leaves a rule that cannot pass."""
+        same = lambda name: slug(str(name or '')) == slug(old)
+
+        def moved(rules):
+            return [dict(r, when=[dict(c, device=new) if same(c.get('device')) else c for c in r['when']])
+                    for r in rules or []]
+        devices = []
+        for d in self.devices:
+            config = d.get('config') or {}
+            if any(same(c.get('device')) for k in ('requires', 'protect') for r in config.get(k) or [] for c in r['when']):
+                d = dict(d, config=dict(config, **{k: moved(config[k]) for k in ('requires', 'protect') if k in config}))
+            devices.append(d)
+        self.devices = devices
+        if self.scheme:
+            self.scheme = dict(self.scheme, items=[dict(i, device=new) if same(i.get('device')) else i
+                                                   for i in self.scheme['items']])
 
     def forget_readings(self, device_id: str) -> None:
         """Back to "never read": no command until the next read."""
@@ -400,8 +424,11 @@ class Manager(Commands):
 
     def _stale(self, device: Dict[str, Any]) -> bool:
         rt = self.runtime.get(device['id'])
-        return rt is None or rt.last_ok is None or \
-            self.clock() - rt.last_ok > STALE_POLLS * device['poll_s'] + 1.0
+        if rt is None or rt.last_ok is None:
+            return True
+        age = self.clock() - rt.last_ok
+        # A clock set back makes the last read look new: not trusted either.
+        return age < -1.0 or age > STALE_POLLS * device['poll_s'] + 1.0
 
     def describe(self, device: Dict[str, Any]) -> Dict[str, Any]:
         rt = self.runtime.get(device['id']) or _Runtime()
@@ -538,6 +565,7 @@ class Manager(Commands):
             # Again: the probe ran without the lock, and someone (or a second
             # click) may have added the same port or name meanwhile.
             self._check_new(cls, label, port, address, serial)
+            _watchdog_fits(device)
             self.devices.append(device)
             self.runtime[device['id']] = _Runtime()
             self._save()
@@ -616,10 +644,18 @@ class Manager(Commands):
                 changed['poll_s'] = _poll(data['poll_s'])
             if 'enabled' in data:
                 changed['enabled'] = bool(data['enabled'])
-                if changed['enabled'] and device_id in self.runtime:
-                    self.runtime[device_id].busy = False     # switched on: one more try
+                if changed['enabled'] and not device['enabled'] and device_id in self.runtime:
+                    # Switched on (not saved as on): one more try, from no readings.
+                    self.runtime[device_id].busy = self.runtime[device_id].released = False
+                    self.forget_readings(device_id)
             if 'config' in data:
-                changed['config'] = _config(registry.get(device['driver']), data['config'])
+                raw = data['config']
+                # Channels saved without the rules keep the stored rules: an
+                # interlock changed meanwhile (another page) is not undone.
+                if isinstance(raw, dict) and isinstance(device.get('config'), dict):
+                    raw = dict(raw, **{k: device['config'][k] for k in ('requires', 'protect')
+                                       if k not in raw and k in device['config']})
+                changed['config'] = _config(registry.get(device['driver']), raw)
                 if changed['config'] != device.get('config'):
                     # Read on the old setup: not kept, so no interlock judges by it.
                     self.forget_readings(device_id)
@@ -657,9 +693,12 @@ class Manager(Commands):
                 {p['metric'] for p in before} - {p['metric'] for p in self._stats_paths(changed)}
             if renamed and before and _run_going():
                 raise SlowControlError('Its readings are in stats.csv: rename it once the run has stopped.', 409)
+            _watchdog_fits(changed)
             # A new dict, swapped in at once: a reading thread sees the old
             # settings or the new ones, never half of each.
             self.devices = [changed if d['id'] == device_id else d for d in self.devices]
+            if changed['label'] != device['label']:
+                self._renamed(device['label'], changed['label'])
             device = changed
             self._save()
             sink.sync_stats(before, self._stats_paths(device))
@@ -832,6 +871,14 @@ def _config(cls, raw) -> Dict[str, Any]:
         raise SlowControlError(f'Setup of {cls.label}: {e}')
     except (TypeError, AttributeError, KeyError) as e:
         raise SlowControlError(f'Setup of {cls.label}: not as described in doc/slow-control.md ({e}).')
+
+
+def _watchdog_fits(device: Dict[str, Any]) -> None:
+    """A watchdog is fed by the reads: at least two reads within its time."""
+    wd = (device.get('config') or {}).get('watchdog_s') or 0
+    if wd and device['poll_s'] * 2 > wd:
+        raise SlowControlError(f'The watchdog ({wd:g} s) needs the chassis read at least every {wd / 2:g} s '
+                               f'(now every {device["poll_s"]:g} s).')
 
 
 def _poll(raw) -> float:

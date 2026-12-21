@@ -77,7 +77,7 @@ export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
 
   return (
     <Card className="min-w-0">
-      <CardContent className="grid gap-3 p-4">
+      <CardContent className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4">
         <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
           <div className="min-w-0 flex-1">
             <h3 className="break-words font-semibold [overflow-wrap:anywhere]">{device.label}</h3>

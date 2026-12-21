@@ -11,6 +11,10 @@ from typing import Any, Dict, List, Optional
 
 
 OPS = ('is', 'is_not', 'below', 'above')
+MAX_RULES = 200
+MAX_CONDITIONS = 20
+# A reading older than this is not used to allow or to judge anything.
+MAX_AGE_S = 60.0
 
 
 def check_requires(requires: Any, actions: set, states: set, numbers: set,
@@ -22,6 +26,9 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
     requires = requires or []
     if not isinstance(requires, list):
         raise ValueError('requires is a list.')
+    if len(requires) > MAX_RULES or any(isinstance(r, dict) and isinstance(r.get('when'), list)
+                                        and len(r['when']) > MAX_CONDITIONS for r in requires):
+        raise ValueError(f'At most {MAX_RULES} rules of {MAX_CONDITIONS} conditions each.')
     out = []
     for r in requires:
         if not isinstance(r, dict) or not isinstance(r.get('action'), str) or r.get('action') not in actions:
@@ -37,7 +44,9 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
                 conditions.append({'run': 'stopped'})
                 continue
             ops = [op for op in OPS if isinstance(c, dict) and op in c]
-            if not isinstance(c, dict) or len(ops) != 1 or not str(c.get('reading') or ''):
+            # Exactly one test and nothing else: a key that is not read would be a rule silently dropped.
+            if not isinstance(c, dict) or len(ops) != 1 or not str(c.get('reading') or '') or \
+                    set(c) - {'device', 'reading', ops[0]}:
                 raise ValueError(f'requires of {r["action"]}: a condition is {{"reading": id, '
                                  f'"is" | "is_not" | "below" | "above": value}}, with "device" for another device.')
             op = ops[0]
@@ -52,12 +61,21 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
             if not c.get('device') and c['reading'] not in own:
                 raise ValueError(f'requires of {r["action"]}: no {"number" if op in ("below", "above") else "reading"} '
                                  f'"{str(c["reading"])[:40]}" measured by this device.')
-            conditions.append({'device': str(c.get('device') or '')[:60], 'reading': str(c['reading'])[:40], op: c[op]})
+            # "device" only when it names another one: the file reads as written.
+            other = str(c.get('device') or '').strip()[:60]
+            conditions.append({**({'device': other} if other else {}), 'reading': str(c['reading'])[:40], op: c[op]})
         out.append({'action': r['action'], 'when': conditions, 'message': str(r.get('message') or '')[:200]})
     return out
 
 
 def _matches(text: Any, expected: Any) -> bool:
+    """Words without case; numbers as numbers (1 is 1.0)."""
+    try:
+        a, b = float(str(text).strip()), float(str(expected).strip())
+        if a == a and b == b:
+            return a == b
+    except ValueError:
+        pass
     return str(text).strip().casefold() == str(expected).strip().casefold()
 
 
@@ -78,8 +96,7 @@ def _check(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[str]:
     target = device
     if c.get('device'):
         with manager.lock:
-            target = next((d for d in manager.devices
-                           if d['label'].casefold() == c['device'].casefold()), None)
+            target = _named(manager, c['device'])
         if target is None:
             return f"{c['device']} is not a slow-control device here."
     name = _label(manager, target, c['reading'])
@@ -87,16 +104,17 @@ def _check(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[str]:
         name = f"{target['label']}: {name}"
     if not target['enabled'] or manager.state_of(target) != 'ok':
         return f'{name} is not known now ({target["label"]} is not read).'
-    with manager.lock:
-        v = (manager.runtime[target['id']].values.get(c['reading']) if target['id'] in manager.runtime else None)
+    v = _value(manager, target, c['reading'])
     if not v:
         return f'{name} is not known now.'
     shown = v.get('value') if v.get('value') is not None else v.get('text')
+    # A state the device reports as off ("stopped") is known: it can be asked for.
+    known = v.get('status') in WORD_STATUS
     if 'is' in c:
-        return None if v.get('status') == 'ok' and _matches(shown, c['is']) else \
+        return None if known and _matches(shown, c['is']) else \
             f"{name} must be {c['is']} (it is {shown if shown is not None else 'unknown'})."
     if 'is_not' in c:
-        return None if v.get('status') == 'ok' and shown is not None and not _matches(shown, c['is_not']) else \
+        return None if known and shown is not None and not _matches(shown, c['is_not']) else \
             f"{name} must not be {c['is_not']}."
     number = v.get('value')
     if not isinstance(number, (int, float)) or isinstance(number, bool):
@@ -109,6 +127,44 @@ def _check(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[str]:
         return None if ok else f'{name} must be below {limit:g}.'
     ok = status in ('ok', 'overrange') and number > limit
     return None if ok else f'{name} must be above {limit:g}.'
+
+
+def holds(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[bool]:
+    """Whether a condition holds now: True, False, or None when it cannot be
+    told (a device off or silent, no value, a reading in error). A trip
+    (protection.py) fires on True, and on None that lasts."""
+    target = device
+    if c.get('device'):
+        with manager.lock:
+            target = _named(manager, c['device'])
+        if target is None:
+            return None
+    if not target['enabled'] or manager.state_of(target) != 'ok':
+        return None
+    v = _value(manager, target, c['reading'])
+    if not v:
+        return None
+    status = v.get('status')
+    if 'is' in c or 'is_not' in c:
+        if status not in WORD_STATUS:
+            return None
+        shown = v.get('value') if v.get('value') is not None else v.get('text')
+        if shown is None:
+            return None
+        return _matches(shown, c['is']) if 'is' in c else not _matches(shown, c['is_not'])
+    number = v.get('value')
+    if not isinstance(number, (int, float)) or isinstance(number, bool):
+        return None
+    limit = float(c['below'] if 'below' in c else c['above'])
+    # A gauge at the end of its range reports that end: above its range is
+    # above any limit within it, below its range below any.
+    if status == 'overrange':
+        return number >= limit if 'above' in c else False if number >= limit else None
+    if status == 'underrange':
+        return number <= limit if 'below' in c else False if number <= limit else None
+    if status != 'ok':
+        return None
+    return number > limit if 'above' in c else number < limit
 
 
 def status(manager, device: Dict[str, Any]) -> Dict[str, Any]:
@@ -134,7 +190,17 @@ def status(manager, device: Dict[str, Any]) -> Dict[str, Any]:
         actions.append({'id': a.id, 'label': a.label, 'reading': getattr(a, 'reading', '') or '',
                         'target': _label(manager, device, a.reading) if getattr(a, 'reading', '') else device['label'],
                         'allowed': all(c['ok'] for c in conditions), 'conditions': conditions})
-    return {'read_only': read_only, 'actions': actions, 'requires': list(config.get('requires') or [])}
+    return {'read_only': read_only, 'actions': actions, 'requires': list(config.get('requires') or []),
+            'protect': list(config.get('protect') or []), 'trips': manager.guard.describe(device),
+            'safe_actions': _safe_actions(device)}
+
+
+def _safe_actions(device: Dict[str, Any]) -> List[Dict[str, str]]:
+    """The commands a trip may send (each releases a relay), for the editor."""
+    from .protection import safe_actions
+    outputs = (device.get('config') or {}).get('outputs') or []
+    return [{'id': a, 'label': f"{o['label']}: {o['on'] if o.get('invert') else o['off']}"}
+            for a, o in safe_actions(outputs).items()]
 
 
 def _text(manager, device: Dict[str, Any], c: Dict[str, Any]) -> str:
@@ -144,7 +210,7 @@ def _text(manager, device: Dict[str, Any], c: Dict[str, Any]) -> str:
     target = device
     if c.get('device'):
         with manager.lock:
-            target = next((d for d in manager.devices if d['label'].casefold() == c['device'].casefold()), None)
+            target = _named(manager, c['device'])
     name = _label(manager, target, c['reading']) if target else c['reading']
     if c.get('device'):
         name = f"{c['device']}: {name}"
@@ -165,7 +231,7 @@ def _now(manager, device: Dict[str, Any], c: Dict[str, Any]) -> str:
     target = device
     if c.get('device'):
         with manager.lock:
-            target = next((d for d in manager.devices if d['label'].casefold() == c['device'].casefold()), None)
+            target = _named(manager, c['device'])
         if target is None:
             return 'not here'
     if not target['enabled'] or manager.state_of(target) != 'ok':
@@ -179,8 +245,35 @@ def _now(manager, device: Dict[str, Any], c: Dict[str, Any]) -> str:
     value = v.get('value')
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         unit = next((s.unit for s in manager._specs(target).readings() if s.id == c['reading']), '')
-        return f'{value:.3g}{" " + unit if unit else ""}'
+        text = f'{value:.4g}' if 1e-3 <= abs(value) < 1e5 or value == 0 else f'{value:.1e}'
+        return f'{text}{" " + unit if unit else ""}'
     return str(value if value is not None else v.get('text') or 'not known')
+
+
+WORD_STATUS = ('ok', 'off')
+
+
+def _named(manager, label: str) -> Optional[Dict[str, Any]]:
+    """The device a rule names, as names are told apart (their stored form):
+    "Gauss" never finds "Gauß". Call with the manager's lock held."""
+    from .service import slug
+    want = slug(label)
+    return next((d for d in manager.devices if slug(d['label']) == want), None)
+
+
+def _value(manager, device: Dict[str, Any], reading: str) -> Optional[Dict[str, Any]]:
+    """The last value of a reading, if it is recent: none older than
+    MAX_AGE_S, none from the future (a clock set back)."""
+    with manager.lock:
+        rt = manager.runtime.get(device['id'])
+        v = rt.values.get(reading) if rt else None
+        last = rt.last_ok if rt else None
+    if not v or last is None:
+        return None
+    age = manager.clock() - last
+    if age < -1.0 or age > MAX_AGE_S:
+        return None
+    return v
 
 
 def _label(manager, device: Dict[str, Any], reading: str) -> str:

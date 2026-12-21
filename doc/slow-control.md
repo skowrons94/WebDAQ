@@ -107,13 +107,17 @@ on the server's computer. Channels are named by slot, as on the chassis:
 
 | Part | Each entry | Shows | Commands |
 |---|---|---|---|
-| `outputs` | `id`, `label`, `line`; `on`/`off` button names; `invert`; `feedback` (`{"on": input, "off": input}`) and `travel_s`; `cycle_s` (at most 10 s); `danger` (any of `on`, `off`, `cycle`) | a valve with end switches: Open, Closed, Moving (asked, not there yet), an error when it does not arrive in `travel_s` or both switches are on; a side without a switch is never guessed. Without feedback: what WebDAQ wrote since it reserved the chassis, else Unknown | on, off, and Power cycle (off, `cycle_s`, on) when `cycle_s` is set |
+| `outputs` | `id`, `label` (each its own), `line`; `on`/`off` button names; `invert`; `feedback` (`{"on": input, "off": input}`) and `travel_s`; `cycle_s` (at most 10 s); `danger` (any of `on`, `off`, `cycle`) | a valve with end switches: Open, Closed, Moving (asked, not there yet), an error when it does not arrive in `travel_s` or both switches are on; a side without a switch is never guessed. Without feedback: the relay read back from the chassis | on, off, and Power cycle (off, `cycle_s`, on; it obeys the on and the off rules) when `cycle_s` is set |
 | `inputs` | `id`, `label`, `line`; `on`/`off` words; `invert`; `show` | the input's word | |
-| `currents` | `id`, `label`, `channel`; `unit`, `kind`; `scale` `[A, value, A, value]`; `log` (the value is a decade) | the scaled value; a broken wire below 3.5 mA | |
+| `currents` | `id`, `label`, `channel`; `unit`, `kind`; `scale` `[A, value, A, value]`; `log` (the value is a decade) | the scaled value; a broken wire below 3.5 mA, a transmitter fault from 3.5 to 3.8 mA | |
 | `rtds` | `id`, `label`, `channel`; `rtd_type` (`PT_3851`…), `wires`, `r0`, `min_c`, `max_c` | °C | |
 | `requires` | `action` (`<output>_on`, `_off`, `_cycle`), `when` (conditions), `message` | | the command is refused unless every condition holds |
-| `read_only` | `true`: connected and read, no commands at all | | |
-| `supply` | lines held high while WebDAQ holds the chassis: the supply of end switches wired between such a line and an input | | |
+| `read_only` | `true`: connected and read, no commands at all (the supply lines are still held) | | |
+| `supply` | lines held high while WebDAQ holds the chassis: the supply of end switches wired between such a line and an input; only on a module with inputs and no relays; a line taken out is set low | | |
+| `protect` | trips: `action`, `when` (conditions), `lost_s`, `message` (see Trips) | | sent by WebDAQ itself |
+| `watchdog_s`, `watchdog_network` | the chassis's own watchdog (see Trips); 0 and false unless set | Watchdog: OK or Expired | Clear watchdog |
+
+`true` and `false` are written as such: `"false"` in quotes is refused.
 
 A relay without end switches shows its state as the chassis reports it (read
 back, nothing written). `invert` is for a relay that does its "on" when
@@ -124,7 +128,10 @@ A condition is `{"reading": id, "is": "Closed"}`, `"is_not"`, `"below"` or
 (`{"device": "Maxi Gauge", "reading": "p1", "below": 1e-3}`), or
 `{"run": "stopped"}` (no run going, starting or stopping). A condition that
 cannot be checked refuses: a device off or silent, a value Unknown or Moving,
-a run state that cannot be told. Commands go one at a time across all devices,
+a run state that cannot be told, a reading older than a minute. Words match
+without case, numbers as numbers (1 is 1.0); a pump that reports itself
+stopped or off can be asked for (`"is": "stopped"`). A device renamed takes
+its rules and its scheme items along. Commands go one at a time across all devices,
 and after each one the device is read again, so the next command's interlocks
 see what it did. A dangerous chassis command asks for the valve's or relay's
 name typed, not the chassis's.
@@ -136,6 +143,58 @@ pencil): device, reading, is / is not / below / above and a value, or "the
 run", each with the reason shown when it refuses. Saved changes are checked
 as a setup file's and kept in the audit log. Any device with commands has
 interlocks (a gauge, a pump: `"config": {"requires": [...]}` in its setup).
+
+### Trips
+
+What WebDAQ does by itself when the vacuum breaks. A chassis's `protect`
+rules each name a command and the conditions that fire it:
+
+```json
+"protect": [{"action": "cryo_valve_off", "lost_s": 10,
+             "when": [{"device": "Maxi Gauge", "reading": "p1", "above": 0.01},
+                      {"device": "Cryopump", "reading": "t2", "above": 20}],
+             "message": "The cryopump is protected."}]
+```
+
+- **When.** A trip fires when any one condition holds, checked every second
+  by the server whether or not the page is open. It also fires when a
+  condition cannot be told for `lost_s` seconds (a gauge silent, off or in
+  error). With `lost_s` 0, a lost reading is only announced and nothing
+  closes.
+- **Only closing.** A trip only closes: its command must release a relay (the
+  "off" of an output, the "on" of an inverted one). It is sent only when the
+  output is not already there, without the typed name and past the
+  interlocks, since closing is always allowed. It is sent again if the relay
+  is found energised, and announced if the valve does not reach Closed. A
+  read only chassis is not written: the trip is announced.
+- **Latching.** A trip latches. The output's other commands are refused until
+  an operator acknowledges it on the Interlocks tab, which they can only do
+  once its conditions no longer hold.
+- **Telling.** Each trip goes to every alert destination that is set up,
+  the alert history, the log and the audit log.
+- **Editing.** Administrators add, change and remove trips on the Interlocks
+  tab: what a trip closes, its conditions, how long a lost reading waits,
+  and its reason.
+
+The 12C12C setup comes with two trips:
+- the cryo valve closes when the beamline is above 1e-2 mbar, the cryopump's
+  second stage above 20 K, the cryopump is not ready, or the venting valve is
+  not closed;
+- the bypass closes when the venting valve is not closed.
+
+**Watchdog** (`watchdog_s`, 2 to 60 s; 0, off, unless set). The chassis
+releases every relay by itself if WebDAQ stops reading it for that long: a
+frozen computer, a stuck server. With `watchdog_network`, also when the
+chassis loses its network; this is off unless set, because a network that
+drops does not mean the vacuum is in danger. Some facts to know before
+switching it on:
+- The chassis must be read at least twice within the time.
+- A power cycle's wait keeps it fed.
+- Closing the link on purpose disarms it: switching reading off, Release,
+  stopping the server.
+- When it expires, the relays stay released and **Clear watchdog** is
+  needed before they can be switched again.
+- If the WebDAQ process ends, NI-DAQmx removes the watchdog with it.
 
 A chassis's channels are edited from its settings (the cog, **Channels…**):
 relays with their end switches, polarity, travel and power cycle; inputs;

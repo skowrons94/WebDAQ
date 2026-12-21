@@ -9,6 +9,18 @@
       "enabled": false,
       "config": {
         "read_only": true,
+        "watchdog_s": 0,
+        "protect": [
+          {"action": "cryo_valve_off", "lost_s": 10,
+           "when": [{"device": "Maxi Gauge", "reading": "p1", "above": 0.01},
+                    {"device": "Cryopump", "reading": "t2", "above": 20},
+                    {"device": "Cryopump", "reading": "state", "is_not": "ready"},
+                    {"reading": "venting_valve", "is_not": "Closed"}],
+           "message": "The cryopump is protected: the cryo valve closes when the beamline or the cryopump is not as it must be."},
+          {"action": "bypass_valve_off", "lost_s": 10,
+           "when": [{"reading": "venting_valve", "is_not": "Closed"}],
+           "message": "The scroll pump is protected: the bypass closes when the venting valve is not closed."}
+        ],
         "supply": ["Mod1/port0/line16", "Mod1/port0/line17", "Mod1/port0/line18", "Mod1/port0/line19", "Mod1/port0/line20", "Mod1/port0/line21", "Mod1/port0/line31"],
         "outputs": [
           {
