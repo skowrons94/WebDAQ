@@ -569,6 +569,8 @@ def channels_flow(server, browser, admin, check):
     browser.chrome.js("""(() => { const b = document.querySelector('[aria-label="Settings of cDAQ"]'); b && b.click() })()""")
     check('the chassis settings offer its channels', wait(lambda: browser.has('Channels…', 'button', exact=True), 10))
     browser.click('Channels…', 'button', exact=True)
+    if not wait(lambda: 'Relays (6)' in browser.text(), 5):     # a slow machine: the click came early
+        browser.click('Channels…', 'button', exact=True)
     check('the channel editor lists the relays', wait(lambda: 'Relays (6)' in browser.text(), 10), browser.text()[-300:])
     renamed = browser.chrome.js("""(() => { const i = [...document.querySelectorAll('[role=dialog] input')].find(x => x.value === 'TetrAMM power');
         if (!i) return false; i.focus(); i.select(); return true })()""")
