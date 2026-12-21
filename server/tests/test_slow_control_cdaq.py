@@ -351,20 +351,6 @@ class TheChassis(unittest.TestCase):
         self.assertEqual(v['bypass'], 'Not open')
         self.assertEqual(self.m.runtime[self.d['id']].values['bypass']['status'], 'unknown')
 
-    def test_one_switch_driven_to_its_side_and_off_is_an_error(self):
-        config = copy.deepcopy(VALVES)
-        config['outputs'][0]['feedback'] = {'on': 'bypass_open'}
-        config['requires'] = [{'action': 'venting_on', 'when': [{'reading': 'bypass', 'is_not': 'Open'}]}]
-        self.m.update(self.d['id'], {'config': config})
-        self.chassis.follow = lambda mapping: None
-        self.chassis.lines.update({'Mod2/port0/line2': True, 'Mod1/port0/line4': False})   # asked open, switch off
-        v = self.values()
-        self.assertEqual(v['bypass'], 'Not open (asked open)')
-        from app.readers.slow_control import interlocks
-        d = self.m.get(self.d['id'])
-        self.assertIsNotNone(interlocks._check(self.m, d, {'reading': 'bypass', 'is_not': 'Open'}))   # refused
-        self.assertTrue(interlocks.holds(self.m, d, {'reading': 'bypass', 'is_not': 'Open'}))
-
     def test_a_valve_driven_away_from_its_side_is_both(self):
         from app.readers.slow_control import interlocks
         self.values()
@@ -377,39 +363,6 @@ class TheChassis(unittest.TestCase):
         rt.values['venting'] = {'value': None, 'status': 'moving', 'text': 'Moving', 'at': self.m.clock()}
         self.assertIsNone(interlocks.holds(self.m, d, {'reading': 'venting', 'is': 'Open'}))
         self.assertTrue(interlocks.holds(self.m, d, {'reading': 'venting', 'is_not': 'Closed'}))
-
-    def test_one_switch_valves_every_state(self):
-        # The whole table, so that a change to one row shows in the others:
-        # (switch side, relay asked, switch on) -> holds("is" side), holds("is not" side),
-        # and whether an interlock "is not <side>" passes.
-        from app.readers.slow_control import interlocks
-        rows = [
-            (True, None, True, False, False),        # on its switch: that side
-            (False, 'other', False, True, True),     # driven away, switch off: known not that side
-            (False, 'same', True, True, False),      # driven to it, switch off: maybe there (a trip acts)
-            # Relay not known, switch off: known not that side for a trip (it is
-            # there, or its switch broken: the relay would tell), refused by an interlock.
-            (False, None, False, True, False),
-        ]
-        for fb, side, switch, relay_on in (('on', 'Open', 'Mod1/port0/line4', True),
-                                           ('off', 'Closed', 'Mod1/port0/line5', False)):
-            config = copy.deepcopy(VALVES)
-            config['outputs'][0]['feedback'] = {fb: config['outputs'][0]['feedback'][fb]}
-            config['requires'] = []
-            self.m.update(self.d['id'], {'config': config})
-            self.chassis.follow = lambda mapping: None
-            for switch_on, asked, is_side, is_not_side, passes in rows:
-                daqmx.forget('sim:ni_cdaq:1')
-                self.chassis.readback = asked is not None
-                level = relay_on if asked == 'same' else (not relay_on) if asked == 'other' else False
-                self.chassis.lines.update({'Mod2/port0/line2': level, switch: switch_on})
-                self.values()
-                d = self.m.get(self.d['id'])
-                got = (interlocks.holds(self.m, d, {'reading': 'bypass', 'is': side}),
-                       interlocks.holds(self.m, d, {'reading': 'bypass', 'is_not': side}),
-                       interlocks._check(self.m, d, {'reading': 'bypass', 'is_not': side}) is None)
-                self.assertEqual(got, (is_side, is_not_side, passes), (fb, switch_on, asked))
-            self.chassis.readback = True
 
     def test_a_dangerous_command_names_its_valve(self):
         self.values()

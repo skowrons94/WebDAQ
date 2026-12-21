@@ -69,14 +69,15 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
                 raise ValueError(f'the {kind} of {n(r["action"])}: "{OP_WORDS[op]}" takes a word or a number.')
             # The name as it is stored decides: a blank one is this device's own reading.
             other = str(c.get('device') or '').strip()[:60]
-            if not other and c['reading'] not in own:
+            # (A stored condition spared at load, as it was, is not refused here.)
+            if not other and c['reading'] not in own and condition_key(r['action'], c) not in (kept or set()):
                 raise ValueError(
                     f'the {kind} of {n(r["action"])}: {n(str(c["reading"])[:40])} is a word, not a number.'
                     if op in ('below', 'above') and c['reading'] in states else
                     f'the {kind} of {n(r["action"])}: {n(str(c["reading"])[:40])} is a number, not a word.'
                     if op in ('is', 'is_not') and c['reading'] in numbers else
                     f'the {kind} of {n(r["action"])}: {n(str(c["reading"])[:40])} is not measured '
-                    f'(a relay without end switches).'
+                    f'(it needs both end switches).'
                     if c['reading'] in (names or {}) and c['reading'] not in states | numbers else
                     f'the {kind} of {n(r["action"])}: this device has no channel "{str(c["reading"])[:40]}".')
             # A word this device's reading can show: a typo would be a rule that never matches.
@@ -122,17 +123,6 @@ def refusal(manager, device: Dict[str, Any], conditions: List[Dict[str, Any]]) -
     return None
 
 
-def relay_unknown(manager, device: Dict[str, Any], c: Dict[str, Any]) -> bool:
-    """The valve a condition reads has its relay not known (one switch, after a
-    restart): a trip judges it, a command to open something is not let through on it."""
-    target = device
-    if c.get('device'):
-        with manager.lock:
-            target = _named(manager, c['device'])
-    v = _value(manager, target, c.get('reading')) if target is not None else None
-    return bool(v and v.get('relay_unknown'))
-
-
 def _word_test_tells_value(c: Dict[str, Any]) -> bool:
     try:
         float(str(c.get('is', c.get('is_not', ''))).strip())
@@ -169,9 +159,6 @@ def _check(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[str]:
         return f'{name} is not known now.'
     if ('is' in c or 'is_not' in c) and not _word_test_tells(manager, target, c):
         return f'{name}: a word test on a number (an older rule) cannot be told: change the rule.'
-    if 'is_not' in c and v.get('not') is not None and v.get('value') is None and _matches(c['is_not'], v['not']) \
-            and not v.get('relay_unknown'):
-        return None                     # a valve's only switch off: known not to be that side
     shown = v.get('value') if v.get('value') is not None else v.get('text')
     # A state the device reports as off ("stopped") is known: it can be asked for.
     known = v.get('status') in WORD_STATUS
@@ -221,12 +208,6 @@ def holds(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[bool]:
     if ('is' in c or 'is_not' in c) and not _word_test_tells(manager, target, c):
         return None
     if 'is' in c or 'is_not' in c:
-        if v.get('not') is not None and v.get('value') is None:
-            # A valve's only switch off: known not to be that side; the other not told.
-            word = c['is'] if 'is' in c else c['is_not']
-            if not _matches(word, v['not']):
-                return None
-            return False if 'is' in c else True
         shown = v.get('value') if v.get('value') is not None else v.get('text')
         if shown is None or status not in WORD_STATUS + KNOWN_NOT:
             return None
@@ -511,7 +492,7 @@ JUDGED = 'judged as before until the rule is changed'
 def spared_note(problem: str, numeric: bool = False) -> str:
     """The note on a stored rule another device's reading no longer allows:
     one on a relay without switches or a word on a number is still judged."""
-    still = problem.endswith('(a relay without end switches)') or \
+    still = problem.endswith('(it needs both end switches)') or \
         (problem.endswith('is a number, not a word') and numeric)
     return JUDGED if still else SPARED
 
@@ -534,7 +515,7 @@ def _foreign_problem(manager, c: Dict[str, Any], missing: bool) -> Optional[str]
     states, numbers = rule_kinds(driver)
     name = f'{c["device"]}: {_label(manager, other, c["reading"])}'
     if c['reading'] not in states | numbers:
-        return f'{name} is not measured (a relay without end switches)'
+        return f'{name} is not measured (it needs both end switches)'
     if ('below' in c or 'above' in c) and c['reading'] not in numbers:
         return f'{name} is a word, not a number'
     if ('is' in c or 'is_not' in c) and c['reading'] not in states:
@@ -582,10 +563,10 @@ def prune_grandfathered(manager) -> None:
                                  f'{spared_note(still, _word_test_tells_value(c))}')
             else:
                 # As at load (the same question): a word never shown, or a word on a number.
-                from .ni_cdaq import never_told
+                from .ni_cdaq import never_told, one_switches
                 driver = manager._specs(d)
                 words = driver.state_words() if hasattr(driver, 'state_words') else {}
-                still = never_told(c, words, rule_kinds(driver)[1])
+                still = never_told(c, words, rule_kinds(driver)[1], one_switch=one_switches(d.get('config') or {}))
             if still is None:
                 del keys[key]
         if not keys and d is None:

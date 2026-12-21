@@ -107,7 +107,7 @@ on the server's computer. Channels are named by slot, as on the chassis:
 
 | Part | Each entry | Shows | Commands |
 |---|---|---|---|
-| `outputs` | `id`, `label` (each its own), `line`; `on`/`off` button names; `invert`; `feedback` (`{"on": input, "off": input}`) and `travel_s`; `cycle_s` (at most 10 s); `danger` (any of `on`, `off`, `cycle`) | a valve with end switches: Open, Closed, Moving (asked, not there yet), an error when it does not arrive in `travel_s` or both switches are on; a side without a switch is never guessed: with only the closed switch it shows Closed or, driven open, "not Closed" (a rule on "is not Closed" holds at once); with its relay not known (after a restart, on a module that is not read back) it shows "Not closed (relay not known)": a trip takes it as not Closed, an interlock refuses (a broken switch would look the same); driven closed and its switch still off after `travel_s`, it is in error. Found "not Open" right after a reconnect, a restart or a change made outside WebDAQ, it shows "Not open (just read)" for `travel_s` (it may still be closing): a trip takes it as not Open, an interlock refuses. Rules may only name the side it has. For a rule, a valve moving, between its switches, or driven away from the side its switches show is surely not a clean side ("is not" any side holds) and is taken as on the side it is driven to ("is Open" holds for a valve driven open), so a trip acts at once; an interlock refuses. Without feedback: the relay read back from the chassis | on, off, and Power cycle (off, `cycle_s`, on; it obeys the on and the off rules) when `cycle_s` is set |
+| `outputs` | `id`, `label` (each its own), `line`; `on`/`off` button names; `invert`; `feedback` (`{"on": input, "off": input}`) and `travel_s`; `cycle_s` (at most 10 s); `danger` (any of `on`, `off`, `cycle`) | a valve with end switches: Open, Closed, Moving (asked, not there yet), an error when it does not arrive in `travel_s` or both switches are on; a side without a switch is never guessed: a valve with one switch shows that side or "Not open"/"Not closed", and no rule may test it (one switch cannot tell a valve still moving from one arrived, nor a broken switch from the other side). For a rule, a valve moving, between its switches, or driven away from the side its switches show is surely not a clean side ("is not" any side holds) and is taken as on the side it is driven to ("is Open" holds for a valve driven open), so a trip acts at once; an interlock refuses. Without feedback: the relay read back from the chassis | on, off, and Power cycle (off, `cycle_s`, on; it obeys the on and the off rules) when `cycle_s` is set |
 | `inputs` | `id`, `label`, `line`; `on`/`off` words; `invert`; `show` | the input's word | |
 | `currents` | `id`, `label`, `channel`; `unit`, `kind`; `scale` `[A, value, A, value]`; `log` (the value is a decade) | the scaled value; a broken wire below 3.5 mA, a transmitter fault from 3.5 to 3.8 mA | |
 | `rtds` | `id`, `label`, `channel`; `rtd_type` (`PT_3851`…), `wires`, `r0`, `min_c`, `max_c` | °C | |
@@ -161,8 +161,11 @@ written back as it was except where said here:
   word is shown; going back to it is then refused.
 - **What a rule may test.** A word ("is", "is not") on a reading told by
   words, a number ("below", "above") on a measured number, on the device's
-  own readings and on another's alike. A relay without end switches is
-  only what was written to it: no rule may name it.
+  own readings and on another's alike. A valve needs both end switches: a
+  relay without them is only what was written to it, one with a single
+  switch cannot tell moving from arrived; no rule may name either. A stored
+  rule on a valve with one switch (an older version) is kept and said, and
+  judged on that switch (not known while it is off) until it is changed.
 - **A rule naming a device that is not here** is refused when saved (a typo
   would otherwise make a trip close its output after its lost wait). A setup
   file is judged once it is all in, so a device may come later in the file.

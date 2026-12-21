@@ -227,7 +227,7 @@ class NiCDaq(Driver):
         if stored:
             # An older setup's word its reading cannot show: kept as written,
             # judged "cannot be told" (state_words below). Said.
-            found = _unshown_words(requires, protect, words, names, numbers)
+            found = _unshown_words(requires, protect, words, names, numbers, one_switches(out))
             if kept is not None and hasattr(kept, 'update'):
                 kept.update(found)      # these, as they are, are not refused when other rules are saved
         out['requires'] = interlocks.check_requires(requires, actions, states, numbers,
@@ -410,11 +410,6 @@ class NiCDaq(Driver):
         # server wrote, until the chassis is reserved anew.
         written = daqmx.recalled(self.link.name, o['line'])
         asked = (level != o['invert']) if level is not None else None if written is None else written[0]
-        # Read back in a state this server did not write (a reconnect, a restart,
-        # a change from outside): how long it has been so is known only from now.
-        since = daqmx.seen_since(self.link.name, o['line'], asked) if level is not None else None
-        unsettled = since is not None and (written is None or written[0] != asked) and \
-            time.monotonic() - since < o['travel_s']
         if not o['feedback']:
             if asked is None:
                 return value(None, 'unknown', 'Unknown')
@@ -440,19 +435,12 @@ class NiCDaq(Driver):
                 # Driven to its switch's side and not there after its travel time:
                 # the switch or the valve is at fault (never "known not there").
                 return dict(value(None, 'error', f'Not {side.lower()} (asked {side.lower()})'), asked=side)
+            # Its only switch off: shown, never tested by a rule (rules need both
+            # switches). `relay`: the side its relay drives it to, for a trip on
+            # this output to see it released.
             if expected is None:
-                # Its relay not known (not read back, nothing written yet): taken as
-                # not there for a trip; an interlock refuses (a broken switch would
-                # look the same, and only the relay could tell).
-                return dict(value(None, 'unknown', f'Not {side.lower()} (relay not known)'),
-                            **{'not': side, 'relay_unknown': True})
-            # Its only switch off and driven the other way: known not to be that side.
-            # Just found so (unsettled): it may still be moving away; a trip takes it
-            # as not that side, an interlock refuses for its travel time.
-            if unsettled:
-                return dict(value(None, 'unknown', f'Not {side.lower()} (just read)'),
-                            **{'not': side, 'relay_unknown': True})
-            return dict(value(None, 'unknown', f'Not {side.lower()}'), **{'not': side})
+                return value(None, 'unknown', f'Not {side.lower()} (relay not known)')
+            return dict(value(None, 'unknown', f'Not {side.lower()}'), relay=expected)
         if expected and expected != where:
             # Driven the other way and not gone: between its sides for a rule.
             return dict(value(where, 'error', f'{where} (asked {expected.lower()})'), asked=expected)
@@ -501,7 +489,7 @@ class NiCDaq(Driver):
 
 
 def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], names: Dict[str, str],
-                   numbers: set = frozenset()) -> Dict[str, str]:
+                   numbers: set = frozenset(), one_switch: frozenset = frozenset()) -> Dict[str, str]:
     """See check_config (stored): an older setup's word its own reading cannot
     show. The rules stay as written; such a condition cannot be told when
     judged (an interlock refuses, a trip fires after its lost wait). Said."""
@@ -509,20 +497,26 @@ def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], names: Di
     for kind, rules in (('interlock', requires), ('trip', protect)):
         for r in rules if isinstance(rules, list) else []:
             for c in (r.get('when') if isinstance(r, dict) and isinstance(r.get('when'), list) else []):
-                why = never_told(c, words, numbers, names)
+                why = never_told(c, words, numbers, names, one_switch)
                 if why is not None:
                     found[interlocks.condition_key(r.get('action'), c)] = (
-                        f'the {kind} of {names.get(r.get("action"), r.get("action"))}: {why}: '
-                        f'it cannot be told ({"refused" if kind == "interlock" else "fires after its lost wait"}) '
-                        f'until the rule is changed')
+                        f'the {kind} of {names.get(r.get("action"), r.get("action"))}: {why}: ' + (
+                            'judged on that switch (not known while it is off) until the rule is changed'
+                            if why.endswith('only one end switch') else
+                            f'it cannot be told ({"refused" if kind == "interlock" else "fires after its lost wait"}) '
+                            f'until the rule is changed'))
     return found
 
 
-def never_told(c: Any, words: Dict[str, set], numbers: set, names: Optional[Dict[str, str]] = None) -> Optional[str]:
-    """Why a condition on a device's own reading (an older stored rule) can never
-    be told, or None: a word its reading never shows, or a word test on a
-    number. The load and the prune of spared rules both ask this."""
+def never_told(c: Any, words: Dict[str, set], numbers: set, names: Optional[Dict[str, str]] = None,
+               one_switch: frozenset = frozenset()) -> Optional[str]:
+    """Why a condition on a device's own reading (an older stored rule) is not
+    one a rule may test now, or None: a word its reading never shows, a word
+    test on a number, or a valve with one end switch. The load and the prune of
+    spared rules both ask this."""
     name = (names or {}).get(c.get('reading'), c.get('reading')) if isinstance(c, dict) else None
+    if isinstance(c, dict) and not c.get('device') and c.get('reading') in one_switch:
+        return f'{name} has only one end switch'
     w = unshown(c, words)
     if w is not None:
         return f'"{w}" is not a state of {name}'
@@ -571,10 +565,19 @@ def words_of(cfg: Dict[str, Any]) -> Dict[str, set]:
     return words
 
 
+def one_switches(cfg: Dict[str, Any]) -> frozenset:
+    """The valves of a chassis with only one end switch (shown, never tested by a rule)."""
+    return frozenset(o['id'] for o in cfg.get('outputs') or []
+                     if isinstance(o.get('feedback'), dict) and len({'on', 'off'} & set(o['feedback'])) == 1)
+
+
 def rule_sets(cfg: Dict[str, Any]) -> Tuple[set, set]:
     """What a rule may test on a chassis: (readings told by a word, by a number).
     An output without end switches is only what was written to it: neither."""
-    states = {o['id'] for o in cfg.get('outputs') or [] if o.get('feedback')}
+    # A valve is told only with both end switches (one switch cannot tell a
+    # valve still moving from one arrived, nor a broken switch from the other side).
+    states = {o['id'] for o in cfg.get('outputs') or []
+              if isinstance(o.get('feedback'), dict) and 'on' in o['feedback'] and 'off' in o['feedback']}
     states |= {i['id'] for i in cfg.get('inputs') or [] if i.get('show', True)}
     if cfg.get('watchdog_s'):
         states.add('watchdog')

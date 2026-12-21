@@ -372,12 +372,10 @@ class Guard:
         with self.m.lock:
             rt = self.m.runtime.get(device['id'])
             v = rt.values.get(o['id']) if rt else None
-        if v and v.get('relay_unknown'):
-            return False                # a broken switch would read the same: the release is sent
-        if v and v.get('not') is not None and v.get('value') is None:
-            # A valve with one switch, on its unsafe side: known not there, which
-            # is all it can tell of being released.
-            return v['not'] != self._safe_word(o)
+        if v and v.get('relay') is not None and v.get('value') is None and v.get('status') == 'unknown':
+            # A valve with one switch, that switch off, not moving: its relay (read
+            # back or written) at the released side is all it can tell.
+            return v['relay'] == self._safe_word(o)
         return bool(v) and v.get('status') in ('ok', 'set') and str(v.get('value')) == self._safe_word(o)
 
     def _send(self, device, key, rule) -> None:
@@ -500,8 +498,6 @@ class Guard:
                     return f"{o['label']} tripped ({st['why']}): acknowledge the trip first."
             for c in rule['when']:
                 h = interlocks.holds(self.m, device, c)
-                if h is False and interlocks.relay_unknown(self.m, device, c):
-                    h = None                # taken as not there for the trip, not trusted to open
                 if h is not False:
                     now = interlocks._now(self.m, device, c)
                     return (f"{o['label']} would trip: {interlocks._text(self.m, device, c)} "

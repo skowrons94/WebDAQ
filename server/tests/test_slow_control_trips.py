@@ -897,20 +897,6 @@ class RoundFifteen(Trips):
         self.m.update(self.cdaq['id'], {'config': config})
         self.poll()
 
-    def test_a_closed_switch_alone_tells_not_closed_at_once(self):
-        self.one_switch('off', 0)
-        self.open_cryo()
-        self.chassis.lines.update({'Mod2/port0/line2': True, 'Mod2/port0/line1': True})   # by hand
-        self.check()
-        self.assertEqual(self.value('bypass_valve'), 'Closed')
-        self.assertEqual(self.value('cryo_valve'), 'Closed')
-        self.assertIn('Venting valve is not Closed', self.trips()['bypass_valve_off']['why'])
-
-    def test_an_open_switch_alone_takes_no_rule_on_closed(self):
-        with self.assertRaises(service.SlowControlError) as e:
-            self.one_switch('on', 10)
-        self.assertIn('"Closed" is not a state of Venting valve', str(e.exception))
-
     def test_another_devices_relay_without_switches_is_refused(self):
         config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
         self.m.add({'driver': 'ni_cdaq', 'port': 'sim:ni_cdaq:5', 'label': 'cDAQ B', 'config': copy.deepcopy(config)},
@@ -1006,19 +992,6 @@ class RoundSixteen(Trips):
         self.check(11)
         self.assertEqual(self.value('cryo_valve'), 'Open')      # Closed shows: surely not Open
 
-    def test_an_interlock_is_not_its_only_side_passes_while_the_switch_is_off(self):
-        cdaq = self.m.get(self.cdaq['id'])
-        config = copy.deepcopy(cdaq['config'])
-        venting = next(o for o in config['outputs'] if o['id'] == 'venting_valve')
-        venting['feedback'] = {'on': venting['feedback']['on']}
-        config['requires'] = [{'action': 'bypass_valve_on', 'when': [{'reading': 'venting_valve', 'is_not': 'Open'}]}]
-        config['protect'] = [r for r in config['protect'] if r['action'] != 'bypass_valve_off']
-        for r in config['protect']:
-            r['when'] = [c for c in r['when'] if c.get('reading') != 'venting_valve']
-        self.m.update(self.cdaq['id'], {'config': config})
-        self.poll()
-        self.assertTrue(self.act('bypass_valve_on', 'Bypass valve')['ok'])
-
     def test_a_number_in_error_is_not_known(self):
         from app.readers.slow_control import interlocks
         cdaq = self.m.get(self.cdaq['id'])
@@ -1083,86 +1056,6 @@ class RoundEighteen(Trips):
         word = self.value('inlet_valve')
         self.assertIsNotNone(interlocks.holds(self.m, other, dict(cond, **{'is': word})))
 
-    def test_a_one_switch_valve_released_is_released(self):
-        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
-        cryo = next(o for o in config['outputs'] if o['id'] == 'cryo_valve')
-        cryo['feedback'] = {'on': cryo['feedback']['on']}
-        for r in config['requires']:            # "Closed" it cannot show: "not Open" instead
-            r['when'] = [{'reading': 'cryo_valve', 'is_not': 'Open'} if c == {'reading': 'cryo_valve', 'is': 'Closed'}
-                         else c for c in r['when']]
-        self.m.update(self.cdaq['id'], {'config': config})
-        self.poll()
-        self.vacuum(False)
-        self.check()
-        self.check(11)
-        t = self.trips()['cryo_valve_off']
-        self.assertFalse(t['tripped'], t)                       # already closed: nothing to release
-
-
-class RoundNineteen(Trips):
-    def one_switch_venting(self, side, op, word, lost):
-        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
-        venting = next(o for o in config['outputs'] if o['id'] == 'venting_valve')
-        venting['feedback'] = {side: venting['feedback'][side]}
-        for r in config['protect']:
-            r['lost_s'] = lost
-            for c in r['when']:
-                if c.get('reading') == 'venting_valve':
-                    c.pop('is_not', None)
-                    c.pop('is', None)
-                    c[op] = word
-        self.m.update(self.cdaq['id'], {'config': config})
-        self.poll()
-        self.open_cryo()
-        self.assertTrue(self.act('bypass_valve_on', 'Bypass valve')['ok'])
-        self.check()
-        self.chassis.writes.clear()
-        self.chassis.readback = False                   # a restart, outputs not read back
-        daqmx.forget('sim:ni_cdaq:1')
-
-    def test_an_open_only_valve_closed_with_its_relay_not_known_trips_nothing(self):
-        self.one_switch_venting('on', 'is', 'Open', 10)
-        for dt in (1, 5, 10, 60):
-            self.check(dt)
-        self.assertEqual(self.chassis.writes, [])
-
-    def test_a_closed_only_valve_open_with_its_relay_not_known_trips_at_once(self):
-        self.one_switch_venting('off', 'is_not', 'Closed', 0)
-        self.chassis.lines.update({'Mod2/port0/line1': True})    # vented by hand
-        self.check(1)
-        self.assertIn(('Mod2/port0/line0', False), self.chassis.writes)
-        self.assertIn(('Mod2/port0/line2', False), self.chassis.writes)
-
-
-class RoundTwenty(Trips):
-    def test_a_release_is_sent_to_a_valve_whose_relay_is_not_known(self):
-        # Cryo valve with only its open switch, open; the switch breaks (reads off)
-        # and the relay is not known (a restart): "known not open" would trust a
-        # broken switch, so the release is sent.
-        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
-        cv = next(o for o in config['outputs'] if o['id'] == 'cryo_valve')
-        cv['feedback'] = {'on': cv['feedback']['on']}
-        for r in config['requires']:
-            r['when'] = [{'reading': 'cryo_valve', 'is_not': 'Open'} if c == {'reading': 'cryo_valve', 'is': 'Closed'}
-                         else c for c in r['when']]
-        self.m.update(self.cdaq['id'], {'config': config})
-        self.poll()
-        self.open_cryo()
-        settle = self.chassis._settle
-
-        def broken():
-            settle()
-            self.chassis.lines['Mod1/port0/line0'] = False
-        self.chassis._settle = broken
-        self.chassis.readback = False
-        daqmx.forget('sim:ni_cdaq:1')
-        self.check(1)
-        self.chassis.writes.clear()
-        self.vacuum(False)
-        self.check(1)
-        self.assertIn(('Mod2/port0/line0', False), self.chassis.writes)
-
-
 class PageFifteen(Trips):
     def test_a_relay_its_own_rules_name_is_kept_with_its_name(self):
         config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
@@ -1223,23 +1116,6 @@ class RoundTwentyOne(Trips):
         for _ in range(11):                 # just read: held for its travel time
             self.check(1)
 
-    def test_a_redundant_close_on_a_one_switch_valve_trips_nothing(self):
-        self.open_only_venting()
-        self.open_cryo()
-        self.assertTrue(self.act('venting_valve_off', 'Venting valve')['ok'])
-        for _ in range(25):
-            self.check(1)
-        self.assertEqual(self.chassis.writes, [('Mod2/port0/line1', False)])
-
-    def test_a_relay_not_known_holds_the_other_outputs_commands(self):
-        self.open_only_venting()
-        self.chassis.readback = False
-        daqmx.forget('sim:ni_cdaq:1')
-        self.check(1)
-        with self.assertRaises(service.SlowControlError):
-            self.act('bypass_valve_on', 'Bypass valve')
-
-
 class RoundTwentyTwo(Trips):
     """Real travel times (10 s) on the test clock."""
 
@@ -1276,19 +1152,6 @@ class RoundTwentyTwo(Trips):
         for _ in range(n):
             self.check(1)
 
-    def test_an_open_only_valve_closing_is_moving_for_its_travel(self):
-        for valve, word, then, then_word in (('cryo_valve', 'Cryo valve', 'venting_valve_on', 'Venting valve'),
-                                             ('bypass_valve', 'Bypass valve', 'venting_valve_on', 'Venting valve')):
-            self.configure(open_only=(valve,))
-            self.assertTrue(self.act(f'{valve}_on', word)['ok'])
-            self.run_s(12)
-            self.assertTrue(self.act(f'{valve}_off', word)['ok'])
-            self.run_s(1)
-            self.assertEqual(self.value(valve), None)                    # Moving
-            with self.assertRaises(service.SlowControlError):
-                self.act(then, then_word)                                # not while it closes
-            self.run_s(12)
-
     def closing_twice_then(self, valve, word, then, then_word, second=None):
         self.configure(open_only=(valve,) if valve != 'two' else ())
         valve = 'cryo_valve' if valve == 'two' else valve
@@ -1304,65 +1167,35 @@ class RoundTwentyTwo(Trips):
         with self.assertRaises(service.SlowControlError):
             self.act(then, then_word)
 
-    def test_a_second_close_keeps_the_travel(self):
-        self.closing_twice_then('cryo_valve', 'Cryo valve', 'venting_valve_on', 'Venting valve')
+    def test_a_trip_closing_a_closing_valve_keeps_moving(self):
+        self.closing_twice_then('two', None, 'venting_valve_on', 'Venting valve', second=lambda: self.vacuum(False))
 
-    def test_a_second_close_of_the_venting_valve_keeps_the_travel(self):
-        self.closing_twice_then('venting_valve', 'Venting valve', 'bypass_valve_on', 'Bypass valve')
+    def test_a_second_open_keeps_moving(self):
+        self.configure()
+        self.assertTrue(self.act('cryo_valve_on', 'Cryo valve')['ok'])
+        self.run_s(1)
+        self.assertTrue(self.act('cryo_valve_on', 'Cryo valve')['ok'])
+        self.run_s(1)
+        self.assertEqual(self.m.runtime[self.cdaq['id']].values['cryo_valve']['status'], 'moving')
 
-    def test_a_trip_closing_a_closing_valve_keeps_the_travel(self):
-        self.closing_twice_then('cryo_valve', 'Cryo valve', 'venting_valve_on', 'Venting valve',
-                                second=lambda: self.vacuum(False))
+    def test_a_relay_changed_outside_then_closed_moves(self):
+        self.configure()
+        self.assertTrue(self.act('cryo_valve_off', 'Cryo valve')['ok'])     # a Close this server remembers
+        self.run_s(12)
+        self.chassis.lines['Mod2/port0/line0'] = True                      # then switched on by another program
+        self.run_s(12)
+        self.assertTrue(self.act('cryo_valve_off', 'Cryo valve')['ok'])
+        self.run_s(1)
+        self.assertEqual(self.m.runtime[self.cdaq['id']].values['cryo_valve']['status'], 'moving')
+
+    def test_a_redundant_close_starts_no_travel(self):
+        self.configure()
+        self.assertTrue(self.act('venting_valve_off', 'Venting valve')['ok'])   # already closed, read back
+        self.run_s(1)
+        self.assertEqual(self.value('venting_valve'), 'Closed')
 
     def test_a_second_close_of_a_two_switch_valve_keeps_moving(self):
         self.closing_twice_then('two', None, 'venting_valve_on', 'Venting valve')
-
-    def test_a_second_open_keeps_the_travel(self):
-        self.configure(open_only=('cryo_valve',))
-        self.assertTrue(self.act('cryo_valve_on', 'Cryo valve')['ok'])
-        self.run_s(1)
-        self.assertTrue(self.act('cryo_valve_on', 'Cryo valve')['ok'])
-        self.run_s(1)
-        self.assertEqual(self.m.runtime[self.cdaq['id']].values['cryo_valve']['status'], 'moving')
-
-    def test_a_relay_changed_outside_then_closed_travels(self):
-        self.configure(open_only=('cryo_valve',))
-        self.assertTrue(self.act('cryo_valve_off', 'Cryo valve')['ok'])   # a Close this server remembers
-        self.run_s(12)
-        self.chassis.lines['Mod2/port0/line0'] = True              # then switched on by another program
-        self.run_s(12)
-        self.assertTrue(self.act('cryo_valve_off', 'Cryo valve')['ok'])
-        self.run_s(1)
-        self.assertEqual(self.m.runtime[self.cdaq['id']].values['cryo_valve']['status'], 'moving')
-
-    def test_a_reconnect_mid_close_keeps_an_open_only_valve_refused(self):
-        self.configure(open_only=('cryo_valve',))
-        self.assertTrue(self.act('cryo_valve_on', 'Cryo valve')['ok'])
-        self.run_s(12)
-        self.assertTrue(self.act('cryo_valve_off', 'Cryo valve')['ok'])
-        self.run_s(2)
-        daqmx.forget('sim:ni_cdaq:1')                               # the link reopened: what was written is gone
-        self.run_s(2)
-        with self.assertRaises(service.SlowControlError):
-            self.act('venting_valve_on', 'Venting valve')           # it may still be closing
-        self.run_s(12)
-        self.assertTrue(self.act('venting_valve_on', 'Venting valve')['ok'])
-
-    def test_a_restart_with_an_open_only_valve_closed_trips_nothing(self):
-        self.configure(open_only=('venting_valve',))
-        self.assertTrue(self.act('cryo_valve_on', 'Cryo valve')['ok'])
-        self.run_s(12)
-        self.chassis.writes.clear()
-        daqmx.forget('sim:ni_cdaq:1')                               # a restart, relays read back
-        self.run_s(30)
-        self.assertEqual(self.chassis.writes, [])
-
-    def test_a_redundant_close_starts_no_travel(self):
-        self.configure(open_only=('venting_valve',))
-        self.open_cryo_after(12)
-        self.assertTrue(self.act('venting_valve_off', 'Venting valve')['ok'])   # already off
-        self.run_s(25)
-        self.assertEqual(self.chassis.writes, [('Mod2/port0/line1', False)])
 
     def open_cryo_after(self, n):
         self.assertTrue(self.act('cryo_valve_on', 'Cryo valve')['ok'])
@@ -1384,6 +1217,71 @@ class RoundTwentyTwo(Trips):
             self.run_s(22)
         self.assertEqual(self.value('cryo_valve'), 'Closed')
         self.assertFalse(any('did not reach' in t for t in self.told), self.told)
+
+
+class OneSwitch(Trips):
+    """A valve with one end switch is shown and switched, never tested by a rule."""
+
+    def one_switch(self, valve, side='on', rules=None):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        o = next(x for x in config['outputs'] if x['id'] == valve)
+        o['feedback'] = {side: o['feedback'][side]}
+        for kind in ('requires', 'protect'):
+            for r in config[kind]:
+                r['when'] = [c for c in r['when'] if c.get('reading') != valve]
+            config[kind] = [r for r in config[kind] if r['when']]
+        if rules:
+            rules(config)
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.poll()
+        return config
+
+    def test_no_rule_may_test_it(self):
+        self.one_switch('venting_valve')
+        for kind, cond in (('requires', {'reading': 'venting_valve', 'is_not': 'Open'}),
+                           ('protect', {'reading': 'venting_valve', 'is': 'Open'})):
+            config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+            config[kind][0]['when'].append(cond)
+            with self.assertRaises(service.SlowControlError) as e:
+                self.m.update(self.cdaq['id'], {'config': config})
+            self.assertIn('needs both end switches', str(e.exception))
+        tests = {r['id']: r['test'] for r in self.m.describe(self.m.get(self.cdaq['id']))['readings']}
+        self.assertIsNone(tests['venting_valve'])
+        self.assertEqual(tests['cryo_valve'], 'word')
+
+    def test_another_devices_rule_may_not_test_it(self):
+        self.one_switch('venting_valve')
+        other = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        other['protect'][0]['when'].append({'device': 'cDAQ', 'reading': 'venting_valve', 'is': 'Open'})
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.add({'driver': 'ni_cdaq', 'port': 'sim:ni_cdaq:5', 'label': 'cDAQ B', 'config': other},
+                       probe=False)
+        self.assertIn('needs both end switches', str(e.exception))
+
+    def test_it_is_shown(self):
+        self.one_switch('venting_valve')
+        self.assertEqual(self.value('venting_valve'), None)
+        self.assertEqual(self.m.runtime[self.cdaq['id']].values['venting_valve']['text'], 'Not open')
+        self.chassis.lines['Mod2/port0/line1'] = True                # opened (by hand): its switch says Open
+        self.check()
+        self.assertEqual(self.value('venting_valve'), 'Open')
+
+    def test_a_trip_on_it_is_confirmed_released(self):
+        self.one_switch('cryo_valve')
+        self.open_cryo_one_switch()
+        self.vacuum(False)
+        for _ in range(15):
+            self.check(1)
+        t = self.trips()['cryo_valve_off']
+        self.assertTrue(t['tripped'])
+        self.assertTrue(t['released'], t)
+        self.assertFalse(any('did not reach' in x for x in self.told), self.told)
+
+    def open_cryo_one_switch(self):
+        self.assertTrue(self.act('cryo_valve_on', 'Cryo valve')['ok'])
+        self.check()
+        self.assertEqual(self.value('cryo_valve'), 'Open')
+        self.chassis.writes.clear()
 
 
 class Upgrade(unittest.TestCase):
@@ -1465,6 +1363,18 @@ class Upgrade(unittest.TestCase):
         m = self.stored([cdaq] + self.setup['devices'][1:])
         said = [n for n in m.load_notes if 'made one' in n]
         self.assertTrue(said and 'lost reading now' not in said[0] and 'Bypass valve: Close' in said[0], m.load_notes)
+
+    def test_a_stored_rule_on_a_one_switch_valve_is_kept_and_said(self):
+        cdaq = copy.deepcopy(self.setup['devices'][0])
+        venting = next(o for o in cdaq['config']['outputs'] if o['id'] == 'venting_valve')
+        venting['feedback'] = {'on': venting['feedback']['on']}
+        m = self.stored([cdaq] + self.setup['devices'][1:])
+        self.assertEqual([d['label'] for d in m.unloaded], [])                    # the chassis loads
+        notes = [n for keys in m.grandfathered.values() for n in keys.values()]
+        self.assertTrue(any('only one end switch' in n for n in notes), notes)
+        config = copy.deepcopy(m.devices[0]['config'])
+        config['protect'][1]['lost_s'] = 20
+        m.update(m.devices[0]['id'], {'config': config})                          # other rules saved
 
     def test_two_trips_on_one_output_become_one_and_old_words_load(self):
         cdaq = copy.deepcopy(self.setup['devices'][0])
