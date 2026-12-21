@@ -487,7 +487,7 @@ class NiCDaq(Driver):
             before = None
         self.link.write_line(o['line'], state != o['invert'])
         daqmx.remember(self.link.name, o['line'], state,
-                       moved=not (before is not None and (before != o['invert']) == state))
+                       moved=None if before is None else (before != o['invert']) != state)
 
 
 def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], names: Dict[str, str],

@@ -48,16 +48,20 @@ _reserved: set = set()
 _reserved_lock = threading.Lock()
 
 
-def remember(name: str, line: str, state: bool, moved: bool = True) -> None:
-    """What was written to a line and since when: the same state written again
-    keeps its first time (a resend is no new move: its travel is not restarted);
-    `moved` False (the relay read back already so): written long ago."""
+def remember(name: str, line: str, state: bool, moved: Optional[bool] = None) -> None:
+    """What was written to a line and since when (a valve's travel counts from
+    it). `moved`, from the relay read back before the write:
+    - True (it was otherwise): a real move, from now;
+    - False (it was already so): the time already kept for this state stays (a
+      second Close during a travel does not end it), else long ago (nothing moved);
+    - None (not read back): the time kept for this state stays, else now."""
     with _written_lock:
         before = _written.get((name, line))
-        if not moved:
-            _written[(name, line)] = (bool(state), float('-inf'))
-        elif before is None or before[0] != bool(state):
+        same = before is not None and before[0] == bool(state)
+        if moved is True or (moved is None and not same):
             _written[(name, line)] = (bool(state), time.monotonic())
+        elif moved is False and not same:
+            _written[(name, line)] = (bool(state), float('-inf'))
 
 
 def recalled(name: str, line: str) -> Optional[Tuple[bool, float]]:

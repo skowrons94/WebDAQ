@@ -1283,6 +1283,52 @@ class RoundTwentyTwo(Trips):
                 self.act(then, then_word)                                # not while it closes
             self.run_s(12)
 
+    def closing_twice_then(self, valve, word, then, then_word, second=None):
+        self.configure(open_only=(valve,) if valve != 'two' else ())
+        valve = 'cryo_valve' if valve == 'two' else valve
+        word = word or 'Cryo valve'
+        self.assertTrue(self.act(f'{valve}_on', word)['ok'])
+        self.run_s(12)
+        self.assertTrue(self.act(f'{valve}_off', word)['ok'])
+        self.run_s(1)
+        (second or (lambda: self.act(f'{valve}_off', word)))()      # the same command again
+        self.run_s(1)
+        self.assertIsNone(self.value(valve))                        # still Moving
+        self.assertEqual(self.m.runtime[self.cdaq['id']].values[valve]['status'], 'moving')
+        with self.assertRaises(service.SlowControlError):
+            self.act(then, then_word)
+
+    def test_a_second_close_keeps_the_travel(self):
+        self.closing_twice_then('cryo_valve', 'Cryo valve', 'venting_valve_on', 'Venting valve')
+
+    def test_a_second_close_of_the_venting_valve_keeps_the_travel(self):
+        self.closing_twice_then('venting_valve', 'Venting valve', 'bypass_valve_on', 'Bypass valve')
+
+    def test_a_trip_closing_a_closing_valve_keeps_the_travel(self):
+        self.closing_twice_then('cryo_valve', 'Cryo valve', 'venting_valve_on', 'Venting valve',
+                                second=lambda: self.vacuum(False))
+
+    def test_a_second_close_of_a_two_switch_valve_keeps_moving(self):
+        self.closing_twice_then('two', None, 'venting_valve_on', 'Venting valve')
+
+    def test_a_second_open_keeps_the_travel(self):
+        self.configure(open_only=('cryo_valve',))
+        self.assertTrue(self.act('cryo_valve_on', 'Cryo valve')['ok'])
+        self.run_s(1)
+        self.assertTrue(self.act('cryo_valve_on', 'Cryo valve')['ok'])
+        self.run_s(1)
+        self.assertEqual(self.m.runtime[self.cdaq['id']].values['cryo_valve']['status'], 'moving')
+
+    def test_a_relay_changed_outside_then_closed_travels(self):
+        self.configure(open_only=('cryo_valve',))
+        self.assertTrue(self.act('cryo_valve_off', 'Cryo valve')['ok'])   # a Close this server remembers
+        self.run_s(12)
+        self.chassis.lines['Mod2/port0/line0'] = True              # then switched on by another program
+        self.run_s(12)
+        self.assertTrue(self.act('cryo_valve_off', 'Cryo valve')['ok'])
+        self.run_s(1)
+        self.assertEqual(self.m.runtime[self.cdaq['id']].values['cryo_valve']['status'], 'moving')
+
     def test_a_redundant_close_starts_no_travel(self):
         self.configure(open_only=('venting_valve',))
         self.open_cryo_after(12)
