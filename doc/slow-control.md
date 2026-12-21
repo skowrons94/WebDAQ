@@ -146,14 +146,21 @@ interlocks (a gauge, a pump: `"config": {"requires": [...]}` in its setup).
 
 ### An older stored setup
 
-A setup the server stored before a stricter check still loads. Two trips on
-one output are made one, with all their conditions. A rule on a release is
-dropped. An interlock condition on a word its reading cannot show refuses
-until the rule is changed; a trip condition on such a word is left out. Each
-of these is listed at the top of the Slow control page. A stored device that
-cannot load at all is said there and announced; it stays in the file and in
-a downloaded setup as it was, and its name, port and latched trips are kept
-for when it loads again.
+A setup the server stored before a stricter check still loads, and is
+written back as it was except where said here:
+- **Two trips on one output** are made one, with all their conditions; a
+  different wait for a lost reading is said.
+- **A rule on a release** is dropped.
+- **A word its own reading cannot show** stays as written. Such a condition
+  cannot be told: an interlock on it refuses, and a trip on it fires after
+  its lost wait, until the rule is changed.
+
+Each of these is listed at the top of the Slow control page.
+
+**A stored device that cannot load at all** is said there and announced. It
+stays in the file and in a downloaded setup as it was, and its name, port
+and latched trips are kept for when it loads again. An administrator can
+take it out of the file there, to add or load a corrected one.
 
 ### Trips
 

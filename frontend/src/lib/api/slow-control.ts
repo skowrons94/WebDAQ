@@ -202,6 +202,10 @@ export interface SlowLoadStatus { unloaded: { label: string; driver: string; por
 export const getSlowLoadStatus = () =>
     api.get('/slow_control/status').then(res => res.data as SlowLoadStatus);
 
+/** A stored device that cannot load, taken out of the file (administrators). */
+export const removeSlowUnloaded = (label: string) =>
+    api.delete(`/slow_control/unloaded/${encodeURIComponent(label)}`).then(res => res.data);
+
 export const getSlowScheme = () =>
     api.get('/slow_control/scheme').then(res => (res.data?.scheme ?? null) as SlowScheme | null);
 

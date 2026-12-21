@@ -162,6 +162,23 @@ def load_status():
                     'load_error': manager.load_error, 'notes': list(manager.load_notes)})
 
 
+@bp.route('/slow_control/unloaded/<path:label>', methods=['DELETE'])
+@jwt_required_custom
+@experiment_admin_required
+def remove_unloaded(label):
+    """A stored device that cannot load, taken out of the file (so a corrected
+    one can be added or loaded)."""
+    manager = slow_control.get_manager()
+    g.audit_extra = {'device': label[:60]}
+    with manager.lock:
+        kept = [d for d in manager.unloaded if not (isinstance(d, dict) and str(d.get('label') or '') == label)]
+        if len(kept) == len(manager.unloaded):
+            return jsonify({'message': 'No such stored device.'}), 404
+        manager.unloaded = kept
+        manager._save()
+    return jsonify({'removed': label})
+
+
 @bp.route('/slow_control/scheme', methods=['GET'])
 @jwt_required_custom
 def get_scheme():

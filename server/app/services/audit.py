@@ -707,6 +707,7 @@ SENTENCES: Dict[str, Any] = {
                                                 f"Tried to take {a.get('device')} over from another computer"),
     'slow_control.put_interlocks': lambda a: (f"Changed the interlocks of {a.get('device')}" if a.ok else
                                               f"Tried to change the interlocks of {a.get('device')}"),
+    'slow_control.remove_unloaded': 'Took the stored slow-control device {device} (not loaded) out of the file',
     'slow_control.put_protect': lambda a: (f"Changed the trips of {a.get('device')}" if a.ok else
                                            f"Tried to change the trips of {a.get('device')}"),
     'slow_control.acknowledge_trip': lambda a: (f"Acknowledged the trip {a.get('trip')} of {a.get('device')}" if a.ok

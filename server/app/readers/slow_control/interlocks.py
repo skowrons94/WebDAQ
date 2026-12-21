@@ -108,6 +108,9 @@ def _check(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[str]:
     name = _label(manager, target, c['reading'])
     if target is not device:
         name = f"{target['label']}: {name}"
+    w = _unshown(manager, target, c)
+    if w is not None:
+        return f'{name}: "{w}" is not a state it shows: change the rule.'
     if not target['enabled'] or manager.state_of(target) != 'ok':
         return f'{name} is not known now ({target["label"]} is not read).'
     v = _value(manager, target, c['reading'])
@@ -151,6 +154,8 @@ def holds(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[bool]:
     if not v:
         return None
     status = v.get('status')
+    if _unshown(manager, target, c) is not None:
+        return None                     # a word it never shows (an older rule): cannot be told
     if 'is' in c or 'is_not' in c:
         shown = v.get('value') if v.get('value') is not None else v.get('text')
         if shown is None or status not in WORD_STATUS + KNOWN_NOT:
@@ -262,6 +267,17 @@ def _now(manager, device: Dict[str, Any], c: Dict[str, Any]) -> str:
 
 
 WORD_STATUS = ('ok', 'off')
+
+
+def _unshown(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[str]:
+    """The word of a condition on a device's own reading that it never shows."""
+    if not ('is' in c or 'is_not' in c):
+        return None
+    words = getattr(manager._specs(device), 'state_words', None)
+    if words is None:
+        return None
+    from .ni_cdaq import unshown
+    return unshown(dict(c, device=''), words())
 # States a device reports that are surely not the word asked for: a valve
 # moving or with neither switch, a pump at fault (a trip's "is_not" holds).
 KNOWN_NOT = ('moving', 'error')

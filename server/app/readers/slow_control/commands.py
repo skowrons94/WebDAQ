@@ -158,6 +158,11 @@ class Commands:
             refusal = None if protective else interlocks.refusal(self, device, self._specs(device).requirements(action))
             if refusal:
                 raise service.SlowControlError(f'{spec.label} refused: {refusal} Nothing was sent.', 409, 'interlock')
+            # The trips again, here: a danger that came while the command waited
+            # for the port (a power cycle, a read) refuses it as well.
+            held = None if protective else self.guard.blocks(device_id, action)
+            if held:
+                raise service.SlowControlError(f'{held} Nothing was sent.', 409, 'tripped')
             try:
                 link = transport.acquire(port, self._settings(device))
             except DeviceError as e:
@@ -173,6 +178,13 @@ class Commands:
                 said = driver.act(action, values)
             except DeviceRefused as e:
                 result = {'ok': False, 'message': f'{device["label"]} refused: {e}'}
+                # A power cycle stopped half way wrote its "off": read again, so
+                # what comes next (a trip, an interlock) sees it.
+                if action.endswith('_cycle'):
+                    try:
+                        self.poll(device_id)
+                    except Exception:
+                        logger.exception(f"slow control: {device['label']}: reading after {action} failed")
             except Exception as e:
                 # Not retried: whether it arrived is unknown, and a second
                 # start or stop is not what was asked. What may be left on the

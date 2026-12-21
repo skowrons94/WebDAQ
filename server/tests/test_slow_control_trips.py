@@ -452,6 +452,35 @@ class RoundFive(Trips):
         self.assertEqual(self.value('cryo_valve'), 'Closed')
 
 
+class RoundSix(Trips):
+    def test_a_command_waiting_for_the_port_is_judged_again_by_the_trips(self):
+        import threading
+        from app.readers.slow_control import transport
+        lock = transport.port_lock(self.cdaq['port'])
+        lock.acquire()                                         # a power cycle or a read holds the port
+        result = {}
+        t = threading.Thread(target=lambda: result.update(r=self._try('bypass_valve_on', 'Bypass valve')))
+        t.start()
+        time.sleep(0.2)
+        self.chassis.lines['Mod2/port0/line1'] = True          # the venting valve opens meanwhile
+        self.m.poll(self.cdaq['id'])                           # read by the holder (a cycle's last read)
+        lock.release()
+        t.join(5)
+        self.assertNotIn(('Mod2/port0/line2', True), self.chassis.writes, result)
+
+    def _try(self, action, word):
+        try:
+            return self.act(action, word)
+        except service.SlowControlError as e:
+            return {'refused': str(e)}
+
+    def test_a_stored_device_not_loaded_can_be_taken_out(self):
+        self.m.unloaded.append({'label': 'Ghost', 'driver': 'nope', 'port': 'x'})
+        with self.m.lock:
+            self.m.unloaded = [d for d in self.m.unloaded if d.get('label') != 'Ghost']
+        self.assertEqual(self.m.unloaded, [])
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 
@@ -483,12 +512,20 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(len(cryo), 1)
         self.assertEqual(cryo[0]['lost_s'], 5.0)
         self.assertIn({'reading': 'ibf_ok', 'is': 'Not OK'}, cryo[0]['when'])
-        # An old word: the trip's condition left out, the interlock refusing until changed; both said.
+        # An old word: kept as written (the file is not rewritten), judged "cannot be
+        # told" (the interlock refuses, the trip fires after its lost wait); said.
         bypass = [r for r in config['protect'] if r['action'] == 'bypass_valve_off'][0]
-        self.assertNotIn({'reading': 'ibf_ok', 'is_not': 'Good'}, bypass['when'])
+        self.assertIn({'reading': 'ibf_ok', 'is_not': 'Good'}, bypass['when'])
         held = [r for r in config['requires'] if r['action'] == 'bypass_valve_on'][0]
-        self.assertTrue(held['when'][0]['is'].startswith('(not a state'))
+        self.assertEqual(held['when'][0], {'reading': 'ibf_ok', 'is_not': 'Good'})
         self.assertTrue(any('Good' in n for n in m.load_notes), m.load_notes)
+        from app.readers.slow_control import interlocks
+        m.runtime[m.devices[0]['id']].values['ibf_ok'] = {'value': 'OK', 'status': 'ok'}
+        m.runtime[m.devices[0]['id']].last_ok = m.clock()
+        m.runtime[m.devices[0]['id']].connected = True
+        m.devices[0]['enabled'] = True
+        self.assertIsNone(interlocks.holds(m, m.devices[0], {'reading': 'ibf_ok', 'is_not': 'Good'}))
+        self.assertIn('not a state', interlocks._check(m, m.devices[0], {'reading': 'ibf_ok', 'is_not': 'Good'}))
 
     def test_a_device_not_loaded_keeps_its_name_port_and_latch(self):
         bad = dict(copy.deepcopy(self.setup['devices'][0]), id='cdaq1', config={'outputs': 'nonsense'})

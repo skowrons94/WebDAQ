@@ -218,10 +218,9 @@ class NiCDaq(Driver):
         words['watchdog'] = {'OK', 'Expired'}
         requires, protect = config.get('requires'), config.get('protect')
         if stored:
-            # An older setup's word its reading cannot show: an interlock on it
-            # refuses until the rule is changed (never passes by accident), a
-            # trip's condition on it goes (it never meant anything). Both said.
-            requires, protect = _unshown_words(requires, protect, words, notes if notes is not None else [])
+            # An older setup's word its reading cannot show: kept as written,
+            # judged "cannot be told" (state_words below). Said.
+            _unshown_words(requires, protect, words, notes if notes is not None else [])
         out['requires'] = interlocks.check_requires(requires, actions, states, numbers,
                                                      'an output id with _on, _off or _cycle',
                                                      words=None if stored else words)
@@ -253,7 +252,17 @@ class NiCDaq(Driver):
         if stored and isinstance(protect, list):
             merged = protection.merged(protect)
             if len(merged) != len(protect) and notes is not None:
-                notes.append('trips on one output were made one (all their conditions kept)')
+                for r in merged:
+                    group = [x for x in protect if isinstance(x, dict) and x.get('action') == r.get('action')]
+                    if len(group) < 2:
+                        continue
+                    waits = sorted({x.get('lost_s', protection.DEFAULT_LOST_S) for x in group}, key=str)
+                    said = f'the trips of {r.get("action")} were made one (all their conditions kept)'
+                    if len(waits) > 1:
+                        lost = r.get('lost_s')
+                        said += (f'; a lost reading now releases after {lost:g} s (they had {", ".join(map(str, waits))})'
+                                 if lost else '; a lost reading is now only announced')
+                    notes.append(said)
             protect = merged
         out['protect'] = protection.check_protect(protect, out['outputs'], states, numbers,
                                                   None if stored else words)
@@ -274,6 +283,14 @@ class NiCDaq(Driver):
         if getattr(link, 'kind', '') != 'daqmx':
             return None
         return link.describe() or None
+
+    def state_words(self) -> Dict[str, set]:
+        """The words each of its own state readings can show (as check_config)."""
+        words = {o['id']: ({'Open', 'Closed'} if o.get('feedback') else {_state_word(o['on']), _state_word(o['off'])})
+                 for o in self._cfg('outputs')}
+        words.update({i['id']: {i['on'], i['off']} for i in self._cfg('inputs')})
+        words['watchdog'] = {'OK', 'Expired'}
+        return words
 
     def readings(self) -> List[ReadingSpec]:
         out = [ReadingSpec(o['id'], o['label'], '', 'state') for o in self._cfg('outputs')]
@@ -437,46 +454,28 @@ class NiCDaq(Driver):
         daqmx.remember(self.link.name, o['line'], state)
 
 
-def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], notes: List[str]):
-    """See check_config (stored): rules with words their own reading cannot show."""
-    def bad(c):
-        if not isinstance(c, dict) or c.get('device') or c.get('reading') not in words:
-            return None
-        op = 'is' if 'is' in c else 'is_not' if 'is_not' in c else None
-        if op and isinstance(c[op], (str, int, float)) and not any(interlocks._matches(c[op], w) for w in words[c['reading']]):
-            return str(c[op])
+def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], notes: List[str]) -> None:
+    """See check_config (stored): an older setup's word its own reading cannot
+    show. The rules stay as written; such a condition cannot be told when
+    judged (an interlock refuses, a trip fires after its lost wait). Said."""
+    for kind, rules in (('interlock', requires), ('trip', protect)):
+        for r in rules if isinstance(rules, list) else []:
+            for c in (r.get('when') if isinstance(r, dict) and isinstance(r.get('when'), list) else []):
+                w = unshown(c, words)
+                if w is not None:
+                    notes.append(f'the {kind} of {r.get("action")}: "{w}" is not a state of {c["reading"]}: '
+                                 f'it cannot be told ({"refused" if kind == "interlock" else "fires after its lost wait"}) '
+                                 f'until the rule is changed')
+
+
+def unshown(c: Any, words: Dict[str, set]) -> Optional[str]:
+    """The word of an own-reading condition that its reading cannot show, or None."""
+    if not isinstance(c, dict) or c.get('device') or c.get('reading') not in words:
         return None
-    if isinstance(requires, list):
-        fixed = []
-        for r in requires:
-            if isinstance(r, dict) and isinstance(r.get('when'), list):
-                when = []
-                for c in r['when']:
-                    w = bad(c)
-                    if w is not None:
-                        notes.append(f'the interlock of {r.get("action")}: "{w}" is not a state of {c["reading"]}: '
-                                     f'refused until the rule is changed')
-                        c = {'reading': c['reading'], 'is': f'(not a state: {w})'[:60]}
-                    when.append(c)
-                r = dict(r, when=when)
-            fixed.append(r)
-        requires = fixed
-    if isinstance(protect, list):
-        kept = []
-        for r in protect:
-            if isinstance(r, dict) and isinstance(r.get('when'), list):
-                when = [c for c in r['when'] if bad(c) is None]
-                for c in r['when']:
-                    if bad(c) is not None:
-                        notes.append(f'the trip of {r.get("action")}: "{bad(c)}" is not a state of {c["reading"]}: '
-                                     f'that condition is left out')
-                if not when:
-                    notes.append(f'the trip of {r.get("action")} is left out: none of its conditions could hold')
-                    continue
-                r = dict(r, when=when)
-            kept.append(r)
-        protect = kept
-    return requires, protect
+    op = 'is' if 'is' in c else 'is_not' if 'is_not' in c else None
+    if op and isinstance(c[op], (str, int, float)) and not any(interlocks._matches(c[op], w) for w in words[c['reading']]):
+        return str(c[op])
+    return None
 
 
 def _or_errors(read, channels: List[Dict[str, Any]], out: Dict[str, Dict[str, Any]]) -> List[Optional[float]]:

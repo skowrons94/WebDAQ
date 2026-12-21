@@ -5,7 +5,8 @@ import { Gauge, Pencil, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { getSlowLoadStatus, getSlowScheme, type SlowLoadStatus, type SlowScheme } from '@/lib/api'
+import { getSlowLoadStatus, getSlowScheme, removeSlowUnloaded, type SlowLoadStatus, type SlowScheme } from '@/lib/api'
+import { ConfirmAction } from '@/components/ui/confirm-action'
 import { PageHeader } from '@/components/page-header'
 import { useAccount } from '@/hooks/use-account'
 import { AddDevice } from './add-device'
@@ -60,9 +61,23 @@ export function SlowControlPage() {
       {status && (status.unloaded.length > 0 || status.notes.length > 0) && (
         <div className="mb-3 rounded-md border border-destructive/50 bg-destructive/5 p-3 text-sm" role="alert">
           {status.unloaded.map((d) => (
-            <p key={d.label} className="font-medium text-destructive">
-              {d.label} is not loaded: its interlocks and trips do not run. {status.load_error}
-            </p>
+            <div key={d.label} className="flex flex-wrap items-center gap-2">
+              <p className="font-medium text-destructive">
+                {d.label} is not loaded: its interlocks and trips do not run. {status.load_error}
+              </p>
+              {admin && (
+                <ConfirmAction
+                  trigger={<Button size="sm" variant="destructiveOutline" className="h-7">Take out of the file</Button>}
+                  title={`Take ${d.label} out of the file?`}
+                  description="Its stored setup goes; then add it again, or load a setup that has it."
+                  confirmLabel="Take out"
+                  onConfirm={async () => {
+                    await removeSlowUnloaded(d.label)
+                    setStatus(await getSlowLoadStatus())
+                  }}
+                />
+              )}
+            </div>
           ))}
           {status.notes.length > 0 && (
             <>

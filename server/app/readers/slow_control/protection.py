@@ -121,6 +121,7 @@ class Guard:
         self.unread_since: Dict[str, float] = {}
         self.unread_told: Dict[str, float] = {}
         self.unread_last: Dict[str, float] = {}
+        self.unread_fine_since: Dict[str, float] = {}
         self.unloaded_told = False
         self.stop = threading.Event()
         self.thread: Optional[threading.Thread] = None
@@ -154,15 +155,19 @@ class Guard:
             if device['enabled'] and self.m.state_of(device) != 'ok':
                 since = self.unread_since.setdefault(device['id'], now)
                 told = self.unread_told.get(device['id'])
-                # Once per outage, and not more than every UNREAD_REPEAT_S for a chassis that flaps.
+                # Once per outage; a chassis that flaps (fine for less than a
+                # minute between outages) not more than every UNREAD_REPEAT_S.
                 if now - since >= DEFAULT_LOST_S and told is None:
                     self.unread_told[device['id']] = now
                     last = self.unread_last.get(device['id'])
-                    if last is None or now - last >= UNREAD_REPEAT_S:
+                    fine = self.unread_fine_since.get(device['id'])
+                    if last is None or now - last >= UNREAD_REPEAT_S or (fine is not None and since - fine >= 60):
                         self.unread_last[device['id']] = now
                         self._announce(device, self.rules(device)[0],
                                        f"{device['label']} is not read ({self.m.state_of(device)}): its trips cannot act")
             else:
+                if device['id'] in self.unread_since or device['id'] not in self.unread_fine_since:
+                    self.unread_fine_since[device['id']] = now      # read again from now
                 self.unread_since.pop(device['id'], None)
                 self.unread_told.pop(device['id'], None)
             if not device['enabled']:
