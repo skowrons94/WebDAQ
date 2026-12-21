@@ -116,6 +116,41 @@ def load_setup():
     return jsonify(result)
 
 
+@bp.route('/slow_control/setups', methods=['GET'])
+@jwt_required_custom
+@experiment_admin_required
+def list_stored_setups():
+    """The setup files on this computer."""
+    return jsonify(setups.stored())
+
+
+@bp.route('/slow_control/setups/<path:name>/load', methods=['POST'])
+@jwt_required_custom
+@experiment_admin_required
+def load_stored_setup(name):
+    try:
+        result = setups.load(slow_control.get_manager(), setups.read_stored(name),
+                             simulated=request.args.get('simulated') in ('1', 'true'))
+    except SlowControlError as e:
+        return _refused(e)
+    g.audit_extra = {'setup': name[:80], 'added': ', '.join(result['added'])[:200],
+                     'updated': ', '.join(result['updated'])[:200]}
+    return jsonify(result)
+
+
+@bp.route('/slow_control/setups/<path:name>', methods=['PUT'])
+@jwt_required_custom
+@experiment_admin_required
+def save_stored_setup(name):
+    """The devices saved on this computer under `name`."""
+    try:
+        saved = setups.store(slow_control.get_manager(), name)
+    except SlowControlError as e:
+        return _refused(e)
+    g.audit_extra = {'setup': saved}
+    return jsonify({'name': saved})
+
+
 @bp.route('/slow_control/scheme', methods=['GET'])
 @jwt_required_custom
 def get_scheme():

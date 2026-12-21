@@ -127,7 +127,7 @@
   "scheme": {
     "size": [1220, 720],
     "items": [
-      {"type": "text", "at": [40, 40], "text": "12C+12C beamline (draft: layout to be checked)", "size": 20},
+      {"type": "text", "at": [40, 40], "text": "12C + 12C Beamline", "size": 20},
       {"type": "text", "at": [40, 280], "text": "From the accelerator"},
       {"type": "pipe", "points": [[40, 300], [920, 300]], "width": 8},
       {"type": "pipe", "points": [[300, 300], [300, 230]]},

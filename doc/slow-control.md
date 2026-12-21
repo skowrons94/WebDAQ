@@ -43,14 +43,18 @@ for a cDAQ chassis, every channel and interlock. Nothing in WebDAQ is
 particular to one setup; an experiment opts in by loading the file and opts
 out by removing the devices.
 
-In **Setup** (administrators): **Load…** adds the file's devices, or updates
-the ones with the same name (same driver and port; the alert rules on them
-stay, and a device reading now keeps reading). A file with one bad device
-changes nothing. A new device the file has enabled starts reading once the
-whole file is in. **Load simulated…** puts every
-device on a simulated port, to try a setup before the hardware is there.
-**Save** downloads the experiment's devices as a setup file. An example is
-`doc/examples/slow_control/12C12C.json` (the 12C+12C beamline at the IBF).
+In **Setup** (administrators), **Load** lists the setup files on the DAQ
+computer: the ones saved there (in `slow_control_setups/` of the installation
+folder) and, in a checkout, the examples in `doc/examples/slow_control/`.
+**From this computer…** takes one from the browser's computer instead.
+Loading adds the file's devices, or updates the ones with the same name (same
+driver and port; the alert rules on them stay, and a device reading now keeps
+reading). A file with one bad device changes nothing. A new device the file
+has enabled starts reading once the whole file is in. With **Simulated**
+ticked, every device goes on a simulated port, to try a setup before the
+hardware is there. **Save on the DAQ computer…** keeps the experiment's
+devices there under a name; **Download** gives them as a file. An example is
+`12C12C` (the 12C+12C beamline at the IBF).
 
 ### Scheme
 

@@ -14,14 +14,66 @@ gets the file's setup and readings (its id, and so its alert rules, stay;
 it keeps reading or not as now); its port and driver must be the same.
 """
 
+import os
 from typing import Any, Dict, List
 
 from . import registry
 from .. import sink
+from ...utils import conf_files, instance
 from .scheme import check as scheme_check
 from .service import Manager, SlowControlError, _config
 
 KEYS = ('label', 'driver', 'port', 'address', 'serial', 'poll_s', 'enabled', 'config', 'readings')
+
+# Setup files on this computer, so the page needs none from the browser's:
+# the ones saved here, then the examples a checkout has.
+_EXAMPLES = os.path.join(os.path.dirname(__file__), '..', '..', '..', '..', 'doc', 'examples', 'slow_control')
+
+
+def saved_folder() -> str:
+    return os.path.join(instance.instance_dir(), 'slow_control_setups')
+
+
+def _folders():
+    return (('saved', saved_folder()), ('example', os.path.abspath(_EXAMPLES)))
+
+
+def stored() -> List[Dict[str, str]]:
+    """[{"name", "where": "saved" | "example"}], a saved one hiding an example of its name."""
+    out: Dict[str, str] = {}
+    for where, folder in _folders():
+        try:
+            files = sorted(os.listdir(folder), key=str.casefold)
+        except OSError:
+            continue
+        for f in files:
+            if f.endswith('.json') and not f.startswith('.'):
+                out.setdefault(f[:-5], where)
+    return [{'name': n, 'where': w} for n, w in out.items()]
+
+
+def _check_name(name: str) -> str:
+    name = ' '.join(str(name or '').split())
+    if not name or name.startswith('.') or any(c in name for c in '/\\:*?"<>|') or len(name) > 80:
+        raise SlowControlError('A setup name is a few words, without / \\ : * ? " < > |.', 400)
+    return name
+
+
+def read_stored(name: str) -> Any:
+    name = _check_name(name)
+    for where, folder in _folders():
+        path = os.path.join(folder, name + '.json')
+        if os.path.isfile(path):
+            return conf_files.peek(path)      # damaged: None, which load() refuses
+    raise SlowControlError(f'No setup named {name} on this computer.', 404)
+
+
+def store(manager: Manager, name: str) -> str:
+    """The devices (and scheme) saved on this computer as `name`."""
+    name = _check_name(name)
+    os.makedirs(saved_folder(), exist_ok=True)
+    conf_files.save_json(os.path.join(saved_folder(), name + '.json'), export(manager))
+    return name
 
 
 def export(manager: Manager) -> Dict[str, Any]:

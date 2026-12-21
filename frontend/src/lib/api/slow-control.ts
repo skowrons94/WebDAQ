@@ -170,5 +170,18 @@ export const loadSlowSetup = (setup: unknown, simulated = false) =>
     api.post('/slow_control/setup', setup, { params: simulated ? { simulated: 1 } : {} })
         .then(res => res.data as { added: string[]; updated: string[] });
 
-export const getSlowHistory = (device: string, reading: string, minutes = 60) =>
+/** The setup files on the DAQ computer: saved there, or examples of the installation. */
+export interface StoredSetup { name: string; where: 'saved' | 'example' }
+
+export const getStoredSetups = () =>
+    api.get('/slow_control/setups').then(res => res.data as StoredSetup[]);
+
+export const loadStoredSetup = (name: string, simulated = false) =>
+    api.post(`/slow_control/setups/${encodeURIComponent(name)}/load`, null, { params: simulated ? { simulated: 1 } : {} })
+        .then(res => res.data as { added: string[]; updated: string[] });
+
+export const saveStoredSetup = (name: string) =>
+    api.put(`/slow_control/setups/${encodeURIComponent(name)}`).then(res => res.data as { name: string });
+
+export const getSlowHistory =(device: string, reading: string, minutes = 60) =>
     api.get('/slow_control/history', { params: { device, reading, minutes } }).then(res => res.data as { t: number; v: number }[]);
