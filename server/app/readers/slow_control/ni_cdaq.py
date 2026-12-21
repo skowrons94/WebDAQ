@@ -246,7 +246,7 @@ class NiCDaq(Driver):
                 raise ValueError(f'{said}: it takes no interlock.')
             logger.warning(f'slow control: the interlock on {r["action"]} is dropped: {said}')
             if notes is not None:
-                notes.append(f'the interlock on {r["action"]} is dropped: {said}')
+                notes.append(f'the interlock of {names.get(r["action"], r["action"])} is dropped: {said}')
         out['requires'] = [r for r in out['requires'] if r['action'] not in releases]
         # A supply line feeds end switches: on a module of inputs, never on
         # one with relays (a typo there would switch a relay on).

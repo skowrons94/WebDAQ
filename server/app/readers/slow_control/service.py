@@ -168,12 +168,7 @@ class Manager(Commands):
                 self.unloaded_why[str(raw.get('label') if isinstance(raw, dict) else '?')] = str(e)[:300]
                 logger.error(f'slow control: a stored device is not loaded (kept in the file as it is): {e}')
                 self.load_error = f'A stored device is not loaded: {e}'[:300]
-        # Rules naming other devices' words an older version accepted: kept as
-        # written, "cannot be told", said on the page (as their own-word kin).
-        # A device named that is not here (one not loaded, say) is spared the same way.
-        for p in interlocks.foreign_word_problems(self, self.devices, self.grandfathered, missing=True):
-            self.grandfathered.setdefault(p['device_id'], {})[p['key']] = (
-                f"{p['text']}: {interlocks.spared_note(p['text'])}")
+        interlocks.spare_stored(self)
         for d in self.devices:
             self.runtime[d['id']] = _Runtime()
         if isinstance(stored, dict):
@@ -456,12 +451,14 @@ class Manager(Commands):
         cls = registry.get(device['driver'])
         readings = []
         words = driver.state_words() if hasattr(driver, 'state_words') else {}
+        tests = interlocks.rule_kinds(driver)          # what a rule may test on each (the editors offer these)
         for spec in driver.readings():
             v = rt.values.get(spec.id, {})
             readings.append({'id': spec.id, 'label': self.reading_label(device, spec.id, spec.label),
                              'default_label': spec.label, 'unit': spec.unit, 'kind': spec.kind,
                              'value': v.get('value'), 'status': v.get('status'), 'text': v.get('text'),
                              'at': v.get('at'), 'words': sorted(words.get(spec.id) or []),
+                             'test': 'word' if spec.id in tests[0] else 'number' if spec.id in tests[1] else None,
                              'graphite': self._reading_flag(device, spec, 'graphite'),
                              'stats': self._reading_flag(device, spec, 'stats'),
                              'metric': self.metric_path(device, spec.id, spec.label)})

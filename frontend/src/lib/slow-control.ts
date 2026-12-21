@@ -348,3 +348,12 @@ export function channelId(label: string, taken: Set<string>): string {
 export function chassisIds(c: { outputs: { id: string }[]; inputs: { id: string }[]; currents: { id: string }[]; rtds: { id: string }[] }): Set<string> {
   return new Set([...c.outputs, ...c.inputs, ...c.currents, ...c.rtds].map((x) => x.id))
 }
+
+
+/** A reading suits a test: a number for below / above, a word for is / is not (as the server says;
+ *  a relay without end switches suits none). */
+export function readingSuits(r: { kind: string; test?: 'word' | 'number' | null }, op: ConditionRow['op']): boolean {
+  const numeric = op === 'below' || op === 'above'
+  if (r.test !== undefined) return r.test === (numeric ? 'number' : 'word')
+  return numeric ? r.kind !== 'state' : r.kind === 'state'
+}

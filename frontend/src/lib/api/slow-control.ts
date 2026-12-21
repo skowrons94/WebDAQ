@@ -19,6 +19,8 @@ export interface SlowReading {
     stats?: boolean;
     default_label?: string;
     words?: string[];
+    /** What a rule may test on it: a word, a number, or nothing (a relay without end switches). */
+    test?: 'word' | 'number' | null;
     /** The name it is stored under (Graphite, stats.csv, alert rules). */
     metric?: string;
 }

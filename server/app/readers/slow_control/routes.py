@@ -195,6 +195,8 @@ def remove_unloaded(label):
         if naming:
             return jsonify({'message': f'{label} is named by {"; ".join(naming)}: change those first.'}), 409
         manager.unloaded = [d for d in manager.unloaded if not any(d is x for x in gone)]
+        if not manager.unloaded:
+            manager.load_error = None               # nothing left that did not load
         for d in gone:
             if d.get('id'):
                 manager.retired[slow_control.slug(label)] = str(d['id'])[:16]

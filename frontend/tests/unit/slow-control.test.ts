@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agoText, channelId, commandsBlocked, conditionRows, schemeProblem, deviceStatus, mainReadings, movedItem, newSchemeItem, plainNumber, pressureText, readingText, rowProblem, shownActions, snapPoint, sparkPoints, withConditions } from '@/lib/slow-control'
+import { agoText, channelId, commandsBlocked, conditionRows, schemeProblem, deviceStatus, mainReadings, movedItem, newSchemeItem, plainNumber, pressureText, readingSuits, readingText, rowProblem, shownActions, snapPoint, sparkPoints, withConditions } from '@/lib/slow-control'
 import type { SlowDevice, SlowReading } from '@/lib/api'
 
 const reading = (r: Partial<SlowReading>): SlowReading =>
@@ -179,5 +179,16 @@ describe('the scheme is checked before it is saved', () => {
   it('keeps a whole item inside the drawing, not only its point', () => {
     expect(movedItem(ok, -500, -500, [400, 300]).at).toEqual([70, 30])
     expect(movedItem({ type: 'valve', at: [100, 100], rotate: 90 }, 900, 0, [400, 300]).at).toEqual([270, 100])
+  })
+})
+
+describe('readingSuits', () => {
+  it('offers a reading only for the tests the server takes on it', () => {
+    expect(readingSuits({ kind: 'state', test: null }, 'is')).toBe(false)          // a relay without end switches
+    expect(readingSuits({ kind: 'state', test: 'word' }, 'is_not')).toBe(true)
+    expect(readingSuits({ kind: 'state', test: 'word' }, 'below')).toBe(false)
+    expect(readingSuits({ kind: 'current', test: 'number' }, 'above')).toBe(true)
+    expect(readingSuits({ kind: 'current', test: 'number' }, 'is')).toBe(false)
+    expect(readingSuits({ kind: 'pressure' }, 'below')).toBe(true)                 // an older server
   })
 })

@@ -123,7 +123,8 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
     for raw in devices:
         label = ' '.join(str(raw.get('label') or '').split())
         if label.casefold() in seen:
-            raise SlowControlError(f'The setup names {label} twice. Nothing was loaded.')
+            raise SlowControlError(f'The setup names {label or raw.get("driver") or "a device"} twice. '
+                                   f'Nothing was loaded.')
         seen.add(label.casefold())
         old = by_label.get(label.casefold())
         if old is not None and (old['driver'] != raw.get('driver') or old['port'] != raw.get('port')):

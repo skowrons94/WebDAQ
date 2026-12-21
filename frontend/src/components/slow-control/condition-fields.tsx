@@ -6,15 +6,14 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { SlowDevice } from '@/lib/api'
-import type { ConditionRow } from '@/lib/slow-control'
+import { readingSuits, type ConditionRow } from '@/lib/slow-control'
 
 const OWN = '__own'
 const RUN = '__run'
 const OP_WORDS: Record<ConditionRow['op'], string> = { is: 'is', is_not: 'is not', below: 'below', above: 'above' }
 const WORDS = ['Closed', 'Open', 'OK', 'Not OK', 'On', 'Off']
 
-/** A reading suits a test: a number for below / above, a state for is / is not. */
-const suits = (kind: string, op: ConditionRow['op']) => (op === 'below' || op === 'above' ? kind !== 'state' : kind === 'state')
+const suits = readingSuits
 
 /**
  * One condition: a device (this one, another, or the run), one of its
@@ -30,7 +29,7 @@ export function ConditionFields({ row, device, devices, allowRun, onChange, onRe
   onRemove: () => void
 }) {
   const target = row.device ? devices.find((d) => d.label === row.device) : device
-  const readings = (target?.readings ?? []).filter((r) => suits(r.kind, row.op))
+  const readings = (target?.readings ?? []).filter((r) => suits(r, row.op))
   const reading = target?.readings.find((r) => r.id === row.reading)
   const numeric = row.op === 'below' || row.op === 'above'
   // The words this reading shows, when its device names them; none before a reading is chosen.
@@ -61,7 +60,7 @@ export function ConditionFields({ row, device, devices, allowRun, onChange, onRe
           <Select value={row.op} onValueChange={(v) => {
             const op = v as ConditionRow['op']
             // A reading that does not suit the new test is dropped, not kept wrong.
-            onChange({ op, ...(reading && !suits(reading.kind, op) ? { reading: '', value: '' } : {}) })
+            onChange({ op, ...(reading && !suits(reading, op) ? { reading: '', value: '' } : {}) })
           }}>
             <SelectTrigger aria-label="Test"><SelectValue /></SelectTrigger>
             <SelectContent>

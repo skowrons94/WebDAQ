@@ -1028,6 +1028,38 @@ class RoundSixteen(Trips):
         self.assertIsNone(interlocks.holds(self.m, cdaq, {'reading': 'inlet_i2', 'is': 0}))
 
 
+class PageTwelve(Trips):
+    def test_an_own_relay_without_switches_is_not_measured(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['requires'].append({'action': 'cryo_valve_on', 'when': [{'reading': 'inlet_valve', 'is': 'Open'}]})
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertIn('Inlet valve is not measured', str(e.exception))
+        tests = {r['id']: r['test'] for r in self.m.describe(self.m.get(self.cdaq['id']))['readings']}
+        self.assertEqual((tests['inlet_valve'], tests['venting_valve'], tests['inlet_i2']), (None, 'word', 'number'))
+
+    def test_a_word_test_on_a_number_cannot_be_told_but_a_number_is(self):
+        from app.readers.slow_control import interlocks
+        cdaq = self.m.get(self.cdaq['id'])
+        self.poll()
+        self.assertIsNone(interlocks.holds(self.m, cdaq, {'device': 'Maxi Gauge', 'reading': 'p1', 'is_not': 'low'}))
+        self.assertIsNotNone(interlocks._check(self.m, cdaq, {'device': 'Maxi Gauge', 'reading': 'p1', 'is_not': 'low'}))
+        self.assertIsNotNone(interlocks.holds(self.m, cdaq, {'reading': 'inlet_i2', 'is_not': 0}))
+
+    def test_a_channel_another_device_names_is_kept_with_its_name(self):
+        cryo = next(d for d in self.m.devices if d['label'] == 'Cryopump')
+        rtd = self.m.get(self.cdaq['id'])['config']['rtds'][0]
+        self.m.update(cryo['id'], {'config': {'requires': [
+            {'action': 'cool_down', 'when': [{'device': 'cDAQ', 'reading': rtd['id'], 'below': 30}]}]}})
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config.pop('requires'); config.pop('protect')
+        config['rtds'] = [r for r in config['rtds'] if r['id'] != rtd['id']]
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertTrue(str(e.exception).startswith(f"{rtd['label']} is named by Cryopump: the interlock of"),
+                        str(e.exception))
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 
