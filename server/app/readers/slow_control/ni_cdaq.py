@@ -99,7 +99,7 @@ class NiCDaq(Driver):
     # ── The setup ───────────────────────────────────────────────────────────
     @classmethod
     def check_config(cls, config: Any, stored: bool = False, notes: Optional[List[str]] = None,
-                     before: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                     kept: Optional[set] = None) -> Dict[str, Any]:
         """`stored`: a setup kept by an older version, read leniently where that
         is safe (its trips on one output merged, words not checked, a rule on a
         release dropped and said); one given now is refused instead."""
@@ -221,8 +221,9 @@ class NiCDaq(Driver):
         if stored:
             # An older setup's word its reading cannot show: kept as written,
             # judged "cannot be told" (state_words below). Said.
-            _unshown_words(requires, protect, words, notes if notes is not None else [])
-        kept = interlocks.stored_keys(before)       # conditions saved before, unchanged: not re-judged for words
+            found = _unshown_words(requires, protect, words, notes if notes is not None else [])
+            if kept is not None:
+                kept |= found           # these, as they are, are not refused when other rules are saved
         out['requires'] = interlocks.check_requires(requires, actions, states, numbers,
                                                      'an output id with _on, _off or _cycle',
                                                      words=None if stored else words, kept=kept)
@@ -456,18 +457,21 @@ class NiCDaq(Driver):
         daqmx.remember(self.link.name, o['line'], state)
 
 
-def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], notes: List[str]) -> None:
+def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], notes: List[str]) -> set:
     """See check_config (stored): an older setup's word its own reading cannot
     show. The rules stay as written; such a condition cannot be told when
     judged (an interlock refuses, a trip fires after its lost wait). Said."""
+    found: set = set()
     for kind, rules in (('interlock', requires), ('trip', protect)):
         for r in rules if isinstance(rules, list) else []:
             for c in (r.get('when') if isinstance(r, dict) and isinstance(r.get('when'), list) else []):
                 w = unshown(c, words)
                 if w is not None:
+                    found.add(interlocks.condition_key(r.get('action'), c))
                     notes.append(f'the {kind} of {r.get("action")}: "{w}" is not a state of {c["reading"]}: '
                                  f'it cannot be told ({"refused" if kind == "interlock" else "fires after its lost wait"}) '
                                  f'until the rule is changed')
+    return found
 
 
 def unshown(c: Any, words: Dict[str, set]) -> Optional[str]:

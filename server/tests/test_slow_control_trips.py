@@ -487,6 +487,9 @@ class PageSix(Trips):
         config['requires'].append({'action': 'bypass_valve_on', 'when': [{'reading': 'ibf_ok', 'is_not': 'Good'}]})
         cdaq = self.m.get(self.cdaq['id'])
         self.m.devices = [dict(cdaq, config=dict(config)) if d['id'] == cdaq['id'] else d for d in self.m.devices]
+        from app.readers.slow_control import interlocks
+        # As a stored setup of an older version is loaded: the old word is grandfathered.
+        self.m.grandfathered.add(interlocks.condition_key('bypass_valve_on', {'reading': 'ibf_ok', 'is_not': 'Good'}))
         changed = copy.deepcopy(config)
         changed['requires'][0]['message'] = 'Edited elsewhere.'
         self.m.update(self.cdaq['id'], {'config': changed})      # not refused for the old word
@@ -539,6 +542,38 @@ class RoundSeven(Trips):
         self.assertIn('old1', self.m.guard.latched())
         added = self.m.add({'driver': 'pfeiffer_tpg256', 'port': 'sim:pfeiffer_tpg256:7', 'label': 'Gauge B'}, probe=False)
         self.assertEqual(added['id'], 'old1')
+
+
+class RoundEight(Trips):
+    def test_changing_a_readings_words_judges_the_rules_on_them(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'][1]['when'].append({'reading': 'ibf_ok', 'is_not': 'OK'})
+        self.m.update(self.cdaq['id'], {'config': config})
+        words = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        next(i for i in words['inputs'] if i['id'] == 'ibf_ok').update(on='Good', off='Bad')
+        words.pop('requires'); words.pop('protect')              # as the Channels dialog saves
+        with self.assertRaises(service.SlowControlError):
+            self.m.update(self.cdaq['id'], {'config': words})
+
+    def test_other_devices_rules_are_judged_on_add_and_on_a_reading_removed(self):
+        other = copy.deepcopy(VALVES)
+        other['protect'] = [{'action': 'bypass_off', 'when': [{'device': 'cDAQ', 'reading': 'ibf_ok', 'is': 'Fine'}]}]
+        with self.assertRaises(service.SlowControlError):
+            self.m.add({'driver': 'ni_cdaq', 'port': 'sim:ni_cdaq:2', 'label': 'cDAQ 2', 'config': other}, probe=False)
+        other['protect'][0]['when'][0]['is'] = 'Not OK'
+        self.m.add({'driver': 'ni_cdaq', 'port': 'sim:ni_cdaq:2', 'label': 'cDAQ 2', 'config': other}, probe=False)
+        gone = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        gone['inputs'] = [i for i in gone['inputs'] if i['id'] != 'ibf_ok']
+        gone['requires'] = [r for r in gone['requires'] if not any(c.get('reading') == 'ibf_ok' for c in r['when'])]
+        with self.assertRaises(service.SlowControlError):
+            self.m.update(self.cdaq['id'], {'config': gone})
+
+    def test_a_failed_add_keeps_the_retired_id(self):
+        self.m.retired['gauge_b'] = 'old1'
+        with self.assertRaises(service.SlowControlError):
+            self.m.add({'driver': 'pfeiffer_tpg256', 'port': 'sim:pfeiffer_tpg256:7', 'label': 'Gauge B', 'poll_s': -1},
+                       probe=False)
+        self.assertEqual(self.m.retired, {'gauge_b': 'old1'})
 
 
 class Upgrade(unittest.TestCase):

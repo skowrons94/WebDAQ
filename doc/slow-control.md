@@ -153,7 +153,10 @@ written back as it was except where said here:
 - **A rule on a release** is dropped.
 - **A word its own reading cannot show** stays as written. Such a condition
   cannot be told: an interlock on it refuses, and a trip on it fires after
-  its lost wait, until the rule is changed.
+  its lost wait, until the rule is changed. Only these old conditions are
+  spared when other rules are saved; any other word a reading does not show
+  is refused, also when a device's words change or another device's rule
+  names it (on its own device, on others, on adding or loading a device).
 
 Each of these is listed at the top of the Slow control page.
 

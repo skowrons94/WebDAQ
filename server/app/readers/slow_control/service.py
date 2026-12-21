@@ -133,6 +133,10 @@ class Manager(Commands):
         self.load_notes: List[str] = []              # what an older stored setup had that is read otherwise now
         self.unloaded_why: Dict[str, str] = {}       # label of a stored device not loaded -> why
         self.retired: Dict[str, str] = {}            # name -> id of one taken out unloaded (see add)
+        # Conditions an older stored setup had with a word its reading never
+        # shows, as they were loaded: judged "cannot be told", and not refused
+        # when other rules are saved. Changed, they are judged as any other.
+        self.grandfathered: set = set()
         self.guard = protection.Guard(self)          # the trips
         self._load()
 
@@ -181,7 +185,8 @@ class Manager(Commands):
                 'enabled': bool(raw.get('enabled', True)), 'info': dict(raw.get('info') or {}),
                 'readings': {str(k): dict(v) for k, v in (raw.get('readings') or {}).items() if isinstance(v, dict)},
                 'config': _config(registry.get(raw['driver']), raw.get('config'), stored=True,
-                                  notes=self.load_notes, who=str(raw.get('label') or raw['driver']))}
+                                  notes=self.load_notes, who=str(raw.get('label') or raw['driver']),
+                                  kept=self.grandfathered)}
 
     def _save(self) -> None:
         # Whole or not at all, and kept as the last good copy (.bak).
@@ -580,7 +585,7 @@ class Manager(Commands):
                 info = {}
         # A device taken out of the file unloaded, added again by its name: its
         # id comes back, and with it any trip it had latched.
-        device = {'id': self.retired.pop(slug(label), None) or uuid.uuid4().hex[:8], 'label': label,
+        device = {'id': self.retired.get(slug(label)) or uuid.uuid4().hex[:8], 'label': label,
                   'driver': cls.key, 'port': port,
                   'address': address, 'serial': {k: v for k, v in serial.items()
                                                  if cls.serial.as_dict().get(k) != v},
@@ -591,7 +596,10 @@ class Manager(Commands):
             # click) may have added the same port or name meanwhile.
             self._check_new(cls, label, port, address, serial)
             _watchdog_fits(device)
+            interlocks.judge_with(self, self.devices + [device])
             self.devices.append(device)
+            if self.retired.get(slug(label)) == device['id']:
+                del self.retired[slug(label)]       # used, now that the add went in
             self.runtime[device['id']] = _Runtime()
             self._save()
             if self.running:
@@ -686,7 +694,7 @@ class Manager(Commands):
                 if isinstance(raw, dict) and isinstance(device.get('config'), dict):
                     raw = dict(raw, **{k: device['config'][k] for k in ('requires', 'protect')
                                        if k not in raw and k in device['config']})
-                changed['config'] = _config(registry.get(device['driver']), raw, before=device.get('config'))
+                changed['config'] = _config(registry.get(device['driver']), raw, kept=set(self.grandfathered))
                 # Read on the old setup: not kept, so no interlock judges by it
                 # (forgotten once the change is in: a refused one keeps them).
                 forget = changed['config'] != device.get('config')
@@ -728,15 +736,7 @@ class Manager(Commands):
             if 'config' in data:
                 # Words naming another device's states, both ways: this device's
                 # rules on others, and others' rules on this device's (changed) words.
-                trial = [changed if d['id'] == device_id else d for d in self.devices]
-                kept = set().union(*(interlocks.stored_keys(d.get('config')) for d in self.devices))
-                saved, self.devices = self.devices, trial          # judged as it would be
-                try:
-                    problems = interlocks.foreign_word_problems(self, trial, kept)
-                finally:
-                    self.devices = saved
-                if problems:
-                    raise SlowControlError(problems[0] + '.')
+                interlocks.judge_with(self, [changed if d['id'] == device_id else d for d in self.devices])
             if 'config' in data and forget:
                 self.forget_readings(device_id)
             # A new dict, swapped in at once: a reading thread sees the old

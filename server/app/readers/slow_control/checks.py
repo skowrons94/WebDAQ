@@ -8,14 +8,14 @@ from typing import Any, Dict, List, Optional
 
 
 def _config(cls, raw, stored: bool = False, notes: Optional[List[str]] = None, who: str = '',
-            before: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+            kept: Optional[set] = None) -> Dict[str, Any]:
     """The device's setup, checked by its driver."""
     if cls.configured and not raw:
         raise _error()(f'{cls.label} needs a setup: load a setup file (Slow control, Load setup).')
     try:
         # A stored setup (an older version's) is read as leniently as safety allows.
         said: List[str] = []
-        out = cls.check_config(raw if raw is not None else {}, stored=stored, notes=said, before=before)
+        out = cls.check_config(raw if raw is not None else {}, stored=stored, notes=said, kept=kept)
         if notes is not None:
             notes.extend(f'{who}: {n}' for n in said)
         return out

@@ -84,16 +84,6 @@ def condition_key(action: Any, c: Any) -> str:
     return json.dumps([action, {k: v for k, v in (c or {}).items() if v != ''}], sort_keys=True, default=str)
 
 
-def stored_keys(config: Any) -> set:
-    """Every condition of a stored setup's interlocks and trips."""
-    out = set()
-    for kind in ('requires', 'protect'):
-        for r in (config or {}).get(kind) or [] if isinstance(config, dict) else []:
-            for c in r.get('when') or [] if isinstance(r, dict) else []:
-                out.add(condition_key(r.get('action'), c))
-    return out
-
-
 def _matches(text: Any, expected: Any) -> bool:
     """Words without case; numbers as numbers (1 is 1.0)."""
     try:
@@ -387,12 +377,30 @@ def foreign_word_problems(manager, devices: List[Dict[str, Any]], kept: Optional
                     if not c.get('device') or condition_key(r['action'], c) in (kept or set()):
                         continue
                     other = _named(manager, c['device'])
+                    if other is not None and c.get('reading') not in {s.id for s in manager._specs(other).readings()}:
+                        out.append(f'{d["label"]}: {"interlock" if kind == "requires" else "trip"} of {r["action"]}: '
+                                   f'{c["device"]} has no reading {c["reading"]}')
+                        continue
                     words = getattr(manager._specs(other), 'state_words', None) if other else None
                     w = unshown(dict(c, device=''), words()) if words else None
                     if w is not None:
                         out.append(f'{d["label"]}: {"interlock" if kind == "requires" else "trip"} of {r["action"]}: '
                                    f'"{w}" is not a state {c["device"]} shows for {c["reading"]}')
     return out
+
+
+def judge_with(manager, trial: List[Dict[str, Any]]) -> None:
+    """Every device's rules on other devices' readings, as the list would be
+    (call with the manager's lock held): a word a reading never shows, or a
+    reading that is no more, refuses the change."""
+    from .service import SlowControlError
+    saved, manager.devices = manager.devices, trial
+    try:
+        problems = foreign_word_problems(manager, trial, manager.grandfathered)
+    finally:
+        manager.devices = saved
+    if problems:
+        raise SlowControlError(problems[0] + '.')
 
 
 def rules_naming(manager, device_id: str) -> List[str]:
