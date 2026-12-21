@@ -1,5 +1,6 @@
 'use client'
 
+import { useId } from 'react'
 import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,7 +11,7 @@ import type { ConditionRow } from '@/lib/slow-control'
 const OWN = '__own'
 const RUN = '__run'
 const OP_WORDS: Record<ConditionRow['op'], string> = { is: 'is', is_not: 'is not', below: 'below', above: 'above' }
-export const WORDS = ['Closed', 'Open', 'OK', 'Not OK', 'On', 'Off', 'ready', 'stopped', 'running']
+const WORDS = ['Closed', 'Open', 'OK', 'Not OK', 'On', 'Off']
 
 /** A reading suits a test: a number for below / above, a state for is / is not. */
 const suits = (kind: string, op: ConditionRow['op']) => (op === 'below' || op === 'above' ? kind !== 'state' : kind === 'state')
@@ -32,6 +33,9 @@ export function ConditionFields({ row, device, devices, allowRun, onChange, onRe
   const readings = (target?.readings ?? []).filter((r) => suits(r.kind, row.op))
   const reading = target?.readings.find((r) => r.id === row.reading)
   const numeric = row.op === 'below' || row.op === 'above'
+  // The words this reading shows, when its device names them.
+  const words = reading?.words?.length ? reading.words : WORDS
+  const listId = useId()
   return (
     <div className="grid gap-2 sm:grid-cols-[10rem_minmax(0,1fr)_7rem_8rem_auto]">
       <Select value={row.kind === 'run' ? RUN : row.device || OWN}
@@ -64,8 +68,8 @@ export function ConditionFields({ row, device, devices, allowRun, onChange, onRe
             </SelectContent>
           </Select>
           <div className="flex items-center gap-1">
-            <Input aria-label="Value" value={row.value} list={numeric ? undefined : 'sc-words'}
-                   inputMode={numeric ? 'decimal' : undefined} placeholder={numeric ? '1e-2' : 'Closed'}
+            <Input aria-label="Value" value={row.value} list={numeric ? undefined : listId}
+                   inputMode={numeric ? 'decimal' : undefined} placeholder={numeric ? '1e-2' : words[0]}
                    onChange={(e) => onChange({ value: e.target.value })} />
             {numeric && reading?.unit && <span className="text-xs text-muted-foreground">{reading.unit}</span>}
           </div>
@@ -74,7 +78,7 @@ export function ConditionFields({ row, device, devices, allowRun, onChange, onRe
       <Button size="icon" variant="ghost" aria-label="Remove this condition" onClick={onRemove}>
         <Trash2 className="h-4 w-4" />
       </Button>
-      <datalist id="sc-words">{WORDS.map((w) => <option key={w} value={w} />)}</datalist>
+      <datalist id={listId}>{words.map((w) => <option key={w} value={w} />)}</datalist>
     </div>
   )
 }

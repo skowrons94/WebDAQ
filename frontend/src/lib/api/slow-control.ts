@@ -18,6 +18,7 @@ export interface SlowReading {
     graphite?: boolean;
     stats?: boolean;
     default_label?: string;
+    words?: string[];
     /** The name it is stored under (Graphite, stats.csv, alert rules). */
     metric?: string;
 }

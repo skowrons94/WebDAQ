@@ -36,3 +36,29 @@ def _watchdog_fits(device: Dict[str, Any]) -> None:
 def _error():
     from .service import SlowControlError
     return SlowControlError
+
+
+def _serial_settings(cls, given) -> Dict[str, Any]:
+    """The device's serial settings with what was given, each one checked:
+    a value the port cannot take is refused, not quietly left out."""
+    if given is None:
+        given = {}
+    if not isinstance(given, dict):
+        raise _error()('serial is an object: baudrate, bytesize, parity, stopbits.')
+    allowed = {'baudrate': (1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200), 'bytesize': (7, 8),
+               'parity': ('N', 'E', 'O'), 'stopbits': (1, 2)}
+    for key, v in given.items():
+        if key not in allowed:
+            raise _error()(f'No serial setting "{str(key)[:20]}": baudrate, bytesize, parity, stopbits.')
+        if isinstance(v, bool):
+            raise _error()(f'{key} is one of {", ".join(map(str, allowed[key]))}.')
+        candidate = str(v).upper() if key == 'parity' else v
+        if key != 'parity':
+            try:
+                number = float(v)
+            except (TypeError, ValueError):
+                number = None
+            candidate = int(number) if number is not None and number == int(number) else None
+        if candidate not in allowed[key]:
+            raise _error()(f'{key} is one of {", ".join(map(str, allowed[key]))}.')
+    return cls.serial.merged(given).as_dict()

@@ -192,7 +192,11 @@ class TheChassis(unittest.TestCase):
     def test_an_interlock_on_another_device(self):
         config = copy.deepcopy(VALVES)
         config['requires'] = [{'action': 'venting_on', 'when': [{'device': 'Gauge', 'reading': 'p1', 'above': 900}]}]
-        self.m.update(self.d['id'], {'config': config})
+        with self.assertRaises(service.SlowControlError):      # saved now: a device not here is refused
+            self.m.update(self.d['id'], {'config': config})
+        # One stored so (an older version): refused when used.
+        d = self.m.get(self.d['id'])
+        self.m.devices = [dict(d, config=dict(d['config'], requires=[dict(config['requires'][0], message='')]))]
         self.values()
         with self.assertRaises(service.SlowControlError) as e:
             self.act('venting_on', confirm='Venting valve')

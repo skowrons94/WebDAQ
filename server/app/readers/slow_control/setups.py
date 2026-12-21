@@ -126,7 +126,8 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
         plan.append((raw, old))
         if old is not None and 'config' in raw:
             try:
-                _config(registry.get(old['driver']), raw['config'])
+                _config(registry.get(old['driver']), raw['config'],
+                        kept=dict(manager.grandfathered.get(old['id'], {})))
             except SlowControlError as e:
                 raise SlowControlError(f'{label}: {e} Nothing was loaded.', e.status)
     new_ids: List[str] = []
@@ -134,6 +135,8 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
     # The devices this load changes, as they are now: put back on failure.
     with manager.lock:
         before = {old['id']: dict(old) for _, old in plan if old is not None}
+        retired = dict(manager.retired)
+    manager.loading = True              # devices named by a rule may come later in the file
     try:
         for raw, old in plan:
             if old is None:
@@ -152,8 +155,15 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
                     change['readings'] = raw['readings']
                 manager.update(old['id'], change)
                 updated.append(old['label'])
+        # The whole setup in: a rule naming a device that is still not here refuses it.
+        from . import interlocks
+        manager.loading = False
+        with manager.lock:
+            interlocks.judge_with(manager, list(manager.devices), missing=True)
     except Exception as e:
+        manager.loading = False
         _restore(manager, before, new_ids)
+        manager.retired = retired           # ids a device of the failed load took come back
         status = e.status if isinstance(e, SlowControlError) else 500
         raise SlowControlError(f'{raw.get("label") or raw.get("driver")}: {e} Nothing was loaded.', status)
     if 'scheme' in data:

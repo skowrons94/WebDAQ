@@ -163,7 +163,8 @@ def load_status():
                                  for d in manager.unloaded if isinstance(d, dict)],
                     'load_error': manager.load_error,
                     # A note on an old condition goes once its rule no longer has it.
-                    'notes': list(manager.load_notes) + [note for key, note in manager.grandfathered.items()
+                    'notes': list(manager.load_notes) + [note for keys in manager.grandfathered.values()
+                                                         for key, note in keys.items()
                                                          if key in _conditions_now(manager)]})
 
 

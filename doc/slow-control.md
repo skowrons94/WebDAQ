@@ -157,6 +157,11 @@ written back as it was except where said here:
   spared when other rules are saved; any other word a reading does not show
   is refused, also when a device's words change or another device's rule
   names it (on its own device, on others, on adding or loading a device).
+  An old condition stops being spared once it is changed, removed, or its
+  word is shown; going back to it is then refused.
+- **A rule naming a device that is not here** is refused when saved (a typo
+  would otherwise make a trip close its output after its lost wait). A setup
+  file is judged once it is all in, so a device may come later in the file.
 
 Each of these is listed at the top of the Slow control page.
 

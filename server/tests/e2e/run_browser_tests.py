@@ -476,10 +476,14 @@ def cdaq_flow(server, browser, tokens, check):
     path = os.path.join(os.path.dirname(SERVER), 'doc', 'examples', 'slow_control', '12C12C.json')
     with open(path) as f:
         setup = json.load(f)
-    setup['devices'] = [d for d in setup['devices'] if d['driver'] == 'ni_cdaq']
+    # The chassis and what its rules name that is not here yet (a rule naming a
+    # device that is not here is refused).
+    status, here = server.call('GET', '/slow_control/devices', token=admin)
+    here = {d['label'] for d in (here if isinstance(here, list) else here.get('devices', []))}
+    setup['devices'] = [d for d in setup['devices'] if d['driver'] == 'ni_cdaq' or d['label'] not in here]
     setup['devices'][0]['config']['read_only'] = False      # past the read-only first look
     status, body = server.call('POST', '/slow_control/setup?simulated=1', setup, token=admin)
-    check('the 12C12C chassis setup loads', status == 200 and body.get('added') == ['cDAQ'], (status, body))
+    check('the 12C12C chassis setup loads', status == 200 and 'cDAQ' in body.get('added', []), (status, body))
     cdaq = [d for d in server.call('GET', '/slow_control/devices', token=admin)[1] if d['label'] == 'cDAQ'][0]
     server.call('PUT', f"/slow_control/devices/{cdaq['id']}", {'enabled': True}, token=admin)
     check('the chassis answers', wait(lambda: [d for d in server.call('GET', '/slow_control/devices', token=operator)[1]
@@ -511,13 +515,14 @@ def cdaq_flow(server, browser, tokens, check):
         .find(x => (x.getAttribute('aria-label') || '').startsWith('TetrAMM'));
         g && g.dispatchEvent(new MouseEvent('click', {bubbles: true})) })()""")
     check('a click on the TetrAMM offers its power cycle', wait(lambda: browser.has('Power cycle', 'button', exact=True), 10))
-    check('a device not loaded shows as not here', 'Not here' in browser.text())
+    check('every device of the drawing is here', 'Not here' not in browser.text())
     # Interlocks: each command with its conditions as they hold now.
     browser.click('Interlocks', '[role=radio]', exact=True)
     check('the interlocks say why the cryo valve may not open',
-          wait(lambda: 'Maxi Gauge: p1 below 0.01' in browser.text() and 'now: not here' in browser.text(), 10),
+          wait(lambda: 'Maxi Gauge: Gauge 1 below 0.01' in browser.text() and 'now:' in browser.text(), 10),
           browser.text()[-600:])
-    check('the trips are shown, a lost gauge said so', wait(lambda: 'Trips' in browser.text() and 'Reading lost' in browser.text(), 10),
+    check('the trips are shown with their state', wait(lambda: 'Trips' in browser.text() and any(
+        w in browser.text() for w in ('Armed', 'Would trip', 'Danger, released', 'Tripped')), 10),
           browser.text()[-400:])
     trips_flow(server, browser, admin, check)
     drag_flow(server, browser, admin, check)

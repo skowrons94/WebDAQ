@@ -32,7 +32,7 @@ from collections import deque
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
 from . import daqmx, interlocks, protection, registry, transport
-from .checks import _config, _watchdog_fits
+from .checks import _config, _serial_settings, _watchdog_fits
 from .commands import Commands
 from .scheme import check as scheme_check
 from .base import DeviceBusy, DeviceError, DeviceRefused, SerialSettings
@@ -136,7 +136,8 @@ class Manager(Commands):
         # Conditions an older stored setup had with a word its reading never
         # shows, as they were loaded: judged "cannot be told", and not refused
         # when other rules are saved. Changed, they are judged as any other.
-        self.grandfathered: Dict[str, str] = {}      # condition key -> its note on the page
+        self.grandfathered: Dict[str, Dict[str, str]] = {}   # device id -> condition key -> its note
+        self.loading = False                         # a setup file going in (see setups.load)
         self.guard = protection.Guard(self)          # the trips
         self._load()
 
@@ -167,6 +168,11 @@ class Manager(Commands):
                 self.unloaded_why[str(raw.get('label') if isinstance(raw, dict) else '?')] = str(e)[:300]
                 logger.error(f'slow control: a stored device is not loaded (kept in the file as it is): {e}')
                 self.load_error = f'A stored device is not loaded: {e}'[:300]
+        # Rules naming other devices' words an older version accepted: kept as
+        # written, "cannot be told", said on the page (as their own-word kin).
+        for p in interlocks.foreign_word_problems(self, self.devices, self.grandfathered, missing=False):
+            self.grandfathered.setdefault(p['device_id'], {})[p['key']] = (
+                p['text'] + ': it cannot be told until the rule is changed')
         for d in self.devices:
             self.runtime[d['id']] = _Runtime()
         if isinstance(stored, dict):
@@ -177,7 +183,8 @@ class Manager(Commands):
     def _clean_stored(self, raw: Dict[str, Any]) -> Dict[str, Any]:
         if not isinstance(raw, dict) or registry.get(str(raw.get('driver'))) is None:
             raise SlowControlError('unknown driver')
-        return {'id': str(raw.get('id') or uuid.uuid4().hex[:8])[:16],
+        device_id = str(raw.get('id') or uuid.uuid4().hex[:8])[:16]
+        return {'id': device_id,
                 'label': str(raw.get('label') or raw['driver'])[:MAX_LABEL],
                 'driver': raw['driver'], 'port': str(raw.get('port') or ''),
                 'address': raw.get('address'), 'serial': dict(raw.get('serial') or {}),
@@ -186,7 +193,7 @@ class Manager(Commands):
                 'readings': {str(k): dict(v) for k, v in (raw.get('readings') or {}).items() if isinstance(v, dict)},
                 'config': _config(registry.get(raw['driver']), raw.get('config'), stored=True,
                                   notes=self.load_notes, who=str(raw.get('label') or raw['driver']),
-                                  kept=self.grandfathered)}
+                                  kept=self.grandfathered.setdefault(device_id, {}))}
 
     def _save(self) -> None:
         # Whole or not at all, and kept as the last good copy (.bak).
@@ -444,12 +451,13 @@ class Manager(Commands):
         driver = self._specs(device)
         cls = registry.get(device['driver'])
         readings = []
+        words = driver.state_words() if hasattr(driver, 'state_words') else {}
         for spec in driver.readings():
             v = rt.values.get(spec.id, {})
             readings.append({'id': spec.id, 'label': self.reading_label(device, spec.id, spec.label),
                              'default_label': spec.label, 'unit': spec.unit, 'kind': spec.kind,
                              'value': v.get('value'), 'status': v.get('status'), 'text': v.get('text'),
-                             'at': v.get('at'),
+                             'at': v.get('at'), 'words': sorted(words.get(spec.id) or []),
                              'graphite': self._reading_flag(device, spec, 'graphite'),
                              'stats': self._reading_flag(device, spec, 'stats'),
                              'metric': self.metric_path(device, spec.id, spec.label)})
@@ -694,7 +702,8 @@ class Manager(Commands):
                 if isinstance(raw, dict) and isinstance(device.get('config'), dict):
                     raw = dict(raw, **{k: device['config'][k] for k in ('requires', 'protect')
                                        if k not in raw and k in device['config']})
-                changed['config'] = _config(registry.get(device['driver']), raw, kept=dict(self.grandfathered))
+                changed['config'] = _config(registry.get(device['driver']), raw,
+                                            kept=dict(self.grandfathered.get(device_id, {})))
                 # Read on the old setup: not kept, so no interlock judges by it
                 # (forgotten once the change is in: a refused one keeps them).
                 forget = changed['config'] != device.get('config')
@@ -733,10 +742,13 @@ class Manager(Commands):
             if renamed and before and _run_going():
                 raise SlowControlError('Its readings are in stats.csv: rename it once the run has stopped.', 409)
             _watchdog_fits(changed)
-            if 'config' in data:
+            if 'config' in data or changed['label'] != device['label']:
                 # Words naming another device's states, both ways: this device's
-                # rules on others, and others' rules on this device's (changed) words.
-                interlocks.judge_with(self, [changed if d['id'] == device_id else d for d in self.devices])
+                # rules on others, and others' rules on this device's (changed)
+                # words or name; a rule naming a device that is not here is refused.
+                # (A rename carries the rules naming it along: not "missing".)
+                interlocks.judge_with(self, [changed if d['id'] == device_id else d for d in self.devices],
+                                      missing=changed['label'] == device['label'] and not self.loading)
             if 'config' in data and forget:
                 self.forget_readings(device_id)
             # A new dict, swapped in at once: a reading thread sees the old
@@ -745,6 +757,8 @@ class Manager(Commands):
             if changed['label'] != device['label']:
                 self._renamed(device['label'], changed['label'])
             device = changed
+            # An old condition changed, gone or now valid is no longer spared.
+            interlocks.prune_grandfathered(self)
             self._save()
             sink.sync_stats(before, self._stats_paths(device))
             stopping = None
@@ -878,32 +892,6 @@ def _discovery_addresses(cls) -> List[Optional[int]]:
     default, low, high = cls.address
     first = list(range(low, min(high, low + DISCOVERY_ADDRESSES - 1) + 1))
     return [default] + [a for a in first if a != default]
-
-
-def _serial_settings(cls, given) -> Dict[str, Any]:
-    """The device's serial settings with what was given, each one checked:
-    a value the port cannot take is refused, not quietly left out."""
-    if given is None:
-        given = {}
-    if not isinstance(given, dict):
-        raise SlowControlError('serial is an object: baudrate, bytesize, parity, stopbits.')
-    allowed = {'baudrate': (1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200), 'bytesize': (7, 8),
-               'parity': ('N', 'E', 'O'), 'stopbits': (1, 2)}
-    for key, v in given.items():
-        if key not in allowed:
-            raise SlowControlError(f'No serial setting "{str(key)[:20]}": baudrate, bytesize, parity, stopbits.')
-        if isinstance(v, bool):
-            raise SlowControlError(f'{key} is one of {", ".join(map(str, allowed[key]))}.')
-        candidate = str(v).upper() if key == 'parity' else v
-        if key != 'parity':
-            try:
-                number = float(v)
-            except (TypeError, ValueError):
-                number = None
-            candidate = int(number) if number is not None and number == int(number) else None
-        if candidate not in allowed[key]:
-            raise SlowControlError(f'{key} is one of {", ".join(map(str, allowed[key]))}.')
-    return cls.serial.merged(given).as_dict()
 
 
 def _poll(raw) -> float:

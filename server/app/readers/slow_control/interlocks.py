@@ -363,44 +363,85 @@ def follow_rename(manager, old: str, new: str) -> None:
                                                      for i in manager.scheme['items']])
 
 
-def foreign_word_problems(manager, devices: List[Dict[str, Any]], kept: Optional[set] = None) -> List[str]:
+def foreign_word_problems(manager, devices: List[Dict[str, Any]], kept: Optional[Dict[str, Dict[str, str]]] = None,
+                          missing: bool = False) -> List[Dict[str, str]]:
     """Conditions naming another device's state reading with a word that
-    device never shows (a typo, or that device's words changed): the rule
-    would never hold, or a trip would release on "cannot be told"."""
-    from .ni_cdaq import unshown
+    device never shows (a typo, or that device's words changed), a reading it
+    has not, or (`missing`) a device that is not here: the rule would never
+    hold, or a trip would release on "cannot be told". `kept`: device id ->
+    old conditions spared."""
     out = []
     for d in devices:
         config = d.get('config') or {}
+        spared = (kept or {}).get(d['id'], {})
         for kind in ('requires', 'protect'):
             for r in config.get(kind) or []:
                 for c in r.get('when') or []:
-                    if not c.get('device') or condition_key(r['action'], c) in (kept or set()):
+                    key = condition_key(r['action'], c)
+                    if not c.get('device') or key in spared:
                         continue
-                    other = _named(manager, c['device'])
-                    if other is not None and c.get('reading') not in {s.id for s in manager._specs(other).readings()}:
-                        out.append(f'{d["label"]}: {"interlock" if kind == "requires" else "trip"} of {r["action"]}: '
-                                   f'{c["device"]} has no reading {c["reading"]}')
-                        continue
-                    words = getattr(manager._specs(other), 'state_words', None) if other else None
-                    w = unshown(dict(c, device=''), words()) if words else None
-                    if w is not None:
-                        out.append(f'{d["label"]}: {"interlock" if kind == "requires" else "trip"} of {r["action"]}: '
-                                   f'"{w}" is not a state {c["device"]} shows for {c["reading"]}')
+                    what = f'{d["label"]}: {"interlock" if kind == "requires" else "trip"} of {r["action"]}'
+                    why = _foreign_problem(manager, c, missing)
+                    if why:
+                        out.append({'device_id': d['id'], 'key': key, 'text': f'{what}: {why}'})
     return out
 
 
-def judge_with(manager, trial: List[Dict[str, Any]]) -> None:
+def _foreign_problem(manager, c: Dict[str, Any], missing: bool) -> Optional[str]:
+    from .ni_cdaq import unshown
+    other = _named(manager, c['device'])
+    if other is None:
+        return f'no device "{c["device"]}" here' if missing else None
+    if c.get('reading') not in {s.id for s in manager._specs(other).readings()}:
+        return f'{c["device"]} has no reading {c["reading"]}'
+    words = getattr(manager._specs(other), 'state_words', None)
+    w = unshown(dict(c, device=''), words()) if words else None
+    return f'"{w}" is not a state {c["device"]} shows for {c["reading"]}' if w is not None else None
+
+
+def prune_grandfathered(manager) -> None:
+    """Old conditions are spared only as they were loaded and while their word
+    is still not shown: changed, removed or now valid, they are judged as any
+    other from then on (call with the manager's lock held)."""
+    import json
+    from .ni_cdaq import unshown
+    by_id = {d['id']: d for d in manager.devices}
+    for device_id, keys in list(manager.grandfathered.items()):
+        d = by_id.get(device_id)
+        present = set()
+        if d is not None:
+            for kind in ('requires', 'protect'):
+                for r in (d.get('config') or {}).get(kind) or []:
+                    for c in r.get('when') or []:
+                        present.add(condition_key(r['action'], c))
+        for key in list(keys):
+            if d is None or key not in present:
+                del keys[key]
+                continue
+            c = json.loads(key)[1]
+            if c.get('device'):
+                still = _foreign_problem(manager, c, missing=False)
+            else:
+                words = getattr(manager._specs(d), 'state_words', None)
+                still = unshown(c, words()) if words else None
+            if still is None:
+                del keys[key]
+        if not keys and d is None:
+            del manager.grandfathered[device_id]
+
+
+def judge_with(manager, trial: List[Dict[str, Any]], missing: bool = False) -> None:
     """Every device's rules on other devices' readings, as the list would be
     (call with the manager's lock held): a word a reading never shows, or a
     reading that is no more, refuses the change."""
     from .service import SlowControlError
     saved, manager.devices = manager.devices, trial
     try:
-        problems = foreign_word_problems(manager, trial, manager.grandfathered)
+        problems = foreign_word_problems(manager, trial, manager.grandfathered, missing=missing)
     finally:
         manager.devices = saved
     if problems:
-        raise SlowControlError(problems[0] + '.')
+        raise SlowControlError(problems[0]['text'] + '.')
 
 
 def rules_naming(manager, device_id: str) -> List[str]:

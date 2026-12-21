@@ -489,7 +489,8 @@ class PageSix(Trips):
         self.m.devices = [dict(cdaq, config=dict(config)) if d['id'] == cdaq['id'] else d for d in self.m.devices]
         from app.readers.slow_control import interlocks
         # As a stored setup of an older version is loaded: the old word is grandfathered.
-        self.m.grandfathered[interlocks.condition_key('bypass_valve_on', {'reading': 'ibf_ok', 'is_not': 'Good'})] = 'old'
+        self.m.grandfathered.setdefault(self.cdaq['id'], {})[
+            interlocks.condition_key('bypass_valve_on', {'reading': 'ibf_ok', 'is_not': 'Good'})] = 'old'
         changed = copy.deepcopy(config)
         changed['requires'][0]['message'] = 'Edited elsewhere.'
         self.m.update(self.cdaq['id'], {'config': changed})      # not refused for the old word
@@ -587,6 +588,45 @@ class PageSeven(Trips):
         self.m.update(self.cdaq['id'], {'config': config})
 
 
+class RoundNine(Trips):
+    def test_a_rule_naming_a_device_not_here_is_refused(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'][1]['when'].append({'device': 'Maxi Guage', 'reading': 'p1', 'above': 0.01})
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertIn('Maxi Guage', str(e.exception))
+
+    def test_an_old_condition_made_valid_is_judged_again(self):
+        from app.readers.slow_control import interlocks
+        cdaq = self.m.get(self.cdaq['id'])
+        config = copy.deepcopy(cdaq['config'])
+        old = {'reading': 'ibf_ok', 'is_not': 'Good'}
+        config['protect'][1]['when'].append(old)
+        self.m.devices = [dict(cdaq, config=config) if d['id'] == cdaq['id'] else d for d in self.m.devices]
+        self.m.grandfathered[cdaq['id']] = {interlocks.condition_key(config['protect'][1]['action'], old): 'old'}
+        good = copy.deepcopy(config)
+        next(i for i in good['inputs'] if i['id'] == 'ibf_ok').update(on='Good', off='Bad')
+        for kind in ('requires', 'protect'):
+            for r in good[kind]:
+                r['when'] = [c for c in r['when'] if c == old or c.get('reading') != 'ibf_ok']
+            good[kind] = [r for r in good[kind] if r['when']]
+        self.m.update(cdaq['id'], {'config': good})          # the old word now shown: no longer spared
+        self.assertEqual(self.m.grandfathered[cdaq['id']], {})
+        with self.assertRaises(service.SlowControlError):
+            self.m.update(cdaq['id'], {'config': config})    # back to words that never show it
+
+    def test_a_failed_load_gives_the_retired_id_back(self):
+        m = service.Manager(path=os.devnull + '.y', clock=self.clock, write_metrics=lambda p: None)
+        m._save = lambda: None
+        m.retired = {'cdaq': 'old1'}
+        bad = copy.deepcopy(self.setup)
+        bad['devices'][1]['poll_s'] = -1
+        with self.assertRaises(service.SlowControlError):
+            setups.load(m, bad, simulated=True)
+        self.assertEqual(m.retired, {'cdaq': 'old1'})
+        self.assertEqual(m.devices, [])
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 
@@ -603,6 +643,23 @@ class Upgrade(unittest.TestCase):
             json.dump(dict({'devices': devices}, **more), f)
         m = service.Manager(path=self.path, write_metrics=lambda p: None)
         return m
+
+    def test_another_devices_old_word_is_spared_said_and_blocks_nothing(self):
+        cdaq = copy.deepcopy(self.setup['devices'][0])
+        other = copy.deepcopy(cdaq)
+        other.update(id='b0000001', label='cDAQ B', port='sim:ni_cdaq:9')
+        other['config']['protect'][1]['when'].append({'device': 'cDAQ', 'reading': 'ibf_ok', 'is_not': 'Good'})
+        m = self.stored([cdaq, other] + self.setup['devices'][1:])
+        self.assertEqual(len(m.devices), 5)
+        self.assertTrue(any('Good' in n for n in m.grandfathered.get('b0000001', {}).values()), m.grandfathered)
+        m.update(m.devices[0]['id'], {'config': copy.deepcopy(m.devices[0]['config'])})   # unrelated: saved
+
+    def test_a_setup_with_an_old_word_is_saved_and_loaded_back(self):
+        cdaq = copy.deepcopy(self.setup['devices'][0])
+        cdaq['config']['protect'][1]['when'].append({'reading': 'ibf_ok', 'is_not': 'Good'})
+        m = self.stored([cdaq] + self.setup['devices'][1:])
+        setups.load(m, setups.export(m))
+        self.assertIn({'reading': 'ibf_ok', 'is_not': 'Good'}, m.devices[0]['config']['protect'][1]['when'])
 
     def test_two_trips_on_one_output_become_one_and_old_words_load(self):
         cdaq = copy.deepcopy(self.setup['devices'][0])
@@ -624,7 +681,7 @@ class Upgrade(unittest.TestCase):
         self.assertIn({'reading': 'ibf_ok', 'is_not': 'Good'}, bypass['when'])
         held = [r for r in config['requires'] if r['action'] == 'bypass_valve_on'][0]
         self.assertEqual(held['when'][0], {'reading': 'ibf_ok', 'is_not': 'Good'})
-        self.assertTrue(any('Good' in n for n in m.grandfathered.values()), m.grandfathered)
+        self.assertTrue(any('Good' in n for keys in m.grandfathered.values() for n in keys.values()), m.grandfathered)
         from app.readers.slow_control import interlocks
         m.runtime[m.devices[0]['id']].values['ibf_ok'] = {'value': 'OK', 'status': 'ok'}
         m.runtime[m.devices[0]['id']].last_ok = m.clock()
