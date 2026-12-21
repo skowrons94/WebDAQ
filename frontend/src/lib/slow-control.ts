@@ -13,6 +13,7 @@ export function deviceStatus(state: SlowDevice['state'] | undefined): { state: S
     case 'ok': return { state: 'ready', label: 'Reading' }
     case 'stale': return { state: 'warning', label: 'No answer' }
     case 'busy': return { state: 'warning', label: 'In use elsewhere' }
+    case 'released': return { state: 'off', label: 'Released' }
     case 'error': return { state: 'error', label: 'Error' }
     case 'off': return { state: 'off', label: 'Off' }
     default: return { state: 'unknown', label: 'Waiting' }
@@ -114,6 +115,7 @@ export function shownActions(d: SlowDevice): (SlowDevice['actions'][number])[] {
 export function commandsBlocked(d: Pick<SlowDevice, 'state' | 'connected' | 'label'>): string | null {
   if (d.state === 'off') return `Reading is off for ${d.label}. Switch it on first.`
   if (d.state === 'busy') return `${d.label} is in use by another computer.`
+  if (d.state === 'released') return `${d.label} is released.`
   if (d.state !== 'ok' || d.connected === false) return `${d.label} has not answered recently.`
   return null
 }

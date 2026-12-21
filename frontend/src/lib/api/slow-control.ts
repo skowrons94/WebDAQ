@@ -50,8 +50,9 @@ export interface SlowDevice {
     connected?: boolean;
     last_ok?: number | string | null;
     error?: string | null;
-    /** busy: held by another computer (a cDAQ reserved elsewhere); not tried again until Connect. */
-    state: 'ok' | 'stale' | 'error' | 'off' | 'busy' | string;
+    /** busy: held by another computer (a cDAQ reserved elsewhere); released: given back here.
+     *  Either is not tried again until Connect. */
+    state: 'ok' | 'stale' | 'error' | 'off' | 'busy' | 'released' | string;
     readings: SlowReading[];
     actions: SlowAction[];
     /** What the device said when it was added: model, firmware, channels. */
@@ -138,6 +139,10 @@ export const connectSlowDevice = (id: string) =>
 /** A chassis another computer holds, taken from it; `confirm` is the device's name. */
 export const takeOverSlowDevice = (id: string, confirm: string) =>
     api.post(`/slow_control/devices/${encodeURIComponent(id)}/take_over`, { confirm }).then(res => res.data as SlowDevice);
+
+/** A chassis given back for another computer to reserve; `confirm` is the device's name. */
+export const releaseSlowDevice = (id: string, confirm: string) =>
+    api.post(`/slow_control/devices/${encodeURIComponent(id)}/release`, { confirm }).then(res => res.data as SlowDevice);
 
 /** A drawing of the setup (server: readers/slow_control/scheme.py), in its own units. */
 export interface SlowSchemeItem {

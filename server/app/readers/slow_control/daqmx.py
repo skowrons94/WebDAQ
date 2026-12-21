@@ -14,6 +14,9 @@ What a link never does:
 * write when it opens or reads: a write is one line, in a task of its own,
   only when a person asked (service.py: act);
 * reset the chassis.
+
+Release (an administrator) gives the reservation back, so another computer
+can reserve the chassis; nothing is written.
 """
 
 import ipaddress
@@ -92,6 +95,56 @@ def _taking_over(name: str) -> bool:
     return False
 
 
+def release(name: str) -> None:
+    """Give a chassis back (its tasks closed by the caller): its reservation is
+    dropped so another computer (LabVIEW) can reserve it. Nothing is written;
+    the outputs stay as they are until someone reserves it."""
+    with _reserved_lock:
+        _reserved.discard(name)
+        _take_over.discard(name)
+    forget(name)
+    if name.startswith(SIM_PREFIX):
+        with _sims_lock:
+            chassis = _sims.get(name)
+        if chassis is not None:
+            chassis.reserved = chassis.is_open = False
+        return
+    try:
+        import nidaqmx
+        import nidaqmx.system
+    except ImportError:
+        raise DeviceError('NI-DAQmx is not installed on the server.')
+    target = name[len(PREFIX):].strip()
+    try:
+        _find(nidaqmx, target).unreserve_network_device()
+    except DeviceError:
+        raise
+    except Exception as e:
+        raise DeviceError(f'{target}: {_short(e)}')
+
+
+def _find(nidaqmx, target: str):
+    """The chassis by NI name or IP address (added to this computer's list
+    if needed, without reserving it)."""
+    try:
+        ipaddress.ip_address(target)
+        by_ip = True
+    except ValueError:
+        by_ip = False
+    for d in nidaqmx.system.System.local().devices:
+        if d.name == target:
+            return d
+        if by_ip:
+            try:
+                if d.tcpip_ethernet_ip == target:
+                    return d
+            except Exception:
+                pass
+    if by_ip:
+        return nidaqmx.system.Device.add_network_device(target, attempt_reservation=False)
+    raise DeviceError(f'No NI-DAQmx device "{target}" on this computer.')
+
+
 def open_link(name: str) -> 'Link':
     if name.startswith(SIM_PREFIX):
         return simulated(name)
@@ -144,7 +197,7 @@ class NiLink(Link):
         self._tasks: Dict[Tuple, Any] = {}
         self._lock = threading.Lock()
         try:
-            self.device = self._find(nidaqmx.system.System.local(), target)
+            self.device = _find(nidaqmx, target)
             with _reserved_lock:
                 if self._is_network(self.device) and name not in _reserved:
                     # Taken from another computer only when an administrator
@@ -164,26 +217,6 @@ class NiLink(Link):
                 raise DeviceBusy(f'{target} is reserved by another computer (LabVIEW?): nothing was changed. '
                                  f'Free it there, then Connect.')
             raise DeviceError(_reserved_text(e, target))
-
-    def _find(self, system, target: str):
-        try:
-            ipaddress.ip_address(target)
-            by_ip = True
-        except ValueError:
-            by_ip = False
-        for d in system.devices:
-            if d.name == target:
-                return d
-            if by_ip:
-                try:
-                    if d.tcpip_ethernet_ip == target:
-                        return d
-                except Exception:
-                    pass
-        if by_ip:
-            # Added to this computer's list only; no reservation here.
-            return self.nidaqmx.system.Device.add_network_device(target, attempt_reservation=False)
-        raise DeviceError(f'No NI-DAQmx device "{target}" on this computer.')
 
     @staticmethod
     def _is_network(device) -> bool:
@@ -355,6 +388,7 @@ class SimChassis(Link):
         self.held_elsewhere = False
         self.opens = 0
         self.is_open = False
+        self.reserved = False           # by this server (release() gives it back)
         self.lock = threading.Lock()
 
     def follow(self, mapping: Dict[str, Tuple[str, str, float]]) -> None:
@@ -439,7 +473,7 @@ def simulated(name: str) -> SimChassis:
         if chassis.held_elsewhere:
             raise DeviceBusy(f'{name} is reserved by another computer (LabVIEW?): nothing was changed. '
                              f'Free it there, then Connect.')
-        chassis.is_open = True
+        chassis.is_open = chassis.reserved = True
         return chassis
 
 

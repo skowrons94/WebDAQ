@@ -69,12 +69,51 @@ class Commands:
                 raise service.SlowControlError(f'{device["label"]} is not a chassis: nothing to take over.', 400)
             daqmx.allow_take_over(device['port'])
         rt = self.runtime.setdefault(device_id, service._Runtime())
-        rt.busy = False
+        rt.busy = rt.released = False
         with service._port_for_request(device['port']):
             self.poll(device_id)
         with self.lock:
             if self.running:
                 self._start_device(device)
+            return self.describe(device)
+
+    def release(self, device_id: str) -> Dict[str, Any]:
+        """Give a chassis back so another computer can reserve it: reading
+        stops, the reservation is dropped, nothing is written. Connect or Take
+        over reserves it again."""
+        device = self.get(device_id)
+        if device is None:
+            raise service.SlowControlError('No such device.', 404)
+        port = device['port']
+        if not daqmx.handles(port):
+            raise service.SlowControlError(f'{device["label"]} is not a chassis: nothing to release.', 400)
+        rt = self.runtime.setdefault(device_id, service._Runtime())
+        with self.lock:
+            rt.busy = True              # the reading loop leaves it alone from now
+            thread = self._signal_stop(device_id)
+        self._join([thread])
+        if not _commands.acquire(timeout=service.PORT_WAIT_S):
+            raise service.SlowControlError('A command is being sent. Try again.', 409)
+        try:
+            with transport.port_lock(port):
+                if transport.references(port):
+                    raise service.SlowControlError(f'{device["label"]} is still in use. Try again.', 409)
+                daqmx.release(port)
+        except (service.SlowControlError, DeviceError) as e:
+            rt.busy = False             # still ours: read as before
+            with self.lock:
+                if self.running and device['enabled']:
+                    self._start_device(device)
+            raise e if isinstance(e, service.SlowControlError) else \
+                service.SlowControlError(f'{device["label"]} not released: {e}', 502)
+        finally:
+            _commands.release()
+        self.forget_readings(device_id)
+        rt.released = True
+        rt.error = 'Released: another computer may reserve it. Connect or Take over to take it back.'
+        with self.lock:
+            if self.running and device['enabled']:
+                self._start_device(device)      # waits for Connect
             return self.describe(device)
 
     def confirm_word(self, device: Dict[str, Any], spec) -> str:

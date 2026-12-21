@@ -109,6 +109,8 @@ class _Runtime:
         self.last_action: Optional[Dict[str, Any]] = None
         # Held by another computer: not read, nor tried again, until Connect.
         self.busy = False
+        # Given back by Release (busy too): shown as such, not "in use elsewhere".
+        self.released = False
 
 
 class Manager(Commands):
@@ -388,7 +390,8 @@ class Manager(Commands):
         if not device['enabled']:
             return 'off'
         if rt is not None and rt.busy:
-            return 'busy'                   # held by another computer: waits for Connect
+            # Held by another computer, or given back here: waits for Connect.
+            return 'released' if rt.released else 'busy'
         if rt is None or rt.last_ok is None:
             return 'stale'                  # never answered: "No answer", not a fault of its own
         if rt.error:

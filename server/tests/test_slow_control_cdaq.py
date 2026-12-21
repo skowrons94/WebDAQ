@@ -382,6 +382,40 @@ class TheChassis(unittest.TestCase):
         self.m.poll(self.d['id'])
         self.assertEqual(self.m.connect(self.d['id'])['state'], 'busy')
 
+    def test_release_gives_the_chassis_back_until_connect_or_take_over(self):
+        self.values()
+        self.assertTrue(self.chassis.reserved)
+        self.m.running = True
+        self.m._start_device(self.m.get(self.d['id']))
+        time.sleep(0.2)
+        self.assertEqual(self.m.release(self.d['id'])['state'], 'released')
+        self.assertFalse(self.chassis.reserved)
+        self.assertEqual(transport.references(self.d['port']), 0)
+        self.assertIn('Released', self.m.runtime[self.d['id']].error)
+        # Not read, nor reserved again, by itself.
+        opens = self.chassis.opens
+        time.sleep(0.3)
+        self.assertEqual(self.chassis.opens, opens)
+        with self.assertRaises(service.SlowControlError):
+            self.act('bypass_on')
+        self.m.stop()
+        # Taken there (LabVIEW): Connect leaves it; Take over takes it back.
+        self.chassis.held_elsewhere = True
+        self.m.running = False
+        self.assertEqual(self.m.connect(self.d['id'])['state'], 'busy')
+        self.assertEqual(self.m.connect(self.d['id'], take_over=True)['state'], 'ok')
+        self.assertTrue(self.chassis.reserved)
+        self.assertEqual(self.chassis.writes, [])
+
+    def test_only_a_chassis_is_released(self):
+        self.m.update(self.d['id'], {'enabled': False})
+        with self.assertRaises(service.SlowControlError):
+            self.m.release('nope')
+        gauge = self.m.add({'label': 'Gauge', 'driver': 'pfeiffer_tpg256', 'port': 'sim:pfeiffer_tpg256:1'}, probe=False)
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.release(gauge['id'])
+        self.assertIn('not a chassis', str(e.exception))
+
     def test_a_chassis_that_stops_answering(self):
         self.values()
         self.chassis.fail = 'device not found'
@@ -442,6 +476,9 @@ class FakeNi:
                 fake.calls.append(('reserve', override_reservation))
                 if fake.reserved_elsewhere and not override_reservation:
                     raise RuntimeError('The device is reserved by another host. Device: cDAQ9185-1F00')
+
+            def unreserve_network_device(self):
+                fake.calls.append(('unreserve',))
 
             @staticmethod
             def add_network_device(ip, device_name='', attempt_reservation=False, timeout=10.0):
@@ -528,6 +565,17 @@ class TheRealLink(unittest.TestCase):
             daqmx.remember(link.name, 'Mod2/port0/line3', False)
             link._lost(RuntimeError('The device is not reserved by this host.'))
             self.assertIsNone(daqmx.recalled(link.name, 'Mod2/port0/line3'))
+            daqmx.open_link('daqmx:192.168.100.44')
+            self.assertEqual([c for c in ni.calls if c[0] == 'reserve'], [('reserve', False)])
+
+    def test_release_unreserves_and_writes_nothing(self):
+        ni = FakeNi()
+        with ni.patch():
+            daqmx.open_link('daqmx:192.168.100.44').close()
+            ni.calls.clear()
+            daqmx.release('daqmx:192.168.100.44')
+            self.assertEqual([c for c in ni.calls if c[0] != 'add'], [('unreserve',)])
+            # Opened again: reserved again, without override.
             daqmx.open_link('daqmx:192.168.100.44')
             self.assertEqual([c for c in ni.calls if c[0] == 'reserve'], [('reserve', False)])
 
@@ -753,6 +801,22 @@ class TheSetupRoutes(InItsOwnExperiment):
         self.assertEqual(chassis.writes, [])
         entries = self.client.get('/audit', headers=self.ana).get_json()['entries']
         self.assertTrue([e for e in entries if e['summary'].startswith('Took cDAQ over') and e['user'] == 'ana'])
+
+    def test_release_is_for_administrators_named_and_recorded(self):
+        self.client.post('/slow_control/setup?simulated=1', json=self.setup, headers=self.ana)
+        cdaq = self.m.devices[0]
+        self.m.update(cdaq['id'], {'enabled': True})
+        self.m.poll(cdaq['id'])
+        chassis = daqmx.simulated('sim:ni_cdaq:1')
+        url = f"/slow_control/devices/{cdaq['id']}/release"
+        self.assertEqual(self.client.post(url, json={'confirm': 'cDAQ'}, headers=self.olek).status_code, 403)
+        self.assertEqual(self.client.post(url, json={}, headers=self.ana).status_code, 400)
+        self.assertTrue(chassis.reserved)
+        r = self.client.post(url, json={'confirm': 'cDAQ'}, headers=self.ana)
+        self.assertEqual((r.status_code, r.get_json()['state']), (200, 'released'), r.get_json())
+        self.assertFalse(chassis.reserved)
+        entries = self.client.get('/audit', headers=self.ana).get_json()['entries']
+        self.assertTrue([e for e in entries if e['summary'].startswith('Released cDAQ') and e['user'] == 'ana'])
 
     def test_an_interlock_refusal_is_409_with_its_code(self):
         self.setup['devices'][0]['config']['read_only'] = False

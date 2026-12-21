@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { ConfirmAction } from '@/components/ui/confirm-action'
-import { connectSlowDevice, takeOverSlowDevice, type SlowDevice } from '@/lib/api'
+import { connectSlowDevice, releaseSlowDevice, takeOverSlowDevice, type SlowDevice } from '@/lib/api'
 import { useToast } from '@/components/ui/use-toast'
 import { serverMessage } from '@/lib/logbook'
 import { agoText, commandsBlocked, deviceStatus, lastActionText, modelText, readingIsBad, readingText, shownActions, shownReadings } from '@/lib/slow-control'
@@ -47,6 +47,14 @@ export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
       toast({ title: 'Not taken over', description: serverMessage(error, 'The server did not answer.'), variant: 'destructive' })
     }
   }
+  const release = async () => {
+    try {
+      await releaseSlowDevice(device.id, device.label)
+      onChanged()
+    } catch (error) {
+      toast({ title: 'Not released', description: serverMessage(error, 'The server did not answer.'), variant: 'destructive' })
+    }
+  }
   const chassis = device.port.startsWith('daqmx:') || device.port.startsWith('sim:ni_cdaq:')
   const status = deviceStatus(device.state)
   const ago = agoText(device.last_ok)
@@ -84,7 +92,7 @@ export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
         {device.error && device.state !== 'ok' && !off && (
           <p className="text-xs text-destructive">{device.error}</p>
         )}
-        {device.state === 'busy' && canAct && (
+        {(device.state === 'busy' || device.state === 'released') && canAct && (
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" className="h-8" disabled={connecting} onClick={() => void connect()}>
               {connecting ? 'Connecting…' : 'Connect'}
@@ -131,6 +139,15 @@ export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
           {otherActions.map((a) => (
             <ActionButton key={a.id} device={device} action={a} onDone={onChanged} blocked={blocked} />
           ))}
+          {chassis && canConfigure && !off && device.state !== 'busy' && device.state !== 'released' && (
+            <ConfirmAction
+              trigger={<Button size="sm" variant="outline" className="h-8">Release</Button>}
+              title={`Release ${device.label}?`}
+              description="WebDAQ stops reading it and gives up the chassis, so another computer (LabVIEW) can reserve it. No output changes."
+              confirmLabel="Release"
+              onConfirm={release}
+            />
+          )}
           <span className="ml-auto text-xs text-muted-foreground">{ago && `Read ${ago}`}</span>
         </div>
         {last && (

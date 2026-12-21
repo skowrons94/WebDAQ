@@ -282,6 +282,26 @@ def take_over_device(device_id):
         return _refused(e)
 
 
+@bp.route('/slow_control/devices/<device_id>/release', methods=['POST'])
+@jwt_required_custom
+@experiment_admin_required
+def release_device(device_id):
+    """A chassis given back, for another computer to reserve. Nothing is
+    written; the device's name confirms it."""
+    manager = slow_control.get_manager()
+    device = manager.get(device_id)
+    if device is None:
+        return jsonify({'message': 'No such device.'}), 404
+    g.audit_extra = {'device': device['label']}
+    if ' '.join(str(_body().get('confirm') or '').split()).casefold() != device['label'].casefold():
+        return jsonify({'message': f'Release needs the device name as confirmation: send "confirm": '
+                                   f'"{device["label"]}".', 'code': 'confirm'}), 400
+    try:
+        return jsonify(manager.release(device_id))
+    except SlowControlError as e:
+        return _refused(e)
+
+
 @bp.route('/slow_control/history', methods=['GET'])
 @jwt_required_custom
 def history():

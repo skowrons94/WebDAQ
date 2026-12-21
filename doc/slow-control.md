@@ -15,6 +15,11 @@ device.
 | Edwards nEXT turbo | state, speed, motor power, motor and controller temperature | start, stop | assumed object numbers: check on the pump |
 | Leybold COOLVAC cryopump (COOL.DRIVE) | state, first and second stage temperature, pressure, cold head, forevacuum valve | cool down, off (warm up), total regeneration, quit regeneration | Leybold 300373558 (RS 232) |
 
+A Moxa NPort in Real COM mode (the one Moxa's Windows driver uses) also
+works: its first port is `socket://<NPort>:950`, the second `:951`, and so
+on, with the serial settings stored in the NPort. One computer at a time
+uses a port.
+
 A gauge reads in the unit set on its controller. Switching works only for gauges
 that can be switched (cold cathode, BA); a Pirani is always on.
 
@@ -120,7 +125,10 @@ retries. **Connect** (operators) tries once more, for when it has been freed.
 A reservation stays on the chassis after the program that made it closes
 (free it in NI MAX there: Unreserve Chassis). **Take over** (administrators,
 confirmed) reserves it with override, once: the other computer's tasks stop.
-Nor does it write when it connects or reads, reset it, or switch anything
+**Release** (administrators, confirmed) gives it back: WebDAQ stops reading
+and drops its reservation, so LabVIEW can reserve it; **Connect** or **Take
+over** takes it again. A serial device on a Moxa NPort is given back by
+switching its reading off. Nor does it write when it connects or reads, reset it, or switch anything
 by itself. A command writes one line, in a task of its own. The chassis is
 reserved once; a reconnect does not reserve it again. Reserving a free chassis
 may set its outputs to their power-up states: take one over with the outputs

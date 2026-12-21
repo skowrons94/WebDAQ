@@ -120,9 +120,9 @@
       },
       "readings": {"t1": {"graphite": true}, "t2": {"graphite": true}, "t3": {"graphite": true}}
     },
-    {"label": "Maxi Gauge", "driver": "pfeiffer_tpg256", "port": "/dev/ttyUSB0", "poll_s": 2, "enabled": false},
-    {"label": "Scroll pump", "driver": "edwards_nxds", "port": "/dev/ttyUSB1", "poll_s": 2, "enabled": false},
-    {"label": "Cryopump", "driver": "leybold_cryo", "port": "/dev/ttyUSB2", "address": 1, "poll_s": 5, "enabled": false}
+    {"label": "Maxi Gauge", "driver": "pfeiffer_tpg256", "port": "socket://192.168.100.12:950", "poll_s": 2, "enabled": false},
+    {"label": "Scroll pump", "driver": "edwards_nxds", "port": "socket://192.168.100.12:951", "poll_s": 2, "enabled": false},
+    {"label": "Cryopump", "driver": "leybold_cryo", "port": "socket://192.168.100.12:952", "address": 1, "poll_s": 5, "enabled": false}
   ],
   "scheme": {
     "size": [1220, 720],
