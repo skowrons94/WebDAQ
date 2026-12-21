@@ -1181,11 +1181,15 @@ class PageFifteen(Trips):
 
 
 class RoundTwentyOne(Trips):
-    def test_a_valve_stuck_open_after_a_trip_is_said_with_a_long_travel(self):
+    def setUp(self):
         import time as real_time
+        self.now = [0.0]                    # the test clock from the first read on
         patch = mock.patch.object(real_time, 'monotonic', lambda: 1e6 + self.now[0])   # travel on the test clock
         patch.start()
         self.addCleanup(patch.stop)
+        super().setUp()
+
+    def test_a_valve_stuck_open_after_a_trip_is_said_with_a_long_travel(self):
         config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
         next(o for o in config['outputs'] if o['id'] == 'cryo_valve')['travel_s'] = 10
         self.m.update(self.cdaq['id'], {'config': config})
@@ -1216,7 +1220,8 @@ class RoundTwentyOne(Trips):
                     c.pop('is_not', None)
                     c['is'] = 'Open'
         self.m.update(self.cdaq['id'], {'config': config})
-        self.poll()
+        for _ in range(11):                 # just read: held for its travel time
+            self.check(1)
 
     def test_a_redundant_close_on_a_one_switch_valve_trips_nothing(self):
         self.open_only_venting()
@@ -1239,11 +1244,12 @@ class RoundTwentyTwo(Trips):
     """Real travel times (10 s) on the test clock."""
 
     def setUp(self):
-        super().setUp()
         import time as real_time
+        self.now = [0.0]                    # the test clock from the first read on
         patch = mock.patch.object(real_time, 'monotonic', lambda: 1e6 + self.now[0])
         patch.start()
         self.addCleanup(patch.stop)
+        super().setUp()
 
     def configure(self, open_only=()):
         config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
@@ -1264,7 +1270,7 @@ class RoundTwentyTwo(Trips):
                             c['is'] = 'Open'
         self.m.update(self.cdaq['id'], {'config': config})
         self.chassis.lines['Mod1/port0/line15'] = True     # IBF OK: venting refused only for the valve
-        self.poll()
+        self.run_s(11)                                      # just read: one-switch valves held for their travel
 
     def run_s(self, n):
         for _ in range(n):
@@ -1328,6 +1334,28 @@ class RoundTwentyTwo(Trips):
         self.assertTrue(self.act('cryo_valve_off', 'Cryo valve')['ok'])
         self.run_s(1)
         self.assertEqual(self.m.runtime[self.cdaq['id']].values['cryo_valve']['status'], 'moving')
+
+    def test_a_reconnect_mid_close_keeps_an_open_only_valve_refused(self):
+        self.configure(open_only=('cryo_valve',))
+        self.assertTrue(self.act('cryo_valve_on', 'Cryo valve')['ok'])
+        self.run_s(12)
+        self.assertTrue(self.act('cryo_valve_off', 'Cryo valve')['ok'])
+        self.run_s(2)
+        daqmx.forget('sim:ni_cdaq:1')                               # the link reopened: what was written is gone
+        self.run_s(2)
+        with self.assertRaises(service.SlowControlError):
+            self.act('venting_valve_on', 'Venting valve')           # it may still be closing
+        self.run_s(12)
+        self.assertTrue(self.act('venting_valve_on', 'Venting valve')['ok'])
+
+    def test_a_restart_with_an_open_only_valve_closed_trips_nothing(self):
+        self.configure(open_only=('venting_valve',))
+        self.assertTrue(self.act('cryo_valve_on', 'Cryo valve')['ok'])
+        self.run_s(12)
+        self.chassis.writes.clear()
+        daqmx.forget('sim:ni_cdaq:1')                               # a restart, relays read back
+        self.run_s(30)
+        self.assertEqual(self.chassis.writes, [])
 
     def test_a_redundant_close_starts_no_travel(self):
         self.configure(open_only=('venting_valve',))

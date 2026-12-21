@@ -410,6 +410,11 @@ class NiCDaq(Driver):
         # server wrote, until the chassis is reserved anew.
         written = daqmx.recalled(self.link.name, o['line'])
         asked = (level != o['invert']) if level is not None else None if written is None else written[0]
+        # Read back in a state this server did not write (a reconnect, a restart,
+        # a change from outside): how long it has been so is known only from now.
+        since = daqmx.seen_since(self.link.name, o['line'], asked) if level is not None else None
+        unsettled = since is not None and (written is None or written[0] != asked) and \
+            time.monotonic() - since < o['travel_s']
         if not o['feedback']:
             if asked is None:
                 return value(None, 'unknown', 'Unknown')
@@ -442,6 +447,11 @@ class NiCDaq(Driver):
                 return dict(value(None, 'unknown', f'Not {side.lower()} (relay not known)'),
                             **{'not': side, 'relay_unknown': True})
             # Its only switch off and driven the other way: known not to be that side.
+            # Just found so (unsettled): it may still be moving away; a trip takes it
+            # as not that side, an interlock refuses for its travel time.
+            if unsettled:
+                return dict(value(None, 'unknown', f'Not {side.lower()} (just read)'),
+                            **{'not': side, 'relay_unknown': True})
             return dict(value(None, 'unknown', f'Not {side.lower()}'), **{'not': side})
         if expected and expected != where:
             # Driven the other way and not gone: between its sides for a rule.

@@ -43,6 +43,9 @@ _CHANNEL = re.compile(r'^Mod([0-9]{1,2})/((port[0-9]{1,2}/line[0-9]{1,2})|(ai[0-
 # states), so an output without feedback is never shown from an old write.
 _written: Dict[Tuple[str, str], Tuple[bool, float]] = {}
 _written_lock = threading.Lock()
+# Since when a relay is read back in its present state (forgotten with what
+# was written: a reconnect, a restart start it again).
+_seen: Dict[Tuple[str, str], Tuple[bool, float]] = {}
 # The chassis this server holds: reserved once, not again at every reconnect.
 _reserved: set = set()
 _reserved_lock = threading.Lock()
@@ -71,8 +74,18 @@ def recalled(name: str, line: str) -> Optional[Tuple[bool, float]]:
 
 def forget(name: Optional[str] = None) -> None:
     with _written_lock:
-        for key in [k for k in _written if name is None or k[0] == name]:
-            del _written[key]
+        for store in (_written, _seen):
+            for key in [k for k in store if name is None or k[0] == name]:
+                del store[key]
+
+
+def seen_since(name: str, line: str, state: bool) -> float:
+    """Since when the relay is read back in this state (now, the first time)."""
+    with _written_lock:
+        before = _seen.get((name, line))
+        if before is None or before[0] != bool(state):
+            before = _seen[(name, line)] = (bool(state), time.monotonic())
+        return before[1]
 
 
 def handles(name: str) -> bool:
