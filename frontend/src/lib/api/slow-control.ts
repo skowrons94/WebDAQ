@@ -94,7 +94,30 @@ export interface SlowDeviceSettings {
     enabled?: boolean;
     poll_s?: number;
     readings?: Record<string, { label?: string; graphite?: boolean; stats?: boolean }>;
+    /** A chassis's channels and interlocks (server: ni_cdaq.py), checked whole. */
+    config?: ChassisConfig;
 }
+
+/** An NI chassis as its setup names it (doc/slow-control.md). Fields the page
+ *  does not show (sim, min_a, …) are kept as they come. */
+export interface ChassisOutput {
+    id: string; label: string; line: string; on: string; off: string; invert: boolean;
+    feedback: { on?: string; off?: string } | null; travel_s: number; cycle_s: number;
+    danger: ('on' | 'off' | 'cycle')[]; [key: string]: unknown;
+}
+export interface ChassisInput { id: string; label: string; line: string; on: string; off: string; invert: boolean; show: boolean; [key: string]: unknown }
+export interface ChassisCurrent {
+    id: string; label: string; channel: string; unit: string; kind: string;
+    scale: [number, number, number, number] | null; log: boolean; [key: string]: unknown;
+}
+export interface ChassisRtd { id: string; label: string; channel: string; rtd_type: string; wires: number; min_c: number; max_c: number; [key: string]: unknown }
+export interface ChassisConfig {
+    read_only: boolean; supply: string[]; outputs: ChassisOutput[]; inputs: ChassisInput[];
+    currents: ChassisCurrent[]; rtds: ChassisRtd[]; requires: SlowRule[];
+}
+
+export const getSlowConfig = (id: string) =>
+    api.get(`/slow_control/devices/${encodeURIComponent(id)}/config`).then(res => res.data.config as ChassisConfig);
 
 export const getSlowDrivers = () =>
     api.get('/slow_control/drivers').then(res => res.data as SlowDriver[]);

@@ -12,6 +12,7 @@ import { serverMessage } from '@/lib/logbook'
 import { agoText, commandsBlocked, deviceStatus, lastActionText, modelText, readingIsBad, readingText, shownActions, shownReadings } from '@/lib/slow-control'
 import { cn } from '@/lib/utils'
 import { ActionButton } from './action-button'
+import { ChassisEditor } from './chassis-editor'
 import { DeviceSettings } from './device-settings'
 import { Sparkline } from './sparkline'
 
@@ -26,6 +27,7 @@ export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
   onChanged: () => void
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [channelsOpen, setChannelsOpen] = useState(false)
   const [connecting, setConnecting] = useState(false)
   const { toast } = useToast()
   // Held by another computer: one more try when asked, never on its own.
@@ -171,7 +173,11 @@ export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
         )}
       </CardContent>
       {canConfigure && (
-        <DeviceSettings device={device} open={settingsOpen} onOpenChange={setSettingsOpen} onChanged={onChanged} />
+        <DeviceSettings device={device} open={settingsOpen} onOpenChange={setSettingsOpen} onChanged={onChanged}
+                        onChannels={() => setChannelsOpen(true)} />
+      )}
+      {canConfigure && device.driver === 'ni_cdaq' && (
+        <ChassisEditor device={device} open={channelsOpen} onOpenChange={setChannelsOpen} onChanged={onChanged} />
       )}
     </Card>
   )

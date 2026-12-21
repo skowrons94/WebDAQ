@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agoText, commandsBlocked, conditionRows, deviceStatus, mainReadings, movedItem, newSchemeItem, plainNumber, pressureText, readingText, rowProblem, shownActions, snapPoint, sparkPoints, withConditions } from '@/lib/slow-control'
+import { agoText, channelId, commandsBlocked, conditionRows, deviceStatus, mainReadings, movedItem, newSchemeItem, plainNumber, pressureText, readingText, rowProblem, shownActions, snapPoint, sparkPoints, withConditions } from '@/lib/slow-control'
 import type { SlowDevice, SlowReading } from '@/lib/api'
 
 const reading = (r: Partial<SlowReading>): SlowReading =>
@@ -147,5 +147,14 @@ describe('scheme editor', () => {
                      device({ label: 'Maxi Gauge', readings: [reading({ id: 'p1', kind: 'pressure' })] })]
     expect(newSchemeItem('gauge', [100, 100], devices)).toEqual({ type: 'gauge', at: [100, 100], device: 'Maxi Gauge', reading: 'p1' })
     expect(newSchemeItem('valve', [0, 0], devices)).toMatchObject({ device: 'cDAQ', reading: 'v', rotate: 0 })
+  })
+})
+
+describe('chassis channel ids', () => {
+  it('come from the name, never twice, always an id', () => {
+    expect(channelId('Bypass valve', new Set())).toBe('bypass_valve')
+    expect(channelId('Bypass valve', new Set(['bypass_valve', 'bypass_valve_2']))).toBe('bypass_valve_3')
+    expect(channelId('4-20 mA flow', new Set())).toBe('ch_4_20_ma_flow')
+    expect(channelId('Température 1', new Set())).toMatch(/^[a-z][a-z0-9_]*$/)
   })
 })

@@ -10,7 +10,7 @@ import { PageHeader } from '@/components/page-header'
 import { useAccount } from '@/hooks/use-account'
 import { AddDevice } from './add-device'
 import { DeviceCard } from './device-card'
-import { InterlocksView } from './interlocks-view'
+import { hasCommands, InterlocksView } from './interlocks-view'
 import { SchemeEditor } from './scheme-editor'
 import { SchemeView } from './scheme-view'
 import { SetupMenu } from './setup-menu'
@@ -33,7 +33,7 @@ export function SlowControlPage() {
     getSlowScheme().then(setScheme).catch(() => setScheme(null))
   }, [])
   useEffect(loadScheme, [loadScheme])
-  const hasChassis = !!devices?.some((d) => d.driver === 'ni_cdaq')
+  const hasChassis = !!devices?.some(hasCommands)
   // The scheme opens first when there is one; else the devices.
   const shown: View = view === 'scheme' && !scheme && !editing ? 'devices' : view === 'interlocks' && !hasChassis ? 'devices' : view
   const showScheme = shown === 'scheme'

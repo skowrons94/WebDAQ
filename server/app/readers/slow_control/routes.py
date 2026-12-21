@@ -282,6 +282,17 @@ def take_over_device(device_id):
         return _refused(e)
 
 
+@bp.route('/slow_control/devices/<device_id>/config', methods=['GET'])
+@jwt_required_custom
+@experiment_admin_required
+def device_config(device_id):
+    """The device's setup as stored (a chassis: its channels and interlocks), to edit it."""
+    device = slow_control.get_manager().get(device_id)
+    if device is None:
+        return jsonify({'message': 'No such device.'}), 404
+    return jsonify({'config': device.get('config') or {}})
+
+
 @bp.route('/slow_control/devices/<device_id>/interlocks', methods=['GET'])
 @jwt_required_custom
 def device_interlocks(device_id):

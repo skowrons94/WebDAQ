@@ -149,16 +149,26 @@ class Driver:
 
     @classmethod
     def check_config(cls, config: Any) -> Dict[str, Any]:
-        """The setup, checked and cleaned; ValueError says what is wrong."""
-        if config:
-            raise ValueError(f'{cls.label} takes no setup.')
-        return {}
+        """The setup, checked and cleaned; ValueError says what is wrong. A
+        device of any kind may carry interlocks ({"requires": [...]})."""
+        if not config:
+            return {}
+        if not isinstance(config, dict) or set(config) - {'requires'}:
+            raise ValueError(f'{cls.label} takes no setup but interlocks ("requires").')
+        from . import interlocks
+        sample = cls(None, None, {})
+        readings = sample.readings()
+        requires = interlocks.check_requires(
+            config.get('requires'), {a.id for a in sample.actions()},
+            {r.id for r in readings if r.kind == 'state'}, {r.id for r in readings if r.kind != 'state'})
+        return {'requires': requires} if requires else {}
 
     def requirements(self, action: str) -> List[Dict[str, Any]]:
         """What must hold before the action is sent (interlocks.py):
         [{'device': label or '', 'reading': id, 'is'|'is_not'|'below'|'above': value,
           'message': why}]. The manager checks them on the last readings."""
-        return []
+        return [dict(c, message=r.get('message', '')) for r in (self.config.get('requires') or [])
+                if r['action'] == action for c in r['when']]
 
     # ── Shared ──
     def action(self, action_id: str) -> Optional[ActionSpec]:

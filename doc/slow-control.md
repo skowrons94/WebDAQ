@@ -134,7 +134,14 @@ command with its conditions, a tick or a cross for each as it holds now, and
 the value it sees. Administrators change a command's conditions there (the
 pencil): device, reading, is / is not / below / above and a value, or "the
 run", each with the reason shown when it refuses. Saved changes are checked
-as a setup file's and kept in the audit log.
+as a setup file's and kept in the audit log. Any device with commands has
+interlocks (a gauge, a pump: `"config": {"requires": [...]}` in its setup).
+
+A chassis's channels are edited from its settings (the cog, **Channels…**):
+relays with their end switches, polarity, travel and power cycle; inputs;
+4-20 mA inputs and their scale; RTDs; supply lines; read only. A channel
+keeps its id once saved (interlocks and the scheme name it); one that an
+interlock still names cannot be removed.
 
 WebDAQ does not take a chassis from another computer by itself. Its
 reservation is asked without override, once, when the device is switched on

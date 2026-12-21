@@ -10,6 +10,53 @@ command through on a guess. Nothing is ever sent on its own here.
 from typing import Any, Dict, List, Optional
 
 
+OPS = ('is', 'is_not', 'below', 'above')
+
+
+def check_requires(requires: Any, actions: set, states: set, numbers: set,
+                   what_action: str = 'a command of this device') -> List[Dict[str, Any]]:
+    """A device's interlocks, checked and cleaned: each names one of its
+    `actions`; a condition on its own readings names one it measures (a word
+    for `states`, a number for `numbers`); one on another device is checked
+    when the command is sent. ValueError says what is wrong."""
+    requires = requires or []
+    if not isinstance(requires, list):
+        raise ValueError('requires is a list.')
+    out = []
+    for r in requires:
+        if not isinstance(r, dict) or not isinstance(r.get('action'), str) or r.get('action') not in actions:
+            raise ValueError(f'requires: no action "{str((r or {}).get("action"))[:40]}" ({what_action}).')
+        when = r.get('when')
+        if not isinstance(when, list) or not when:
+            raise ValueError(f'requires of {r["action"]}: "when" is a list of conditions.')
+        conditions = []
+        for c in when:
+            if isinstance(c, dict) and set(c) == {'run'}:
+                if c['run'] != 'stopped':
+                    raise ValueError(f'requires of {r["action"]}: the run condition is {{"run": "stopped"}}.')
+                conditions.append({'run': 'stopped'})
+                continue
+            ops = [op for op in OPS if isinstance(c, dict) and op in c]
+            if not isinstance(c, dict) or len(ops) != 1 or not str(c.get('reading') or ''):
+                raise ValueError(f'requires of {r["action"]}: a condition is {{"reading": id, '
+                                 f'"is" | "is_not" | "below" | "above": value}}, with "device" for another device.')
+            op = ops[0]
+            own = states | numbers
+            if op in ('below', 'above'):
+                v = c[op]
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not -1e30 <= v <= 1e30:
+                    raise ValueError(f'{op} in requires of {r["action"]} is a number.')
+                own = numbers
+            elif isinstance(c[op], (dict, list)) or c[op] is None or str(c[op]).strip() == '':
+                raise ValueError(f'requires of {r["action"]}: {op} is a word or a number.')
+            if not c.get('device') and c['reading'] not in own:
+                raise ValueError(f'requires of {r["action"]}: no {"number" if op in ("below", "above") else "reading"} '
+                                 f'"{str(c["reading"])[:40]}" measured by this device.')
+            conditions.append({'device': str(c.get('device') or '')[:60], 'reading': str(c['reading'])[:40], op: c[op]})
+        out.append({'action': r['action'], 'when': conditions, 'message': str(r.get('message') or '')[:200]})
+    return out
+
+
 def _matches(text: Any, expected: Any) -> bool:
     return str(text).strip().casefold() == str(expected).strip().casefold()
 

@@ -10,17 +10,20 @@ import { InterlockEditor } from './interlock-editor'
 
 type Action = SlowInterlocks['actions'][number]
 
+/** A device with commands (a read only chassis too: its rules are listed). */
+export const hasCommands = (d: SlowDevice) => d.driver === 'ni_cdaq' || d.actions.length > 0
+
 /**
  * Every command of each chassis with what must hold before it is sent, and
  * whether each condition holds now: why a command would be refused.
  * Administrators change the conditions here.
  */
 export function InterlocksView({ devices, canEdit }: { devices: SlowDevice[]; canEdit: boolean }) {
-  const chassis = devices.filter((d) => d.driver === 'ni_cdaq')
-  if (!chassis.length) return <p className="text-sm text-muted-foreground">No chassis: no interlocks.</p>
+  const commanded = devices.filter(hasCommands)
+  if (!commanded.length) return <p className="text-sm text-muted-foreground">No device has commands.</p>
   return (
     <div className="grid gap-4">
-      {chassis.map((d) => <DeviceInterlocks key={d.id} device={d} devices={devices} canEdit={canEdit} />)}
+      {commanded.map((d) => <DeviceInterlocks key={d.id} device={d} devices={devices} canEdit={canEdit} />)}
     </div>
   )
 }

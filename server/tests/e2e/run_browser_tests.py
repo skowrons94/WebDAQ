@@ -518,7 +518,31 @@ def cdaq_flow(server, browser, tokens, check):
           wait(lambda: 'Maxi Gauge: p1 below 0.01' in browser.text() and 'now: not here' in browser.text(), 10),
           browser.text()[-600:])
     drag_flow(server, browser, admin, check)
+    channels_flow(server, browser, admin, check)
     check('no console error with the chassis', not browser.problems(EXPECTED), browser.problems())
+
+
+def channels_flow(server, browser, admin, check):
+    """The chassis's channels: a relay renamed in the editor is saved, the rest kept."""
+    browser.open('/slow-control', 'Scheme')
+    browser.click('Devices', '[role=radio]', exact=True)
+    browser.chrome.js("""(() => { const b = document.querySelector('[aria-label="Settings of cDAQ"]'); b && b.click() })()""")
+    check('the chassis settings offer its channels', wait(lambda: browser.has('Channels…', 'button', exact=True), 10))
+    browser.click('Channels…', 'button', exact=True)
+    check('the channel editor lists the relays', wait(lambda: 'Relays (6)' in browser.text(), 10), browser.text()[-300:])
+    renamed = browser.chrome.js("""(() => { const i = [...document.querySelectorAll('[role=dialog] input')].find(x => x.value === 'TetrAMM power');
+        if (!i) return false; i.focus(); i.select(); return true })()""")
+    if renamed:
+        browser.chrome.insert_text('TetrAMM supply')
+    browser.chrome.js("""(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop();
+        const b = d && [...d.querySelectorAll('button')].find(b => b.innerText.trim() === 'Save'); b && b.click() })()""")
+    def saved():
+        cdaq = [d for d in server.call('GET', '/slow_control/devices', token=admin)[1] if d['label'] == 'cDAQ'][0]
+        config = server.call('GET', f"/slow_control/devices/{cdaq['id']}/config", token=admin)[1]['config']
+        labels = [o['label'] for o in config['outputs']]
+        return 'TetrAMM supply' in labels and len(labels) == 6 and config['supply']
+    check('a renamed relay is saved, the rest kept', bool(renamed) and wait(saved, 10),
+          (renamed, running(server, admin), browser.text()[-300:]))
 
 
 def drag_flow(server, browser, admin, check):

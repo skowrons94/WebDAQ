@@ -279,3 +279,19 @@ export function newSchemeItem(type: SlowSchemeItem['type'], at: [number, number]
   }
   return { type, at, device: devices[0]?.label ?? '', reading: devices[0]?.readings[0]?.id ?? '' }
 }
+
+// ── The chassis editor ──────────────────────────────────────────────────────
+
+/** An id for a new channel from its name, not one already used: "Bypass valve" -> "bypass_valve". */
+export function channelId(label: string, taken: Set<string>): string {
+  let base = label.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 36)
+  if (!/^[a-z]/.test(base)) base = `ch_${base}`.replace(/_+$/, '')
+  let id = base, n = 2
+  while (taken.has(id)) id = `${base}_${n++}`
+  return id
+}
+
+/** Every id the chassis uses (outputs, inputs, currents, RTDs). */
+export function chassisIds(c: { outputs: { id: string }[]; inputs: { id: string }[]; currents: { id: string }[]; rtds: { id: string }[] }): Set<string> {
+  return new Set([...c.outputs, ...c.inputs, ...c.currents, ...c.rtds].map((x) => x.id))
+}

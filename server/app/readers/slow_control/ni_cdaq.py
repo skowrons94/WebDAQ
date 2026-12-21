@@ -29,7 +29,7 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
-from . import daqmx
+from . import daqmx, interlocks
 from .base import ActionSpec, DeviceError, DeviceRefused, Driver, ReadingSpec, value
 
 _ID = re.compile(r'^[a-z][a-z0-9_]{0,39}$')
@@ -37,7 +37,6 @@ MAX_CHANNELS = 64
 MAX_CYCLE_S = 10.0
 SUPPLY_SETTLE_S = 0.1
 KINDS = ('pressure', 'temperature', 'current', 'voltage', 'flow', 'power', 'speed', 'state')
-OPS = ('is', 'is_not', 'below', 'above')
 
 
 
@@ -189,41 +188,8 @@ class NiCDaq(Driver):
         states = {o['id'] for o in out['outputs'] if o['feedback']} | {i['id'] for i in out['inputs'] if i['show']}
         numbers = {c['id'] for c in out['currents']} | {r['id'] for r in out['rtds']}
         actions = {a for o in out['outputs'] for a in (f"{o['id']}_on", f"{o['id']}_off", f"{o['id']}_cycle")}
-        requires = config.get('requires') or []
-        if not isinstance(requires, list):
-            raise ValueError('requires is a list.')
-        for r in requires:
-            if not isinstance(r, dict) or not isinstance(r.get('action'), str) or r.get('action') not in actions:
-                raise ValueError(f'requires: no action "{str((r or {}).get("action"))[:40]}" '
-                                 f'(an output id with _on, _off or _cycle).')
-            when = r.get('when')
-            if not isinstance(when, list) or not when:
-                raise ValueError(f'requires of {r["action"]}: "when" is a list of conditions.')
-            conditions = []
-            for c in when:
-                if isinstance(c, dict) and set(c) == {'run'}:
-                    if c['run'] != 'stopped':
-                        raise ValueError(f'requires of {r["action"]}: the run condition is {{"run": "stopped"}}.')
-                    conditions.append({'run': 'stopped'})
-                    continue
-                ops = [op for op in OPS if isinstance(c, dict) and op in c]
-                if not isinstance(c, dict) or len(ops) != 1 or not str(c.get('reading') or ''):
-                    raise ValueError(f'requires of {r["action"]}: a condition is {{"reading": id, '
-                                     f'"is" | "is_not" | "below" | "above": value}}, with "device" for another device.')
-                op = ops[0]
-                own = states | numbers
-                if op in ('below', 'above'):
-                    _number(c[op], f'{op} in requires of {r["action"]}', -1e30, 1e30)
-                    own = numbers
-                elif isinstance(c[op], (dict, list)):
-                    raise ValueError(f'requires of {r["action"]}: {op} is a word or a number.')
-                if not c.get('device') and c['reading'] not in own:
-                    raise ValueError(f'requires of {r["action"]}: no {"number" if op in ("below", "above") else "reading"} '
-                                     f'"{str(c["reading"])[:40]}" measured by this device.')
-                conditions.append({'device': str(c.get('device') or '')[:60], 'reading': str(c['reading'])[:40],
-                                   op: c[op]})
-            out['requires'].append({'action': r['action'], 'when': conditions,
-                                    'message': str(r.get('message') or '')[:200]})
+        out['requires'] = interlocks.check_requires(config.get('requires'), actions, states, numbers,
+                                                     'an output id with _on, _off or _cycle')
         return out
 
     # ── What it reads and does ──────────────────────────────────────────────
