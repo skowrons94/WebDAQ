@@ -572,8 +572,15 @@ def channels_flow(server, browser, admin, check):
     check('the channel editor lists the relays', wait(lambda: 'Relays (6)' in browser.text(), 10), browser.text()[-300:])
     renamed = browser.chrome.js("""(() => { const i = [...document.querySelectorAll('[role=dialog] input')].find(x => x.value === 'TetrAMM power');
         if (!i) return false; i.focus(); i.select(); return true })()""")
-    if renamed:
-        browser.chrome.insert_text('TetrAMM supply')
+    typed = lambda: browser.chrome.js("""[...document.querySelectorAll('[role=dialog] input')]
+        .some(x => x.value === 'TetrAMM supply')""") is True
+    for _ in range(2):              # the text goes where the focus is: typed again if it went elsewhere
+        if renamed and not typed():
+            renamed = browser.chrome.js("""(() => { const i = [...document.querySelectorAll('[role=dialog] input')]
+                .find(x => x.value === 'TetrAMM power'); if (!i) return false; i.focus(); i.select(); return true })()""")
+            if renamed:
+                browser.chrome.insert_text('TetrAMM supply')
+                wait(typed, 3)
     browser.chrome.js("""(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop();
         const b = d && [...d.querySelectorAll('button')].find(b => b.innerText.trim() === 'Save'); b && b.click() })()""")
     def saved():

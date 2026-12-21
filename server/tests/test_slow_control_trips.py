@@ -390,7 +390,7 @@ class RoundThree(Trips):
 
     def test_a_device_named_by_a_trip_cannot_be_removed(self):
         gauge = [d for d in self.m.devices if d['label'] == 'Maxi Gauge'][0]
-        self.assertTrue(any('trip of cDAQ' in r for r in self.m.rules_naming(gauge['id'])))
+        self.assertTrue(any(r.startswith('cDAQ: the trip of') for r in self.m.rules_naming(gauge['id'])))
 
     def test_a_release_takes_no_interlock(self):
         config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
@@ -664,13 +664,13 @@ class PageEight(Trips):
         with self.assertRaises(service.SlowControlError) as e:
             self.m.update(self.cdaq['id'], {'config': config})
         self.assertNotIn('_off', str(e.exception))
-        self.assertIn('the trip of', str(e.exception))
+        self.assertIn('the trip of', str(e.exception).lower())
         config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
         config['protect'][1]['when'].append({'reading': 'ibf_ok', 'is': 'Fine'})
         with self.assertRaises(service.SlowControlError) as e:
             self.m.update(self.cdaq['id'], {'config': config})
         self.assertNotIn('requires of', str(e.exception))
-        self.assertIn('the trip of', str(e.exception))
+        self.assertIn('the trip of', str(e.exception).lower())
 
 
 class RoundEleven(Trips):
@@ -721,7 +721,7 @@ class RoundEleven(Trips):
         pump = next(d for d in self.m.devices if d['label'] == 'Scroll pump')
         with self.assertRaises(service.SlowControlError) as e:
             self.m.update(pump['id'], {'label': 'Pirani'})
-        self.assertIn('is named by', str(e.exception))
+        self.assertIn('Rules wait for a device "Pirani"', str(e.exception))
         self.assertEqual(self.m.get(pump['id'])['label'], 'Scroll pump')
 
     def test_a_device_rules_name_is_not_removed_by_the_manager(self):
@@ -763,6 +763,39 @@ class RoundTwelve(Trips):
         next(i for i in config['inputs'] if i['id'] == 'ibf_ok').update(on='OK', off='ok')
         with self.assertRaises(service.SlowControlError):
             self.m.update(self.cdaq['id'], {'config': config})
+
+
+class PageNine(Trips):
+    def test_own_refusals_name_commands_and_readings_by_their_labels(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['requires'].append({'action': 'venting_valve_on', 'when': [{'reading': 'bypass_valve', 'is': 'Opn'}]})
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        text = str(e.exception)
+        self.assertTrue(text.startswith('The interlock of Venting valve: Open'), text)
+        self.assertIn('state of Bypass valve', text)
+        self.assertNotIn('Setup of', text)
+        self.assertNotIn('venting_valve_on', text)
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'].append({'action': 'bypass_valve_on', 'when': [{'reading': 'ibf_ok', 'is': 'OK'}]})
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertIn('Bypass valve: Open', str(e.exception))
+        self.assertNotIn('_off', str(e.exception))
+
+    def test_a_note_follows_a_device_that_arrives_without_the_reading(self):
+        cdaq = self.m.get(self.cdaq['id'])
+        config = copy.deepcopy(cdaq['config'])
+        cond = {'device': 'Future pump', 'reading': 'p1', 'above': 0.5}
+        config['protect'][1]['when'].append(cond)
+        self.m.devices = [dict(cdaq, config=config) if d['id'] == cdaq['id'] else d for d in self.m.devices]
+        from app.readers.slow_control import interlocks
+        key = interlocks.condition_key(config['protect'][1]['action'], cond)
+        self.m.grandfathered[cdaq['id']] = {key: 'no device "Future pump" here'}
+        self.m.add({'driver': 'edwards_next', 'port': 'sim:edwards_next:1', 'label': 'Future pump'}, probe=False)
+        note = self.m.grandfathered[cdaq['id']][key]
+        self.assertIn('Future pump has no reading p1', note)
+        self.assertTrue(note.startswith('cDAQ: the trip of'), note)
 
 
 class Upgrade(unittest.TestCase):

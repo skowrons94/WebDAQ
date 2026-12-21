@@ -227,15 +227,19 @@ class NiCDaq(Driver):
         words.update({i['id']: {i['on'], i['off']} for i in out['inputs']})
         words['watchdog'] = {'OK', 'Expired'}
         requires, protect = config.get('requires'), config.get('protect')
+        names = {e['id']: e['label'] for kind in ('outputs', 'inputs', 'currents', 'rtds') for e in out[kind]}
+        for o in out['outputs']:
+            names.update({f"{o['id']}_on": f"{o['label']}: {o['on']}", f"{o['id']}_off": f"{o['label']}: {o['off']}",
+                          f"{o['id']}_cycle": f"{o['label']}: Power cycle"})
         if stored:
             # An older setup's word its reading cannot show: kept as written,
             # judged "cannot be told" (state_words below). Said.
-            found = _unshown_words(requires, protect, words, [])
+            found = _unshown_words(requires, protect, words, names)
             if kept is not None and hasattr(kept, 'update'):
                 kept.update(found)      # these, as they are, are not refused when other rules are saved
         out['requires'] = interlocks.check_requires(requires, actions, states, numbers,
                                                      'an output id with _on, _off or _cycle',
-                                                     words=None if stored else words, kept=kept)
+                                                     words=None if stored else words, kept=kept, names=names)
         # Releasing a relay (closing a valve that closes without power) is
         # always allowed: an interlock on it could stop an emergency close.
         # A setup that has one (an older one: LabVIEW's venting rule) keeps
@@ -277,7 +281,7 @@ class NiCDaq(Driver):
                     notes.append(said)
             protect = merged
         out['protect'] = protection.check_protect(protect, out['outputs'], states, numbers,
-                                                  None if stored else words, kept)
+                                                  None if stored else words, kept, names=names)
         watchdog = config.get('watchdog_s', 0) or 0
         if isinstance(watchdog, bool) or not isinstance(watchdog, (int, float)) or not (watchdog == 0 or 2 <= watchdog <= 60):
             raise ValueError('The watchdog is 0 (off) or from 2 to 60 seconds.')
@@ -466,7 +470,7 @@ class NiCDaq(Driver):
         daqmx.remember(self.link.name, o['line'], state)
 
 
-def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], notes: List[str]) -> Dict[str, str]:
+def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], names: Dict[str, str]) -> Dict[str, str]:
     """See check_config (stored): an older setup's word its own reading cannot
     show. The rules stay as written; such a condition cannot be told when
     judged (an interlock refuses, a trip fires after its lost wait). Said."""
@@ -477,7 +481,8 @@ def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], notes: Li
                 w = unshown(c, words)
                 if w is not None:
                     found[interlocks.condition_key(r.get('action'), c)] = (
-                        f'the {kind} of {r.get("action")}: "{w}" is not a state of {c["reading"]}: '
+                        f'the {kind} of {names.get(r.get("action"), r.get("action"))}: "{w}" is not a state of '
+                        f'{names.get(c["reading"], c["reading"])}: '
                         f'it cannot be told ({"refused" if kind == "interlock" else "fires after its lost wait"}) '
                         f'until the rule is changed')
     return found

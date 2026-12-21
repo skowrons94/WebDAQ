@@ -47,12 +47,14 @@ def safe_actions(outputs: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
 
 
 def check_protect(raw: Any, outputs: List[Dict[str, Any]], states: set, numbers: set,
-                  words: Optional[Dict[str, set]] = None, kept: Optional[set] = None) -> List[Dict[str, Any]]:
+                  words: Optional[Dict[str, set]] = None, kept: Optional[set] = None,
+                  names: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
     """The trips of a chassis, checked and cleaned; ValueError says what is wrong."""
     raw = raw or []
     if not isinstance(raw, list):
         raise ValueError('protect is a list.')
     safe = safe_actions(outputs)
+    n = lambda key: (names or {}).get(key, key)
     out = []
     seen = set()
     for r in raw:
@@ -63,16 +65,17 @@ def check_protect(raw: Any, outputs: List[Dict[str, Any]], states: set, numbers:
             seen.add(r.get('action'))
         if not isinstance(r, dict) or r.get('action') not in safe:
             action = str((r or {}).get('action') if isinstance(r, dict) else r)[:40]
-            raise ValueError(f'protect: "{action}" is not a command that releases a relay '
-                             f'(one of {", ".join(sorted(safe)) or "none"}): a trip only closes.')
+            raise ValueError(f'A trip only releases a relay: "{n(action)}" does not '
+                             f'(those that do: {", ".join(n(a) for a in sorted(safe)) or "none"}).')
         if any(isinstance(c, dict) and 'run' in c for c in (r.get('when') or [])):
-            raise ValueError(f'the trip of {r["action"]}: a trip watches readings, not the run.')
+            raise ValueError(f'the trip of {n(r["action"])}: a trip watches readings, not the run.')
         checked = interlocks.check_requires([{'action': r['action'], 'when': r.get('when'), 'message': r.get('message')}],
-                                            {r['action']}, states, numbers, words=words, kept=kept, kind='trip')[0]
+                                            {r['action']}, states, numbers, words=words, kept=kept, kind='trip',
+                                            names=names)[0]
         lost = r.get('lost_s', DEFAULT_LOST_S)
         if isinstance(lost, bool) or not isinstance(lost, (int, float)) or not (lost == 0 or 1 <= lost <= 600):
-            raise ValueError(f'the trip of {r["action"]}: lost_s is 0 (a lost reading is announced, nothing '
-                             f'released) or from 1 to 600 seconds.')
+            raise ValueError(f'the trip of {n(r["action"])}: the wait for a lost reading is 0 (announced, '
+                             f'nothing released) or from 1 to 600 s.')
         out.append(dict(checked, lost_s=float(lost)))
     return out
 

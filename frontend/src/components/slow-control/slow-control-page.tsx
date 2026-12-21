@@ -9,6 +9,8 @@ import { getSlowLoadStatus, getSlowScheme, removeSlowUnloaded, type SlowLoadStat
 import { ConfirmAction } from '@/components/ui/confirm-action'
 import { PageHeader } from '@/components/page-header'
 import { useAccount } from '@/hooks/use-account'
+import { useToast } from '@/components/ui/use-toast'
+import { serverMessage } from '@/lib/logbook'
 import { AddDevice } from './add-device'
 import { DeviceCard } from './device-card'
 import { hasCommands, InterlocksView } from './interlocks-view'
@@ -35,6 +37,7 @@ export function SlowControlPage() {
   }, [])
   useEffect(loadScheme, [loadScheme])
   // What the stored setup could not bring back as it was: said at the top, never silent.
+  const { toast } = useToast()
   const [status, setStatus] = useState<SlowLoadStatus | null>(null)
   // Again every 10 s: a note on an old rule goes once the rule is fixed.
   useEffect(() => {
@@ -79,8 +82,13 @@ export function SlowControlPage() {
                   description="Its stored setup goes; then add it again, or load a setup that has it."
                   confirmLabel="Take out"
                   onConfirm={async () => {
-                    await removeSlowUnloaded(d.label)
-                    setStatus(await getSlowLoadStatus())
+                    try {
+                      await removeSlowUnloaded(d.label)
+                      setStatus(await getSlowLoadStatus())
+                      toast({ title: `${d.label} taken out` })
+                    } catch (error) {
+                      toast({ title: 'Not taken out', description: serverMessage(error, 'The server did not answer.'), variant: 'destructive' })
+                    }
                   }}
                 />
               )}

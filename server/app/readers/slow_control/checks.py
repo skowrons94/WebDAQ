@@ -20,9 +20,10 @@ def _config(cls, raw, stored: bool = False, notes: Optional[List[str]] = None, w
             notes.extend(f'{who}: {n}' for n in said)
         return out
     except ValueError as e:
-        raise _error()(f'Setup of {cls.label}: {e}')
+        said = str(e)
+        raise _error()(f'{who}: {said}' if who else said[:1].upper() + said[1:])
     except (TypeError, AttributeError, KeyError) as e:
-        raise _error()(f'Setup of {cls.label}: not as described in doc/slow-control.md ({e}).')
+        raise _error()(f'{who + ": " if who else ""}the setup is not as described in doc/slow-control.md ({e}).')
 
 
 def _watchdog_fits(device: Dict[str, Any]) -> None:

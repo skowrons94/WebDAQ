@@ -20,7 +20,7 @@ MAX_AGE_S = 60.0
 def check_requires(requires: Any, actions: set, states: set, numbers: set,
                    what_action: str = 'a command of this device',
                    words: Optional[Dict[str, set]] = None, kept: Optional[set] = None,
-                   kind: str = 'interlock') -> List[Dict[str, Any]]:
+                   kind: str = 'interlock', names: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
     """A device's interlocks, checked and cleaned: each names one of its
     `actions`; a condition on its own readings names one it measures (a word
     for `states`, a number for `numbers`); one on another device is checked
@@ -31,39 +31,40 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
     if len(requires) > MAX_RULES or any(isinstance(r, dict) and isinstance(r.get('when'), list)
                                         and len(r['when']) > MAX_CONDITIONS for r in requires):
         raise ValueError(f'At most {MAX_RULES} rules of {MAX_CONDITIONS} conditions each.')
+    n = lambda key: (names or {}).get(key, key)        # a command or reading as the page shows it
     out = []
     for r in requires:
         if not isinstance(r, dict) or not isinstance(r.get('action'), str) or r.get('action') not in actions:
-            raise ValueError(f'requires: no action "{str((r or {}).get("action"))[:40]}" ({what_action}).')
+            raise ValueError(f'No command "{str((r or {}).get("action"))[:40]}" ({what_action}).')
         when = r.get('when')
         if not isinstance(when, list) or not when:
-            raise ValueError(f'the {kind} of {r["action"]}: "when" is a list of conditions.')
+            raise ValueError(f'the {kind} of {n(r["action"])}: "when" is a list of conditions.')
         conditions = []
         for c in when:
             if isinstance(c, dict) and set(c) == {'run'}:
                 if c['run'] != 'stopped':
-                    raise ValueError(f'the {kind} of {r["action"]}: the run condition is {{"run": "stopped"}}.')
+                    raise ValueError(f'the {kind} of {n(r["action"])}: the run condition is {{"run": "stopped"}}.')
                 conditions.append({'run': 'stopped'})
                 continue
             ops = [op for op in OPS if isinstance(c, dict) and op in c]
             # Exactly one test and nothing else: a key that is not read would be a rule silently dropped.
             if not isinstance(c, dict) or len(ops) != 1 or not str(c.get('reading') or '') or \
                     set(c) - {'device', 'reading', ops[0]}:
-                raise ValueError(f'the {kind} of {r["action"]}: a condition is {{"reading": id, '
+                raise ValueError(f'the {kind} of {n(r["action"])}: a condition is {{"reading": id, '
                                  f'"is" | "is_not" | "below" | "above": value}}, with "device" for another device.')
             op = ops[0]
             own = states | numbers
             if op in ('below', 'above'):
                 v = c[op]
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not -1e30 <= v <= 1e30:
-                    raise ValueError(f'{op} in the {kind} of {r["action"]} is a number.')
+                    raise ValueError(f'{op} in the {kind} of {n(r["action"])} is a number.')
                 own = numbers
             elif isinstance(c[op], (dict, list)) or c[op] is None or str(c[op]).strip() == '':
-                raise ValueError(f'the {kind} of {r["action"]}: {op} is a word or a number.')
+                raise ValueError(f'the {kind} of {n(r["action"])}: {op} is a word or a number.')
             # The name as it is stored decides: a blank one is this device's own reading.
             other = str(c.get('device') or '').strip()[:60]
             if not other and c['reading'] not in own:
-                raise ValueError(f'the {kind} of {r["action"]}: no {"number" if op in ("below", "above") else "reading"} '
+                raise ValueError(f'the {kind} of {n(r["action"])}: no {"number" if op in ("below", "above") else "reading"} '
                                  f'"{str(c["reading"])[:40]}" measured by this device.')
             # A word this device's reading can show: a typo would be a rule that never matches.
             known = (words or {}).get(c['reading']) if not other and op in ('is', 'is_not') else None
@@ -72,8 +73,8 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
             if known and condition_key(r['action'], c) in (kept or set()):
                 known = None
             if known and not any(_matches(c[op], w) for w in known):
-                raise ValueError(f'the {kind} of {r["action"]}: "{str(c[op])[:30]}" is not a state of '
-                                 f'{c["reading"]} (it shows {", ".join(sorted(known))}).')
+                raise ValueError(f'the {kind} of {n(r["action"])}: "{str(c[op])[:30]}" is not a state of '
+                                 f'{n(c["reading"])} (it shows {", ".join(sorted(known))}).')
             # "device" only when it names another one: the file reads as written.
             conditions.append({**({'device': other} if other else {}), 'reading': str(c['reading'])[:40], op: c[op]})
         out.append({'action': r['action'], 'when': conditions, 'message': str(r.get('message') or '')[:200]})
@@ -421,12 +422,20 @@ def foreign_word_problems(manager, devices: List[Dict[str, Any]], kept: Optional
                     key = condition_key(r['action'], c)
                     if not c.get('device') or key in spared:
                         continue
-                    what = (f'{d["label"]}: the {"interlock" if kind == "requires" else "trip"} of '
-                            f'{action_text(manager, d, r["action"])}')
+                    what = rule_what(manager, d, kind, r['action'])
                     why = _foreign_problem(manager, c, missing)
                     if why:
                         out.append({'device_id': d['id'], 'key': key, 'text': f'{what}: {why}'})
     return out
+
+
+SPARED = 'it cannot be told until the rule is changed'
+
+
+def rule_what(manager, device: Dict[str, Any], kind: str, action: str) -> str:
+    """One rule as every message names it: "cDAQ: the trip of Bypass valve: Close"."""
+    return (f'{device["label"]}: the {"interlock" if kind == "requires" else "trip"} of '
+            f'{action_text(manager, device, action)}')
 
 
 def _foreign_problem(manager, c: Dict[str, Any], missing: bool) -> Optional[str]:
@@ -451,19 +460,21 @@ def prune_grandfathered(manager) -> None:
     by_id = {d['id']: d for d in manager.devices}
     for device_id, keys in list(manager.grandfathered.items()):
         d = by_id.get(device_id)
-        present = set()
+        present: Dict[str, str] = {}            # condition -> the kind of its rule
         if d is not None:
             for kind in ('requires', 'protect'):
                 for r in (d.get('config') or {}).get(kind) or []:
                     for c in r.get('when') or []:
-                        present.add(condition_key(r['action'], c))
+                        present[condition_key(r['action'], c)] = kind
         for key in list(keys):
             if d is None or key not in present:
                 del keys[key]
                 continue
-            c = json.loads(key)[1]
+            action, c = json.loads(key)
             if c.get('device'):
                 still = _foreign_problem(manager, c, missing=True)
+                if still is not None:           # said as it is now (a device added may have no such reading)
+                    keys[key] = f'{rule_what(manager, d, present[key], action)}: {still}: {SPARED}'
             else:
                 words = getattr(manager._specs(d), 'state_words', None)
                 still = unshown(c, words()) if words else None
@@ -505,8 +516,8 @@ def rules_naming_label(manager, label: str, device_id: Optional[str] = None) -> 
             if d['id'] == device_id:
                 continue                    # its own rules go with it
             config = d.get('config') or {}
-            for kind, word in (('requires', 'the interlock of'), ('protect', 'the trip of')):
+            for kind in ('requires', 'protect'):
                 for r in config.get(kind) or []:
                     if any(names_device(c.get('device'), label) for c in r['when']):
-                        out.append(f"{word} {d['label']} ({action_text(manager, d, r['action'])})")
+                        out.append(rule_what(manager, d, kind, r['action']))
     return out

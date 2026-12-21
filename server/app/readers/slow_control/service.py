@@ -173,7 +173,7 @@ class Manager(Commands):
         # A device named that is not here (one not loaded, say) is spared the same way.
         for p in interlocks.foreign_word_problems(self, self.devices, self.grandfathered, missing=True):
             self.grandfathered.setdefault(p['device_id'], {})[p['key']] = (
-                p['text'] + ': it cannot be told until the rule is changed')
+                f"{p['text']}: {interlocks.SPARED}")
         for d in self.devices:
             self.runtime[d['id']] = _Runtime()
         if isinstance(stored, dict):
@@ -185,16 +185,19 @@ class Manager(Commands):
         if not isinstance(raw, dict) or registry.get(str(raw.get('driver'))) is None:
             raise SlowControlError('unknown driver')
         device_id = str(raw.get('id') or uuid.uuid4().hex[:8])[:16]
+        label = str(raw.get('label') or raw['driver'])[:MAX_LABEL]
+        found: Dict[str, str] = {}                  # its old conditions spared, with their notes
+        config = _config(registry.get(raw['driver']), raw.get('config'), stored=True,
+                         notes=self.load_notes, who=label, kept=found)
+        self.grandfathered.setdefault(device_id, {}).update({k: f'{label}: {v}' for k, v in found.items()})
         return {'id': device_id,
-                'label': str(raw.get('label') or raw['driver'])[:MAX_LABEL],
+                'label': label,
                 'driver': raw['driver'], 'port': str(raw.get('port') or ''),
                 'address': raw.get('address'), 'serial': dict(raw.get('serial') or {}),
                 'poll_s': _poll(raw.get('poll_s', DEFAULT_POLL_S)),
                 'enabled': bool(raw.get('enabled', True)), 'info': dict(raw.get('info') or {}),
                 'readings': {str(k): dict(v) for k, v in (raw.get('readings') or {}).items() if isinstance(v, dict)},
-                'config': _config(registry.get(raw['driver']), raw.get('config'), stored=True,
-                                  notes=self.load_notes, who=str(raw.get('label') or raw['driver']),
-                                  kept=self.grandfathered.setdefault(device_id, {}))}
+                'config': config}
 
     def _save(self) -> None:
         # Whole or not at all, and kept as the last good copy (.bak).
@@ -680,8 +683,9 @@ class Manager(Commands):
                 # A name rules already give to a device not here: they would bind to this one unsaid.
                 waiting = [] if slug(label) == slug(device['label']) else interlocks.rules_naming_label(self, label)
                 if waiting:
-                    raise SlowControlError(f'"{label}" is named by {", ".join(waiting[:3])} (no such device here): '
-                                           f'choose another name, or change those rules first.', 409)
+                    raise SlowControlError(f'Rules wait for a device "{label}" that is not here '
+                                           f'({"; ".join(waiting[:3])}): choose another name, or change those rules '
+                                           f'first.', 409)
                 changed['label'] = label
             if 'poll_s' in data:
                 changed['poll_s'] = _poll(data['poll_s'])
@@ -778,7 +782,7 @@ class Manager(Commands):
                 raise SlowControlError('No such device.', 404)
             named = interlocks.rules_naming_label(self, device['label'], device_id) if check else []
             if named:
-                raise SlowControlError(f'Named by {", ".join(named[:3])}{" and others" if len(named) > 3 else ""}: '
+                raise SlowControlError(f'Named by {"; ".join(named[:3])}{" and others" if len(named) > 3 else ""}: '
                                        f'change those rules first.', 409)
             before = self._stats_paths(device)
             stopping = self._signal_stop(device_id)
