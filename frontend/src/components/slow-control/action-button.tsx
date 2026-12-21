@@ -27,6 +27,8 @@ export function ActionButton({ device, action, onDone, blocked, compact }: {
   compact?: boolean
 }) {
   const { toast } = useToast()
+  // A trip holds it (latched, or its danger there now): refused before any typing.
+  const why = blocked || device.held?.[action.id] || null
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
@@ -61,9 +63,9 @@ export function ActionButton({ device, action, onDone, blocked, compact }: {
   return (
     <>
       {/* The reason on a wrapper: a disabled button gets no hover. */}
-      <span className="inline-flex" title={blocked ?? undefined}>
+      <span className="inline-flex" title={why ?? undefined}>
         <Button size="sm" variant={danger ? 'destructiveOutline' : 'outline'} className={compact ? 'h-7 px-2 text-xs' : 'h-8'}
-                onClick={() => { setTyped(''); setOpen(true) }} disabled={!!blocked}>
+                onClick={() => { setTyped(''); setOpen(true) }} disabled={!!why}>
           {action.label}
         </Button>
       </span>

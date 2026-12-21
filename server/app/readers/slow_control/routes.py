@@ -177,6 +177,8 @@ def put_scheme():
 def update_device(device_id):
     manager = slow_control.get_manager()
     device = manager.get(device_id)
+    if device is not None:
+        g.audit_extra = {'device': device['label']}      # a refused change names its device too
     try:
         changed = manager.update(device_id, _body())
     except SlowControlError as e:

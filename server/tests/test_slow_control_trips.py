@@ -195,6 +195,139 @@ class Trips(unittest.TestCase):
         self.assertEqual(setups.export(self.m)['devices'][0]['config']['protect'][1]['action'], 'bypass_valve_off')
 
 
+class RoundTwo(Trips):
+    """From the second probe (December 2026)."""
+
+    def test_a_closed_valve_cannot_be_opened_while_its_trip_would_fire(self):
+        self.chassis.lines['Mod2/port0/line1'] = True             # venting open (by hand)
+        self.check()
+        for action, word in (('cryo_valve_on', 'Cryo valve'), ('bypass_valve_on', 'Bypass valve')):
+            with self.subTest(action), self.assertRaises(service.SlowControlError) as e:
+                self.act(action, word)
+            self.assertEqual(e.exception.code, 'tripped')
+        self.assertFalse([w for w in self.chassis.writes if w[1]])
+        self.assertTrue(self.act('cryo_valve_off', 'Cryo valve')['ok'])   # closing stays allowed
+
+    def test_a_venting_valve_leaving_closed_trips_at_once(self):
+        self.open_cryo()
+        self.chassis.follows.pop('Mod2/port0/line1', None)     # the venting valve's switches as set here
+        self.chassis.follow = lambda mapping: None
+        self.chassis.lines.update({'Mod1/port0/line2': False, 'Mod1/port0/line3': False})   # neither switch
+        self.check()
+        self.assertEqual(self.chassis.writes, [('Mod2/port0/line0', False)])
+
+    def test_a_trip_survives_a_reorder_and_a_restart(self):
+        self.open_cryo()
+        self.vacuum(False)
+        self.check()
+        self.vacuum(True)
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'].reverse()
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.check()
+        self.assertTrue(self.trips()['cryo_valve_off']['tripped'])
+        saved = self.m.guard.latched()
+        again = service.Manager(path=os.devnull + '.y', clock=self.clock, write_metrics=lambda p: None)
+        again.guard.restore(saved)
+        self.assertTrue(again.guard.latched()[self.cdaq['id']]['cryo_valve_off'])
+
+    def test_a_chassis_back_from_a_network_drop_closes_nothing_without_danger(self):
+        self.open_cryo()
+        self.chassis.fail = 'network down'
+        for _ in range(12):
+            self.check(1)
+        self.chassis.fail = None
+        self.check(1)
+        self.check(1)
+        self.assertEqual(self.chassis.writes, [])
+        self.assertEqual(self.value('cryo_valve'), 'Open')
+
+    def test_a_trip_that_cannot_be_sent_is_told_once(self):
+        self.open_cryo()
+        config = dict(self.m.get(self.cdaq['id'])['config'], read_only=True)
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.vacuum(False)
+        for _ in range(8):
+            self.check(protection.RESEND_S)
+        self.assertEqual(len([t for t in self.told if 'could not be sent' in t]), 1, self.told)
+
+    def test_a_chassis_not_read_says_its_trips_are_not_watched(self):
+        self.m.update(self.cdaq['id'], {'enabled': False})
+        self.check()
+        self.check()
+        self.assertEqual(len([t for t in self.told if 'not watched' in t]), 1, self.told)
+
+    def test_the_acknowledgement_waits_for_every_reading_to_be_known(self):
+        self.open_cryo()
+        self.vacuum(False)
+        self.check()
+        self.vacuum(True)
+        gauge = [d for d in self.m.devices if d['label'] == 'Maxi Gauge'][0]
+        self.m.update(gauge['id'], {'enabled': False})
+        with self.assertRaises(service.SlowControlError):
+            self.m.guard.acknowledge(self.cdaq['id'], 0)
+
+    def test_a_power_cycle_is_not_switched_on_again_into_a_trip(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        next(o for o in config['outputs'] if o['id'] == 'cryo_valve')['cycle_s'] = 0.3
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.poll()
+        self.open_cryo()
+        import threading
+        gauge = [d for d in self.m.devices if d['label'] == 'Maxi Gauge'][0]
+
+        def vacuum_lost():                                       # read by the server's loop meanwhile
+            self.world.chamber = 1000.0
+            self.m.poll(gauge['id'])
+        t = threading.Timer(0.1, vacuum_lost)
+        t.start()
+        result = self.act('cryo_valve_cycle', 'Cryo valve')
+        t.join()
+        self.assertFalse(result['ok'])
+        self.assertEqual(self.chassis.writes, [('Mod2/port0/line0', False)])
+
+    def test_a_trip_command_must_still_release_when_it_is_sent(self):
+        with self.assertRaises(service.SlowControlError):
+            self.m.act(self.cdaq['id'], 'cryo_valve_on', {}, protective=True)
+        self.assertEqual(self.chassis.writes, [])
+
+    def test_only_the_tripped_outputs_commands_are_held(self):
+        self.assertIsNone(self.m.guard.blocks(self.cdaq['id'], 'cryo_valve_off'))
+        self.assertIsNone(self.m.guard.blocks(self.cdaq['id'], 'tetramm_power_off'))
+
+
+class RoundTwoPage(Trips):
+    """From the second page test."""
+
+    def test_a_settings_save_does_not_trip_a_closed_valve(self):
+        self.vacuum(False)
+        self.check()
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['rtds'][2]['label'] = 'Temperature three'
+        self.m.update(self.cdaq['id'], {'config': config})         # readings forgotten
+        self.m.guard.check_all()                                   # before the next read
+        with self.assertRaises(service.SlowControlError):
+            self.m.update(self.cdaq['id'], {'config': dict(config, watchdog_s=3)})   # refused
+        self.check()
+        self.assertFalse(self.trips()['cryo_valve_off']['tripped'])
+        self.assertEqual(self.chassis.writes, [])
+        self.assertEqual(self.told, [])
+
+    def test_a_word_its_reading_cannot_show_is_refused(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'][1]['when'] = [{'reading': 'venting_valve', 'is_not': 'Clsoed'}]
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertIn('Closed', str(e.exception))
+
+    def test_a_held_command_is_said_with_the_device(self):
+        self.vacuum(False)
+        self.check()
+        held = self.m.describe(self.m.get(self.cdaq['id']))['held']
+        self.assertIn('cryo_valve_on', held)
+        self.assertNotIn('cryo_valve_off', held)
+
+
 class Watchdog(unittest.TestCase):
     def setUp(self):
         fresh()

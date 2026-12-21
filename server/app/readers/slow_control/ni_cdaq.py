@@ -204,8 +204,13 @@ class NiCDaq(Driver):
             states.add('watchdog')
         numbers = {c['id'] for c in out['currents']} | {r['id'] for r in out['rtds']}
         actions = {a for o in out['outputs'] for a in (f"{o['id']}_on", f"{o['id']}_off", f"{o['id']}_cycle")}
+        # The words each of its own state readings can show.
+        words = {o['id']: {'Open', 'Closed', o['on'], o['off'], _state_word(o['on']), _state_word(o['off'])}
+                 for o in out['outputs']}
+        words.update({i['id']: {i['on'], i['off']} for i in out['inputs']})
+        words['watchdog'] = {'OK', 'Expired'}
         out['requires'] = interlocks.check_requires(config.get('requires'), actions, states, numbers,
-                                                     'an output id with _on, _off or _cycle')
+                                                     'an output id with _on, _off or _cycle', words=words)
         # A supply line feeds end switches: on a module of inputs, never on
         # one with relays (a typo there would switch a relay on).
         slots = lambda lines: {daqmx.slot_of(x) for x in lines}
@@ -217,10 +222,10 @@ class NiCDaq(Driver):
                                  f'module of the end switches.')
             if daqmx.slot_of(line) not in input_slots:
                 raise ValueError(f'Supply {line}: no input on its module to feed.')
-        out['protect'] = protection.check_protect(config.get('protect'), out['outputs'], states, numbers)
+        out['protect'] = protection.check_protect(config.get('protect'), out['outputs'], states, numbers, words)
         watchdog = config.get('watchdog_s', 0) or 0
         if isinstance(watchdog, bool) or not isinstance(watchdog, (int, float)) or not (watchdog == 0 or 2 <= watchdog <= 60):
-            raise ValueError('watchdog_s is 0 (none) or from 2 to 60 seconds.')
+            raise ValueError('The watchdog is 0 (off) or from 2 to 60 seconds.')
         out['watchdog_s'] = float(watchdog)
         # Off unless asked: a network that drops does not mean the vacuum is in danger.
         out['watchdog_network'] = _flag(config.get('watchdog_network'), 'watchdog_network', False)
@@ -299,8 +304,13 @@ class NiCDaq(Driver):
         if self.link.supply(self._cfg('supply')):
             time.sleep(SUPPLY_SETTLE_S)
         # The watchdog over every relay: armed, or disarmed when the setup has none.
-        self.link.watchdog(self.config.get('watchdog_s') or 0, [o['line'] for o in self._cfg('outputs')],
-                           bool(self.config.get('watchdog_network')))
+        # One that cannot be armed is said, and reading goes on (it is an extra).
+        armed_error = None
+        try:
+            self.link.watchdog(self.config.get('watchdog_s') or 0, [o['line'] for o in self._cfg('outputs')],
+                               bool(self.config.get('watchdog_network')))
+        except DeviceError as e:
+            armed_error = str(e)
         inputs = self._cfg('inputs')
         states = self.link.read_lines([i['line'] for i in inputs])
         seen = {i['id']: bool(s) != i['invert'] for i, s in zip(inputs, states)}
@@ -315,8 +325,8 @@ class NiCDaq(Driver):
         for c, amps in zip(currents, self.link.read_currents(currents)):
             out[c['id']] = _current_value(c, amps)
         if self.config.get('watchdog_s'):
-            out['watchdog'] = value('Expired', 'error', 'Expired: relays switched off') \
-                if self.link.watchdog_expired() else value('OK')
+            out['watchdog'] = value(None, 'error', f'Not armed: {armed_error}'[:200]) if armed_error else \
+                value('Expired', 'error', 'Expired: relays switched off') if self.link.watchdog_expired() else value('OK')
         rtds = self._cfg('rtds')
         for r, celsius in zip(rtds, self.link.read_rtds(rtds)):
             out[r['id']] = value(round(celsius, 3)) if r['min_c'] - 5 <= celsius <= r['max_c'] + 5 else \
@@ -370,6 +380,9 @@ class NiCDaq(Driver):
                     while time.monotonic() < until:
                         self.link.touch()
                         time.sleep(min(0.5, max(0.0, until - time.monotonic())))
+                    why = self.before_on() if getattr(self, 'before_on', None) else None
+                    if why:
+                        raise DeviceRefused(f"{o['label']} was switched {o['off'].lower()} and is left so: {why}")
                     try:
                         self._write(o, True)
                     except DeviceError as e:

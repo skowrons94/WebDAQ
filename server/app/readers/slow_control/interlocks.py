@@ -18,7 +18,8 @@ MAX_AGE_S = 60.0
 
 
 def check_requires(requires: Any, actions: set, states: set, numbers: set,
-                   what_action: str = 'a command of this device') -> List[Dict[str, Any]]:
+                   what_action: str = 'a command of this device',
+                   words: Optional[Dict[str, set]] = None) -> List[Dict[str, Any]]:
     """A device's interlocks, checked and cleaned: each names one of its
     `actions`; a condition on its own readings names one it measures (a word
     for `states`, a number for `numbers`); one on another device is checked
@@ -61,6 +62,11 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
             if not c.get('device') and c['reading'] not in own:
                 raise ValueError(f'requires of {r["action"]}: no {"number" if op in ("below", "above") else "reading"} '
                                  f'"{str(c["reading"])[:40]}" measured by this device.')
+            # A word this device's reading can show: a typo would be a rule that never matches.
+            known = (words or {}).get(c['reading']) if not c.get('device') and op in ('is', 'is_not') else None
+            if known and not any(_matches(c[op], w) for w in known):
+                raise ValueError(f'requires of {r["action"]}: "{str(c[op])[:30]}" is not a state of '
+                                 f'{c["reading"]} (it shows {", ".join(sorted(known))}).')
             # "device" only when it names another one: the file reads as written.
             other = str(c.get('device') or '').strip()[:60]
             conditions.append({**({'device': other} if other else {}), 'reading': str(c['reading'])[:40], op: c[op]})
@@ -146,11 +152,13 @@ def holds(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[bool]:
         return None
     status = v.get('status')
     if 'is' in c or 'is_not' in c:
-        if status not in WORD_STATUS:
-            return None
         shown = v.get('value') if v.get('value') is not None else v.get('text')
-        if shown is None:
+        if shown is None or status not in WORD_STATUS + KNOWN_NOT:
             return None
+        if status in KNOWN_NOT:
+            # Moving, neither switch, a fault: known not to be any clean state
+            # (a valve leaving Closed is "not Closed" at once, not "lost").
+            return False if 'is' in c else True
         return _matches(shown, c['is']) if 'is' in c else not _matches(shown, c['is_not'])
     number = v.get('value')
     if not isinstance(number, (int, float)) or isinstance(number, bool):
@@ -187,6 +195,10 @@ def status(manager, device: Dict[str, Any]) -> Dict[str, Any]:
             why = _check(manager, device, c)
             conditions.append({'when': when, 'message': c.get('message', ''), 'text': _text(manager, device, c),
                                'ok': why is None, 'why': why, 'now': _now(manager, device, c)})
+        held = manager.guard.blocks(device['id'], a.id)
+        if held:
+            conditions.append({'when': {}, 'message': '', 'text': 'Its trip', 'ok': False, 'why': held,
+                               'now': held.split(': ', 1)[-1]})
         actions.append({'id': a.id, 'label': a.label, 'reading': getattr(a, 'reading', '') or '',
                         'target': _label(manager, device, a.reading) if getattr(a, 'reading', '') else device['label'],
                         'allowed': all(c['ok'] for c in conditions), 'conditions': conditions})
@@ -251,6 +263,9 @@ def _now(manager, device: Dict[str, Any], c: Dict[str, Any]) -> str:
 
 
 WORD_STATUS = ('ok', 'off')
+# States a device reports that are surely not the word asked for: a valve
+# moving or with neither switch, a pump at fault (a trip's "is_not" holds).
+KNOWN_NOT = ('moving', 'error')
 
 
 def _named(manager, label: str) -> Optional[Dict[str, Any]]:

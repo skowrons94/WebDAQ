@@ -155,6 +155,8 @@ class Manager(Commands):
                 logger.warning(f'slow control: a stored device was skipped: {e}')
         for d in self.devices:
             self.runtime[d['id']] = _Runtime()
+        if isinstance(stored, dict):
+            self.guard.restore(stored.get('trips'))
 
     def _clean_stored(self, raw: Dict[str, Any]) -> Dict[str, Any]:
         if not isinstance(raw, dict) or registry.get(str(raw.get('driver'))) is None:
@@ -174,6 +176,9 @@ class Manager(Commands):
         stored: Dict[str, Any] = {'devices': self.devices}
         if self.scheme is not None:
             stored['scheme'] = self.scheme
+        latched = self.guard.latched()
+        if latched:
+            stored['trips'] = latched           # a trip waiting for its acknowledgement survives a restart
         conf_files.save_json(self.path, stored, indent=2)
 
     def set_scheme(self, raw: Any) -> Optional[Dict[str, Any]]:
@@ -450,8 +455,21 @@ class Manager(Commands):
                 'enabled': device['enabled'], 'poll_s': device['poll_s'], 'info': device.get('info') or {},
                 'connected': rt.connected, 'last_ok': rt.last_ok, 'error': rt.error,
                 'state': self.state_of(device), 'readings': readings,
+                'read_only': bool((device.get('config') or {}).get('read_only')),
                 'actions': [a.describe() for a in driver.actions()],
+                # Commands a trip holds now (latched, or its danger there): refused, and why.
+                'held': self._held(device, driver),
                 'last_action': rt.last_action}
+
+    def _held(self, device: Dict[str, Any], driver) -> Dict[str, str]:
+        if not (device.get('config') or {}).get('protect'):
+            return {}
+        held = {}
+        for a in driver.actions():
+            why = self.guard.blocks(device['id'], a.id)
+            if why:
+                held[a.id] = why
+        return held
 
     def list(self) -> List[Dict[str, Any]]:
         with self.lock:
@@ -656,9 +674,9 @@ class Manager(Commands):
                     raw = dict(raw, **{k: device['config'][k] for k in ('requires', 'protect')
                                        if k not in raw and k in device['config']})
                 changed['config'] = _config(registry.get(device['driver']), raw)
-                if changed['config'] != device.get('config'):
-                    # Read on the old setup: not kept, so no interlock judges by it.
-                    self.forget_readings(device_id)
+                # Read on the old setup: not kept, so no interlock judges by it
+                # (forgotten once the change is in: a refused one keeps them).
+                forget = changed['config'] != device.get('config')
                 # Readings the new setup has no more lose their names and flags.
                 known_now = {s.id for s in self._specs(changed).readings()}
                 changed['readings'] = {k: v for k, v in changed['readings'].items() if k in known_now}
@@ -694,6 +712,8 @@ class Manager(Commands):
             if renamed and before and _run_going():
                 raise SlowControlError('Its readings are in stats.csv: rename it once the run has stopped.', 409)
             _watchdog_fits(changed)
+            if 'config' in data and forget:
+                self.forget_readings(device_id)
             # A new dict, swapped in at once: a reading thread sees the old
             # settings or the new ones, never half of each.
             self.devices = [changed if d['id'] == device_id else d for d in self.devices]

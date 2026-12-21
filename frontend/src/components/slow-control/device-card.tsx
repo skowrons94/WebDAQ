@@ -6,7 +6,10 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { ConfirmAction } from '@/components/ui/confirm-action'
-import { connectSlowDevice, releaseSlowDevice, takeOverSlowDevice, type SlowDevice } from '@/lib/api'
+import {
+  connectSlowDevice, getSlowConfig, releaseSlowDevice, takeOverSlowDevice, updateSlowDevice,
+  type ChassisConfig, type SlowDevice,
+} from '@/lib/api'
 import { useToast } from '@/components/ui/use-toast'
 import { serverMessage } from '@/lib/logbook'
 import { agoText, commandsBlocked, deviceStatus, lastActionText, modelText, readingIsBad, readingText, shownActions, shownReadings } from '@/lib/slow-control'
@@ -50,6 +53,19 @@ export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
       onChanged()
     } catch (error) {
       toast({ title: 'Not taken over', description: serverMessage(error, 'The server did not answer.'), variant: 'destructive' })
+    }
+  }
+  // Read only on or off, from the card: the stored setup with only that changed.
+  const readOnly = !!device.read_only
+  const setReadOnly = async (on: boolean) => {
+    try {
+      const { requires: _r, protect: _p, ...channels } = await getSlowConfig(device.id)
+      void _r; void _p
+      await updateSlowDevice(device.id, { config: { ...channels, read_only: on } as ChassisConfig })
+      toast({ title: on ? `${device.label}: read only` : `${device.label}: commands allowed` })
+      onChanged()
+    } catch (error) {
+      toast({ title: 'Not changed', description: serverMessage(error, 'The server did not answer.'), variant: 'destructive' })
     }
   }
   const release = async () => {
@@ -154,6 +170,17 @@ export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
           {otherActions.map((a) => (
             <ActionButton key={a.id} device={device} action={a} onDone={onChanged} blocked={blocked} />
           ))}
+          {chassis && canConfigure && (
+            <ConfirmAction
+              trigger={<Button size="sm" variant="outline" className="h-8">{readOnly ? 'Allow commands' : 'Read only'}</Button>}
+              title={readOnly ? `Allow commands on ${device.label}?` : `Make ${device.label} read only?`}
+              description={readOnly
+                ? 'Its valves and relays can then be switched from WebDAQ, each with its confirmation and interlocks, and its trips release relays by themselves. Nothing is switched now.'
+                : 'No command is sent any more; its trips only announce. Nothing is switched now.'}
+              confirmLabel={readOnly ? 'Allow commands' : 'Read only'}
+              onConfirm={() => setReadOnly(!readOnly)}
+            />
+          )}
           {chassis && canConfigure && !off && device.state !== 'busy' && device.state !== 'released' && (
             <ConfirmAction
               trigger={<Button size="sm" variant="outline" className="h-8">Release</Button>}

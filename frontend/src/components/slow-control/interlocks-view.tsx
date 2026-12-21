@@ -83,7 +83,7 @@ function DeviceInterlocks({ device, devices, canEdit, canAct }: {
           <CardContent className="grid gap-3 p-4">
             <div className="flex items-center gap-2">
               <h3 className="font-medium">Trips</h3>
-              <span className="text-xs text-muted-foreground">closed by WebDAQ by itself</span>
+              <span className="text-xs text-muted-foreground">released by WebDAQ by itself</span>
               {canEdit && (
                 <Button size="sm" variant="outline" className="ml-auto h-8" onClick={() => setTrip('new')}>
                   <Plus className="mr-1.5 h-3.5 w-3.5" />Trip
@@ -105,14 +105,14 @@ function DeviceInterlocks({ device, devices, canEdit, canAct }: {
                       confirmLabel="Acknowledge" onConfirm={() => acknowledge(t.index)} />
                   )}
                   {canEdit && (
-                    <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Edit the trip of ${t.target}`}
+                    <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Edit trip ${t.index + 1}, of ${t.target}`}
                             onClick={() => setTrip(t.index)}>
                       <Pencil className="h-3.5 w-3.5" />
                     </Button>
                   )}
                 </div>
                 {t.tripped && t.why && <p className="text-sm text-destructive">Tripped{t.at ? ` ${new Date(t.at * 1000).toLocaleString()}` : ''}: {t.why}</p>}
-                {t.failed && <p className="text-sm text-destructive">Not confirmed closed: check the valve.</p>}
+                {t.failed && <p className="text-sm text-destructive">Not confirmed released: check it.</p>}
                 <ul className="grid gap-1 text-sm">
                   {t.conditions.map((c, i) => (
                     <li key={i} className="flex gap-2">
@@ -124,7 +124,7 @@ function DeviceInterlocks({ device, devices, canEdit, canAct }: {
                   ))}
                 </ul>
                 <p className="text-xs text-muted-foreground">
-                  {t.lost_s ? `A reading lost for ${t.lost_s} s closes it too.` : 'A lost reading is announced; nothing closes.'}
+                  {t.lost_s ? `A reading lost for ${t.lost_s} s fires it too.` : 'A lost reading is announced; nothing is released.'}
                 </p>
               </div>
             ))}

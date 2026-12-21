@@ -63,9 +63,10 @@ export function SchemeEditor({ scheme, devices, onCancel, onSaved }: {
   }
   const add = (type: SchemeItemType) => {
     if (type === 'pipe') { if (!drawing) { setDrawing([]); setSelected(null) } return }
-    // Each new item a little lower and to the right: they do not hide each other.
-    const step = (draft.items.length % 8) * 30
-    const item = newSchemeItem(type, snapPoint([w / 2 - 120 + step, h / 2 - 120 + step], draft.size), devices)
+    // New items on a grid of free-ish places: they do not hide each other.
+    const n = draft.items.length
+    const place: [number, number] = [w / 2 - 240 + (n % 4) * 160, h / 2 - 140 + (Math.floor(n / 4) % 3) * 140]
+    const item = newSchemeItem(type, snapPoint(place, draft.size), devices)
     setDraft((d) => ({ ...d, items: [...d.items, movedItem(item, 0, 0, d.size)] }))
     setSelected(draft.items.length)
   }

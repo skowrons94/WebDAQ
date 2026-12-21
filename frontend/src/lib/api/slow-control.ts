@@ -50,6 +50,10 @@ export interface SlowDevice {
     connected?: boolean;
     last_ok?: number | string | null;
     error?: string | null;
+    /** A chassis whose setup sends no commands (trips only announce). */
+    read_only?: boolean;
+    /** Commands a trip holds now, and why (server: protection.Guard.blocks). */
+    held?: Record<string, string>;
     /** busy: held by another computer (a cDAQ reserved elsewhere); released: given back here.
      *  Either is not tried again until Connect. */
     state: 'ok' | 'stale' | 'error' | 'off' | 'busy' | 'released' | string;

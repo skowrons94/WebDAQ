@@ -45,7 +45,8 @@ def safe_actions(outputs: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     return {f"{o['id']}_{'on' if o.get('invert') else 'off'}": o for o in outputs}
 
 
-def check_protect(raw: Any, outputs: List[Dict[str, Any]], states: set, numbers: set) -> List[Dict[str, Any]]:
+def check_protect(raw: Any, outputs: List[Dict[str, Any]], states: set, numbers: set,
+                  words: Optional[Dict[str, set]] = None) -> List[Dict[str, Any]]:
     """The trips of a chassis, checked and cleaned; ValueError says what is wrong."""
     raw = raw or []
     if not isinstance(raw, list):
@@ -60,7 +61,7 @@ def check_protect(raw: Any, outputs: List[Dict[str, Any]], states: set, numbers:
         if any(isinstance(c, dict) and 'run' in c for c in (r.get('when') or [])):
             raise ValueError(f'protect of {r["action"]}: a trip watches readings, not the run.')
         checked = interlocks.check_requires([{'action': r['action'], 'when': r.get('when'), 'message': r.get('message')}],
-                                            {r['action']}, states, numbers)[0]
+                                            {r['action']}, states, numbers, words=words)[0]
         lost = r.get('lost_s', DEFAULT_LOST_S)
         if isinstance(lost, bool) or not isinstance(lost, (int, float)) or not (lost == 0 or 1 <= lost <= 600):
             raise ValueError(f'protect of {r["action"]}: lost_s is 0 (a lost reading is announced, nothing '
@@ -70,34 +71,37 @@ def check_protect(raw: Any, outputs: List[Dict[str, Any]], states: set, numbers:
 
 
 class Guard:
-    """The trips of every chassis, checked by a thread of the manager."""
+    """The trips of every chassis, checked by a thread of the manager.
+
+    A trip is kept by its device and its command (not by its place in the
+    list): reordering the rules keeps it. A latched trip is saved with the
+    devices (Manager._save) and comes back after a restart."""
 
     def __init__(self, manager, clock=time.monotonic):
         self.m = manager
         self.clock = clock
         self.lock = threading.RLock()
-        # (device id, rule index, action) -> what is known of that trip.
-        self.state: Dict[Tuple[str, int, str], Dict[str, Any]] = {}
+        # (device id, action) -> what is known of that trip.
+        self.state: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        # Devices whose trips are not watched (reading off), already told.
+        self.unwatched: set = set()
         self.stop = threading.Event()
         self.thread: Optional[threading.Thread] = None
 
     # ── Running ─────────────────────────────────────────────────────────────
     def start(self) -> None:
-        if self.thread and self.thread.is_alive():
+        if self.thread and self.thread.is_alive() and not self.stop.is_set():
             return
         self.stop = threading.Event()
-        self.thread = threading.Thread(target=self._loop, name='slowcontrol-guard', daemon=True)
+        self.thread = threading.Thread(target=self._loop, args=(self.stop,), name='slowcontrol-guard', daemon=True)
         self.thread.start()
 
     def halt(self) -> None:
         self.stop.set()
 
-    def _loop(self) -> None:
-        while not self.stop.wait(CHECK_S):
-            try:
-                self.check_all()
-            except Exception:
-                logger.exception('slow control: the trips could not be checked')
+    def _loop(self, stop: threading.Event) -> None:
+        while not stop.wait(CHECK_S):
+            self.check_all()
 
     def rules(self, device: Dict[str, Any]) -> List[Dict[str, Any]]:
         return list((device.get('config') or {}).get('protect') or [])
@@ -107,73 +111,110 @@ class Guard:
             devices = [d for d in self.m.devices if self.rules(d)]
         alive = set()
         for device in devices:
-            for n, rule in enumerate(self.rules(device)):
-                key = (device['id'], n, rule['action'])
+            if not device['enabled']:
+                # Reading off: its relays are not watched. Said once, not silent.
+                if device['id'] not in self.unwatched:
+                    self.unwatched.add(device['id'])
+                    self._announce(device, self.rules(device)[0],
+                                   f"{device['label']}: reading is off, its trips are not watched")
+            else:
+                self.unwatched.discard(device['id'])
+            for rule in self.rules(device):
+                key = (device['id'], rule['action'])
                 alive.add(key)
-                if device['enabled']:
+                if not device['enabled']:
+                    continue
+                try:
                     self._check(device, key, rule)
+                except Exception:
+                    # One rule failing does not stop the others.
+                    logger.exception(f"slow control: the trip {rule['action']} of {device['label']} could not be checked")
         with self.lock:
-            # A rule removed or changed leaves its old state behind: forgotten.
-            for key in [k for k in self.state if k not in alive]:
+            # A rule removed: its state goes (the removal is in the audit log).
+            gone = [k for k in self.state if k not in alive]
+            for key in gone:
                 del self.state[key]
+        if gone:
+            self._persist()
 
     # ── One rule ────────────────────────────────────────────────────────────
     def _check(self, device: Dict[str, Any], key, rule: Dict[str, Any]) -> None:
         now = self.clock()
-        why = self._danger(device, key, rule, now)
+        why, lost = self._danger(device, key, rule, now)
         with self.lock:
             st = self.state.setdefault(key, _fresh())
             st['now'] = why
             tripped = st['tripped']
         if why and not tripped:
+            # Its output as last read: none yet (the setup just changed, the
+            # chassis silent) waits for a read; it cannot be released before.
+            if not self._output_known(device, rule):
+                return
             if self._safe_already(device, rule):
-                return                  # nothing to close: not a trip
+                return                  # nothing to release: not a trip (its commands are refused: blocks)
             with self.lock:
-                st.update(tripped=True, at=time.time(), why=why, sent_at=None, failed=None, confirmed=False)
+                st.update(tripped=True, at=time.time(), why=why, lost=lost, sent_at=None, sent=None,
+                          failed=None, confirmed=False, fail_told=False)
+            self._persist()
+            self._send(device, key, rule)       # first the close, then the telling
             self._announce(device, rule, f"{self._target(device, rule)} tripped: {why}")
-            self._send(device, key, rule)
             return
         if tripped:
+            with self.lock:
+                never_sent, was_lost = not st.get('sent'), st.get('lost')
+            # Fired on a reading lost (a network), never sent, and back with no
+            # danger: nothing was closed and nothing need be.
+            if never_sent and was_lost and why is None and self._all_known(device, rule):
+                with self.lock:
+                    self.state[key] = _fresh()
+                self._persist()
+                self._announce(device, rule, f"{self._target(device, rule)}: the readings are back, no danger; "
+                                             f"nothing was closed")
+                return
             self._follow_up(device, key, rule, st, now)
 
-    def _danger(self, device, key, rule, now) -> Optional[str]:
-        """Why the rule fires now, or None."""
+    def _all_known(self, device, rule) -> bool:
+        return all(interlocks.holds(self.m, device, c) is not None for c in rule['when'])
+
+    def _danger(self, device, key, rule, now) -> Tuple[Optional[str], bool]:
+        """Why the rule fires now (and whether only for a reading lost), or (None, False)."""
         unknown = None
+        own_silent = not device['enabled'] or self.m.state_of(device) != 'ok'
         for c in rule['when']:
             h = interlocks.holds(self.m, device, c)
             if h is True:
                 with self.lock:
                     self.state.setdefault(key, _fresh())['unknown_since'] = None
-                return interlocks._text(self.m, device, c) + f' (now {interlocks._now(self.m, device, c)})'
-            if h is None and unknown is None:
+                return interlocks._text(self.m, device, c) + f' (now {interlocks._now(self.m, device, c)})', False
+            # A reading of the chassis itself while the chassis is not read: it
+            # could not be closed anyway; when it answers again its readings say.
+            if h is None and unknown is None and not (own_silent and not c.get('device')):
                 unknown = c
+        told = None
         with self.lock:
             st = self.state.setdefault(key, _fresh())
             if unknown is None:
                 st['unknown_since'] = None
                 st['lost_told'] = False
-                return None
+                return None, False
             if st['unknown_since'] is None:
                 st['unknown_since'] = now
             waited = now - st['unknown_since']
             if not rule['lost_s']:
                 # Lost: announced once (after the usual 10 s), nothing closed.
                 if waited >= DEFAULT_LOST_S and not st.get('lost_told'):
-                    st['lost_told'] = True
-                    told = True
+                    st['lost_told'] = told = True
                 else:
                     told = False
             elif waited < rule['lost_s']:
-                return None
-            else:
-                told = None
+                return None, False
         if told is not None:
             if told:
                 self._announce(device, rule, f"{self._target(device, rule)}: watched reading lost "
                                              f"({interlocks._text(self.m, device, unknown)}): nothing closed")
-            return None
+            return None, False
         return (f"{interlocks._text(self.m, device, unknown)}: not known for {rule['lost_s']:g} s "
-                f"({interlocks._now(self.m, device, unknown)})")
+                f"({interlocks._now(self.m, device, unknown)})"), True
 
     def _output(self, device, rule) -> Optional[Dict[str, Any]]:
         outputs = (device.get('config') or {}).get('outputs') or []
@@ -191,18 +232,26 @@ class Guard:
             return 'Open' if released_is_on else 'Closed'
         return _state_word(o['on'] if released_is_on else o['off'])
 
+    def _output_known(self, device, rule) -> bool:
+        o = self._output(device, rule)
+        if o is None or self.m.state_of(device) != 'ok':
+            return False
+        with self.m.lock:
+            rt = self.m.runtime.get(device['id'])
+            return bool(rt and rt.values.get(o['id']))
+
     def _safe_already(self, device, rule) -> bool:
-        """The output reads as released (switches or relay read back)."""
+        """The output reads as released (switches, relay read back, or the
+        release written by this server where it cannot be read back)."""
         o = self._output(device, rule)
         if o is None:
             return False
         with self.m.lock:
             rt = self.m.runtime.get(device['id'])
             v = rt.values.get(o['id']) if rt else None
-        return bool(v) and v.get('status') == 'ok' and str(v.get('value')) == self._safe_word(o)
+        return bool(v) and v.get('status') in ('ok', 'set') and str(v.get('value')) == self._safe_word(o)
 
     def _send(self, device, key, rule) -> None:
-        o = self._output(device, rule)
         try:
             result = self.m.act(device['id'], rule['action'], {}, who='protection', protective=True)
             ok, message = bool(result.get('ok')), result.get('message') or ''
@@ -211,10 +260,14 @@ class Guard:
         with self.lock:
             st = self.state.setdefault(key, _fresh())
             st['sent_at'] = self.clock()
-            st['sent'] = ok
+            st['sent'] = ok or bool(st.get('sent'))
             st['message'] = message
-        if not ok:
-            self._announce(device, rule, f"{self._target(device, rule)}: the trip could not be sent ({message})")
+            tell = not ok and not st.get('fail_told')
+            if tell:
+                st['fail_told'] = True          # said once, not at every try
+        if tell:
+            self._announce(device, rule, f"{self._target(device, rule)}: the trip could not be sent ({message}); "
+                                         f"tried again every {RESEND_S:g} s")
         logger.warning(f"slow control: trip {self._target(device, rule)}: {'sent' if ok else 'NOT sent'} ({message})")
 
     def _follow_up(self, device, key, rule, st, now) -> None:
@@ -223,7 +276,7 @@ class Guard:
             return
         safe = self._safe_already(device, rule)
         with self.lock:
-            sent_at, confirmed, failed = st.get('sent_at'), st.get('confirmed'), st.get('failed')
+            sent_at, confirmed, failed, sent = st.get('sent_at'), st.get('confirmed'), st.get('failed'), st.get('sent')
         if safe:
             with self.lock:
                 st['confirmed'] = True
@@ -232,7 +285,7 @@ class Guard:
         # the release sent again every RESEND_S (a relay found energised, or a
         # send that failed, a chassis that was silent).
         travel = float(o.get('travel_s') or 0) + 2 * CHECK_S
-        if sent_at is not None and now - sent_at >= travel and not failed and not confirmed:
+        if sent and sent_at is not None and now - sent_at >= travel and not failed and not confirmed:
             with self.lock:
                 st['failed'] = time.time()
             self._announce(device, rule, f"{self._target(device, rule)} did not reach {self._safe_word(o).lower()} "
@@ -261,26 +314,64 @@ class Guard:
         except Exception:
             logger.warning('slow control: the trip was not sent as an alert', exc_info=True)
 
+    # ── Kept over a restart ─────────────────────────────────────────────────
+    def latched(self) -> Dict[str, Dict[str, Any]]:
+        """The latched trips, as saved with the devices: {device id: {action: {at, why}}}."""
+        out: Dict[str, Dict[str, Any]] = {}
+        with self.lock:
+            for (did, action), st in self.state.items():
+                if st['tripped']:
+                    out.setdefault(did, {})[action] = {'at': st.get('at'), 'why': st.get('why')}
+        return out
+
+    def restore(self, saved: Any) -> None:
+        if not isinstance(saved, dict):
+            return
+        with self.lock:
+            for did, trips in saved.items():
+                for action, t in (trips or {}).items() if isinstance(trips, dict) else []:
+                    st = _fresh()
+                    st.update(tripped=True, at=(t or {}).get('at'), why=str((t or {}).get('why') or 'before a restart'),
+                              sent=True, confirmed=False)
+                    self.state[(str(did), str(action))] = st
+
+    def _persist(self) -> None:
+        try:
+            with self.m.lock:
+                self.m._save()
+        except Exception:
+            logger.warning('slow control: the trips could not be saved', exc_info=True)
+
     # ── What people see and do ──────────────────────────────────────────────
     def blocks(self, device_id: str, action: str) -> Optional[str]:
-        """Why a command is refused by a trip that holds its output, or None."""
+        """Why a command is refused by a trip of its output, or None: latched,
+        or its conditions holding (or not known) now even with the output
+        already released. Only the release itself is never refused."""
         device = self.m.get(device_id)
         if device is None:
             return None
-        with self.lock:
-            for (did, n, safe_action), st in self.state.items():
-                if did != device_id or not st['tripped']:
-                    continue
-                o = self._output(device, {'action': safe_action})
-                if o and action.startswith(o['id'] + '_') and action != safe_action:
+        outputs = (device.get('config') or {}).get('outputs') or []
+        for rule in self.rules(device):
+            o = safe_actions(outputs).get(rule['action'])
+            if o is None or action == rule['action'] or action not in {f"{o['id']}_on", f"{o['id']}_off", f"{o['id']}_cycle"}:
+                continue
+            with self.lock:
+                st = self.state.get((device_id, rule['action']))
+                if st and st['tripped']:
                     return f"{o['label']} tripped ({st['why']}): acknowledge the trip first."
+            for c in rule['when']:
+                h = interlocks.holds(self.m, device, c)
+                if h is not False:
+                    now = interlocks._now(self.m, device, c)
+                    return (f"{o['label']} would trip: {interlocks._text(self.m, device, c)} "
+                            f"({'now ' + now if h else 'not known now'}).")
         return None
 
     def describe(self, device: Dict[str, Any]) -> List[Dict[str, Any]]:
         out = []
         for n, rule in enumerate(self.rules(device)):
             with self.lock:
-                st = dict(self.state.get((device['id'], n, rule['action'])) or _fresh())
+                st = dict(self.state.get((device['id'], rule['action'])) or _fresh())
             o = self._output(device, rule)
             out.append({'index': n, 'action': rule['action'], 'target': o['label'] if o else rule['action'],
                         'lost_s': rule['lost_s'], 'message': rule.get('message', ''),
@@ -300,17 +391,22 @@ class Guard:
         rules = self.rules(device)
         if not 0 <= index < len(rules):
             raise SlowControlError('No such trip.', 404)
-        key = (device_id, index, rules[index]['action'])
-        why = self._danger(device, key, rules[index], self.clock())
+        rule = rules[index]
+        # Only when every condition is known and none holds: not on a reading lost.
+        for c in rule['when']:
+            h = interlocks.holds(self.m, device, c)
+            if h is not False:
+                state = f"now {interlocks._now(self.m, device, c)}" if h else 'not known now'
+                raise SlowControlError(f'Still: {interlocks._text(self.m, device, c)} ({state}). The trip stays.',
+                                       409, 'tripped')
         with self.lock:
-            st = self.state.setdefault(key, _fresh())
-            if why:
-                raise SlowControlError(f'Still: {why}. The trip stays.', 409, 'tripped')
-            was = st['tripped']
+            key = (device_id, rule['action'])
+            was = bool(self.state.get(key, {}).get('tripped'))
             self.state[key] = _fresh()
+        self._persist()
         return {'acknowledged': was}
 
 
 def _fresh() -> Dict[str, Any]:
-    return {'tripped': False, 'at': None, 'why': None, 'now': None, 'unknown_since': None,
-            'sent_at': None, 'sent': None, 'confirmed': False, 'failed': None}
+    return {'tripped': False, 'at': None, 'why': None, 'now': None, 'unknown_since': None, 'lost': False,
+            'sent_at': None, 'sent': None, 'confirmed': False, 'failed': None, 'fail_told': False}

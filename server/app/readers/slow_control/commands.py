@@ -50,6 +50,11 @@ class Commands:
             held = self.guard.blocks(device_id, action)
             if held:
                 raise service.SlowControlError(held, 409, 'tripped')
+        else:
+            # A trip only releases a relay: checked on the setup as it is now.
+            from .protection import safe_actions
+            if action not in safe_actions((device.get('config') or {}).get('outputs') or []):
+                raise service.SlowControlError(f'{action} does not release a relay: not sent by a trip.', 409)
         port = device['port']
         # One command at a time across devices: an interlock reading another
         # device must not pass while a command to that device is under way.
@@ -150,8 +155,15 @@ class Commands:
                 link = transport.acquire(port, self._settings(device))
             except DeviceError as e:
                 raise service.SlowControlError(f'{device["label"]}: {e}. Nothing was sent.', 409)
+            driver = self._driver_on(device, link)
+            if action.endswith('_cycle'):
+                # Before switching on again: the "on" rules and the trips, on the
+                # readings as they are after the wait (the vacuum may have gone).
+                on = action[:-len('_cycle')] + '_on'
+                driver.before_on = lambda: (interlocks.refusal(self, device, self._specs(device).requirements(on))
+                                            or self.guard.blocks(device_id, on))
             try:
-                said = self._driver_on(device, link).act(action, values)
+                said = driver.act(action, values)
             except DeviceRefused as e:
                 result = {'ok': False, 'message': f'{device["label"]} refused: {e}'}
             except Exception as e:

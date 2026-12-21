@@ -161,15 +161,27 @@ rules each name a command and the conditions that fire it:
   condition cannot be told for `lost_s` seconds (a gauge silent, off or in
   error). With `lost_s` 0, a lost reading is only announced and nothing
   closes.
-- **Only closing.** A trip only closes: its command must release a relay (the
-  "off" of an output, the "on" of an inverted one). It is sent only when the
+- **Only releasing.** A trip only releases a relay (the "off" of an output,
+  the "on" of an inverted one): the state the setup has without power. For
+  a valve that closes without power, it closes; for one that opens without
+  power (the 12C12C cooling water), it opens. It is sent only when the
   output is not already there, without the typed name and past the
   interlocks, since closing is always allowed. It is sent again if the relay
   is found energised, and announced if the valve does not reach Closed. A
   read only chassis is not written: the trip is announced.
-- **Latching.** A trip latches. The output's other commands are refused until
-  an operator acknowledges it on the Interlocks tab, which they can only do
-  once its conditions no longer hold.
+- **Latching.** A trip latches and is kept over a restart. The output's other
+  commands are refused until an operator acknowledges it on the Interlocks
+  tab, which they can only do once every condition is known and none holds.
+  While a trip's conditions hold, or cannot be told, the output's other
+  commands are refused even when there is nothing to release (a valve already
+  closed cannot be opened into the danger).
+- **A network drop.** A reading of the chassis itself does not count as lost
+  while the chassis is not read (it could not be released anyway). A trip
+  fired only for a lost reading, that could not be sent, is withdrawn when
+  the readings come back with no danger: nothing is released.
+- **Each told once.** A trip that cannot be sent is tried again every 10 s,
+  and said once. A chassis whose reading is switched off is said to have
+  its trips not watched.
 - **Telling.** Each trip goes to every alert destination that is set up,
   the alert history, the log and the audit log.
 - **Editing.** Administrators add, change and remove trips on the Interlocks
@@ -184,9 +196,11 @@ The 12C12C setup comes with two trips:
 
 **Watchdog** (`watchdog_s`, 2 to 60 s; 0, off, unless set). The chassis
 releases every relay by itself if WebDAQ stops reading it for that long: a
-frozen computer, a stuck server. With `watchdog_network`, also when the
-chassis loses its network; this is off unless set, because a network that
-drops does not mean the vacuum is in danger. Some facts to know before
+frozen computer, a stuck server, and also a network down for longer than
+that, since the resets come over the network. `watchdog_network` makes a lost
+network release them at once. Both are off unless set: a network that drops
+does not mean the vacuum is in danger. A watchdog that cannot be armed is
+shown (Watchdog: Not armed) and reading goes on. Some facts to know before
 switching it on:
 - The chassis must be read at least twice within the time.
 - A power cycle's wait keeps it fed.

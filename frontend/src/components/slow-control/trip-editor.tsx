@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { ConfirmAction } from '@/components/ui/confirm-action'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -29,23 +30,31 @@ export function TripEditor({ device, devices, data, index, onClose, onSaved }: {
   onSaved: (data: SlowInterlocks) => void
 }) {
   const { toast } = useToast()
-  const rule: SlowTripRule | null = index === null ? null : data.protect[index]
+  // Kept as it was when opened: the list may change under it (see save).
+  const [rule] = useState<SlowTripRule | null>(() => (index === null ? null : data.protect[index]))
   const [action, setAction] = useState(rule?.action ?? data.safe_actions[0]?.id ?? '')
   const [rows, setRows] = useState<ConditionRow[]>(() =>
     rule ? conditionRows([{ action: rule.action, when: rule.when }], rule.action).map((r) => ({ ...r, message: '' })) : [])
   const [lost, setLost] = useState(rule?.lost_s ?? 10)
   const [message, setMessage] = useState(rule?.message ?? '')
   const [saving, setSaving] = useState(false)
-  const problem = !action ? 'Choose what it closes.' : !rows.length ? 'Add a condition that fires it.'
+  const problem = !action ? 'Choose what it releases.' : !rows.length ? 'Add a condition that fires it.'
     : rows.map(rowProblem).find(Boolean) ?? null
   const change = (i: number, part: Partial<ConditionRow>) => setRows((all) => all.map((r, j) => (j === i ? { ...r, ...part } : r)))
 
   const save = async (remove = false) => {
-    setSaving(true)
     const when = withConditions([], action, rows)[0]?.when ?? []
     const mine: SlowTripRule = { action, when, lost_s: lost, ...(message.trim() ? { message: message.trim() } : {}) }
-    const protect = remove ? data.protect.filter((_, j) => j !== index)
-      : index === null ? [...data.protect, mine] : data.protect.map((r, j) => (j === index ? mine : r))
+    // The trip as it was when opened, found again in the list as it is now
+    // (another page may have changed the list meanwhile): never another one.
+    const at = rule ? data.protect.findIndex((r) => JSON.stringify(r) === JSON.stringify(rule)) : -1
+    if (rule && at < 0) {
+      toast({ title: 'Not saved', description: 'This trip was changed meanwhile: close and open it again.', variant: 'destructive' })
+      return
+    }
+    setSaving(true)
+    const protect = remove ? data.protect.filter((_, j) => j !== at)
+      : rule === null ? [...data.protect, mine] : data.protect.map((r, j) => (j === at ? mine : r))
     try {
       onSaved(await putSlowProtect(device.id, protect))
       toast({ title: remove ? 'Trip removed' : 'Trip saved' })
@@ -61,13 +70,13 @@ export function TripEditor({ device, devices, data, index, onClose, onSaved }: {
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{index === null ? 'New trip' : 'Trip'}</DialogTitle>
-          <DialogDescription>Sent by WebDAQ by itself when any condition holds. A trip only closes.</DialogDescription>
+          <DialogDescription>Sent by WebDAQ by itself when any condition holds. A trip only releases a relay: its state without power.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
           <div className="grid gap-1.5">
-            <Label>Closes</Label>
+            <Label>Releases</Label>
             <Select value={action || undefined} onValueChange={setAction}>
-              <SelectTrigger aria-label="Closes"><SelectValue placeholder="Valve or relay" /></SelectTrigger>
+              <SelectTrigger aria-label="Releases"><SelectValue placeholder="Valve or relay" /></SelectTrigger>
               <SelectContent>{data.safe_actions.map((a) => <SelectItem key={a.id} value={a.id}>{a.label}</SelectItem>)}</SelectContent>
             </Select>
           </div>
@@ -82,11 +91,11 @@ export function TripEditor({ device, devices, data, index, onClose, onSaved }: {
                   onClick={() => setRows((all) => [...all, { kind: 'reading', device: '', reading: '', op: 'above', value: '', message: '' }])}>
             <Plus className="mr-1.5 h-4 w-4" />Condition
           </Button>
-          <div className="grid gap-3 sm:grid-cols-[12rem_minmax(0,1fr)]">
+          <div className="grid items-start gap-3 sm:grid-cols-[12rem_minmax(0,1fr)]">
             <div className="grid gap-1.5">
               <Label htmlFor="sc-lost">A reading lost for (s)</Label>
               <NumericInput id="sc-lost" min={0} max={600} step={1} value={lost} onValueChange={setLost} />
-              <p className="text-xs text-muted-foreground">{lost ? 'then it closes too' : '0: announced, nothing closes'}</p>
+              <p className="text-xs text-muted-foreground">{lost ? 'then it fires too' : '0: announced, nothing released'}</p>
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="sc-why">Why (in the alert)</Label>
@@ -97,7 +106,10 @@ export function TripEditor({ device, devices, data, index, onClose, onSaved }: {
         </div>
         <DialogFooter className="gap-2 sm:justify-between">
           {index !== null ? (
-            <Button variant="destructiveOutline" disabled={saving} onClick={() => void save(true)}>Remove trip</Button>
+            <ConfirmAction
+              trigger={<Button variant="destructiveOutline" disabled={saving}>Remove trip</Button>}
+              title="Remove this trip?" description="Nothing will be released by itself for these conditions any more."
+              confirmLabel="Remove trip" onConfirm={() => save(true)} />
           ) : <span />}
           <div className="flex gap-2">
             <Button variant="outline" onClick={onClose}>Cancel</Button>

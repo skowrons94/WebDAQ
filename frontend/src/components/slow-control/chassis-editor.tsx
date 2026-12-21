@@ -89,7 +89,7 @@ export function ChassisEditor({ device, open, onOpenChange, onChanged }: {
               </label>
               <Field label="Watchdog (s, 0: off)">
                 <NumericInput className="w-28" min={0} max={60} step={1} value={config.watchdog_s ?? 0}
-                              onValueChange={(v) => set('watchdog_s', v)} />
+                              onValueChange={(v) => { set('watchdog_s', v); if (!v) set('watchdog_network', false) }} />
               </Field>
               <label className="flex items-center gap-2 pb-2 text-sm">
                 <Switch checked={!!config.watchdog_network} disabled={!config.watchdog_s}
@@ -99,7 +99,8 @@ export function ChassisEditor({ device, open, onOpenChange, onChanged }: {
             </div>
             {!!config.watchdog_s && (
               <p className="-mt-2 text-xs text-muted-foreground">
-                If WebDAQ stops reading the chassis for {config.watchdog_s} s, the chassis switches every relay off by itself.
+                If WebDAQ stops reading the chassis for {config.watchdog_s} s (a frozen computer, or a network down that long), the
+                chassis switches every relay off by itself. &quot;Also when the network is lost&quot; makes a network loss do it at once.
               </p>
             )}
             <Tabs defaultValue="outputs">
@@ -111,7 +112,7 @@ export function ChassisEditor({ device, open, onOpenChange, onChanged }: {
                 <TabsTrigger value="supply">Supply ({config.supply.length})</TabsTrigger>
               </TabsList>
 
-              <TabsContent value="outputs" className="grid gap-2">
+              <TabsContent value="outputs" forceMount className="grid gap-2 data-[state=inactive]:hidden">
                 {config.outputs.map((o, i) => (
                   <OutputRow key={i} o={o} inputs={config.inputs} fixed={stored.has(o.id)} taken={chassisIds(config)}
                              onChange={(part) => set('outputs', edit(config.outputs, i, part))}
@@ -122,7 +123,7 @@ export function ChassisEditor({ device, open, onOpenChange, onChanged }: {
                   feedback: null, travel_s: 10, cycle_s: 0, danger: [] }])} />
               </TabsContent>
 
-              <TabsContent value="inputs" className="grid gap-2">
+              <TabsContent value="inputs" forceMount className="grid gap-2 data-[state=inactive]:hidden">
                 <p className="text-xs text-muted-foreground">An end switch is an input not shown, named as a relay&apos;s open or closed switch.</p>
                 {config.inputs.map((x, i) => (
                   <InputRow key={i} x={x} fixed={stored.has(x.id)} taken={chassisIds(config)}
@@ -133,7 +134,7 @@ export function ChassisEditor({ device, open, onOpenChange, onChanged }: {
                   id: channelId('input', chassisIds(config)), label: 'Input', line: '', on: 'On', off: 'Off', invert: false, show: true }])} />
               </TabsContent>
 
-              <TabsContent value="currents" className="grid gap-2">
+              <TabsContent value="currents" forceMount className="grid gap-2 data-[state=inactive]:hidden">
                 {config.currents.map((c, i) => (
                   <CurrentRow key={i} c={c} fixed={stored.has(c.id)} taken={chassisIds(config)} onChange={(part) => set('currents', edit(config.currents, i, part))}
                               onRemove={() => set('currents', config.currents.filter((_, j) => j !== i))} />
@@ -143,7 +144,7 @@ export function ChassisEditor({ device, open, onOpenChange, onChanged }: {
                   scale: [0.004, 0, 0.02, 100], log: false }])} />
               </TabsContent>
 
-              <TabsContent value="rtds" className="grid gap-2">
+              <TabsContent value="rtds" forceMount className="grid gap-2 data-[state=inactive]:hidden">
                 {config.rtds.map((r, i) => (
                   <RtdRow key={i} r={r} fixed={stored.has(r.id)} taken={chassisIds(config)} onChange={(part) => set('rtds', edit(config.rtds, i, part))}
                           onRemove={() => set('rtds', config.rtds.filter((_, j) => j !== i))} />
@@ -153,7 +154,7 @@ export function ChassisEditor({ device, open, onOpenChange, onChanged }: {
                   wires: 4, min_c: -200, max_c: 150 }])} />
               </TabsContent>
 
-              <TabsContent value="supply" className="grid gap-2">
+              <TabsContent value="supply" forceMount className="grid gap-2 data-[state=inactive]:hidden">
                 <p className="text-xs text-muted-foreground">Held high while WebDAQ holds the chassis: the supply of end switches wired between such a line and an input.</p>
                 {config.supply.map((line, i) => (
                   <div key={i} className="flex gap-2">

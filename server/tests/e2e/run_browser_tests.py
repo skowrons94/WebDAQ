@@ -534,7 +534,7 @@ def trips_flow(server, browser, admin, check):
     cdaq = [d for d in server.call('GET', '/slow_control/devices', token=admin)[1] if d['label'] == 'cDAQ'][0]
     before = len(server.call('GET', f"/slow_control/devices/{cdaq['id']}/interlocks", token=admin)[1]['protect'])
     browser.click('Trip', 'button', exact=True)
-    check('the trip editor opens on what a trip may close', wait(lambda: 'A trip only closes' in browser.text(), 10))
+    check('the trip editor opens on what a trip may close', wait(lambda: 'A trip only releases' in browser.text(), 10))
     browser.click('Condition', 'button', exact=True)
     # A condition on the chassis's own IBF signal: "IBF OK is not OK".
     def pick(label, option):
@@ -578,6 +578,18 @@ def channels_flow(server, browser, admin, check):
         return 'TetrAMM supply' in labels and len(labels) == 6 and config['supply']
     check('a renamed relay is saved, the rest kept', bool(renamed) and wait(saved, 10),
           (renamed, running(server, admin), browser.text()[-300:]))
+    # Read only and back, from the card.
+    def read_only():
+        cdaq = [d for d in server.call('GET', '/slow_control/devices', token=admin)[1] if d['label'] == 'cDAQ'][0]
+        return cdaq.get('read_only')
+    for button, want in (('Read only', True), ('Allow commands', False)):
+        browser.open('/slow-control', 'Scheme')
+        browser.click('Devices', '[role=radio]', exact=True)
+        wait(lambda: browser.has(button, 'button', exact=True), 10)
+        browser.click(button, 'button', exact=True)
+        browser.chrome.js(f"""(() => {{ const d = [...document.querySelectorAll('[role=alertdialog],[role=dialog]')].pop();
+            const b = d && [...d.querySelectorAll('button')].find(b => b.innerText.trim() === {json.dumps(button)}); b && b.click() }})()""")
+        check(f'"{button}" on the card sets read only to {want}', wait(lambda: read_only() is want, 10), read_only())
 
 
 def drag_flow(server, browser, admin, check):

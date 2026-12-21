@@ -694,6 +694,7 @@ class SetupFiles(unittest.TestCase):
     def vacuum(self, good):
         w = simulators.world()
         w.chamber, w.cryo['t2'] = (1e-6, 10.0) if good else (1000.0, 295.0)
+        w.cryo['on'] = good                             # a cold cryopump is on: "ready"
         for d in self.m.devices:
             self.m.poll(d['id'])
 
@@ -701,7 +702,8 @@ class SetupFiles(unittest.TestCase):
         try:
             return self.m.act(cdaq['id'], action, {}, confirm=word)['ok']
         except service.SlowControlError as e:
-            self.assertEqual(e.code, 'interlock', str(e))
+            # Refused by an interlock, or by a trip whose conditions hold now.
+            self.assertIn(e.code, ('interlock', 'tripped'), str(e))
             return False
 
     def test_the_12c12c_interlocks_are_labviews(self):
@@ -755,8 +757,8 @@ class SetupFiles(unittest.TestCase):
         self.assertFalse(cryo['allowed'])
         texts = {c['text']: c['ok'] for c in cryo['conditions']}
         self.assertEqual(texts, {'Bypass valve is Closed': True, 'Maxi Gauge: Gauge 1 below 0.01 mbar': False,
-                                 'Cryopump: Second stage below 20 K': False})
-        now = [c['now'] for c in cryo['conditions']]
+                                 'Cryopump: Second stage below 20 K': False, 'Its trip': False})
+        now = [c['now'] for c in cryo['conditions'] if c['text'] != 'Its trip']
         self.assertEqual((now[0], now[1][-5:], now[2]), ('Closed', ' mbar', '295 K'))
         self.assertEqual([c['text'] for c in actions['tetramm_power_cycle']['conditions']], ['No run going'])
         self.assertTrue(actions['cryo_valve_off']['allowed'])

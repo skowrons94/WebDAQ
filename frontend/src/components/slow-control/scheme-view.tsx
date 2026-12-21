@@ -83,7 +83,7 @@ export function SchemeView({ scheme, devices, canAct, onChanged }: {
               {canAct && chosenState.device && ['valve', 'pump', 'relay'].includes(chosen.type) &&
                 schemeActions(chosen, chosenState.device).length === 0 && (
                 <span className="text-xs text-muted-foreground">
-                  {chosenState.device.driver === 'ni_cdaq' && !chosenState.device.actions.length ? 'Read only: no commands.' : 'No commands.'}
+                  {chosenState.device.read_only ? 'Read only: no commands.' : 'No commands.'}
                 </span>
               )}
               {canAct && chosenState.device && schemeActions(chosen, chosenState.device).map((a) => (
