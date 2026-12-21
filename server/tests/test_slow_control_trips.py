@@ -969,6 +969,65 @@ class PageEleven(Trips):
         self.assertIn('twice', str(e.exception))
 
 
+class RoundSixteen(Trips):
+    def test_a_watchdog_rule_blocks_no_other_save(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['watchdog_s'] = 5
+        config['protect'][0]['when'].append({'reading': 'watchdog', 'is': 'Expired'})
+        self.m.update(self.cdaq['id'], {'config': config, 'poll_s': 1})
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'][1]['lost_s'] = 20
+        self.m.update(self.cdaq['id'], {'config': config})
+        config.pop('requires'); config.pop('protect')
+        config['read_only'] = True
+        self.m.update(self.cdaq['id'], {'config': config})
+
+    def test_hiding_an_input_rules_name_is_refused_with_its_name(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config.pop('requires'); config.pop('protect')
+        next(i for i in config['inputs'] if i['id'] == 'ibf_ok')['show'] = False
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertTrue(str(e.exception).startswith('IBF OK is named by'), str(e.exception))
+
+    def one_switch_stored(self, side, rule):
+        cdaq = self.m.get(self.cdaq['id'])
+        config = copy.deepcopy(cdaq['config'])
+        venting = next(o for o in config['outputs'] if o['id'] == 'venting_valve')
+        venting['feedback'] = {k: v for k, v in venting['feedback'].items() if k == side}
+        config['protect'][0]['when'] = [rule]
+        self.m.devices = [dict(cdaq, config=config) if d['id'] == cdaq['id'] else d for d in self.m.devices]
+        self.poll()
+
+    def test_a_stored_rule_on_the_missing_side_is_false_while_the_other_side_shows(self):
+        self.one_switch_stored('off', {'reading': 'venting_valve', 'is': 'Open'})
+        self.open_cryo()
+        self.check(1)
+        self.check(11)
+        self.assertEqual(self.value('cryo_valve'), 'Open')      # Closed shows: surely not Open
+
+    def test_an_interlock_is_not_its_only_side_passes_while_the_switch_is_off(self):
+        cdaq = self.m.get(self.cdaq['id'])
+        config = copy.deepcopy(cdaq['config'])
+        venting = next(o for o in config['outputs'] if o['id'] == 'venting_valve')
+        venting['feedback'] = {'on': venting['feedback']['on']}
+        config['requires'] = [{'action': 'bypass_valve_on', 'when': [{'reading': 'venting_valve', 'is_not': 'Open'}]}]
+        config['protect'] = [r for r in config['protect'] if r['action'] != 'bypass_valve_off']
+        for r in config['protect']:
+            r['when'] = [c for c in r['when'] if c.get('reading') != 'venting_valve']
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.poll()
+        self.assertTrue(self.act('bypass_valve_on', 'Bypass valve')['ok'])
+
+    def test_a_number_in_error_is_not_known(self):
+        from app.readers.slow_control import interlocks
+        cdaq = self.m.get(self.cdaq['id'])
+        self.poll()
+        self.m.runtime[cdaq['id']].values['inlet_i2'] = {'value': None, 'status': 'error', 'text': 'Wire broken',
+                                                         'at': self.m.clock()}
+        self.assertIsNone(interlocks.holds(self.m, cdaq, {'reading': 'inlet_i2', 'is': 0}))
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 

@@ -138,6 +138,8 @@ def _check(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[str]:
     v = _value(manager, target, c['reading'])
     if not v:
         return f'{name} is not known now.'
+    if 'is_not' in c and v.get('not') is not None and v.get('value') is None and _matches(c['is_not'], v['not']):
+        return None                     # a valve's only switch off: known not to be that side
     shown = v.get('value') if v.get('value') is not None else v.get('text')
     # A state the device reports as off ("stopped") is known: it can be asked for.
     known = v.get('status') in WORD_STATUS
@@ -176,8 +178,14 @@ def holds(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[bool]:
     if not v:
         return None
     status = v.get('status')
-    if _unshown(manager, target, c) is not None:
-        return None                     # a word it never shows (an older rule): cannot be told
+    unshown = _unshown(manager, target, c)
+    if unshown is not None:
+        # A valve showing a clean side is surely not the other (a stored rule on a
+        # side its switches cannot show); any other old word: cannot be told.
+        sides = ('Open', 'Closed')
+        if not (status in WORD_STATUS and any(_matches(v.get('value'), s) for s in sides)
+                and any(_matches(unshown, s) for s in sides)):
+            return None
     if 'is' in c or 'is_not' in c:
         if v.get('not') is not None and v.get('value') is None:
             # A valve's only switch off: known not to be that side; the other not told.
@@ -189,6 +197,8 @@ def holds(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[bool]:
         if shown is None or status not in WORD_STATUS + KNOWN_NOT:
             return None
         if status in KNOWN_NOT and v.get('value') is None:
+            if c['reading'] not in rule_kinds(manager._specs(target))[0]:
+                return None             # a number in error (a broken wire): not known, not "not"
             # Moving, neither switch: known not to be any clean state (a valve
             # leaving Closed is "not Closed" at once, not "lost"). One that has
             # a value in error ("Open (asked closed)", a pump's "fault") is
@@ -452,6 +462,14 @@ def foreign_word_problems(manager, devices: List[Dict[str, Any]], kept: Optional
 
 
 SPARED = 'it cannot be told until the rule is changed'
+JUDGED = 'judged as before until the rule is changed'
+
+
+def spared_note(problem: str) -> str:
+    """The note on a stored rule another device's reading no longer allows:
+    one on a relay without switches or a word on a number is still judged."""
+    still = problem.endswith('(a relay without end switches)') or problem.endswith('is a number, not a word')
+    return JUDGED if still else SPARED
 
 
 def rule_what(manager, device: Dict[str, Any], kind: str, action: str) -> str:
@@ -506,7 +524,7 @@ def prune_grandfathered(manager) -> None:
             if c.get('device'):
                 still = _foreign_problem(manager, c, missing=True)
                 if still is not None:           # said as it is now (a device added may have no such reading)
-                    keys[key] = f'{rule_what(manager, d, present[key], action)}: {still}: {SPARED}'
+                    keys[key] = f'{rule_what(manager, d, present[key], action)}: {still}: {spared_note(still)}'
             else:
                 words = getattr(manager._specs(d), 'state_words', None)
                 still = unshown(c, words()) if words else None
@@ -521,12 +539,15 @@ def removed_but_named(manager, device: Dict[str, Any], raw: Any) -> Optional[str
     said with its name and the rules (anything malformed is left to the setup check)."""
     if not isinstance(raw, dict):
         return None
-    labels = {s.id: s.label for s in manager._specs(device).readings()}
+    config = device.get('config') or {}
+    labels = {str(e.get('id')): e.get('label') or e.get('id') for part in ('outputs', 'inputs', 'currents', 'rtds')
+              for e in config.get(part) or [] if isinstance(e, dict)}   # its channels (not the watchdog)
     now = set()
     for part in ('outputs', 'inputs', 'currents', 'rtds'):
         if not isinstance(raw.get(part), list):
             return None
-        now |= {str(e.get('id')) for e in raw[part] if isinstance(e, dict)}
+        # A hidden input is not read: as good as taken out for a rule.
+        now |= {str(e.get('id')) for e in raw[part] if isinstance(e, dict) and e.get('show', True) is not False}
     out: Dict[str, List[str]] = {}
     for kind in ('requires', 'protect'):
         for r in raw.get(kind) or []:

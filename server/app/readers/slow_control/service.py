@@ -173,7 +173,7 @@ class Manager(Commands):
         # A device named that is not here (one not loaded, say) is spared the same way.
         for p in interlocks.foreign_word_problems(self, self.devices, self.grandfathered, missing=True):
             self.grandfathered.setdefault(p['device_id'], {})[p['key']] = (
-                f"{p['text']}: {interlocks.SPARED}")
+                f"{p['text']}: {interlocks.spared_note(p['text'])}")
         for d in self.devices:
             self.runtime[d['id']] = _Runtime()
         if isinstance(stored, dict):
