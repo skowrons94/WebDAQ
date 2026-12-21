@@ -67,6 +67,7 @@ function DeviceInterlocks({ device, devices, canEdit, canAct }: {
     return () => window.clearInterval(t)
   }, [load])
 
+  const releases = new Set((data?.safe_actions ?? []).map((a) => a.id))
   // One card per valve or relay, its commands as rows.
   const groups = new Map<string, Action[]>()
   for (const a of data?.actions ?? []) groups.set(a.target, [...(groups.get(a.target) ?? []), a])
@@ -90,7 +91,7 @@ function DeviceInterlocks({ device, devices, canEdit, canAct }: {
                 </Button>
               )}
             </div>
-            {data.trips.length === 0 && <p className="text-sm text-muted-foreground">None: nothing closes by itself.</p>}
+            {data.trips.length === 0 && <p className="text-sm text-muted-foreground">None: nothing is released by itself.</p>}
             {data.trips.map((t) => (
               <div key={t.index} className="grid gap-1.5 border-t pt-3 first-of-type:border-t-0 first-of-type:pt-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -141,8 +142,10 @@ function DeviceInterlocks({ device, devices, canEdit, canAct }: {
                   <div className="flex items-center gap-2">
                     <span className="text-sm">{a.label}</span>
                     <StatusBadge className="ml-auto" state={!a.conditions.length ? 'off' : a.allowed ? 'ready' : 'warning'}
-                                 label={!a.conditions.length ? 'No conditions' : a.allowed ? 'Allowed now' : 'Refused now'} />
-                    {canEdit && (
+                                 label={releases.has(a.id) && !a.conditions.length ? 'Always allowed'
+                                   : !a.conditions.length ? 'No conditions' : a.allowed ? 'Allowed now' : 'Refused now'} />
+                    {/* A release (closing a valve that closes without power) takes no interlock. */}
+                    {canEdit && !releases.has(a.id) && (
                       <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Edit the conditions of ${target}: ${a.label}`}
                               onClick={() => setEditing(a)}>
                         <Pencil className="h-3.5 w-3.5" />

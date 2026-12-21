@@ -83,10 +83,6 @@ export function ChassisEditor({ device, open, onOpenChange, onChanged }: {
         {config && (
           <div className="grid gap-4">
             <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
-              <label className="flex items-center gap-2 pb-2 text-sm">
-                <Switch checked={config.read_only} onCheckedChange={(on) => set('read_only', on)} />
-                Read only (no commands; supply lines still held)
-              </label>
               <Field label="Watchdog (s, 0: off)">
                 <NumericInput className="w-28" min={0} max={60} step={1} value={config.watchdog_s ?? 0}
                               onValueChange={(v) => { set('watchdog_s', v); if (!v) set('watchdog_network', false) }} />

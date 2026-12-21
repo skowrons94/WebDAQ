@@ -71,8 +71,34 @@ def check_protect(raw: Any, outputs: List[Dict[str, Any]], states: set, numbers:
         lost = r.get('lost_s', DEFAULT_LOST_S)
         if isinstance(lost, bool) or not isinstance(lost, (int, float)) or not (lost == 0 or 1 <= lost <= 600):
             raise ValueError(f'protect of {r["action"]}: lost_s is 0 (a lost reading is announced, nothing '
-                             f'closed) or from 1 to 600 seconds.')
+                             f'released) or from 1 to 600 seconds.')
         out.append(dict(checked, lost_s=float(lost)))
+    return out
+
+
+def merged(raw: List[Any]) -> List[Any]:
+    """Trips of one output made one (a setup from before one trip per output):
+    every condition kept, the shortest wait for a lost reading, the reasons joined."""
+    out: List[Any] = []
+    by_action: Dict[str, Dict[str, Any]] = {}
+    for r in raw:
+        if not isinstance(r, dict) or not isinstance(r.get('when'), list):
+            out.append(r)
+            continue
+        first = by_action.get(r.get('action'))
+        if first is None:
+            first = by_action[r.get('action')] = dict(r, when=list(r['when']))
+            out.append(first)
+            continue
+        first['when'] += [c for c in r['when'] if c not in first['when']]
+        lost = [x for x in (first.get('lost_s', DEFAULT_LOST_S), r.get('lost_s', DEFAULT_LOST_S))
+                if isinstance(x, (int, float)) and not isinstance(x, bool)]
+        if lost:
+            closing = [x for x in lost if x]
+            first['lost_s'] = min(closing) if closing else 0
+        words = [m for m in (first.get('message'), r.get('message')) if m]
+        if words:
+            first['message'] = ' '.join(dict.fromkeys(words))[:200]
     return out
 
 
@@ -91,6 +117,8 @@ class Guard:
         self.state: Dict[Tuple[str, str], Dict[str, Any]] = {}
         # Devices whose trips are not watched (reading off), already told.
         self.unwatched: set = set()
+        self.unread_since: Dict[str, float] = {}
+        self.unread_told: set = set()
         self.stop = threading.Event()
         self.thread: Optional[threading.Thread] = None
 
@@ -116,7 +144,19 @@ class Guard:
         with self.m.lock:
             devices = [d for d in self.m.devices if self.rules(d)]
         alive = set()
+        now = self.clock()
         for device in devices:
+            # Switched on but not read for a while (busy, released, an error):
+            # its trips cannot act, whatever they watch. Said once.
+            if device['enabled'] and self.m.state_of(device) != 'ok':
+                since = self.unread_since.setdefault(device['id'], now)
+                if now - since >= DEFAULT_LOST_S and device['id'] not in self.unread_told:
+                    self.unread_told.add(device['id'])
+                    self._announce(device, self.rules(device)[0],
+                                   f"{device['label']} is not read ({self.m.state_of(device)}): its trips cannot act")
+            else:
+                self.unread_since.pop(device['id'], None)
+                self.unread_told.discard(device['id'])
             if not device['enabled']:
                 # Reading off: its relays are not watched. Said once, not silent.
                 if device['id'] not in self.unwatched:
@@ -149,11 +189,17 @@ class Guard:
         own_ok = self.m.state_of(device) == 'ok'
         with self.lock:
             st = self.state.setdefault(key, _fresh())
-            if own_ok and not st.get('own_ok', True):
-                # The chassis answers again (a network back): the lost counts
-                # start again, so which came back first decides nothing.
-                st['unknown_since'] = None
-            st['own_ok'] = own_ok
+            if not own_ok and st.get('own_bad_since') is None:
+                st['own_bad_since'] = now
+            if own_ok and st.get('own_bad_since') is not None:
+                # The chassis answers again after an outage as long as the wait
+                # for a lost reading (a network back): the lost counts start
+                # again, so which came back first decides nothing. A short
+                # drop (a read missed, a long command) restarts nothing: a
+                # chassis that flaps must not keep a dead gauge from tripping.
+                if now - st['own_bad_since'] >= (rule['lost_s'] or DEFAULT_LOST_S):
+                    st['unknown_since'] = None
+                st['own_bad_since'] = None
         why, lost = self._danger(device, key, rule, now)
         with self.lock:
             st['now'] = why
@@ -201,7 +247,7 @@ class Guard:
                     self.state[key] = _fresh()
                 self._persist()
                 self._announce(device, rule, f"{self._target(device, rule)}: the readings are back, no danger; "
-                                             f"nothing was closed")
+                                             f"the trip is withdrawn")
                 return
             self._follow_up(device, key, rule, st, now)
 
@@ -243,7 +289,7 @@ class Guard:
         if told is not None:
             if told:
                 self._announce(device, rule, f"{self._target(device, rule)}: watched reading lost "
-                                             f"({interlocks._text(self.m, device, unknown)}): nothing closed")
+                                             f"({interlocks._text(self.m, device, unknown)}): nothing released")
             return None, False
         return (f"{interlocks._text(self.m, device, unknown)}: not known for {rule['lost_s']:g} s "
                 f"({interlocks._now(self.m, device, unknown)})"), True

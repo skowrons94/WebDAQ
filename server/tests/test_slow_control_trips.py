@@ -156,7 +156,7 @@ class Trips(unittest.TestCase):
         self.check(30)
         self.assertEqual(self.chassis.writes, [])
         self.assertEqual(self.value('cryo_valve'), 'Open')
-        self.assertTrue(any('lost' in t and 'nothing closed' in t for t in self.told), self.told)
+        self.assertTrue(any('lost' in t and 'nothing released' in t for t in self.told), self.told)
 
     def test_a_read_only_chassis_is_not_written_nor_latched_but_told(self):
         self.open_cryo()
@@ -365,7 +365,7 @@ class RoundThree(Trips):
         self.vacuum(False)
         for _ in range(12):
             self.check(1)
-        self.assertEqual(len([t for t in self.told if 'cannot act' in t]), 1, self.told)
+        self.assertEqual(len([t for t in self.told if 'the trip cannot act' in t]), 1, self.told)
 
     def test_the_lost_count_starts_again_when_the_chassis_is_back(self):
         self.open_cryo()
@@ -395,8 +395,72 @@ class RoundThree(Trips):
     def test_a_release_takes_no_interlock(self):
         config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
         config['requires'].append({'action': 'venting_valve_off', 'when': [{'reading': 'ibf_ok', 'is': 'OK'}]})
-        self.m.update(self.cdaq['id'], {'config': config})
-        self.assertFalse([r for r in self.m.get(self.cdaq['id'])['config']['requires'] if r['action'] == 'venting_valve_off'])
+        with self.assertRaises(service.SlowControlError) as e:      # given now: refused, said why
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertIn('always allowed', str(e.exception))
+        cleaned = ni_cdaq.NiCDaq.check_config(config, stored=True)  # stored by an older version: dropped
+        self.assertFalse([r for r in cleaned['requires'] if r['action'] == 'venting_valve_off'])
+
+
+class RoundFour(Trips):
+    def test_a_flapping_chassis_does_not_keep_a_dead_gauge_from_tripping(self):
+        self.open_cryo()
+        gauge = [d for d in self.m.devices if d['label'] == 'Maxi Gauge'][0]
+        self.m.update(gauge['id'], {'enabled': False})
+        for i in range(30):
+            self.chassis.fail = 'glitch' if i % 5 == 4 else None
+            self.check(1)
+        self.chassis.fail = None
+        self.check(1)
+        self.assertEqual(self.value('cryo_valve'), 'Closed')
+
+    def test_a_chassis_not_read_says_its_trips_cannot_act(self):
+        self.chassis.fail = 'network down'
+        for _ in range(12):
+            self.check(1)
+        self.assertEqual(len([t for t in self.told if 'its trips cannot act' in t]), 1, self.told)
+
+
+class Upgrade(unittest.TestCase):
+    """A setup stored by an older version still loads; one that cannot is never erased."""
+
+    def setUp(self):
+        fresh()
+        import tempfile
+        self.dir = tempfile.mkdtemp(prefix='sc-upgrade-')
+        self.path = os.path.join(self.dir, 'slow_control.json')
+        with open(SETUP_12C12C) as f:
+            self.setup = json.load(f)
+
+    def stored(self, devices, **more):
+        with open(self.path, 'w') as f:
+            json.dump(dict({'devices': devices}, **more), f)
+        m = service.Manager(path=self.path, write_metrics=lambda p: None)
+        return m
+
+    def test_two_trips_on_one_output_become_one_and_old_words_load(self):
+        cdaq = copy.deepcopy(self.setup['devices'][0])
+        cdaq['config']['protect'].append({'action': 'cryo_valve_off', 'lost_s': 5,
+                                          'when': [{'reading': 'ibf_ok', 'is': 'Good'}], 'message': 'IBF.'})
+        cdaq['config']['requires'].append({'action': 'venting_valve_off', 'when': [{'reading': 'ibf_ok', 'is': 'OK'}]})
+        m = self.stored([cdaq] + self.setup['devices'][1:])
+        self.assertEqual([d['label'] for d in m.devices], ['cDAQ', 'Maxi Gauge', 'Scroll pump', 'Cryopump'])
+        cryo = [r for r in m.devices[0]['config']['protect'] if r['action'] == 'cryo_valve_off']
+        self.assertEqual(len(cryo), 1)
+        self.assertEqual(cryo[0]['lost_s'], 5.0)
+        self.assertIn({'reading': 'ibf_ok', 'is': 'Good'}, cryo[0]['when'])
+
+    def test_a_device_that_cannot_load_is_kept_in_the_file(self):
+        bad = dict(copy.deepcopy(self.setup['devices'][0]), config={'outputs': 'nonsense'})
+        m = self.stored([bad] + self.setup['devices'][1:])
+        self.assertEqual([d['label'] for d in m.devices], ['Maxi Gauge', 'Scroll pump', 'Cryopump'])
+        self.assertIn('not loaded', m.load_error)
+        m.update(m.devices[0]['id'], {'poll_s': 3})                 # any save
+        m.guard.check_all()
+        with open(self.path) as f:
+            kept = json.load(f)['devices']
+        self.assertEqual(kept[-1]['config'], {'outputs': 'nonsense'})
+        self.assertEqual(len(kept), 4)
 
 
 class Watchdog(unittest.TestCase):

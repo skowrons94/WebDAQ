@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label'
 import { NumericInput } from '@/components/ui/numeric-input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useToast } from '@/components/ui/use-toast'
-import { putSlowProtect, type SlowDevice, type SlowInterlocks, type SlowTripRule } from '@/lib/api'
+import { getSlowInterlocks, putSlowProtect, type SlowDevice, type SlowInterlocks, type SlowTripRule } from '@/lib/api'
 import { serverMessage } from '@/lib/logbook'
 import { conditionRows, rowProblem, withConditions, type ConditionRow } from '@/lib/slow-control'
 import { ConditionFields } from './condition-fields'
@@ -45,17 +45,18 @@ export function TripEditor({ device, devices, data, index, onClose, onSaved }: {
   const save = async (remove = false) => {
     const when = withConditions([], action, rows)[0]?.when ?? []
     const mine: SlowTripRule = { action, when, lost_s: lost, ...(message.trim() ? { message: message.trim() } : {}) }
-    // The trip as it was when opened, found again in the list as it is now
-    // (another page may have changed the list meanwhile): never another one.
-    const at = rule ? data.protect.findIndex((r) => JSON.stringify(r) === JSON.stringify(rule)) : -1
-    if (rule && at < 0) {
-      toast({ title: 'Not saved', description: 'This trip was changed meanwhile: close and open it again.', variant: 'destructive' })
-      return
-    }
     setSaving(true)
-    const protect = remove ? data.protect.filter((_, j) => j !== at)
-      : rule === null ? [...data.protect, mine] : data.protect.map((r, j) => (j === at ? mine : r))
     try {
+      // The list as it is now (another page may have changed it), the trip as
+      // it was when opened found again in it: never another one, nothing lost.
+      const now = (await getSlowInterlocks(device.id)).protect
+      const at = rule ? now.findIndex((r) => JSON.stringify(r) === JSON.stringify(rule)) : -1
+      if (rule && at < 0) {
+        toast({ title: 'Not saved', description: 'This trip was changed meanwhile: close and open it again.', variant: 'destructive' })
+        return
+      }
+      const protect = remove ? now.filter((_, j) => j !== at)
+        : rule === null ? [...now, mine] : now.map((r, j) => (j === at ? mine : r))
       onSaved(await putSlowProtect(device.id, protect))
       toast({ title: remove ? 'Trip removed' : 'Trip saved' })
     } catch (error) {

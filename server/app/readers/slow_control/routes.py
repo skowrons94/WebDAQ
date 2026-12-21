@@ -177,13 +177,19 @@ def put_scheme():
 def update_device(device_id):
     manager = slow_control.get_manager()
     device = manager.get(device_id)
+    body = _body()
     if device is not None:
         g.audit_extra = {'device': device['label']}      # a refused change names its device too
+        # Read only switched on or off: said as such in the audit log.
+        before = bool((device.get('config') or {}).get('read_only'))
+        asked = (body.get('config') or {}).get('read_only') if isinstance(body.get('config'), dict) else None
+        if isinstance(asked, bool) and asked != before:
+            g.audit_extra['read_only'] = 'on' if asked else 'off'
     try:
-        changed = manager.update(device_id, _body())
+        changed = manager.update(device_id, body)
     except SlowControlError as e:
         return _refused(e)
-    g.audit_extra = {'device': (device or changed)['label']}
+    g.audit_extra['device'] = (device or changed)['label']
     return jsonify(changed)
 
 

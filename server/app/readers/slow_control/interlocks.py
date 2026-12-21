@@ -342,6 +342,8 @@ def rules_naming(manager, device_id: str) -> List[str]:
     out = []
     with manager.lock:
         for d in manager.devices:
+            if d['id'] == device_id:
+                continue                    # its own rules go with it
             config = d.get('config') or {}
             for kind, word in (('requires', 'the interlock of'), ('protect', 'the trip of')):
                 for r in config.get(kind) or []:

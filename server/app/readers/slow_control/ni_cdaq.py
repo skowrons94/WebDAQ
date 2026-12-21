@@ -98,7 +98,10 @@ class NiCDaq(Driver):
 
     # ── The setup ───────────────────────────────────────────────────────────
     @classmethod
-    def check_config(cls, config: Any) -> Dict[str, Any]:
+    def check_config(cls, config: Any, stored: bool = False) -> Dict[str, Any]:
+        """`stored`: a setup kept by an older version, read leniently where that
+        is safe (its trips on one output merged, words not checked, a rule on a
+        release dropped and said); one given now is refused instead."""
         if not isinstance(config, dict):
             raise ValueError('The setup is an object: outputs, inputs, currents, rtds, requires.')
         unknown = set(config) - {'outputs', 'inputs', 'currents', 'rtds', 'requires', 'read_only', 'supply',
@@ -209,19 +212,24 @@ class NiCDaq(Driver):
         numbers = {c['id'] for c in out['currents']} | {r['id'] for r in out['rtds']}
         actions = {a for o in out['outputs'] for a in (f"{o['id']}_on", f"{o['id']}_off", f"{o['id']}_cycle")}
         # The words each of its own state readings can show.
-        words = {o['id']: {'Open', 'Closed', o['on'], o['off'], _state_word(o['on']), _state_word(o['off'])}
+        words = {o['id']: ({'Open', 'Closed'} if o['feedback'] else {_state_word(o['on']), _state_word(o['off'])})
                  for o in out['outputs']}
         words.update({i['id']: {i['on'], i['off']} for i in out['inputs']})
         words['watchdog'] = {'OK', 'Expired'}
         out['requires'] = interlocks.check_requires(config.get('requires'), actions, states, numbers,
-                                                     'an output id with _on, _off or _cycle', words=words)
+                                                     'an output id with _on, _off or _cycle',
+                                                     words=None if stored else words)
         # Releasing a relay (closing a valve that closes without power) is
         # always allowed: an interlock on it could stop an emergency close.
         # A setup that has one (an older one: LabVIEW's venting rule) keeps
         # loading; the rule is dropped and said in the log.
         releases = protection.safe_actions(out['outputs'])
         for r in [r for r in out['requires'] if r['action'] in releases]:
-            logger.warning(f'slow control: the interlock on {r["action"]} is dropped: releasing a relay is always allowed')
+            o = releases[r['action']]
+            said = f'"{o["label"]}: {o["on"] if o["invert"] else o["off"]}" releases its relay and is always allowed'
+            if not stored:
+                raise ValueError(f'{said}: it takes no interlock.')
+            logger.warning(f'slow control: the interlock on {r["action"]} is dropped: {said}')
         out['requires'] = [r for r in out['requires'] if r['action'] not in releases]
         # A supply line feeds end switches: on a module of inputs, never on
         # one with relays (a typo there would switch a relay on).
@@ -234,7 +242,11 @@ class NiCDaq(Driver):
                                  f'module of the end switches.')
             if daqmx.slot_of(line) not in input_slots:
                 raise ValueError(f'Supply {line}: no input on its module to feed.')
-        out['protect'] = protection.check_protect(config.get('protect'), out['outputs'], states, numbers, words)
+        protect = config.get('protect')
+        if stored and isinstance(protect, list):
+            protect = protection.merged(protect)
+        out['protect'] = protection.check_protect(protect, out['outputs'], states, numbers,
+                                                  None if stored else words)
         watchdog = config.get('watchdog_s', 0) or 0
         if isinstance(watchdog, bool) or not isinstance(watchdog, (int, float)) or not (watchdog == 0 or 2 <= watchdog <= 60):
             raise ValueError('The watchdog is 0 (off) or from 2 to 60 seconds.')

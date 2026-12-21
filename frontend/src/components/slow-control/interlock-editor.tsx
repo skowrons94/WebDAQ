@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useToast } from '@/components/ui/use-toast'
-import { putSlowInterlocks, type SlowDevice, type SlowInterlocks, type SlowRule } from '@/lib/api'
+import { getSlowInterlocks, putSlowInterlocks, type SlowDevice, type SlowInterlocks, type SlowRule } from '@/lib/api'
 import { serverMessage } from '@/lib/logbook'
 import { conditionRows, rowProblem, withConditions, type ConditionRow } from '@/lib/slow-control'
 import { ConditionFields } from './condition-fields'
@@ -30,7 +30,9 @@ export function InterlockEditor({ device, devices, action, requires, onClose, on
   const save = async () => {
     setSaving(true)
     try {
-      onSaved(await putSlowInterlocks(device.id, withConditions(requires, action.id, rows)))
+      // The rules as they are now: another command's changed meanwhile are kept.
+      const now = (await getSlowInterlocks(device.id)).requires
+      onSaved(await putSlowInterlocks(device.id, withConditions(now, action.id, rows)))
       toast({ title: `${action.target}: ${action.label} saved` })
     } catch (error) {
       toast({ title: 'Not saved', description: serverMessage(error, 'The server did not answer.'), variant: 'destructive' })

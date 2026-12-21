@@ -128,6 +128,7 @@ class Manager(Commands):
         self._metric_failures = 0
         self.discovery: Dict[str, Any] = {'state': 'idle', 'found': [], 'tried': 0, 'total': 0, 'message': ''}
         self.load_error: Optional[str] = None
+        self.unloaded: List[Dict[str, Any]] = []     # stored devices that could not be loaded: kept as they are
         self.guard = protection.Guard(self)          # the trips
         self._load()
 
@@ -152,7 +153,11 @@ class Manager(Commands):
             try:
                 self.devices.append(self._clean_stored(raw))
             except (SlowControlError, TypeError, ValueError, KeyError) as e:
-                logger.warning(f'slow control: a stored device was skipped: {e}')
+                # Not run, but never lost: written back as it was at every save
+                # (an upgrade with stricter checks must not erase a setup).
+                self.unloaded.append(raw)
+                logger.error(f'slow control: a stored device is not loaded (kept in the file as it is): {e}')
+                self.load_error = f'A stored device is not loaded: {e}'[:300]
         for d in self.devices:
             self.runtime[d['id']] = _Runtime()
         if isinstance(stored, dict):
@@ -168,12 +173,12 @@ class Manager(Commands):
                 'poll_s': _poll(raw.get('poll_s', DEFAULT_POLL_S)),
                 'enabled': bool(raw.get('enabled', True)), 'info': dict(raw.get('info') or {}),
                 'readings': {str(k): dict(v) for k, v in (raw.get('readings') or {}).items() if isinstance(v, dict)},
-                'config': _config(registry.get(raw['driver']), raw.get('config'))}
+                'config': _config(registry.get(raw['driver']), raw.get('config'), stored=True)}
 
     def _save(self) -> None:
         # Whole or not at all, and kept as the last good copy (.bak).
         from ...utils import conf_files
-        stored: Dict[str, Any] = {'devices': self.devices}
+        stored: Dict[str, Any] = {'devices': self.devices + self.unloaded}
         if self.scheme is not None:
             stored['scheme'] = self.scheme
         latched = self.guard.latched()
@@ -868,12 +873,13 @@ def _serial_settings(cls, given) -> Dict[str, Any]:
     return cls.serial.merged(given).as_dict()
 
 
-def _config(cls, raw) -> Dict[str, Any]:
+def _config(cls, raw, stored: bool = False) -> Dict[str, Any]:
     """The device's setup, checked by its driver."""
     if cls.configured and not raw:
         raise SlowControlError(f'{cls.label} needs a setup: load a setup file (Slow control, Load setup).')
     try:
-        return cls.check_config(raw if raw is not None else {})
+        # A stored setup (an older version's) is read as leniently as safety allows.
+        return cls.check_config(raw if raw is not None else {}, stored=stored)
     except ValueError as e:
         raise SlowControlError(f'Setup of {cls.label}: {e}')
     except (TypeError, AttributeError, KeyError) as e:
