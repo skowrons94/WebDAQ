@@ -677,29 +677,43 @@ class SetupFiles(unittest.TestCase):
         with self.assertRaises(service.SlowControlError):
             self.m.act(cdaq['id'], 'venting_valve_on', {}, confirm='Venting valve')
 
-    def test_the_12c12c_interlocks_are_labviews(self):
-        # Main.vi, event cases "Operate Cryo Valve" and "Operate Venting Valve":
-        # the cryo valve moves only with "Bypass Valve CLOSED"; the venting valve
-        # only with it and "IBF OK" ("Matthias said NO" otherwise).
+    def _twelve(self, vacuum=True):
+        """The whole 12C12C setup on simulated devices, commands allowed, the
+        beamline and the cryopump as asked (a frozen simulated world)."""
         self.setup['devices'][0]['config']['read_only'] = False
         for o in self.setup['devices'][0]['config']['outputs']:
             o['travel_s'] = 0
-        setups.load(self.m, {'devices': self.setup['devices'][:1]}, simulated=True)
-        cdaq = self.m.devices[0]
-        self.m.update(cdaq['id'], {'enabled': True})
-        chassis = daqmx.simulated('sim:ni_cdaq:1')
-        self.m.poll(cdaq['id'])
+        w = simulators.reset_world(clock=lambda: 0.0)
+        self.addCleanup(simulators.reset_world)
+        setups.load(self.m, self.setup, simulated=True)
+        for d in self.m.devices:
+            self.m.update(d['id'], {'enabled': True})
+        self.vacuum(vacuum)
+        return self.m.devices[0], daqmx.simulated('sim:ni_cdaq:1'), w
 
-        def act(action, word):
-            try:
-                return self.m.act(cdaq['id'], action, {}, confirm=word)['ok']
-            except service.SlowControlError as e:
-                self.assertEqual(e.code, 'interlock', str(e))
-                return False
+    def vacuum(self, good):
+        w = simulators.world()
+        w.chamber, w.cryo['t2'] = (1e-6, 10.0) if good else (1000.0, 295.0)
+        for d in self.m.devices:
+            self.m.poll(d['id'])
+
+    def act12(self, cdaq, action, word):
+        try:
+            return self.m.act(cdaq['id'], action, {}, confirm=word)['ok']
+        except service.SlowControlError as e:
+            self.assertEqual(e.code, 'interlock', str(e))
+            return False
+
+    def test_the_12c12c_interlocks_are_labviews(self):
+        # Main.vi, event cases "Operate Cryo Valve" and "Operate Venting Valve":
+        # the cryo valve opens only with "Bypass Valve CLOSED"; the venting valve
+        # moves only with it and "IBF OK" ("Matthias said NO" otherwise).
+        cdaq, chassis, _ = self._twelve()
+        act = lambda action, word: self.act12(cdaq, action, word)
         chassis.lines['Mod1/port0/line15'] = False                 # IBF not OK
         self.assertTrue(act('bypass_valve_on', 'Bypass valve'))
         self.assertFalse(act('cryo_valve_on', 'Cryo valve'))       # bypass open
-        self.assertFalse(act('cryo_valve_off', 'Cryo valve'))
+        self.assertTrue(act('cryo_valve_off', 'Cryo valve'))       # closing is always allowed
         self.assertFalse(act('venting_valve_on', 'Venting valve'))
         self.assertTrue(act('bypass_valve_off', 'Bypass valve'))
         self.assertFalse(act('venting_valve_on', 'Venting valve'))  # IBF not OK
@@ -711,8 +725,23 @@ class SetupFiles(unittest.TestCase):
         self.assertTrue(act('venting_valve_on', 'Venting valve'))
         self.assertTrue(act('venting_valve_off', 'Venting valve'))
         lines = [w[0] for w in chassis.writes]
-        self.assertEqual(lines, ['Mod2/port0/line2', 'Mod2/port0/line2', 'Mod2/port0/line0', 'Mod2/port0/line0',
-                                 'Mod2/port0/line1', 'Mod2/port0/line1'])
+        self.assertEqual(lines, ['Mod2/port0/line2', 'Mod2/port0/line0', 'Mod2/port0/line2', 'Mod2/port0/line0',
+                                 'Mod2/port0/line0', 'Mod2/port0/line1', 'Mod2/port0/line1'])
+
+    def test_the_cryo_valve_opens_only_on_vacuum_and_a_cold_cryopump(self):
+        cdaq, chassis, w = self._twelve(vacuum=False)
+        self.assertFalse(self.act12(cdaq, 'cryo_valve_on', 'Cryo valve'))     # beamline at atmosphere
+        w.chamber = 1e-6
+        self.m.poll(self.m.devices[1]['id'])
+        self.assertFalse(self.act12(cdaq, 'cryo_valve_on', 'Cryo valve'))     # cryopump warm
+        self.vacuum(True)
+        gauge = self.m.devices[1]
+        self.m.update(gauge['id'], {'enabled': False})                         # gauge not read: refused
+        self.assertFalse(self.act12(cdaq, 'cryo_valve_on', 'Cryo valve'))
+        self.m.update(gauge['id'], {'enabled': True})
+        self.m.poll(gauge['id'])
+        self.assertTrue(self.act12(cdaq, 'cryo_valve_on', 'Cryo valve'))
+        self.assertEqual([w[0] for w in chassis.writes], ['Mod2/port0/line0'])
 
     def test_the_real_setup_names_the_real_chassis(self):
         ports = {d['label']: d['port'] for d in self.setup['devices']}
