@@ -1235,6 +1235,83 @@ class RoundTwentyOne(Trips):
             self.act('bypass_valve_on', 'Bypass valve')
 
 
+class RoundTwentyTwo(Trips):
+    """Real travel times (10 s) on the test clock."""
+
+    def setUp(self):
+        super().setUp()
+        import time as real_time
+        patch = mock.patch.object(real_time, 'monotonic', lambda: 1e6 + self.now[0])
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def configure(self, open_only=()):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        for o in config['outputs']:
+            if o['id'] in ('cryo_valve', 'venting_valve', 'bypass_valve'):
+                o['travel_s'] = 10
+                if o['id'] in open_only:
+                    o['feedback'] = {'on': o['feedback']['on']}
+        for group in (config['requires'], config['protect']):
+            for r in group:
+                for c in r['when']:
+                    if c.get('reading') in open_only:
+                        if c.get('is') == 'Closed':
+                            c.pop('is')
+                            c['is_not'] = 'Open'
+                        elif c.get('is_not') == 'Closed':
+                            c.pop('is_not')
+                            c['is'] = 'Open'
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.chassis.lines['Mod1/port0/line15'] = True     # IBF OK: venting refused only for the valve
+        self.poll()
+
+    def run_s(self, n):
+        for _ in range(n):
+            self.check(1)
+
+    def test_an_open_only_valve_closing_is_moving_for_its_travel(self):
+        for valve, word, then, then_word in (('cryo_valve', 'Cryo valve', 'venting_valve_on', 'Venting valve'),
+                                             ('bypass_valve', 'Bypass valve', 'venting_valve_on', 'Venting valve')):
+            self.configure(open_only=(valve,))
+            self.assertTrue(self.act(f'{valve}_on', word)['ok'])
+            self.run_s(12)
+            self.assertTrue(self.act(f'{valve}_off', word)['ok'])
+            self.run_s(1)
+            self.assertEqual(self.value(valve), None)                    # Moving
+            with self.assertRaises(service.SlowControlError):
+                self.act(then, then_word)                                # not while it closes
+            self.run_s(12)
+
+    def test_a_redundant_close_starts_no_travel(self):
+        self.configure(open_only=('venting_valve',))
+        self.open_cryo_after(12)
+        self.assertTrue(self.act('venting_valve_off', 'Venting valve')['ok'])   # already off
+        self.run_s(25)
+        self.assertEqual(self.chassis.writes, [('Mod2/port0/line1', False)])
+
+    def open_cryo_after(self, n):
+        self.assertTrue(self.act('cryo_valve_on', 'Cryo valve')['ok'])
+        self.run_s(n)
+        self.chassis.writes.clear()
+
+    def test_did_not_reach_counts_from_the_first_send_that_went(self):
+        self.configure()
+        self.open_cryo_after(12)
+        act, calls = self.m.act, []
+
+        def first_fails(*a, **k):
+            calls.append(1)
+            if k.get('protective') and len([c for c in calls]) == 1:
+                raise service.SlowControlError('a write that failed')
+            return act(*a, **k)
+        with mock.patch.object(self.m, 'act', side_effect=first_fails):
+            self.vacuum(False)
+            self.run_s(22)
+        self.assertEqual(self.value('cryo_valve'), 'Closed')
+        self.assertFalse(any('did not reach' in t for t in self.told), self.told)
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 

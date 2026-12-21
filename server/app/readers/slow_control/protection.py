@@ -389,8 +389,8 @@ class Guard:
         with self.lock:
             st = self.state.setdefault(key, _fresh())
             st['sent_at'] = self.clock()
-            if st.get('first_sent_at') is None:
-                st['first_sent_at'] = st['sent_at']     # its travel counts from here, not from a resend
+            if ok and st.get('first_sent_at') is None:
+                st['first_sent_at'] = st['sent_at']     # its travel counts from the first send that went
             st['sent'] = ok or bool(st.get('sent'))
             st['message'] = message
             tell = not ok and not st.get('fail_told')

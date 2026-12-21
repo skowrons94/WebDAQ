@@ -118,7 +118,7 @@ function DeviceInterlocks({ device, devices, canEdit, canAct }: {
                   )}
                 </div>
                 {t.tripped && t.why && <p className="text-sm text-destructive">Tripped{t.at ? ` ${new Date(t.at * 1000).toLocaleString()}` : ''}: {t.why}</p>}
-                {t.failed && <p className="text-sm text-destructive">Not confirmed released: check it.</p>}
+                {t.failed && !t.confirmed && <p className="text-sm text-destructive">Did not reach its released state: check it.</p>}
                 <ul className="grid gap-1 text-sm">
                   {t.conditions.map((c, i) => (
                     <li key={i} className="flex gap-2">

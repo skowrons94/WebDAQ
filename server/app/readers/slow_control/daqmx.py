@@ -48,12 +48,15 @@ _reserved: set = set()
 _reserved_lock = threading.Lock()
 
 
-def remember(name: str, line: str, state: bool) -> None:
+def remember(name: str, line: str, state: bool, moved: bool = True) -> None:
     """What was written to a line and since when: the same state written again
-    keeps its first time (a resend is no new move: its travel is not restarted)."""
+    keeps its first time (a resend is no new move: its travel is not restarted);
+    `moved` False (the relay read back already so): written long ago."""
     with _written_lock:
         before = _written.get((name, line))
-        if before is None or before[0] != bool(state):
+        if not moved:
+            _written[(name, line)] = (bool(state), float('-inf'))
+        elif before is None or before[0] != bool(state):
             _written[(name, line)] = (bool(state), time.monotonic())
 
 
@@ -650,7 +653,7 @@ class SimChassis(Link):
                 raise DeviceError(f'{self.name}: the watchdog expired; clear it to write again')
             self.alive = time.monotonic()
             self.writes.append((line, bool(value)))
-            if self.lines.get(line) != bool(value):
+            if self.lines.get(line, False) != bool(value):        # a line never written is off, as a relay is
                 self.changed[line] = time.monotonic()
             self.lines[line] = bool(value)
 

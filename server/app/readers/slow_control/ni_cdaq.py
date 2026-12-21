@@ -424,13 +424,8 @@ class NiCDaq(Driver):
         where = 'Open' if on else 'Closed' if off else None
         travelling = written is not None and time.monotonic() - written[1] < o['travel_s']
         expected = None if asked is None else ('Open' if asked else 'Closed')
-        one = 'on' if 'on' in o['feedback'] and 'off' not in o['feedback'] else \
-            'off' if 'off' in o['feedback'] and 'on' not in o['feedback'] else None
-        settled = one is not None and where is None and expected != ('Open' if one == 'on' else 'Closed')
-        if travelling and where != expected and not settled:
+        if travelling and where != expected:
             # Asked to move and not there yet: whatever the switches still say.
-            # (A one-switch valve driven away from its switch, the switch off,
-            # is as known as it can be: "not that side", never "Moving".)
             return dict(value(None, 'moving', 'Moving'), asked=expected)
         if where is None:
             if 'on' in o['feedback'] and 'off' in o['feedback']:
@@ -484,8 +479,15 @@ class NiCDaq(Driver):
         raise DeviceRefused(f'no action "{action}".')
 
     def _write(self, o: Dict[str, Any], state: bool) -> None:
+        # A command the relay already has (read back) moves nothing: no travel
+        # is started (a redundant Close shows no "Moving").
+        try:
+            before = self.link.read_outputs([o['line']])[0]
+        except Exception:
+            before = None
         self.link.write_line(o['line'], state != o['invert'])
-        daqmx.remember(self.link.name, o['line'], state)
+        daqmx.remember(self.link.name, o['line'], state,
+                       moved=not (before is not None and (before != o['invert']) == state))
 
 
 def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], names: Dict[str, str],
