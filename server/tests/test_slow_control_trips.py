@@ -435,6 +435,14 @@ class RoundFive(Trips):
         self.check(1)
         self.assertEqual(self.chassis.writes, [])
 
+    def test_the_device_says_which_trips_act_when_commands_are_allowed(self):
+        self.open_cryo()
+        self.m.update(self.cdaq['id'], {'config': dict(self.m.get(self.cdaq['id'])['config'], read_only=True)})
+        self.vacuum(False)
+        self.check()
+        now = self.m.describe(self.m.get(self.cdaq['id']))['trips_now']
+        self.assertTrue(any(t.startswith('Cryo valve:') for t in now), now)
+
     def test_a_trip_does_not_wait_for_peoples_commands(self):
         from app.readers.slow_control import commands
         self.open_cryo()

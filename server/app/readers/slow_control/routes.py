@@ -208,6 +208,9 @@ def update_device(device_id):
 @jwt_required_custom
 @experiment_admin_required
 def remove_device(device_id):
+    device = slow_control.get_manager().get(device_id)
+    if device is not None:
+        g.audit_extra = {'device': device['label']}      # a refused removal names its device too
     # Interlocks or trips naming it would refuse, or release, for good: they
     # are changed first (no force: a protection is not removed by the way).
     named = slow_control.get_manager().rules_naming(device_id)

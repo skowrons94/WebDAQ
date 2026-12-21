@@ -22,6 +22,8 @@ export function InterlockEditor({ device, devices, action, requires, onClose, on
   onSaved: (data: SlowInterlocks) => void
 }) {
   const { toast } = useToast()
+  // The rules as they were when the editor opened (the page's copy refreshes under it).
+  const [opened] = useState(() => requires)
   const [rows, setRows] = useState<ConditionRow[]>(() => conditionRows(requires, action.id))
   const [saving, setSaving] = useState(false)
   const change = (i: number, part: Partial<ConditionRow>) => setRows((all) => all.map((r, j) => (j === i ? { ...r, ...part } : r)))
@@ -30,8 +32,13 @@ export function InterlockEditor({ device, devices, action, requires, onClose, on
   const save = async () => {
     setSaving(true)
     try {
-      // The rules as they are now: another command's changed meanwhile are kept.
+      // The rules as they are now: another command's changed meanwhile are kept;
+      // this command's changed meanwhile is not overwritten.
       const now = (await getSlowInterlocks(device.id)).requires
+      if (JSON.stringify(conditionRows(now, action.id)) !== JSON.stringify(conditionRows(opened, action.id))) {
+        toast({ title: 'Not saved', description: 'These conditions were changed meanwhile: close and open them again.', variant: 'destructive' })
+        return
+      }
       onSaved(await putSlowInterlocks(device.id, withConditions(now, action.id, rows)))
       toast({ title: `${action.target}: ${action.label} saved` })
     } catch (error) {

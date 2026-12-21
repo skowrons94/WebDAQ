@@ -86,7 +86,9 @@ function DeviceInterlocks({ device, devices, canEdit, canAct }: {
               <h3 className="font-medium">Trips</h3>
               <span className="text-xs text-muted-foreground">released by WebDAQ by itself</span>
               {canEdit && (
-                <Button size="sm" variant="outline" className="ml-auto h-8" onClick={() => setTrip('new')}>
+                <Button size="sm" variant="outline" className="ml-auto h-8" onClick={() => setTrip('new')}
+                        disabled={!data.safe_actions.some((a) => !data.protect.some((r) => r.action === a.id))}
+                        title={data.safe_actions.some((a) => !data.protect.some((r) => r.action === a.id)) ? undefined : 'Every output has its trip'}>
                   <Plus className="mr-1.5 h-3.5 w-3.5" />Trip
                 </Button>
               )}

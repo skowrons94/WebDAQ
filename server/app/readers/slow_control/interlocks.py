@@ -348,5 +348,8 @@ def rules_naming(manager, device_id: str) -> List[str]:
             for kind, word in (('requires', 'the interlock of'), ('protect', 'the trip of')):
                 for r in config.get(kind) or []:
                     if any(slug(str(c.get('device') or '')) == slug(device['label']) for c in r['when']):
-                        out.append(f"{word} {d['label']}: {r['action']}")
+                        spec = manager._specs(d).action(r['action'])
+                        what = (f"{_label(manager, d, spec.reading) if getattr(spec, 'reading', '') else d['label']}"
+                                f" {spec.label.lower()}") if spec else r['action']
+                        out.append(f"{word} {d['label']} ({what})")
     return out

@@ -175,7 +175,9 @@ export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
               trigger={<Button size="sm" variant="outline" className="h-8">{readOnly ? 'Allow commands' : 'Read only'}</Button>}
               title={readOnly ? `Allow commands on ${device.label}?` : `Make ${device.label} read only?`}
               description={readOnly
-                ? 'Its valves and relays can then be switched from WebDAQ, each with its confirmation and interlocks, and its trips release relays by themselves. Nothing is switched now.'
+                ? (device.trips_now?.length
+                  ? `Its trips act at once: ${device.trips_now.join('; ')}. Then its valves and relays can be switched from WebDAQ, each with its confirmation and interlocks.`
+                  : 'Its valves and relays can then be switched from WebDAQ, each with its confirmation and interlocks, and its trips release relays by themselves. Nothing is switched now.')
                 : 'No command is sent any more; its trips only announce. Nothing is switched now.'}
               confirmLabel={readOnly ? 'Allow commands' : 'Read only'}
               onConfirm={() => setReadOnly(!readOnly)}

@@ -695,7 +695,8 @@ SENTENCES: Dict[str, Any] = {
          f"Allowed commands on {a.get('device')}" if a.get('read_only') == 'off' else
          f"Changed the slow-control device {a.get('device')}") if a.ok else
         f"Tried to change the slow-control device {a.get('device')}"),
-    'slow_control.remove_device': 'Removed the slow-control device {device}',
+    'slow_control.remove_device': lambda a: (f"Removed the slow-control device {a.get('device')}" if a.ok else
+                                             f"Tried to remove the slow-control device {a.get('device')}"),
     'slow_control.device_action': 'Sent "{action_label}" to {device}',
     'slow_control.start_discovery': 'Looked for slow-control devices on the serial ports',
     'slow_control.put_scheme': lambda a: (('Changed the slow-control scheme' if str(a.get('items', '0')) != '0' else

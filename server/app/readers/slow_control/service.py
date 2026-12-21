@@ -450,6 +450,8 @@ class Manager(Commands):
                 'actions': [a.describe() for a in driver.actions()],
                 # Commands a trip holds now (latched, or its danger there): refused, and why.
                 'held': self._held(device, driver),
+                # Trips whose danger is there now: what allowing commands releases at once.
+                'trips_now': self.guard.dangers(device),
                 'last_action': rt.last_action}
 
     def rules_naming(self, device_id: str) -> List[str]:

@@ -477,6 +477,17 @@ class Guard:
                             f"({'now ' + now if h else 'not known: ' + now}).")
         return None
 
+    def dangers(self, device: Dict[str, Any]) -> List[str]:
+        """The outputs whose trip's danger is there now (as last checked), with why."""
+        out = []
+        with self.lock:
+            for rule in self.rules(device):
+                st = self.state.get((device['id'], rule['action']))
+                if st and st.get('now'):
+                    o = self._output(device, rule)
+                    out.append(f"{o['label'] if o else rule['action']}: {st['now']}")
+        return out
+
     def describe(self, device: Dict[str, Any]) -> List[Dict[str, Any]]:
         out = []
         for n, rule in enumerate(self.rules(device)):

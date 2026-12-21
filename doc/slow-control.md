@@ -208,7 +208,7 @@ rules each name a command and the conditions that fire it:
 - **Telling.** Each trip goes to every alert destination that is set up,
   the alert history, the log and the audit log.
 - **Editing.** Administrators add, change and remove trips on the Interlocks
-  tab: what a trip closes, its conditions, how long a lost reading waits,
+  tab: what a trip releases, its conditions, how long a lost reading waits,
   and its reason.
 
 The 12C12C setup comes with two trips:
