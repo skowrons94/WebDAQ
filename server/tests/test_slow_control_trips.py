@@ -1060,6 +1060,19 @@ class PageTwelve(Trips):
                         str(e.exception))
 
 
+class RoundSeventeen(Trips):
+    def test_a_venting_valve_stuck_closed_while_driven_open_closes_the_bypass(self):
+        self.assertTrue(self.act('bypass_valve_on', 'Bypass valve')['ok'])
+        self.check()
+        self.chassis.writes.clear()
+        self.chassis.follows.pop('Mod2/port0/line1', None)
+        self.chassis.follow = lambda mapping: None
+        # Its relay asked open, its switches still say Closed: it may open any moment.
+        self.chassis.lines.update({'Mod2/port0/line1': True, 'Mod1/port0/line2': False, 'Mod1/port0/line3': True})
+        self.check()
+        self.assertIn(('Mod2/port0/line2', False), self.chassis.writes)
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 

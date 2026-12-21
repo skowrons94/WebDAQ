@@ -351,6 +351,33 @@ class TheChassis(unittest.TestCase):
         self.assertEqual(v['bypass'], 'Not open')
         self.assertEqual(self.m.runtime[self.d['id']].values['bypass']['status'], 'unknown')
 
+    def test_one_switch_driven_to_its_side_and_off_is_an_error(self):
+        config = copy.deepcopy(VALVES)
+        config['outputs'][0]['feedback'] = {'on': 'bypass_open'}
+        config['requires'] = [{'action': 'venting_on', 'when': [{'reading': 'bypass', 'is_not': 'Open'}]}]
+        self.m.update(self.d['id'], {'config': config})
+        self.chassis.follow = lambda mapping: None
+        self.chassis.lines.update({'Mod2/port0/line2': True, 'Mod1/port0/line4': False})   # asked open, switch off
+        v = self.values()
+        self.assertEqual(v['bypass'], 'Not open (asked open)')
+        from app.readers.slow_control import interlocks
+        d = self.m.get(self.d['id'])
+        self.assertIsNotNone(interlocks._check(self.m, d, {'reading': 'bypass', 'is_not': 'Open'}))   # refused
+        self.assertTrue(interlocks.holds(self.m, d, {'reading': 'bypass', 'is_not': 'Open'}))
+
+    def test_a_valve_driven_away_from_its_side_is_both(self):
+        from app.readers.slow_control import interlocks
+        self.values()
+        d = self.m.get(self.d['id'])
+        rt = self.m.runtime[self.d['id']]
+        rt.values['venting'] = {'value': 'Closed', 'status': 'error', 'text': 'Closed (asked open)', 'asked': 'Open',
+                                'at': self.m.clock()}
+        self.assertTrue(interlocks.holds(self.m, d, {'reading': 'venting', 'is_not': 'Closed'}))
+        self.assertTrue(interlocks.holds(self.m, d, {'reading': 'venting', 'is': 'Open'}))
+        rt.values['venting'] = {'value': None, 'status': 'moving', 'text': 'Moving', 'at': self.m.clock()}
+        self.assertIsNone(interlocks.holds(self.m, d, {'reading': 'venting', 'is': 'Open'}))
+        self.assertTrue(interlocks.holds(self.m, d, {'reading': 'venting', 'is_not': 'Closed'}))
+
     def test_a_dangerous_command_names_its_valve(self):
         self.values()
         with self.assertRaises(service.SlowControlError) as e:

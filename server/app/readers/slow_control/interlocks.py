@@ -217,16 +217,21 @@ def holds(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[bool]:
         shown = v.get('value') if v.get('value') is not None else v.get('text')
         if shown is None or status not in WORD_STATUS + KNOWN_NOT:
             return None
+        if v.get('asked') is not None and v.get('value') is not None:
+            # A valve driven away from where its switches show it: there now, and
+            # maybe on its way (either side "is"; "is not" any side holds).
+            word = c['is'] if 'is' in c else c['is_not']
+            either = _matches(v['value'], word) or _matches(v['asked'], word)
+            return either if 'is' in c else True
         if status in KNOWN_NOT and v.get('value') is None:
             if c['reading'] not in rule_kinds(manager._specs(target))[0]:
                 return None             # a number in error (a broken wire): not known, not "not"
-            # Moving, neither switch: known not to be any clean state (a valve
-            # leaving Closed is "not Closed" at once, not "lost"). One that has
-            # a value in error ("Open (asked closed)", a pump's "fault") is
-            # compared by its value below.
-            return False if 'is' in c else True
+            # Moving or between its switches: surely not a clean side ("is not
+            # Closed" holds at once), maybe on its way to any ("is Open" cannot
+            # be told: it waits its lost wait).
+            return None if 'is' in c else True
         if status in KNOWN_NOT:
-            shown = v.get('value')
+            shown = v.get('value')      # a pump's "fault": compared by its value
         return _matches(shown, c['is']) if 'is' in c else not _matches(shown, c['is_not'])
     number = v.get('value')
     if not isinstance(number, (int, float)) or isinstance(number, bool):

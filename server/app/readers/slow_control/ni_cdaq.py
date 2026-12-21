@@ -426,11 +426,18 @@ class NiCDaq(Driver):
         if where is None:
             if 'on' in o['feedback'] and 'off' in o['feedback']:
                 return value(None, 'error', 'Neither switch on')
-            # Its only switch off: known not to be that side, the other not told.
-            return dict(value(None, 'unknown', 'Not open' if 'on' in o['feedback'] else 'Not closed'),
-                        **{'not': 'Open' if 'on' in o['feedback'] else 'Closed'})
+            side = 'Open' if 'on' in o['feedback'] else 'Closed'
+            if expected == side:
+                # Driven to its switch's side and not there after its travel time:
+                # the switch or the valve is at fault (never "known not there").
+                return value(None, 'error', f'Not {side.lower()} (asked {side.lower()})')
+            if expected is None:
+                return value(None, 'unknown', f'Not {side.lower()}')
+            # Its only switch off and driven the other way: known not to be that side.
+            return dict(value(None, 'unknown', f'Not {side.lower()}'), **{'not': side})
         if expected and expected != where:
-            return value(where, 'error', f'{where} (asked {expected.lower()})')
+            # Driven the other way and not gone: between its sides for a rule.
+            return dict(value(where, 'error', f'{where} (asked {expected.lower()})'), asked=expected)
         return value(where)
 
     def act(self, action: str, params: Dict[str, Any]) -> str:
