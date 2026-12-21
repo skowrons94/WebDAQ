@@ -118,7 +118,7 @@
               {"device": "Maxi Gauge", "reading": "p1", "below": 0.01},
               {"device": "Cryopump", "reading": "t2", "below": 20}
             ],
-            "message": "Added in WebDAQ: the beamline below 1e-2 mbar and the cryopump cold (second stage below 20 K)."
+            "message": "Added in WebDAQ: the beamline pumped down and the cryopump cold."
           }
         ]
       },

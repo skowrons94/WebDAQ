@@ -500,10 +500,20 @@ class TheChassis(unittest.TestCase):
 class FakeNi:
     """Just enough of nidaqmx to record what reaches the chassis."""
 
-    def __init__(self, reserved_elsewhere=False):
+    def __init__(self, reserved_elsewhere=False, ours=False):
         self.calls = []
         self.reserved_elsewhere = reserved_elsewhere
+        # Reserved for this computer: kept by the chassis when a program ends.
+        self.ours = ours
         fake = self
+
+        class NotOurs(Exception):
+            error_code = -201388
+
+        def run(call):
+            if not fake.ours:
+                raise NotOurs('Network device is not reserved for this host.')
+            fake.calls.append(call)
 
         class LineGrouping:
             CHAN_PER_LINE = 'per line'
@@ -534,8 +544,10 @@ class FakeNi:
                 fake.calls.append(('reserve', override_reservation))
                 if fake.reserved_elsewhere and not override_reservation:
                     raise RuntimeError('The device is reserved by another host. Device: cDAQ9185-1F00')
+                fake.ours, fake.reserved_elsewhere = True, False
 
             def unreserve_network_device(self):
+                fake.ours = False
                 fake.calls.append(('unreserve',))
 
             @staticmethod
@@ -570,11 +582,11 @@ class FakeNi:
                 self.close()
 
             def read(self):
-                fake.calls.append(('read',))
+                run(('read',))
                 return [False, True]
 
             def write(self, data, auto_start=None):
-                fake.calls.append(('write', data))
+                run(('write', data))
 
             def close(self):
                 fake.calls.append(('close',))
@@ -595,8 +607,12 @@ class TheRealLink(unittest.TestCase):
         ni = FakeNi()
         with ni.patch():
             link = daqmx.open_link('daqmx:192.168.100.44')
-            self.assertEqual(ni.calls[:2], [('add', '192.168.100.44', False), ('reserve', False)])
+            self.assertEqual(ni.calls, [('add', '192.168.100.44', False)])
             self.assertEqual(link.read_lines(['Mod1/port0/line4', 'Mod1/port0/line5']), [False, True])
+            self.assertEqual([c for c in ni.calls if c[0] == 'reserve'], [('reserve', False)])
+            ni.calls.clear()
+            link._drop(('di', 'cDAQ9185-1F00Mod1/port0/line4,cDAQ9185-1F00Mod1/port0/line5'))
+            link.read_lines(['Mod1/port0/line4', 'Mod1/port0/line5'])
             link.read_lines(['Mod1/port0/line4', 'Mod1/port0/line5'])
             self.assertFalse([c for c in ni.calls if c[0] in ('write', 'do')], 'a read wrote')
             # The input task is made once and kept.
@@ -616,15 +632,49 @@ class TheRealLink(unittest.TestCase):
             # what was written (the chassis may have changed meanwhile).
             daqmx.remember(link.name, 'Mod2/port0/line3', False)
             ni.calls.clear()
-            daqmx.open_link('daqmx:192.168.100.44')
+            daqmx.open_link('daqmx:192.168.100.44').read_lines(['Mod1/port0/line4'])
             self.assertFalse([c for c in ni.calls if c[0] == 'reserve'])
             self.assertIsNone(daqmx.recalled(link.name, 'Mod2/port0/line3'))
-            # Lost (rebooted, taken): reserved again at the next open.
+            # Lost while in use (rebooted): said, a command is not sent again by
+            # itself, and it is reserved when opened again.
             daqmx.remember(link.name, 'Mod2/port0/line3', False)
-            link._lost(RuntimeError('The device is not reserved by this host.'))
+            ni.ours = False
+            for use in (lambda: link.write_line('Mod2/port0/line3', True), lambda: link.read_lines(['Mod1/port0/line4'])):
+                link._tasks.setdefault(('supply', 'x'), mock.Mock())
+                with self.assertRaises(daqmx.DeviceError):
+                    use()
+            self.assertFalse([c for c in ni.calls if c[0] in ('reserve', 'write')])
             self.assertIsNone(daqmx.recalled(link.name, 'Mod2/port0/line3'))
-            daqmx.open_link('daqmx:192.168.100.44')
+            daqmx.open_link('daqmx:192.168.100.44').read_lines(['Mod1/port0/line4'])
             self.assertEqual([c for c in ni.calls if c[0] == 'reserve'], [('reserve', False)])
+
+    def test_a_restart_keeps_the_reservation_and_so_the_relays(self):
+        # Reserving a chassis may reset it, relays off: one this computer holds
+        # already is used as it is, whichever read or command comes first.
+        uses = {
+            'supply': lambda link: link.supply(['Mod1/port0/line16', 'Mod1/port0/line17']),
+            'lines': lambda link: link.read_lines(['Mod1/port0/line4', 'Mod1/port0/line5']),
+            'outputs': lambda link: link.read_outputs(['Mod2/port0/line3', 'Mod2/port0/line6']),
+            'currents': lambda link: link.read_currents([{'channel': 'Mod3/ai0'}, {'channel': 'Mod3/ai1'}]),
+        }
+        for held in (True, False):
+            for name, use in uses.items():
+                fresh()                                     # a new server process
+                ni = FakeNi(ours=held)
+                with self.subTest(first=name, held=held), ni.patch():
+                    use(daqmx.open_link('daqmx:192.168.100.44'))
+                    self.assertEqual([c for c in ni.calls if c[0] == 'reserve'], [] if held else [('reserve', False)])
+
+    def test_take_over_overrides_once(self):
+        ni = FakeNi(reserved_elsewhere=True)
+        with ni.patch():
+            daqmx.allow_take_over('daqmx:192.168.100.44')
+            daqmx.open_link('daqmx:192.168.100.44').read_lines(['Mod1/port0/line4'])
+            self.assertEqual([c for c in ni.calls if c[0] == 'reserve'], [('reserve', True)])
+            ni.ours, ni.reserved_elsewhere = False, True    # taken back
+            with self.assertRaises(daqmx.DeviceBusy):
+                daqmx.open_link('daqmx:192.168.100.44').read_lines(['Mod1/port0/line4'])
+            self.assertEqual([c for c in ni.calls if c[0] == 'reserve'], [('reserve', True), ('reserve', False)])
 
     def test_release_unreserves_and_writes_nothing(self):
         ni = FakeNi()
@@ -634,7 +684,7 @@ class TheRealLink(unittest.TestCase):
             daqmx.release('daqmx:192.168.100.44')
             self.assertEqual([c for c in ni.calls if c[0] != 'add'], [('unreserve',)])
             # Opened again: reserved again, without override.
-            daqmx.open_link('daqmx:192.168.100.44')
+            daqmx.open_link('daqmx:192.168.100.44').read_lines(['Mod1/port0/line4'])
             self.assertEqual([c for c in ni.calls if c[0] == 'reserve'], [('reserve', False)])
 
     def test_supply_is_written_once_and_outputs_read_back_without_writing(self):
@@ -653,15 +703,15 @@ class TheRealLink(unittest.TestCase):
     def test_a_chassis_reserved_elsewhere_is_left_alone(self):
         ni = FakeNi(reserved_elsewhere=True)
         with ni.patch(), self.assertRaises(daqmx.DeviceError) as e:
-            daqmx.open_link('daqmx:192.168.100.44')
+            daqmx.open_link('daqmx:192.168.100.44').supply(['Mod1/port0/line16'])
         self.assertIn('reserved by another computer', str(e.exception))
         self.assertEqual([c for c in ni.calls if c[0] == 'reserve'], [('reserve', False)])
-        self.assertFalse([c for c in ni.calls if c[0] in ('write', 'do')])
+        self.assertFalse([c for c in ni.calls if c[0] == 'write'])
 
     def test_ni_saying_reserved_elsewhere_is_busy(self):
         ni = FakeNi(reserved_elsewhere=True)
         with ni.patch(), self.assertRaises(daqmx.DeviceBusy):
-            daqmx.open_link('daqmx:192.168.100.44')
+            daqmx.open_link('daqmx:192.168.100.44').read_lines(['Mod1/port0/line4'])
 
         class Coded(Exception):
             error_code = daqmx.RESERVED_ELSEWHERE

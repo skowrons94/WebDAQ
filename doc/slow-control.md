@@ -269,9 +269,9 @@ relays with their end switches, polarity, travel and power cycle; inputs;
 keeps its id once saved (interlocks and the scheme name it); one that an
 interlock still names cannot be removed.
 
-WebDAQ does not take a chassis from another computer by itself. Its
-reservation is asked without override, once, when the device is switched on
-(or the server starts). If another computer holds the chassis (LabVIEW), the
+WebDAQ does not take a chassis from another computer by itself. A chassis
+this computer holds already is used as it is; only when NI says it is not
+reserved here is it reserved, without override. If another computer holds the chassis (LabVIEW), the
 card says **In use elsewhere** with NI's message and WebDAQ stops there: no
 retries. **Connect** (operators) tries once more, for when it has been freed.
 A reservation stays on the chassis after the program that made it closes
@@ -281,13 +281,15 @@ confirmed) reserves it with override, once: the other computer's tasks stop.
 and drops its reservation, so LabVIEW can reserve it; **Connect** or **Take
 over** takes it again. A serial device on a Moxa NPort is given back by
 switching its reading off. Nor does it write when it connects or reads (but for its `supply` lines), reset it, or switch anything
-by itself. A command writes one line, in a task of its own. The chassis is
-reserved once; a reconnect does not reserve it again. NI resets a network
-chassis when a computer reserves it (WebDAQ or LabVIEW): every relay goes
-off until switched again, which closes spring-return valves. Switching the
-device on, **Connect** and **Take over** all reserve it (the last two ask
-first): do it with the setup in a state that is safe with every relay off,
-and start with `read_only` to compare its readings with what is there.
+by itself. A command writes one line, in a task of its own. NI may reset
+a network chassis when a computer reserves it (WebDAQ or LabVIEW): every relay
+goes off until switched again, which closes spring-return valves. So a
+reconnect or a restart of WebDAQ does not reserve it again: the reservation
+stays with the computer and the relays stay as they are. (To check on the
+hardware.) Taking the chassis from another computer the first time,
+**Connect** and **Take over** do reserve it (the last two ask first): do it
+with the setup in a state that is safe with every relay off, and start with
+`read_only` to compare its readings with what is there.
 
 ## Reading
 

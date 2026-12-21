@@ -94,6 +94,28 @@ class AsLabView(unittest.TestCase):
         self.assertTrue(trip['tripped'] and trip['released'], trip)
         self.assertFalse([t for t in self.told if 'did not reach' in t], self.told)
 
+    def test_the_pressure_limit_is_the_settings_to_say(self):
+        def limits(when):
+            config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+            for rule in config['requires'] + config['protect']:
+                for c in rule['when']:
+                    if c.get('reading') == 'p1':
+                        c['below' if 'below' in c else 'above'] = when
+            self.m.update(self.cdaq['id'], {'config': config})
+            self.run_s(2)
+        p1 = self.m.runtime[next(d['id'] for d in self.m.devices if d['label'] == 'Maxi Gauge')].values['p1']['value']
+        limits(p1 / 2)
+        self.assertFalse(self.allowed('cryo_valve_on'))
+        why = interlocks.refusal(self.m, self.m.get(self.cdaq['id']),
+                                 self.m._specs(self.m.get(self.cdaq['id'])).requirements('cryo_valve_on'))
+        self.assertNotIn('1e-2', why)
+        for i, t in enumerate(self.m.guard.describe(self.m.get(self.cdaq['id']))):
+            if t['tripped']:
+                limits(p1 * 2)
+                self.m.guard.acknowledge(self.cdaq['id'], i)
+        limits(p1 * 2)
+        self.assertTrue(self.allowed('cryo_valve_on'))
+
     def test_only_an_output_said_so_is_told_by_its_relay(self):
         config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
         config['requires'].append({'action': 'cryo_valve_on', 'when': [{'reading': 'inlet_valve', 'is': 'Open'}]})

@@ -83,7 +83,7 @@ commands allowed; read only, they are announced.
 | The cDAQ network drops | The same; when it answers again it is read again, not reserved again. Relays without end switches show Unknown until set. |
 | The cDAQ loses power | Its outputs go to their power-up states (hardware). When NI says the chassis is no longer reserved, WebDAQ reserves it again without override; relays show Unknown. (To check on the hardware.) |
 | LabVIEW takes the chassis (override in NI MAX) | "In use elsewhere"; nothing more is sent, no retries, until Connect. |
-| The DAQ PC or WebDAQ restarts | Nothing is written at start. During a TetrAMM power cycle (5 s) the relay could stay off: switch it on from its row. |
+| The DAQ PC or WebDAQ restarts | The relays stay as they are: the chassis stays reserved for this computer and is not reserved again, and nothing is written at start but the supply lines. (To check on the hardware.) During a TetrAMM power cycle (5 s) the relay could stay off: switch it on from its row. |
 | Two people press buttons at once | One command at a time; each is checked against the interlocks with the latest reading. |
 | A valve does not reach its end switch | "Moving" for its travel time, then red "Closed (asked open)"; interlocks on it refuse meanwhile. |
 

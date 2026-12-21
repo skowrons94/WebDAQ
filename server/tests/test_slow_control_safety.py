@@ -194,7 +194,7 @@ class Findings(unittest.TestCase):
         self.assertEqual(self.m.get(d['id'])['config']['requires'][0]['action'], 'venting_on')
 
     def test_an_rtd_changed_in_the_setup_gets_a_new_task(self):
-        ni = FakeNi()
+        ni = FakeNi(ours=True)
         with ni.patch():
             link = daqmx.open_link('daqmx:192.168.100.44')
             rtd = {'channel': 'Mod4/ai0', 'min_c': -220, 'max_c': 100, 'rtd_type': 'PT_3851', 'wires': 4,

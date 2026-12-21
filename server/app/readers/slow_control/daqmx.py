@@ -11,6 +11,9 @@ What a link never does:
 * take a chassis another computer has reserved, unless an administrator
   chose Take over for it (one override, then as before); otherwise a refusal
   leaves the chassis as it was;
+* reserve a chassis this computer holds already: the reservation outlives the
+  server, and NI may reset a chassis when it is reserved (every relay off), so
+  it is reserved only once NI says it is not ours (_ours);
 * write when it opens or reads: a write is one line, in a task of its own,
   only when a person asked (service.py: act). The one exception is the
   setup's "supply" lines, held high to feed end switches;
@@ -43,9 +46,6 @@ _CHANNEL = re.compile(r'^Mod([0-9]{1,2})/((port[0-9]{1,2}/line[0-9]{1,2})|(ai[0-
 # states), so an output without feedback is never shown from an old write.
 _written: Dict[Tuple[str, str], Tuple[bool, float]] = {}
 _written_lock = threading.Lock()
-# The chassis this server holds: reserved once, not again at every reconnect.
-_reserved: set = set()
-_reserved_lock = threading.Lock()
 
 
 def remember(name: str, line: str, state: bool, moved: Optional[bool] = None) -> None:
@@ -104,10 +104,11 @@ def channel_ok(text: str, kind: str) -> bool:
 # Chassis an administrator chose to take from another computer: the next
 # reservation of each overrides, once.
 _take_over: set = set()
+_take_over_lock = threading.Lock()
 
 
 def allow_take_over(name: str) -> None:
-    with _reserved_lock:
+    with _take_over_lock:
         _take_over.add(name)
 
 
@@ -143,10 +144,7 @@ def release(name: str) -> None:
             raise
         except Exception as e:
             raise DeviceError(f'{target}: {_short(e)}')
-    # Only once it is given back: a failed release keeps it ours, so it is
-    # not reserved again (which resets it) at the next read.
-    with _reserved_lock:
-        _reserved.discard(name)
+    with _take_over_lock:
         _take_over.discard(name)
     forget(name)
 
@@ -276,18 +274,20 @@ class NiLink(Link):
         self._products: Dict[int, str] = {}
         try:
             self.device = _find(nidaqmx, target)
-            with _reserved_lock:
-                if self._is_network(self.device) and name not in _reserved:
-                    # Taken from another computer only when an administrator
-                    # chose to (Take over): it stops that computer's tasks.
-                    self.device.reserve_network_device(override_reservation=_taking_over(name))
-                    _reserved.add(name)
-                else:
-                    _taking_over(name)
+            with _take_over_lock:
+                override = _taking_over(name)
+            if override and self._is_network(self.device):
+                # Taken from another computer only when an administrator
+                # chose to (Take over): it stops that computer's tasks.
+                self.device.reserve_network_device(override_reservation=True)
             # Opened afresh (after an error, a switch-off, another computer
             # meanwhile): what was written before is not taken as still there.
             forget(name)
-            self.modules = {int(m.compact_daq_slot_num): m.name for m in self.device.chassis_module_devices}
+            self.modules = self._ours(self._list_modules)
+            if not self.modules and self._is_network(self.device):
+                # Never reserved here: its modules may not be known before.
+                self._reserve()
+                self.modules = self._list_modules()
         except DeviceError:
             raise
         except Exception as e:
@@ -295,6 +295,26 @@ class NiLink(Link):
                 raise DeviceBusy(f'{target} is reserved by another computer (LabVIEW?): nothing was changed. '
                                  f'Free it there, then Connect.')
             raise DeviceError(_reserved_text(e, target))
+
+    def _list_modules(self) -> Dict[int, str]:
+        return {int(m.compact_daq_slot_num): m.name for m in self.device.chassis_module_devices}
+
+    def _reserve(self) -> None:
+        logger.warning(f'slow control: {self.name} is reserved for this computer (its relays may go off)')
+        self.device.reserve_network_device(override_reservation=False)
+        forget(self.name)
+
+    def _ours(self, use):
+        """use() on the chassis as it is, reserved first (never with override)
+        only if NI says it is not this computer's. Not for a command, nor
+        once tasks are open (lost in use): then it is opened again first."""
+        try:
+            return use()
+        except Exception as e:
+            if not _not_ours(e) or self._tasks or self._wd is not None:
+                raise
+            self._reserve()
+            return use()
 
     @staticmethod
     def _is_network(device) -> bool:
@@ -329,12 +349,18 @@ class NiLink(Link):
         return task
 
     def _read(self, key: Tuple, make, n: int) -> List[Any]:
+        def read():
+            try:
+                return self._task(key, make).read()
+            except Exception:
+                self._drop(key)
+                raise
+
         with self._lock:
             try:
-                data = self._task(key, make).read()
+                data = self._ours(read)
                 self._alive = time.monotonic()
             except Exception as e:
-                self._drop(key)
                 self._lost(e)
                 raise DeviceError(f'{self.name}: {_short(e)}')
         return list(data) if isinstance(data, (list, tuple)) else [data] * n
@@ -389,12 +415,18 @@ class NiLink(Link):
                 self._drop(old)
             if not lines:
                 return False
+
+            def hold():
+                try:
+                    # Kept open: the lines stay high while this server holds the chassis.
+                    task = self._task(key, lambda t: t.do_channels.add_do_chan(names, line_grouping=group))
+                    task.write([True] * len(lines) if len(lines) > 1 else True, auto_start=True)
+                except Exception:
+                    self._drop(key)
+                    raise
             try:
-                # Kept open: the lines stay high while this server holds the chassis.
-                task = self._task(key, lambda t: t.do_channels.add_do_chan(names, line_grouping=group))
-                task.write([True] * len(lines) if len(lines) > 1 else True, auto_start=True)
+                self._ours(hold)
             except Exception as e:
-                self._drop(key)
                 self._lost(e)
                 raise DeviceError(f'{self.name}: {_short(e)}')
         return True
@@ -410,15 +442,19 @@ class NiLink(Link):
             got = dict(zip(asked, self.read_outputs(asked))) if asked else {}
             return [got.get(x) for x in lines]
         names = ','.join(self.physical(x) for x in lines)
+
+        def read():
+            # A task of its own, read and closed: nothing is written.
+            with self.nidaqmx.Task() as task:
+                task.do_channels.add_do_chan(names, line_grouping=self.constants.LineGrouping.CHAN_PER_LINE)
+                return task.read()
+
         with self._lock:
             try:
-                # A task of its own, read and closed: nothing is written.
-                with self.nidaqmx.Task() as task:
-                    task.do_channels.add_do_chan(names, line_grouping=self.constants.LineGrouping.CHAN_PER_LINE)
-                    data = task.read()
+                data = self._ours(read)
             except Exception as e:
                 self._lost(e)
-                if 'reserv' in str(e).lower():
+                if _not_ours(e) or 'reserv' in str(e).lower():
                     raise DeviceError(f'{self.name}: {_short(e)}')
                 logger.warning(f'slow control: {self.name}: the outputs cannot be read back ({_short(e)}); '
                                f'tried again in {READBACK_RETRY_S:g} s')
@@ -433,15 +469,13 @@ class NiLink(Link):
         return self._products[slot]
 
     def _lost(self, e: Exception) -> None:
-        """A chassis that no longer counts as ours (rebooted, taken): reserved
-        again at the next open, and what was written to it forgotten. Taken
-        by another computer: busy, not tried again until asked."""
-        if 'reserv' in str(e).lower() or held_elsewhere(e):
-            with _reserved_lock:
-                _reserved.discard(self.name)
+        """A chassis that no longer counts as ours (rebooted, taken): what was
+        written to it is forgotten. Held by another computer: busy, not tried
+        again until asked."""
+        if 'reserv' in str(e).lower() or _not_ours(e) or held_elsewhere(e):
             forget(self.name)
         if held_elsewhere(e):
-            raise DeviceBusy(f'{self.name} was taken by another computer: nothing more is sent. '
+            raise DeviceBusy(f'{self.name} is reserved by another computer (LabVIEW?): nothing is sent. '
                              f'Free it there, then Connect.')
 
     def read_currents(self, channels: List[Dict[str, Any]]) -> List[float]:
@@ -566,6 +600,12 @@ def _product(name: str, nidaqmx) -> str:
 # NI-DAQmx: "The device is reserved by another host" (error_codes.py,
 # NETWORK_DEVICE_RESERVED_BY_ANOTHER_HOST).
 RESERVED_ELSEWHERE = -201420
+# "Network device is not reserved for this host" (NETWORK_DEVICE_NOT_RESERVED_BY_HOST).
+NOT_RESERVED_HERE = -201388
+
+
+def _not_ours(e: Exception) -> bool:
+    return getattr(e, 'error_code', None) == NOT_RESERVED_HERE or 'not reserved' in str(e).lower()
 
 
 def held_elsewhere(e: Exception) -> bool:
@@ -759,7 +799,7 @@ def simulated(name: str) -> SimChassis:
             chassis = _sims[name] = SimChassis(name)
             forget(name)
         chassis.opens += 1
-        with _reserved_lock:
+        with _take_over_lock:
             if _taking_over(name):
                 chassis.held_elsewhere = False
         if chassis.held_elsewhere:
@@ -772,6 +812,4 @@ def simulated(name: str) -> SimChassis:
 def forget_simulated() -> None:
     with _sims_lock:
         _sims.clear()
-    with _reserved_lock:
-        _reserved.clear()
     forget()
