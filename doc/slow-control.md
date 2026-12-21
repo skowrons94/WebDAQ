@@ -156,6 +156,8 @@ rules each name a command and the conditions that fire it:
              "message": "The cryopump is protected."}]
 ```
 
+- **One per output.** Each output has at most one trip, with all its
+  conditions together.
 - **When.** A trip fires when any one condition holds, checked every second
   by the server whether or not the page is open. It also fires when a
   condition cannot be told for `lost_s` seconds (a gauge silent, off or in
@@ -168,7 +170,14 @@ rules each name a command and the conditions that fire it:
   output is not already there, without the typed name and past the
   interlocks, since closing is always allowed. It is sent again if the relay
   is found energised, and announced if the valve does not reach Closed. A
-  read only chassis is not written: the trip is announced.
+  read only chassis is not written and does not latch: what it would
+  release is announced once. A release is never refused by an interlock
+  (one on it is dropped from a setup), so a person can always close.
+- **Not read.** One analog module failing spoils only its readings; the
+  valves and their trips go on. A danger while the chassis cannot be read
+  for 10 s is announced: the trip cannot act. When the chassis answers again,
+  the lost counts start again. A device that interlocks or trips name
+  cannot be removed until those rules change.
 - **Latching.** A trip latches and is kept over a restart. The output's other
   commands are refused until an operator acknowledges it on the Interlocks
   tab, which they can only do once every condition is known and none holds.
