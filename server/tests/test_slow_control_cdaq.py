@@ -386,8 +386,10 @@ class TheChassis(unittest.TestCase):
         rows = [
             (True, None, True, False, False),        # on its switch: that side
             (False, 'other', False, True, True),     # driven away, switch off: known not that side
-            (False, 'same', None, True, False),      # driven to it, switch off: an error
-            (False, None, None, True, False),        # relay not known, switch off: an error
+            (False, 'same', True, True, False),      # driven to it, switch off: maybe there (a trip acts)
+            # Relay not known, switch off: known not that side for a trip (it is
+            # there, or its switch broken: the relay would tell), refused by an interlock.
+            (False, None, False, True, False),
         ]
         for fb, side, switch, relay_on in (('on', 'Open', 'Mod1/port0/line4', True),
                                            ('off', 'Closed', 'Mod1/port0/line5', False)):

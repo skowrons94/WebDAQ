@@ -422,7 +422,7 @@ class NiCDaq(Driver):
         expected = None if asked is None else ('Open' if asked else 'Closed')
         if travelling and where != expected:
             # Asked to move and not there yet: whatever the switches still say.
-            return value(None, 'moving', 'Moving')
+            return dict(value(None, 'moving', 'Moving'), asked=expected)
         if where is None:
             if 'on' in o['feedback'] and 'off' in o['feedback']:
                 return value(None, 'error', 'Neither switch on')
@@ -430,11 +430,13 @@ class NiCDaq(Driver):
             if expected == side:
                 # Driven to its switch's side and not there after its travel time:
                 # the switch or the valve is at fault (never "known not there").
-                return value(None, 'error', f'Not {side.lower()} (asked {side.lower()})')
+                return dict(value(None, 'error', f'Not {side.lower()} (asked {side.lower()})'), asked=side)
             if expected is None:
-                # Its relay not known (not read back, nothing written yet): not
-                # there, or its switch at fault; either way not a clean side.
-                return value(None, 'error', f'Not {side.lower()} (relay not known)')
+                # Its relay not known (not read back, nothing written yet): taken as
+                # not there for a trip; an interlock refuses (a broken switch would
+                # look the same, and only the relay could tell).
+                return dict(value(None, 'unknown', f'Not {side.lower()} (relay not known)'),
+                            **{'not': side, 'relay_unknown': True})
             # Its only switch off and driven the other way: known not to be that side.
             return dict(value(None, 'unknown', f'Not {side.lower()}'), **{'not': side})
         if expected and expected != where:

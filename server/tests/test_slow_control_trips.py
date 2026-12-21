@@ -1099,6 +1099,41 @@ class RoundEighteen(Trips):
         self.assertFalse(t['tripped'], t)                       # already closed: nothing to release
 
 
+class RoundNineteen(Trips):
+    def one_switch_venting(self, side, op, word, lost):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        venting = next(o for o in config['outputs'] if o['id'] == 'venting_valve')
+        venting['feedback'] = {side: venting['feedback'][side]}
+        for r in config['protect']:
+            r['lost_s'] = lost
+            for c in r['when']:
+                if c.get('reading') == 'venting_valve':
+                    c.pop('is_not', None)
+                    c.pop('is', None)
+                    c[op] = word
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.poll()
+        self.open_cryo()
+        self.assertTrue(self.act('bypass_valve_on', 'Bypass valve')['ok'])
+        self.check()
+        self.chassis.writes.clear()
+        self.chassis.readback = False                   # a restart, outputs not read back
+        daqmx.forget('sim:ni_cdaq:1')
+
+    def test_an_open_only_valve_closed_with_its_relay_not_known_trips_nothing(self):
+        self.one_switch_venting('on', 'is', 'Open', 10)
+        for dt in (1, 5, 10, 60):
+            self.check(dt)
+        self.assertEqual(self.chassis.writes, [])
+
+    def test_a_closed_only_valve_open_with_its_relay_not_known_trips_at_once(self):
+        self.one_switch_venting('off', 'is_not', 'Closed', 0)
+        self.chassis.lines.update({'Mod2/port0/line1': True})    # vented by hand
+        self.check(1)
+        self.assertIn(('Mod2/port0/line0', False), self.chassis.writes)
+        self.assertIn(('Mod2/port0/line2', False), self.chassis.writes)
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 

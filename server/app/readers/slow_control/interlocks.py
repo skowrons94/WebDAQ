@@ -158,7 +158,8 @@ def _check(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[str]:
         return f'{name} is not known now.'
     if ('is' in c or 'is_not' in c) and not _word_test_tells(manager, target, c):
         return f'{name}: a word test on a number (an older rule) cannot be told: change the rule.'
-    if 'is_not' in c and v.get('not') is not None and v.get('value') is None and _matches(c['is_not'], v['not']):
+    if 'is_not' in c and v.get('not') is not None and v.get('value') is None and _matches(c['is_not'], v['not']) \
+            and not v.get('relay_unknown'):
         return None                     # a valve's only switch off: known not to be that side
     shown = v.get('value') if v.get('value') is not None else v.get('text')
     # A state the device reports as off ("stopped") is known: it can be asked for.
@@ -218,12 +219,16 @@ def holds(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[bool]:
         shown = v.get('value') if v.get('value') is not None else v.get('text')
         if shown is None or status not in WORD_STATUS + KNOWN_NOT:
             return None
-        if v.get('asked') is not None and v.get('value') is not None:
-            # A valve driven away from where its switches show it: there now, and
-            # maybe on its way (either side "is"; "is not" any side holds).
+        if v.get('asked') is not None:
+            # A valve driven toward a side and not (only) there: maybe there ("is"
+            # that side holds, for a trip to act), maybe where its switches show it;
+            # surely not a clean side ("is not" any side holds).
             word = c['is'] if 'is' in c else c['is_not']
-            either = _matches(v['value'], word) or _matches(v['asked'], word)
-            return either if 'is' in c else True
+            if 'is_not' in c:
+                return True
+            if _matches(v['asked'], word) or (v.get('value') is not None and _matches(v['value'], word)):
+                return True
+            return None if v.get('value') is None else False
         if status in KNOWN_NOT and v.get('value') is None:
             if c['reading'] not in rule_kinds(manager._specs(target))[0]:
                 return None             # a number in error (a broken wire): not known, not "not"
