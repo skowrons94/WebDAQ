@@ -107,7 +107,7 @@ on the server's computer. Channels are named by slot, as on the chassis:
 
 | Part | Each entry | Shows | Commands |
 |---|---|---|---|
-| `outputs` | `id`, `label` (each its own), `line`; `on`/`off` button names; `invert`; `feedback` (`{"on": input, "off": input}`) and `travel_s`; `cycle_s` (at most 10 s); `danger` (any of `on`, `off`, `cycle`) | a valve with end switches: Open, Closed, Moving (asked, not there yet), an error when it does not arrive in `travel_s` or both switches are on; a side without a switch is never guessed: a valve with one switch shows that side or "Not open"/"Not closed", and no rule may test it (one switch cannot tell a valve still moving from one arrived, nor a broken switch from the other side). For a rule, a valve moving, between its switches, or driven away from the side its switches show is surely not a clean side ("is not" any side holds) and is taken as on the side it is driven to ("is Open" holds for a valve driven open), so a trip acts at once; an interlock refuses. Without feedback: the relay read back from the chassis | on, off, and Power cycle (off, `cycle_s`, on; it obeys the on and the off rules) when `cycle_s` is set |
+| `outputs` | `id`, `label` (each its own), `line`; `on`/`off` button names; `invert`; `feedback` (`{"on": input, "off": input}`) and `travel_s`; `cycle_s` (at most 10 s); `danger` (any of `on`, `off`, `cycle`) | a valve with end switches: Open, Closed, Moving (asked, not there yet), an error when it does not arrive in `travel_s` or both switches are on; a side without a switch is never guessed: a valve with one switch shows that side or "Not open"/"Not closed", and no rule may test it (one switch cannot tell a valve still moving from one arrived, nor a broken switch from the other side). For a rule, a valve moving, between its switches, or driven away from the side its switches show is surely not a clean side ("is not" any side holds) and is taken as on the side it is driven to ("is Open" holds for a valve driven open), so a trip acts at once; an interlock refuses. Without feedback: the relay read back from the chassis; with `by_relay` true (a valve whose end switches are not wired) that is taken as the valve's place, after "Moving" for `travel_s`, and rules may test it: a valve that sticks is not seen | on, off, and Power cycle (off, `cycle_s`, on; it obeys the on and the off rules) when `cycle_s` is set |
 | `inputs` | `id`, `label`, `line`; `on`/`off` words; `invert`; `show` | the input's word | |
 | `currents` | `id`, `label`, `channel`; `unit`, `kind`; `scale` `[A, value, A, value]`; `log` (the value is a decade) | the scaled value; a broken wire below 3.5 mA, a transmitter fault from 3.5 to 3.8 mA and from 21 mA (NAMUR NE43, on a 4-20 mA scale); past the scale's end within those, that end, under or over range | |
 | `rtds` | `id`, `label`, `channel`; `rtd_type` (`PT_3851`…), `wires`, `r0`, `min_c`, `max_c` | °C | |
@@ -163,7 +163,8 @@ written back as it was except where said here:
   words, a number ("below", "above") on a measured number, on the device's
   own readings and on another's alike. A valve needs both end switches: a
   relay without them is only what was written to it, one with a single
-  switch cannot tell moving from arrived; no rule may name either. A stored
+  switch cannot tell moving from arrived; no rule may name either, but an
+  output its setup says is told by its relay (`by_relay`). A stored
   rule on a valve with one switch (an older version) is kept and said, and
   judged on that switch until it is changed: while the switch is off it is
   not known, so its trip acts only after its lost wait (with 0, never).

@@ -248,7 +248,8 @@ function OutputRow({ o, inputs, fixed, taken, onChange, onRemove }: {
     const next = { ...fb, [side]: v === NONE ? undefined : v }
     if (!next.on) delete next.on
     if (!next.off) delete next.off
-    onChange({ feedback: next.on || next.off ? next : null })
+    // With an end switch it is told by its switches, no more by its relay.
+    onChange(next.on || next.off ? { feedback: next, by_relay: false } : { feedback: null })
   }
   const toggleDanger = (d: 'on' | 'off' | 'cycle', on: boolean) =>
     onChange({ danger: on ? Array.from(new Set([...o.danger, d])) : o.danger.filter((x) => x !== d) })
@@ -284,6 +285,11 @@ function OutputRow({ o, inputs, fixed, taken, onChange, onRemove }: {
       </Field>
       <div className="flex flex-wrap items-end gap-x-4 gap-y-2 pb-2 text-sm sm:col-span-2 lg:col-span-2 xl:col-span-3">
         <label className="flex items-center gap-2"><Switch checked={o.invert} onCheckedChange={(invert) => onChange({ invert })} />Inverted</label>
+        {!o.feedback && (
+          <label className="flex items-center gap-2" title="No end switches: rules take the relay as the valve.">
+            <Switch checked={!!o.by_relay} onCheckedChange={(by_relay) => onChange({ by_relay })} />Told by its relay
+          </label>
+        )}
         <span className="text-xs text-muted-foreground">Name typed for:</span>
         {(['on', 'off', 'cycle'] as const).map((d) => (
           <label key={d} className="flex items-center gap-1.5">

@@ -1320,8 +1320,8 @@ class OneSwitch(Trips):
     def test_two_valves_on_one_switch_are_refused(self):
         config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
         cryo = next(x for x in config['outputs'] if x['id'] == 'cryo_valve')
-        bypass = next(x for x in config['outputs'] if x['id'] == 'bypass_valve')
-        bypass['feedback'] = dict(bypass['feedback'], on=cryo['feedback']['on'])
+        venting = next(x for x in config['outputs'] if x['id'] == 'venting_valve')
+        venting['feedback'] = dict(venting['feedback'], on=cryo['feedback']['on'])
         with self.assertRaises(service.SlowControlError) as e:
             self.m.update(self.cdaq['id'], {'config': config})
         self.assertIn('share the end switch', str(e.exception))

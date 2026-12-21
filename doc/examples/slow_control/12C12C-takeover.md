@@ -9,9 +9,12 @@ stopping a pump by surprise. Do them with someone at the setup.
 
 - Interlocks (`Main.vi`, event cases): the cryo valve, open or close, only
   with "Bypass Valve CLOSED"; the venting valve, open or close, only with
-  "Bypass Valve CLOSED" and then "IBF OK". Nothing else is interlocked. The
-  setup has the same, plus two of WebDAQ's own: venting only with the cryo
-  valve closed, and the TetrAMM not switched off during a run.
+  "Bypass Valve CLOSED" and then "IBF OK". Nothing else is interlocked: not
+  the bypass, inlet, outlet, TetrAMM or the pumps. The cRIO version before it
+  (March 2026) has the same.
+- "Bypass Valve CLOSED" is not an end switch (`update.vi`): it is the bypass
+  relay read back and inverted, in both versions. The bypass switches (DIO4,
+  DIO5) are never read. The cryo, venting and IBF lamps are their inputs.
 - Each button flips one element of a relay array kept in memory (DO0, 1, 2,
   3, 5, 6, 7; DO4 never) and writes the task `Switches`. WebDAQ writes the one
   line asked, on or off.
@@ -21,6 +24,18 @@ stopping a pump by surprise. Do them with someone at the setup.
   (1562.5 x I - 6.25); p_backing and p_beamline come from the Maxi Gauge.
 - "IBF OK" is element 15 of the inputs of `Switches`.
 
+## The setup's rules against LabVIEW's
+
+| Command | LabVIEW | WebDAQ |
+|---|---|---|
+| Open the cryo valve | bypass closed (its relay) | the same, after the bypass's travel time; plus the beamline below 1e-2 mbar and the second stage below 20 K |
+| Open the venting valve | bypass closed (its relay), IBF OK | the same; plus the cryo valve closed |
+| Close the cryo or the venting valve | as to open | always allowed: a close is never refused |
+| Open the bypass | nothing | not while the venting valve is not closed (its trip) |
+| Close the bypass, inlet, outlet, pumps | nothing | nothing |
+| TetrAMM off | nothing | not during a run |
+| By itself | nothing | two trips: the cryo valve and the bypass close when the vacuum or the cryopump is in danger |
+
 ## Before the day
 
 1. From NI MAX on the Windows PC (the VIs only name the tasks): the tasks
@@ -28,8 +43,8 @@ stopping a pump by surprise. Do them with someone at the setup.
    RTD type and wiring, and the module in each slot. Correct `12C12C.json`
    with them; check in particular that element 15 of `Switches` is DIO15
    (IBF OK) and what DIO16-21 and DIO31 are.
-2. Whether the two interlocks LabVIEW also puts on closing (cryo valve,
-   venting valve) are wanted: they can stop a valve from closing.
+2. Whether the bypass valve has end switches at all: they read neither. If
+   they are wired one day, give them to it in Channels instead of its relay.
 3. On the 12C12C PC: the NI-DAQmx driver for the running kernel and
    `pip install nidaqmx` in the WebDAQ environment; a reboot test.
 4. Decide where the three serial lines (Maxi Gauge, scroll, cryo) go on the
@@ -57,13 +72,13 @@ NI MAX on Windows and start LabVIEW. Reserving it there takes it from WebDAQ.
 
 ## What WebDAQ does when something fails
 
-WebDAQ never switches anything by itself, as LabVIEW did not: what protects
-the vacuum when a pump fails is the hardware (the cryopump's own forevacuum
-valve, the valves' fail state) and the people warned by the alert rules.
+LabVIEW never switched anything by itself. WebDAQ does one thing: its trips
+close the cryo valve or the bypass (never open anything), and only with
+commands allowed; read only, they are announced.
 
 | What happens | What WebDAQ does |
 |---|---|
-| A pump stops or a gauge goes over range | Shows it (red, on the card and the scheme); an alert rule on its reading warns. Nothing is switched. |
+| The beamline or the cryopump leaves its limits, or is not read for 10 s | The cryo valve closes and stays closed until the trip is acknowledged. The scroll pump stopping only shows (an alert rule can warn). |
 | A serial device stops answering | "No answer" after three reads; its commands, and every interlock that needs its reading, refuse. |
 | The cDAQ network drops | The same; when it answers again it is read again, not reserved again. Relays without end switches show Unknown until set. |
 | The cDAQ loses power | Its outputs go to their power-up states (hardware). When NI says the chassis is no longer reserved, WebDAQ reserves it again without override; relays show Unknown. (To check on the hardware.) |

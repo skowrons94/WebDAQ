@@ -19,7 +19,9 @@ inputs, 4-20 mA inputs and RTDs, all named in the device's setup:
 Nothing here is particular to one laboratory: the setup is (setups.py).
 An output with end switches shows where the valve is ("Open", "Closed",
 "Moving"); one without shows the relay's state, read back from the chassis
-(or, where it cannot be read back, what this server last wrote to it). A
+(or, where it cannot be read back, what this server last wrote to it).
+"by_relay": true takes that state for the valve's (its switches not wired):
+"Moving" for travel_s after a command, and rules may test it. A
 power cycle (cycle_s > 0) switches the output off, waits, and on again.
 "supply" lines are held high while the chassis is held: end switches wired
 between such a line and an input read only then.
@@ -166,6 +168,9 @@ class NiCDaq(Driver):
                             raise ValueError(said + '.')
                         if notes is not None:
                             notes.append(said + ': each reads the other until changed')
+            by_relay = _flag(e.get('by_relay'), f'by_relay of "{e["id"]}"', False)
+            if by_relay and fb:
+                raise ValueError(f'Output "{e["id"]}": told by its relay or by its end switches, not both.')
             danger = e.get('danger', [])
             if not isinstance(danger, list) or not all(isinstance(d, str) for d in danger) or \
                     set(danger) - {'on', 'off', 'cycle'}:
@@ -174,7 +179,7 @@ class NiCDaq(Driver):
                 'id': e['id'], 'label': _text(e.get('label'), e['id'], default=e['id']),
                 'line': take(e, 'line', 'Output'), 'invert': _flag(e.get('invert'), f'invert of "{e["id"]}"', False),
                 'on': _text(e.get('on'), 'on', 20, 'On'), 'off': _text(e.get('off'), 'off', 20, 'Off'),
-                'feedback': dict(fb) if fb else None,
+                'feedback': dict(fb) if fb else None, 'by_relay': by_relay,
                 'travel_s': _number(e.get('travel_s'), f'travel_s of "{e["id"]}"', 0, 600, 10.0),
                 'cycle_s': _number(e.get('cycle_s'), f'cycle_s of "{e["id"]}"', 0, MAX_CYCLE_S, 0.0),
                 'danger': sorted(set(danger))})
@@ -431,7 +436,12 @@ class NiCDaq(Driver):
                 return value(None, 'unknown', 'Unknown')
             word = _state_word(o['on'] if asked else o['off'])
             # Not read back: what this server wrote, not a measurement (the text says so).
-            return value(word) if level is not None else value(word, 'set', f'{word} (set here)')
+            if level is None:
+                return value(word, 'set', f'{word} (set here)')
+            if o.get('by_relay') and written is not None and written[0] == asked and \
+                    time.monotonic() - written[1] < o['travel_s']:
+                return dict(value(None, 'moving', 'Moving'), asked=word)
+            return value(word)
         on = seen.get(o['feedback'].get('on', ''), None)
         off = seen.get(o['feedback'].get('off', ''), None)
         if on and off:
@@ -590,11 +600,13 @@ def one_switches(cfg: Dict[str, Any]) -> frozenset:
 
 def rule_sets(cfg: Dict[str, Any]) -> Tuple[set, set]:
     """What a rule may test on a chassis: (readings told by a word, by a number).
-    An output without end switches is only what was written to it: neither."""
+    An output without end switches is only what was written to it: neither,
+    unless its setup says it is told by its relay read back (by_relay)."""
     # A valve is told only with both end switches (one switch cannot tell a
     # valve still moving from one arrived, nor a broken switch from the other side).
     states = {o['id'] for o in cfg.get('outputs') or []
-              if isinstance(o.get('feedback'), dict) and 'on' in o['feedback'] and 'off' in o['feedback']}
+              if o.get('by_relay') or
+              isinstance(o.get('feedback'), dict) and 'on' in o['feedback'] and 'off' in o['feedback']}
     states |= {i['id'] for i in cfg.get('inputs') or [] if i.get('show', True)}
     if cfg.get('watchdog_s'):
         states.add('watchdog')

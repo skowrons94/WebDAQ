@@ -112,6 +112,8 @@ export interface SlowDeviceSettings {
 export interface ChassisOutput {
     id: string; label: string; line: string; on: string; off: string; invert: boolean;
     feedback: { on?: string; off?: string } | null; travel_s: number; cycle_s: number;
+    /** Its state is its relay read back (end switches not wired): rules may test it. */
+    by_relay?: boolean;
     danger: ('on' | 'off' | 'cycle')[]; [key: string]: unknown;
 }
 export interface ChassisInput { id: string; label: string; line: string; on: string; off: string; invert: boolean; show: boolean; [key: string]: unknown }
