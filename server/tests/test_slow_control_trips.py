@@ -627,6 +627,25 @@ class RoundNine(Trips):
         self.assertEqual(m.devices, [])
 
 
+class RoundTen(Trips):
+    def typo(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'][1]['when'].append({'device': 'Maxi Guage', 'reading': 'p1', 'above': 0.01})
+        return config
+
+    def test_a_device_not_here_is_refused_on_add_and_on_a_rename_with_settings(self):
+        with self.assertRaises(service.SlowControlError):
+            self.m.add({'driver': 'ni_cdaq', 'port': 'sim:ni_cdaq:7', 'label': 'cDAQ two', 'config': self.typo()},
+                       probe=False)
+        with self.assertRaises(service.SlowControlError):
+            self.m.update(self.cdaq['id'], {'label': 'cDAQ renamed', 'config': self.typo()})
+
+    def test_another_requests_load_does_not_spare_a_save(self):
+        self.m.loading = -1                      # a load going on in another request
+        with self.assertRaises(service.SlowControlError):
+            self.m.update(self.cdaq['id'], {'config': self.typo()})
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 
@@ -653,6 +672,28 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(len(m.devices), 5)
         self.assertTrue(any('Good' in n for n in m.grandfathered.get('b0000001', {}).values()), m.grandfathered)
         m.update(m.devices[0]['id'], {'config': copy.deepcopy(m.devices[0]['config'])})   # unrelated: saved
+
+    def test_a_rename_keeps_the_old_conditions_naming_it(self):
+        cdaq = copy.deepcopy(self.setup['devices'][0])
+        other = copy.deepcopy(cdaq)
+        other.update(id='b0000001', label='cDAQ B', port='sim:ni_cdaq:9')
+        other['config']['protect'][1]['when'].append({'device': 'cDAQ', 'reading': 'ibf_ok', 'is_not': 'Good'})
+        m = self.stored([cdaq, other] + self.setup['devices'][1:])
+        m.update(m.devices[0]['id'], {'label': 'cDAQ A'})
+        self.assertEqual(len(m.grandfathered['b0000001']), 1)
+        m.update(m.devices[0]['id'], {'config': copy.deepcopy(m.devices[0]['config'])})   # unrelated: saved
+
+    def test_rules_naming_a_device_not_loaded_are_spared_and_it_stays_in_the_file(self):
+        devices = copy.deepcopy(self.setup['devices'])
+        gauge = next(d for d in devices if d['label'] == 'Maxi Gauge')
+        gauge['driver'] = 'no_such_driver'
+        m = self.stored(devices)
+        self.assertEqual([d['label'] for d in m.unloaded], ['Maxi Gauge'])
+        notes = [n for keys in m.grandfathered.values() for n in keys.values()]
+        self.assertTrue(any('Maxi Gauge' in n for n in notes), notes)
+        m.update(m.devices[0]['id'], {'config': copy.deepcopy(m.devices[0]['config'])})   # unrelated: saved
+        from app.readers.slow_control import interlocks
+        self.assertTrue(interlocks.rules_naming_label(m, 'Maxi Gauge'))   # so it is not taken out
 
     def test_a_setup_with_an_old_word_is_saved_and_loaded_back(self):
         cdaq = copy.deepcopy(self.setup['devices'][0])

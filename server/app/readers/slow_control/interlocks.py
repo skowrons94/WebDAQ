@@ -342,22 +342,46 @@ def _run_refusal() -> Optional[str]:
 
 # ── Rules that name devices ──────────────────────────────────────────────────
 
-def follow_rename(manager, old: str, new: str) -> None:
-    """Rules and scheme items naming a device follow its new name (call with
-    the manager's lock held): a rename never leaves a rule that cannot pass."""
+def renamed(devices: List[Dict[str, Any]], old: str, new: str) -> List[Dict[str, Any]]:
+    """The devices with their rules naming `old` naming `new` instead."""
     from .service import slug
     same = lambda name: slug(str(name or '')) == slug(old)
 
     def moved(rules):
         return [dict(r, when=[dict(c, device=new) if same(c.get('device')) else c for c in r['when']])
                 for r in rules or []]
-    devices = []
-    for d in manager.devices:
+    out = []
+    for d in devices:
         config = d.get('config') or {}
         if any(same(c.get('device')) for k in ('requires', 'protect') for r in config.get(k) or [] for c in r['when']):
             d = dict(d, config=dict(config, **{k: moved(config[k]) for k in ('requires', 'protect') if k in config}))
-        devices.append(d)
-    manager.devices = devices
+        out.append(d)
+    return out
+
+
+def renamed_keys(spared: Dict[str, Dict[str, str]], old: str, new: str) -> Dict[str, Dict[str, str]]:
+    """The old conditions spared, those naming `old` naming `new` instead."""
+    import json
+    from .service import slug
+    out = {}
+    for device_id, keys in spared.items():
+        out[device_id] = {}
+        for key, note in keys.items():
+            action, c = json.loads(key)
+            if slug(str(c.get('device') or '')) == slug(old):
+                key = condition_key(action, dict(c, device=new))
+            out[device_id][key] = note
+    return out
+
+
+def follow_rename(manager, old: str, new: str) -> None:
+    """Rules, old conditions spared and scheme items naming a device follow
+    its new name (call with the manager's lock held): a rename never leaves a
+    rule that cannot pass."""
+    from .service import slug
+    same = lambda name: slug(str(name or '')) == slug(old)
+    manager.devices = renamed(manager.devices, old, new)
+    manager.grandfathered = renamed_keys(manager.grandfathered, old, new)
     if manager.scheme:
         manager.scheme = dict(manager.scheme, items=[dict(i, device=new) if same(i.get('device')) else i
                                                      for i in manager.scheme['items']])
@@ -420,7 +444,7 @@ def prune_grandfathered(manager) -> None:
                 continue
             c = json.loads(key)[1]
             if c.get('device'):
-                still = _foreign_problem(manager, c, missing=False)
+                still = _foreign_problem(manager, c, missing=True)
             else:
                 words = getattr(manager._specs(d), 'state_words', None)
                 still = unshown(c, words()) if words else None
@@ -430,14 +454,16 @@ def prune_grandfathered(manager) -> None:
             del manager.grandfathered[device_id]
 
 
-def judge_with(manager, trial: List[Dict[str, Any]], missing: bool = False) -> None:
+def judge_with(manager, trial: List[Dict[str, Any]], missing: bool = False,
+               spared: Optional[Dict[str, Dict[str, str]]] = None) -> None:
     """Every device's rules on other devices' readings, as the list would be
     (call with the manager's lock held): a word a reading never shows, or a
     reading that is no more, refuses the change."""
     from .service import SlowControlError
     saved, manager.devices = manager.devices, trial
     try:
-        problems = foreign_word_problems(manager, trial, manager.grandfathered, missing=missing)
+        problems = foreign_word_problems(manager, trial, manager.grandfathered if spared is None else spared,
+                                         missing=missing)
     finally:
         manager.devices = saved
     if problems:
@@ -446,10 +472,15 @@ def judge_with(manager, trial: List[Dict[str, Any]], missing: bool = False) -> N
 
 def rules_naming(manager, device_id: str) -> List[str]:
     """The interlocks and trips of other devices that name this one."""
-    from .service import slug
     device = manager.get(device_id)
     if device is None:
         return []
+    return rules_naming_label(manager, device['label'], device_id)
+
+
+def rules_naming_label(manager, label: str, device_id: Optional[str] = None) -> List[str]:
+    """The interlocks and trips of other devices that name `label`."""
+    from .service import slug
     out = []
     with manager.lock:
         for d in manager.devices:
@@ -458,7 +489,7 @@ def rules_naming(manager, device_id: str) -> List[str]:
             config = d.get('config') or {}
             for kind, word in (('requires', 'the interlock of'), ('protect', 'the trip of')):
                 for r in config.get(kind) or []:
-                    if any(slug(str(c.get('device') or '')) == slug(device['label']) for c in r['when']):
+                    if any(slug(str(c.get('device') or '')) == slug(label) for c in r['when']):
                         spec = manager._specs(d).action(r['action'])
                         what = (f"{_label(manager, d, spec.reading) if getattr(spec, 'reading', '') else d['label']}"
                                 f" {spec.label.lower()}") if spec else r['action']

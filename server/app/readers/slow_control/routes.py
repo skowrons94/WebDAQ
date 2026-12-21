@@ -191,6 +191,9 @@ def remove_unloaded(label):
         gone = [d for d in manager.unloaded if isinstance(d, dict) and str(d.get('label') or '') == label]
         if not gone:
             return jsonify({'message': 'No such stored device.'}), 404
+        naming = interlocks.rules_naming_label(manager, label)
+        if naming:
+            return jsonify({'message': f'{label} is named by {", ".join(naming)}: change those first.'}), 409
         manager.unloaded = [d for d in manager.unloaded if not any(d is x for x in gone)]
         for d in gone:
             if d.get('id'):

@@ -15,6 +15,7 @@ it keeps reading or not as now); its port and driver must be the same.
 """
 
 import os
+import threading
 from typing import Any, Dict, List
 
 from . import registry
@@ -136,7 +137,7 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
     with manager.lock:
         before = {old['id']: dict(old) for _, old in plan if old is not None}
         retired = dict(manager.retired)
-    manager.loading = True              # devices named by a rule may come later in the file
+    manager.loading = threading.get_ident()     # devices named by a rule may come later in the file
     try:
         for raw, old in plan:
             if old is None:
@@ -157,11 +158,11 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
                 updated.append(old['label'])
         # The whole setup in: a rule naming a device that is still not here refuses it.
         from . import interlocks
-        manager.loading = False
+        manager.loading = None
         with manager.lock:
             interlocks.judge_with(manager, list(manager.devices), missing=True)
     except Exception as e:
-        manager.loading = False
+        manager.loading = None
         _restore(manager, before, new_ids)
         manager.retired = retired           # ids a device of the failed load took come back
         status = e.status if isinstance(e, SlowControlError) else 500

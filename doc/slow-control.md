@@ -162,6 +162,9 @@ written back as it was except where said here:
 - **A rule naming a device that is not here** is refused when saved (a typo
   would otherwise make a trip close its output after its lost wait). A setup
   file is judged once it is all in, so a device may come later in the file.
+  A stored rule naming a device that is not here (one that cannot load, say)
+  is spared and said, as an old word is; that device is not taken out of the
+  file while rules name it.
 
 Each of these is listed at the top of the Slow control page.
 

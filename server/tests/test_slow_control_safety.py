@@ -99,8 +99,8 @@ class Findings(unittest.TestCase):
     def test_a_stopped_pump_can_be_asked_for(self):
         config = copy.deepcopy(VALVES)
         config['requires'] = [{'action': 'bypass_on', 'when': [{'device': 'Scroll', 'reading': 'state', 'is': 'stopped'}]}]
-        d, ch = self.chassis(config)
         p = self.m.add({'driver': 'edwards_nxds', 'port': 'sim:edwards_nxds:1', 'label': 'Scroll'}, probe=False)
+        d, ch = self.chassis(config)
         self.m.poll(p['id'])
         self.m.poll(d['id'])
         self.assertTrue(self.m.act(d['id'], 'bypass_on', {})['ok'])
@@ -108,8 +108,8 @@ class Findings(unittest.TestCase):
     def test_a_device_switched_on_again_is_not_judged_by_its_old_readings(self):
         config = copy.deepcopy(VALVES)
         config['requires'] = [{'action': 'bypass_on', 'when': [{'device': 'Gauge', 'reading': 'p1', 'below': 0.01}]}]
+        g = self.gauge(1e-6)                    # first: a rule naming a device not here is refused
         d, ch = self.chassis(config)
-        g = self.gauge(1e-6)
         self.m.poll(d['id'])
         self.m.update(g['id'], {'enabled': False})
         self.world.chamber = 1000.0
@@ -120,8 +120,8 @@ class Findings(unittest.TestCase):
     def test_a_clock_set_back_or_an_old_reading_is_not_trusted(self):
         config = copy.deepcopy(VALVES)
         config['requires'] = [{'action': 'bypass_on', 'when': [{'device': 'Gauge', 'reading': 'p1', 'below': 0.01}]}]
+        g = self.gauge(1e-6)                    # first: a rule naming a device not here is refused
         d, ch = self.chassis(config)
-        g = self.gauge(1e-6)
         self.clock.t -= 3600
         self.assertNotEqual(self.m.state_of(self.m.get(g['id'])), 'ok')
         self.m.poll(d['id'])
@@ -216,8 +216,8 @@ class Findings(unittest.TestCase):
     def test_a_renamed_device_takes_its_rules_and_drawing_along(self):
         config = copy.deepcopy(VALVES)
         config['requires'] = [{'action': 'bypass_on', 'when': [{'device': 'Gauge', 'reading': 'p1', 'below': 0.01}]}]
+        g = self.gauge(1e-6)                    # first: a rule naming a device not here is refused
         d, ch = self.chassis(config)
-        g = self.gauge(1e-6)
         self.m.scheme = {'size': [200, 200], 'items': [{'type': 'gauge', 'at': [10, 10], 'device': 'Gauge', 'reading': 'p1'}]}
         self.m.update(g['id'], {'label': 'Beamline gauges'})
         self.assertEqual(self.m.get(d['id'])['config']['requires'][0]['when'][0]['device'], 'Beamline gauges')

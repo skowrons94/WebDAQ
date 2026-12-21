@@ -137,7 +137,7 @@ class Manager(Commands):
         # shows, as they were loaded: judged "cannot be told", and not refused
         # when other rules are saved. Changed, they are judged as any other.
         self.grandfathered: Dict[str, Dict[str, str]] = {}   # device id -> condition key -> its note
-        self.loading = False                         # a setup file going in (see setups.load)
+        self.loading: Optional[int] = None           # the thread loading a setup file (see setups.load)
         self.guard = protection.Guard(self)          # the trips
         self._load()
 
@@ -170,7 +170,8 @@ class Manager(Commands):
                 self.load_error = f'A stored device is not loaded: {e}'[:300]
         # Rules naming other devices' words an older version accepted: kept as
         # written, "cannot be told", said on the page (as their own-word kin).
-        for p in interlocks.foreign_word_problems(self, self.devices, self.grandfathered, missing=False):
+        # A device named that is not here (one not loaded, say) is spared the same way.
+        for p in interlocks.foreign_word_problems(self, self.devices, self.grandfathered, missing=True):
             self.grandfathered.setdefault(p['device_id'], {})[p['key']] = (
                 p['text'] + ': it cannot be told until the rule is changed')
         for d in self.devices:
@@ -604,7 +605,7 @@ class Manager(Commands):
             # click) may have added the same port or name meanwhile.
             self._check_new(cls, label, port, address, serial)
             _watchdog_fits(device)
-            interlocks.judge_with(self, self.devices + [device])
+            interlocks.judge_with(self, self.devices + [device], missing=self.loading != threading.get_ident())
             self.devices.append(device)
             if self.retired.get(slug(label)) == device['id']:
                 del self.retired[slug(label)]       # used, now that the add went in
@@ -746,9 +747,12 @@ class Manager(Commands):
                 # Words naming another device's states, both ways: this device's
                 # rules on others, and others' rules on this device's (changed)
                 # words or name; a rule naming a device that is not here is refused.
-                # (A rename carries the rules naming it along: not "missing".)
-                interlocks.judge_with(self, [changed if d['id'] == device_id else d for d in self.devices],
-                                      missing=changed['label'] == device['label'] and not self.loading)
+                # (A rename carries the rules naming it along.)
+                trial, spared = [changed if d['id'] == device_id else d for d in self.devices], None
+                if changed['label'] != device['label']:
+                    trial = interlocks.renamed(trial, device['label'], changed['label'])
+                    spared = interlocks.renamed_keys(self.grandfathered, device['label'], changed['label'])
+                interlocks.judge_with(self, trial, missing=self.loading != threading.get_ident(), spared=spared)
             if 'config' in data and forget:
                 self.forget_readings(device_id)
             # A new dict, swapped in at once: a reading thread sees the old
