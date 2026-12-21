@@ -57,8 +57,9 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
                 raise ValueError(f'the {kind} of {n(r["action"])}: a condition is {{"reading": id, '
                                  f'"is" | "is_not" | "below" | "above": value}}, with "device" for another device.')
             op = ops[0]
-            # A word test on a word reading (a stored older rule: as it was).
-            own = states | numbers if stored else states
+            # A word test on a word reading (a stored older rule, or one spared
+            # since it was loaded: as it was).
+            own = states | numbers if stored or condition_key(r['action'], c) in (kept or set()) else states
             if op in ('below', 'above'):
                 v = c[op]
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not -1e30 <= v <= 1e30:
@@ -132,7 +133,7 @@ def _word_test_tells_value(c: Dict[str, Any]) -> bool:
 def _word_test_tells(manager, target: Dict[str, Any], c: Dict[str, Any]) -> bool:
     """An "is" test on a number reading (a stored older rule) is told only for a
     number ("is 0"); a word on a number ("is low") cannot be told."""
-    return c['reading'] in rule_kinds(manager._specs(target))[0] or _word_test_tells_value(c)
+    return c['reading'] not in rule_kinds(manager._specs(target))[1] or _word_test_tells_value(c)
 
 
 def _check(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[str]:

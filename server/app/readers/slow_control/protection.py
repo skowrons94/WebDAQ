@@ -372,6 +372,10 @@ class Guard:
         with self.m.lock:
             rt = self.m.runtime.get(device['id'])
             v = rt.values.get(o['id']) if rt else None
+        if v and v.get('not') is not None and v.get('value') is None:
+            # A valve with one switch, on its unsafe side: known not there, which
+            # is all it can tell of being released.
+            return v['not'] != self._safe_word(o)
         return bool(v) and v.get('status') in ('ok', 'set') and str(v.get('value')) == self._safe_word(o)
 
     def _send(self, device, key, rule) -> None:

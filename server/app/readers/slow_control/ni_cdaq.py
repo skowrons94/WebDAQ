@@ -227,7 +227,7 @@ class NiCDaq(Driver):
         if stored:
             # An older setup's word its reading cannot show: kept as written,
             # judged "cannot be told" (state_words below). Said.
-            found = _unshown_words(requires, protect, words, names)
+            found = _unshown_words(requires, protect, words, names, numbers)
             if kept is not None and hasattr(kept, 'update'):
                 kept.update(found)      # these, as they are, are not refused when other rules are saved
         out['requires'] = interlocks.check_requires(requires, actions, states, numbers,
@@ -432,7 +432,9 @@ class NiCDaq(Driver):
                 # the switch or the valve is at fault (never "known not there").
                 return value(None, 'error', f'Not {side.lower()} (asked {side.lower()})')
             if expected is None:
-                return value(None, 'unknown', f'Not {side.lower()}')
+                # Its relay not known (not read back, nothing written yet): not
+                # there, or its switch at fault; either way not a clean side.
+                return value(None, 'error', f'Not {side.lower()} (relay not known)')
             # Its only switch off and driven the other way: known not to be that side.
             return dict(value(None, 'unknown', f'Not {side.lower()}'), **{'not': side})
         if expected and expected != where:
@@ -475,7 +477,8 @@ class NiCDaq(Driver):
         daqmx.remember(self.link.name, o['line'], state)
 
 
-def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], names: Dict[str, str]) -> Dict[str, str]:
+def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], names: Dict[str, str],
+                   numbers: set = frozenset()) -> Dict[str, str]:
     """See check_config (stored): an older setup's word its own reading cannot
     show. The rules stay as written; such a condition cannot be told when
     judged (an interlock refuses, a trip fires after its lost wait). Said."""
@@ -484,6 +487,9 @@ def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], names: Di
         for r in rules if isinstance(rules, list) else []:
             for c in (r.get('when') if isinstance(r, dict) and isinstance(r.get('when'), list) else []):
                 w = unshown(c, words)
+                if w is None and isinstance(c, dict) and not c.get('device') and c.get('reading') in numbers \
+                        and ('is' in c or 'is_not' in c) and not interlocks._word_test_tells_value(c):
+                    w = c.get('is', c.get('is_not'))        # a word on a number: never told either
                 if w is not None:
                     found[interlocks.condition_key(r.get('action'), c)] = (
                         f'the {kind} of {names.get(r.get("action"), r.get("action"))}: "{w}" is not a state of '

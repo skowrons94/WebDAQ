@@ -1073,6 +1073,32 @@ class RoundSeventeen(Trips):
         self.assertIn(('Mod2/port0/line2', False), self.chassis.writes)
 
 
+class RoundEighteen(Trips):
+    def test_a_stored_rule_on_another_devices_relay_is_judged(self):
+        from app.readers.slow_control import interlocks
+        other = copy.deepcopy(self.m.get(self.cdaq['id']))
+        other.update(id='b0000002', label='cDAQ B', port='sim:ni_cdaq:6')
+        cond = {'device': 'cDAQ', 'reading': 'inlet_valve', 'is': 'Closed'}
+        self.poll()
+        word = self.value('inlet_valve')
+        self.assertIsNotNone(interlocks.holds(self.m, other, dict(cond, **{'is': word})))
+
+    def test_a_one_switch_valve_released_is_released(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        cryo = next(o for o in config['outputs'] if o['id'] == 'cryo_valve')
+        cryo['feedback'] = {'on': cryo['feedback']['on']}
+        for r in config['requires']:            # "Closed" it cannot show: "not Open" instead
+            r['when'] = [{'reading': 'cryo_valve', 'is_not': 'Open'} if c == {'reading': 'cryo_valve', 'is': 'Closed'}
+                         else c for c in r['when']]
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.poll()
+        self.vacuum(False)
+        self.check()
+        self.check(11)
+        t = self.trips()['cryo_valve_off']
+        self.assertFalse(t['tripped'], t)                       # already closed: nothing to release
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 
@@ -1121,6 +1147,16 @@ class Upgrade(unittest.TestCase):
         m.update(m.devices[0]['id'], {'config': copy.deepcopy(m.devices[0]['config'])})   # unrelated: saved
         from app.readers.slow_control import interlocks
         self.assertTrue(interlocks.rules_naming_label(m, 'Maxi Gauge'))   # so it is not taken out
+
+    def test_an_old_word_test_on_a_number_is_said_and_blocks_nothing(self):
+        cdaq = copy.deepcopy(self.setup['devices'][0])
+        cdaq['config']['requires'].append({'action': 'cryo_valve_on', 'when': [{'reading': 't1', 'is_not': 'cold'}]})
+        m = self.stored([cdaq] + self.setup['devices'][1:])
+        notes = [n for keys in m.grandfathered.values() for n in keys.values()]
+        self.assertTrue(any('"cold"' in n for n in notes), notes)
+        config = copy.deepcopy(m.devices[0]['config'])
+        config['protect'][1]['lost_s'] = 20
+        m.update(m.devices[0]['id'], {'config': config})            # another rule saved
 
     def test_a_setup_with_an_old_word_is_saved_and_loaded_back(self):
         cdaq = copy.deepcopy(self.setup['devices'][0])

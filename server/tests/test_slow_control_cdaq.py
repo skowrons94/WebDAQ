@@ -378,6 +378,37 @@ class TheChassis(unittest.TestCase):
         self.assertIsNone(interlocks.holds(self.m, d, {'reading': 'venting', 'is': 'Open'}))
         self.assertTrue(interlocks.holds(self.m, d, {'reading': 'venting', 'is_not': 'Closed'}))
 
+    def test_one_switch_valves_every_state(self):
+        # The whole table, so that a change to one row shows in the others:
+        # (switch side, relay asked, switch on) -> holds("is" side), holds("is not" side),
+        # and whether an interlock "is not <side>" passes.
+        from app.readers.slow_control import interlocks
+        rows = [
+            (True, None, True, False, False),        # on its switch: that side
+            (False, 'other', False, True, True),     # driven away, switch off: known not that side
+            (False, 'same', None, True, False),      # driven to it, switch off: an error
+            (False, None, None, True, False),        # relay not known, switch off: an error
+        ]
+        for fb, side, switch, relay_on in (('on', 'Open', 'Mod1/port0/line4', True),
+                                           ('off', 'Closed', 'Mod1/port0/line5', False)):
+            config = copy.deepcopy(VALVES)
+            config['outputs'][0]['feedback'] = {fb: config['outputs'][0]['feedback'][fb]}
+            config['requires'] = []
+            self.m.update(self.d['id'], {'config': config})
+            self.chassis.follow = lambda mapping: None
+            for switch_on, asked, is_side, is_not_side, passes in rows:
+                daqmx.forget('sim:ni_cdaq:1')
+                self.chassis.readback = asked is not None
+                level = relay_on if asked == 'same' else (not relay_on) if asked == 'other' else False
+                self.chassis.lines.update({'Mod2/port0/line2': level, switch: switch_on})
+                self.values()
+                d = self.m.get(self.d['id'])
+                got = (interlocks.holds(self.m, d, {'reading': 'bypass', 'is': side}),
+                       interlocks.holds(self.m, d, {'reading': 'bypass', 'is_not': side}),
+                       interlocks._check(self.m, d, {'reading': 'bypass', 'is_not': side}) is None)
+                self.assertEqual(got, (is_side, is_not_side, passes), (fb, switch_on, asked))
+            self.chassis.readback = True
+
     def test_a_dangerous_command_names_its_valve(self):
         self.values()
         with self.assertRaises(service.SlowControlError) as e:
