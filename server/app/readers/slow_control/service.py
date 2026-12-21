@@ -72,9 +72,9 @@ PORT_WAIT_S = 10.0
 
 
 @contextmanager
-def _port_for_request(port: str, wait_s: float = PORT_WAIT_S):
+def _port_for_request(port: str, wait_s: Optional[float] = None):
     lock = transport.port_lock(port)
-    if not lock.acquire(timeout=wait_s):
+    if not lock.acquire(timeout=PORT_WAIT_S if wait_s is None else wait_s):
         raise SlowControlError(f'{port} is busy: a device on it does not answer. Nothing was sent.', 409)
     try:
         yield
