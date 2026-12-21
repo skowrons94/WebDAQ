@@ -31,7 +31,7 @@ import uuid
 from collections import deque
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
-from . import daqmx, protection, registry, transport
+from . import daqmx, interlocks, protection, registry, transport
 from .commands import Commands
 from .scheme import check as scheme_check
 from .base import DeviceBusy, DeviceError, DeviceRefused, SerialSettings
@@ -347,23 +347,7 @@ class Manager(Commands):
                     points.append((self.metric_path(device, rid, spec.label), float(number), now))
 
     def _renamed(self, old: str, new: str) -> None:
-        """Rules and scheme items naming a device follow its new name (call
-        with the lock held): a rename never leaves a rule that cannot pass."""
-        same = lambda name: slug(str(name or '')) == slug(old)
-
-        def moved(rules):
-            return [dict(r, when=[dict(c, device=new) if same(c.get('device')) else c for c in r['when']])
-                    for r in rules or []]
-        devices = []
-        for d in self.devices:
-            config = d.get('config') or {}
-            if any(same(c.get('device')) for k in ('requires', 'protect') for r in config.get(k) or [] for c in r['when']):
-                d = dict(d, config=dict(config, **{k: moved(config[k]) for k in ('requires', 'protect') if k in config}))
-            devices.append(d)
-        self.devices = devices
-        if self.scheme:
-            self.scheme = dict(self.scheme, items=[dict(i, device=new) if same(i.get('device')) else i
-                                                   for i in self.scheme['items']])
+        interlocks.follow_rename(self, old, new)
 
     def forget_readings(self, device_id: str) -> None:
         """Back to "never read": no command until the next read."""
@@ -460,6 +444,9 @@ class Manager(Commands):
                 # Commands a trip holds now (latched, or its danger there): refused, and why.
                 'held': self._held(device, driver),
                 'last_action': rt.last_action}
+
+    def rules_naming(self, device_id: str) -> List[str]:
+        return interlocks.rules_naming(self, device_id)
 
     def _held(self, device: Dict[str, Any], driver) -> Dict[str, str]:
         if not (device.get('config') or {}).get('protect'):

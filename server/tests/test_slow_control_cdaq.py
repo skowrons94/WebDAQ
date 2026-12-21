@@ -289,7 +289,8 @@ class TheChassis(unittest.TestCase):
 
     def test_a_power_cycle_obeys_the_off_rules_and_their_danger(self):
         config = copy.deepcopy(VALVES)
-        config['outputs'][2]['danger'] = ['off']
+        # Inverted, as the real TetrAMM: its "off" energises the relay (a rule on a release is dropped).
+        config['outputs'][2].update(danger=['off'], invert=True)
         config['requires'] = [{'action': 'tetramm_off', 'when': [{'reading': 'bypass', 'is': 'Open'}]}]
         self.m.update(self.d['id'], {'config': config})
         self.values()

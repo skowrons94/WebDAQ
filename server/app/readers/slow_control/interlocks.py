@@ -197,8 +197,7 @@ def status(manager, device: Dict[str, Any]) -> Dict[str, Any]:
                                'ok': why is None, 'why': why, 'now': _now(manager, device, c)})
         held = manager.guard.blocks(device['id'], a.id)
         if held:
-            conditions.append({'when': {}, 'message': '', 'text': 'Its trip', 'ok': False, 'why': held,
-                               'now': held.split(': ', 1)[-1]})
+            conditions.append({'when': {}, 'message': '', 'text': 'Its trip', 'ok': False, 'why': held, 'now': held})
         actions.append({'id': a.id, 'label': a.label, 'reading': getattr(a, 'reading', '') or '',
                         'target': _label(manager, device, a.reading) if getattr(a, 'reading', '') else device['label'],
                         'allowed': all(c['ok'] for c in conditions), 'conditions': conditions})
@@ -309,3 +308,43 @@ def _run_refusal() -> Optional[str]:
     except Exception:
         return 'Whether a run is going is not known.'
     return None
+
+
+# ── Rules that name devices ──────────────────────────────────────────────────
+
+def follow_rename(manager, old: str, new: str) -> None:
+    """Rules and scheme items naming a device follow its new name (call with
+    the manager's lock held): a rename never leaves a rule that cannot pass."""
+    from .service import slug
+    same = lambda name: slug(str(name or '')) == slug(old)
+
+    def moved(rules):
+        return [dict(r, when=[dict(c, device=new) if same(c.get('device')) else c for c in r['when']])
+                for r in rules or []]
+    devices = []
+    for d in manager.devices:
+        config = d.get('config') or {}
+        if any(same(c.get('device')) for k in ('requires', 'protect') for r in config.get(k) or [] for c in r['when']):
+            d = dict(d, config=dict(config, **{k: moved(config[k]) for k in ('requires', 'protect') if k in config}))
+        devices.append(d)
+    manager.devices = devices
+    if manager.scheme:
+        manager.scheme = dict(manager.scheme, items=[dict(i, device=new) if same(i.get('device')) else i
+                                                     for i in manager.scheme['items']])
+
+
+def rules_naming(manager, device_id: str) -> List[str]:
+    """The interlocks and trips of other devices that name this one."""
+    from .service import slug
+    device = manager.get(device_id)
+    if device is None:
+        return []
+    out = []
+    with manager.lock:
+        for d in manager.devices:
+            config = d.get('config') or {}
+            for kind, word in (('requires', 'the interlock of'), ('protect', 'the trip of')):
+                for r in config.get(kind) or []:
+                    if any(slug(str(c.get('device') or '')) == slug(device['label']) for c in r['when']):
+                        out.append(f"{word} {d['label']}: {r['action']}")
+    return out

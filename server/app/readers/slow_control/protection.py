@@ -53,7 +53,13 @@ def check_protect(raw: Any, outputs: List[Dict[str, Any]], states: set, numbers:
         raise ValueError('protect is a list.')
     safe = safe_actions(outputs)
     out = []
+    seen = set()
     for r in raw:
+        if isinstance(r, dict) and r.get('action') in seen:
+            o = safe[r['action']]
+            raise ValueError(f'Two trips release {o["label"]}: one trip per output, with all its conditions.')
+        if isinstance(r, dict):
+            seen.add(r.get('action'))
         if not isinstance(r, dict) or r.get('action') not in safe:
             action = str((r or {}).get('action') if isinstance(r, dict) else r)[:40]
             raise ValueError(f'protect: "{action}" is not a command that releases a relay '
@@ -140,18 +146,44 @@ class Guard:
     # ── One rule ────────────────────────────────────────────────────────────
     def _check(self, device: Dict[str, Any], key, rule: Dict[str, Any]) -> None:
         now = self.clock()
-        why, lost = self._danger(device, key, rule, now)
+        own_ok = self.m.state_of(device) == 'ok'
         with self.lock:
             st = self.state.setdefault(key, _fresh())
+            if own_ok and not st.get('own_ok', True):
+                # The chassis answers again (a network back): the lost counts
+                # start again, so which came back first decides nothing.
+                st['unknown_since'] = None
+            st['own_ok'] = own_ok
+        why, lost = self._danger(device, key, rule, now)
+        with self.lock:
             st['now'] = why
             tripped = st['tripped']
+            if not why:
+                st['cannot_told'] = st['ro_told'] = False
+                st['cannot_since'] = None
         if why and not tripped:
             # Its output as last read: none yet (the setup just changed, the
             # chassis silent) waits for a read; it cannot be released before.
             if not self._output_known(device, rule):
+                # Said once it lasts (not for the second after a settings save).
+                if st.get('cannot_since') is None:
+                    st['cannot_since'] = now
+                if now - st['cannot_since'] >= DEFAULT_LOST_S and not st.get('cannot_told'):
+                    st['cannot_told'] = True
+                    self._announce(device, rule, f"{self._target(device, rule)}: {why}, and the chassis is not read "
+                                                 f"({self.m.state_of(device)}): the trip cannot act")
                 return
+            st['cannot_since'] = None
             if self._safe_already(device, rule):
                 return                  # nothing to release: not a trip (its commands are refused: blocks)
+            if (device.get('config') or {}).get('read_only'):
+                # Read only: said, not latched (allowing commands later must not
+                # release on an old danger).
+                if not st.get('ro_told'):
+                    st['ro_told'] = True
+                    self._announce(device, rule, f"{self._target(device, rule)} would be released: {why} "
+                                                 f"(read only: nothing sent)")
+                return
             with self.lock:
                 st.update(tripped=True, at=time.time(), why=why, lost=lost, sent_at=None, sent=None,
                           failed=None, confirmed=False, fail_told=False)
@@ -325,15 +357,22 @@ class Guard:
         return out
 
     def restore(self, saved: Any) -> None:
+        """Latches from the file; anything not of their shape is left out (said in
+        the log), never a reason for slow control not to start."""
         if not isinstance(saved, dict):
             return
         with self.lock:
             for did, trips in saved.items():
-                for action, t in (trips or {}).items() if isinstance(trips, dict) else []:
+                if not isinstance(trips, dict):
+                    logger.warning(f'slow control: a saved trip of {str(did)[:20]} is not readable: left out')
+                    continue
+                for action, t in trips.items():
+                    t = t if isinstance(t, dict) else {}
+                    at = t.get('at') if isinstance(t.get('at'), (int, float)) and not isinstance(t.get('at'), bool) else None
                     st = _fresh()
-                    st.update(tripped=True, at=(t or {}).get('at'), why=str((t or {}).get('why') or 'before a restart'),
+                    st.update(tripped=True, at=at, why=str(t.get('why') or 'before a restart')[:300],
                               sent=True, confirmed=False)
-                    self.state[(str(did), str(action))] = st
+                    self.state[(str(did)[:16], str(action)[:60])] = st
 
     def _persist(self) -> None:
         try:

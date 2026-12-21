@@ -158,14 +158,23 @@ class Trips(unittest.TestCase):
         self.assertEqual(self.value('cryo_valve'), 'Open')
         self.assertTrue(any('lost' in t and 'nothing closed' in t for t in self.told), self.told)
 
-    def test_a_read_only_chassis_is_not_written_but_the_trip_is_told(self):
+    def test_a_read_only_chassis_is_not_written_nor_latched_but_told(self):
         self.open_cryo()
         config = dict(self.m.get(self.cdaq['id'])['config'], read_only=True)
         self.m.update(self.cdaq['id'], {'config': config})
         self.vacuum(False)
         self.check()
+        self.check(5)
         self.assertEqual(self.chassis.writes, [])
-        self.assertTrue(any('could not be sent' in t for t in self.told), self.told)
+        self.assertEqual(len([t for t in self.told if 'read only: nothing sent' in t]), 1, self.told)
+        self.assertFalse(self.trips()['cryo_valve_off']['tripped'])
+        # Commands allowed again once the danger has passed: nothing released on the old danger.
+        self.vacuum(True)
+        self.check()
+        self.m.update(self.cdaq['id'], {'config': dict(config, read_only=False)})
+        self.check(protection.RESEND_S + 1)
+        self.assertEqual(self.chassis.writes, [])
+        self.assertEqual(self.value('cryo_valve'), 'Open')
 
     def test_a_relay_switched_on_again_by_hand_is_released_again(self):
         self.open_cryo()
@@ -244,12 +253,13 @@ class RoundTwo(Trips):
 
     def test_a_trip_that_cannot_be_sent_is_told_once(self):
         self.open_cryo()
-        config = dict(self.m.get(self.cdaq['id'])['config'], read_only=True)
-        self.m.update(self.cdaq['id'], {'config': config})
         self.vacuum(False)
-        for _ in range(8):
-            self.check(protection.RESEND_S)
+        with mock.patch.object(self.m, 'act', side_effect=service.SlowControlError('Another command is being sent.', 409)):
+            for _ in range(8):
+                self.check(protection.RESEND_S)
         self.assertEqual(len([t for t in self.told if 'could not be sent' in t]), 1, self.told)
+        self.check(protection.RESEND_S)                         # sent once it can be
+        self.assertEqual(self.value('cryo_valve'), 'Closed')
 
     def test_a_chassis_not_read_says_its_trips_are_not_watched(self):
         self.m.update(self.cdaq['id'], {'enabled': False})
@@ -326,6 +336,67 @@ class RoundTwoPage(Trips):
         held = self.m.describe(self.m.get(self.cdaq['id']))['held']
         self.assertIn('cryo_valve_on', held)
         self.assertNotIn('cryo_valve_off', held)
+
+
+class RoundThree(Trips):
+    """From the third probe."""
+
+    def test_one_trip_per_output(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'].append({'action': 'cryo_valve_off', 'when': [{'reading': 'ibf_ok', 'is': 'Not OK'}]})
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertIn('one trip per output', str(e.exception))
+
+    def test_a_failing_analog_module_leaves_the_valves_and_trips_working(self):
+        self.open_cryo()
+        def broken(channels):
+            raise daqmx.DeviceError('No module in slot 4')
+        with mock.patch.object(self.chassis, 'read_rtds', broken):
+            self.vacuum(False)
+            self.check()
+            values = self.m.runtime[self.cdaq['id']].values
+            self.assertEqual(values['t1']['status'], 'error')
+            self.assertEqual(self.value('cryo_valve'), 'Closed')
+
+    def test_a_chassis_not_read_while_in_danger_says_its_trip_cannot_act(self):
+        self.open_cryo()
+        self.chassis.fail = 'network down'
+        self.vacuum(False)
+        for _ in range(12):
+            self.check(1)
+        self.assertEqual(len([t for t in self.told if 'cannot act' in t]), 1, self.told)
+
+    def test_the_lost_count_starts_again_when_the_chassis_is_back(self):
+        self.open_cryo()
+        gauge = [d for d in self.m.devices if d['label'] == 'Maxi Gauge'][0]
+        self.chassis.fail = 'network down'
+        self.m.update(gauge['id'], {'enabled': False})
+        for _ in range(15):
+            self.check(1)
+        self.chassis.fail = None                                # the chassis first
+        self.check(1)
+        self.check(1)
+        self.assertEqual(self.chassis.writes, [])
+        self.m.update(gauge['id'], {'enabled': True})           # then the gauge
+        self.check(1)
+        self.assertEqual(self.chassis.writes, [])
+        self.assertEqual(self.value('cryo_valve'), 'Open')
+
+    def test_a_broken_saved_trip_does_not_stop_slow_control(self):
+        for bad in ({'x': {'cryo_valve_off': 'y'}}, {'x': 3}, {'x': {'a': {'at': [1], 'why': {}}}}, 'nonsense'):
+            g = protection.Guard(self.m)
+            g.restore(bad)
+
+    def test_a_device_named_by_a_trip_cannot_be_removed(self):
+        gauge = [d for d in self.m.devices if d['label'] == 'Maxi Gauge'][0]
+        self.assertTrue(any('trip of cDAQ' in r for r in self.m.rules_naming(gauge['id'])))
+
+    def test_a_release_takes_no_interlock(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['requires'].append({'action': 'venting_valve_off', 'when': [{'reading': 'ibf_ok', 'is': 'OK'}]})
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.assertFalse([r for r in self.m.get(self.cdaq['id'])['config']['requires'] if r['action'] == 'venting_valve_off'])
 
 
 class Watchdog(unittest.TestCase):

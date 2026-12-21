@@ -29,8 +29,12 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
+import logging
+
 from . import daqmx, interlocks, protection
-from .base import ActionSpec, DeviceError, DeviceRefused, Driver, ReadingSpec, value
+from .base import ActionSpec, DeviceBusy, DeviceError, DeviceRefused, Driver, ReadingSpec, value
+
+logger = logging.getLogger(__name__)
 
 _ID = re.compile(r'^[a-z][a-z0-9_]{0,39}$')
 MAX_CHANNELS = 64
@@ -211,6 +215,14 @@ class NiCDaq(Driver):
         words['watchdog'] = {'OK', 'Expired'}
         out['requires'] = interlocks.check_requires(config.get('requires'), actions, states, numbers,
                                                      'an output id with _on, _off or _cycle', words=words)
+        # Releasing a relay (closing a valve that closes without power) is
+        # always allowed: an interlock on it could stop an emergency close.
+        # A setup that has one (an older one: LabVIEW's venting rule) keeps
+        # loading; the rule is dropped and said in the log.
+        releases = protection.safe_actions(out['outputs'])
+        for r in [r for r in out['requires'] if r['action'] in releases]:
+            logger.warning(f'slow control: the interlock on {r["action"]} is dropped: releasing a relay is always allowed')
+        out['requires'] = [r for r in out['requires'] if r['action'] not in releases]
         # A supply line feeds end switches: on a module of inputs, never on
         # one with relays (a typo there would switch a relay on).
         slots = lambda lines: {daqmx.slot_of(x) for x in lines}
@@ -321,14 +333,19 @@ class NiCDaq(Driver):
         outputs = self._cfg('outputs')
         for o, level in zip(outputs, self.link.read_outputs([o['line'] for o in outputs])):
             out[o['id']] = self._output_state(o, seen, level)
+        # The analog modules each on their own: one that fails (a module out,
+        # a broken channel) spoils only its readings, not the valves' (trips act on those).
         currents = self._cfg('currents')
-        for c, amps in zip(currents, self.link.read_currents(currents)):
-            out[c['id']] = _current_value(c, amps)
+        for c, amps in zip(currents, _or_errors(self.link.read_currents, currents, out)):
+            if amps is not None:
+                out[c['id']] = _current_value(c, amps)
         if self.config.get('watchdog_s'):
             out['watchdog'] = value(None, 'error', f'Not armed: {armed_error}'[:200]) if armed_error else \
                 value('Expired', 'error', 'Expired: relays switched off') if self.link.watchdog_expired() else value('OK')
         rtds = self._cfg('rtds')
-        for r, celsius in zip(rtds, self.link.read_rtds(rtds)):
+        for r, celsius in zip(rtds, _or_errors(self.link.read_rtds, rtds, out)):
+            if celsius is None:
+                continue
             out[r['id']] = value(round(celsius, 3)) if r['min_c'] - 5 <= celsius <= r['max_c'] + 5 else \
                 value(None, 'error', 'No sensor')
         return out
@@ -396,6 +413,22 @@ class NiCDaq(Driver):
     def _write(self, o: Dict[str, Any], state: bool) -> None:
         self.link.write_line(o['line'], state != o['invert'])
         daqmx.remember(self.link.name, o['line'], state)
+
+
+def _or_errors(read, channels: List[Dict[str, Any]], out: Dict[str, Dict[str, Any]]) -> List[Optional[float]]:
+    """Read a group of analog channels; when the module fails, each of them is an
+    error and the rest of the read goes on. A chassis taken by another computer
+    still ends the read (DeviceBusy)."""
+    if not channels:
+        return []
+    try:
+        return list(read(channels))
+    except DeviceBusy:
+        raise
+    except DeviceError as e:
+        for c in channels:
+            out[c['id']] = value(None, 'error', str(e)[:200])
+        return [None] * len(channels)
 
 
 def _state_word(button: str) -> str:

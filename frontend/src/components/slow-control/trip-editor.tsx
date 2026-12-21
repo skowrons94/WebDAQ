@@ -32,7 +32,7 @@ export function TripEditor({ device, devices, data, index, onClose, onSaved }: {
   const { toast } = useToast()
   // Kept as it was when opened: the list may change under it (see save).
   const [rule] = useState<SlowTripRule | null>(() => (index === null ? null : data.protect[index]))
-  const [action, setAction] = useState(rule?.action ?? data.safe_actions[0]?.id ?? '')
+  const [action, setAction] = useState(rule?.action ?? data.safe_actions.find((a) => !data.protect.some((r) => r.action === a.id))?.id ?? '')
   const [rows, setRows] = useState<ConditionRow[]>(() =>
     rule ? conditionRows([{ action: rule.action, when: rule.when }], rule.action).map((r) => ({ ...r, message: '' })) : [])
   const [lost, setLost] = useState(rule?.lost_s ?? 10)
@@ -77,7 +77,9 @@ export function TripEditor({ device, devices, data, index, onClose, onSaved }: {
             <Label>Releases</Label>
             <Select value={action || undefined} onValueChange={setAction}>
               <SelectTrigger aria-label="Releases"><SelectValue placeholder="Valve or relay" /></SelectTrigger>
-              <SelectContent>{data.safe_actions.map((a) => <SelectItem key={a.id} value={a.id}>{a.label}</SelectItem>)}</SelectContent>
+              {/* One trip per output: the ones that have one already are not offered. */}
+              <SelectContent>{data.safe_actions.filter((a) => a.id === rule?.action || !data.protect.some((r) => r.action === a.id))
+                .map((a) => <SelectItem key={a.id} value={a.id}>{a.label}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <p className="text-sm font-medium">When any of these holds</p>

@@ -191,6 +191,12 @@ def update_device(device_id):
 @jwt_required_custom
 @experiment_admin_required
 def remove_device(device_id):
+    # Interlocks or trips naming it would refuse, or release, for good: they
+    # are changed first (no force: a protection is not removed by the way).
+    named = slow_control.get_manager().rules_naming(device_id)
+    if named:
+        return jsonify({'message': f'Named by {", ".join(named[:3])}{" and others" if len(named) > 3 else ""}: '
+                                   f'change those rules first.', 'code': 'used_by_interlocks', 'rules': named}), 409
     # An alert rule on one of its readings would go quiet without a word: say
     # which, and remove it only when asked again with ?force=1.
     if request.args.get('force') not in ('1', 'true'):
