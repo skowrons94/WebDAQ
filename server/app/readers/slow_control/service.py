@@ -702,6 +702,9 @@ class Manager(Commands):
                 if isinstance(raw, dict) and isinstance(device.get('config'), dict):
                     raw = dict(raw, **{k: device['config'][k] for k in ('requires', 'protect')
                                        if k not in raw and k in device['config']})
+                gone = interlocks.removed_but_named(self, device, raw)
+                if gone:
+                    raise SlowControlError(gone)
                 changed['config'] = _config(registry.get(device['driver']), raw, who=changed['label'],
                                             kept=dict(self.grandfathered.get(device_id, {})))
                 # Read on the old setup: not kept, so no interlock judges by it

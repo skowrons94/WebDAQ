@@ -843,7 +843,7 @@ class PageNine(Trips):
         self.m.grandfathered[cdaq['id']] = {key: 'no device "Future pump" here'}
         self.m.add({'driver': 'edwards_next', 'port': 'sim:edwards_next:1', 'label': 'Future pump'}, probe=False)
         note = self.m.grandfathered[cdaq['id']][key]
-        self.assertIn('Future pump has no reading p1', note)
+        self.assertIn('Future pump has no channel "p1"', note)
         self.assertTrue(note.startswith('cDAQ: the trip of'), note)
 
 
@@ -885,6 +885,88 @@ class PageTen(Trips):
         with self.assertRaises(service.SlowControlError) as e:
             setups.load(self.m, pump, simulated=True)
         self.assertEqual(str(e.exception).count('Scroll pump'), 1, str(e.exception))
+
+
+class RoundFifteen(Trips):
+    def one_switch(self, side, lost_s):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        venting = next(o for o in config['outputs'] if o['id'] == 'venting_valve')
+        venting['feedback'] = {k: v for k, v in venting['feedback'].items() if k == side}
+        for r in config['protect']:
+            r['lost_s'] = lost_s
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.poll()
+
+    def test_a_closed_switch_alone_tells_not_closed_at_once(self):
+        self.one_switch('off', 0)
+        self.open_cryo()
+        self.chassis.lines.update({'Mod2/port0/line2': True, 'Mod2/port0/line1': True})   # by hand
+        self.check()
+        self.assertEqual(self.value('bypass_valve'), 'Closed')
+        self.assertEqual(self.value('cryo_valve'), 'Closed')
+        self.assertIn('Venting valve is not Closed', self.trips()['bypass_valve_off']['why'])
+
+    def test_an_open_switch_alone_takes_no_rule_on_closed(self):
+        with self.assertRaises(service.SlowControlError) as e:
+            self.one_switch('on', 10)
+        self.assertIn('"Closed" is not a state of Venting valve', str(e.exception))
+
+    def test_another_devices_relay_without_switches_is_refused(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        self.m.add({'driver': 'ni_cdaq', 'port': 'sim:ni_cdaq:5', 'label': 'cDAQ B', 'config': copy.deepcopy(config)},
+                   probe=False)
+        config['protect'][1]['when'].append({'device': 'cDAQ B', 'reading': 'tetramm_power', 'is': 'Off'})
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertIn('not measured', str(e.exception))
+
+    def test_a_word_test_on_a_number_is_refused(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'][1]['when'].append({'reading': 'inlet_i2', 'is': 'Wire broken'})
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertIn('is a number, not a word', str(e.exception))
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'][1]['when'].append({'device': 'Maxi Gauge', 'reading': 'p1', 'is_not': 'Closed'})
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertIn('is a number, not a word', str(e.exception))
+
+    def test_two_words_equal_as_numbers_are_refused(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        next(i for i in config['inputs'] if i['id'] == 'ibf_ok').update(on='1', off='1.0')
+        for kind in ('requires', 'protect'):
+            for r in config[kind]:
+                r['when'] = [c for c in r['when'] if c.get('reading') != 'ibf_ok']
+            config[kind] = [r for r in config[kind] if r['when']]
+        with self.assertRaises(service.SlowControlError):
+            self.m.update(self.cdaq['id'], {'config': config})
+
+
+class PageEleven(Trips):
+    def test_a_channel_named_by_rules_is_kept_with_its_name(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config.pop('requires'); config.pop('protect')               # as the Channels dialog saves
+        config['outputs'] = [o for o in config['outputs'] if o['id'] != 'bypass_valve']
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertTrue(str(e.exception).startswith('Bypass valve is named by cDAQ: the '), str(e.exception))
+
+    def test_a_load_names_the_rules_device_only(self):
+        setup = copy.deepcopy(self.setup)
+        setup['devices'].append({'label': 'Turbo', 'driver': 'pfeiffer_turbo', 'port': 'sim:pfeiffer_turbo:1'})
+        setup['devices'][0]['config']['protect'][1]['when'].append({'device': 'Turbo', 'reading': 'state', 'above': 1})
+        with self.assertRaises(service.SlowControlError) as e:
+            setups.load(self.m, setup, simulated=True)
+        self.assertTrue(str(e.exception).startswith('cDAQ: the trip of'), str(e.exception))
+
+    def test_a_file_naming_a_device_twice_says_so(self):
+        setup = copy.deepcopy(self.setup)
+        setup['devices'].append(dict(copy.deepcopy(setup['devices'][-1]), label=setup['devices'][-1]['label'].lower()))
+        with self.assertRaises(service.SlowControlError) as e:
+            setups.load(self.m, setup, simulated=True)
+        self.assertIn('names', str(e.exception))
+        self.assertIn('twice', str(e.exception))
 
 
 class Upgrade(unittest.TestCase):

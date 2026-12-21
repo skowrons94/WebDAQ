@@ -27,7 +27,7 @@ between such a line and an input read only then.
 
 import re
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import logging
 
@@ -207,25 +207,18 @@ class NiCDaq(Driver):
                 raise ValueError(f'RTD "{r["id"]}": min_c is below max_c.')
         # What an interlock may look at: a reading the device measures (an
         # output without end switches is only what was written to it).
-        states = {o['id'] for o in out['outputs'] if o['feedback']} | {i['id'] for i in out['inputs'] if i['show']}
-        if config.get('watchdog_s'):
-            states.add('watchdog')
-        numbers = {c['id'] for c in out['currents']} | {r['id'] for r in out['rtds']}
+        states, numbers = rule_sets(dict(out, watchdog_s=config.get('watchdog_s')))
         actions = {a for o in out['outputs'] for a in (f"{o['id']}_on", f"{o['id']}_off", f"{o['id']}_cycle")}
         # Two words reading the same: its state could not be told (a trip would never send).
         for e, on, off in [(o, _state_word(o['on']), _state_word(o['off'])) for o in out['outputs']] + \
                 [(i, i['on'], i['off']) for i in out['inputs']]:
-            if on.strip().casefold() == off.strip().casefold():
+            if interlocks._matches(on, off):     # as the rules compare ("1" and "1.0" too)
                 said = f'{e["label"]}: "{e["on"]}" and "{e["off"]}" read the same; give them different words'
                 if not stored:
                     raise ValueError(said + '.')
                 if notes is not None:
                     notes.append(said)
-        # The words each of its own state readings can show.
-        words = {o['id']: ({'Open', 'Closed'} if o['feedback'] else {_state_word(o['on']), _state_word(o['off'])})
-                 for o in out['outputs']}
-        words.update({i['id']: {i['on'], i['off']} for i in out['inputs']})
-        words['watchdog'] = {'OK', 'Expired'}
+        words = words_of(out)
         requires, protect = config.get('requires'), config.get('protect')
         names = {e['id']: e['label'] for kind in ('outputs', 'inputs', 'currents', 'rtds') for e in out[kind]}
         for o in out['outputs']:
@@ -239,7 +232,8 @@ class NiCDaq(Driver):
                 kept.update(found)      # these, as they are, are not refused when other rules are saved
         out['requires'] = interlocks.check_requires(requires, actions, states, numbers,
                                                      'an output id with _on, _off or _cycle',
-                                                     words=None if stored else words, kept=kept, names=names)
+                                                     words=None if stored else words, kept=kept, names=names,
+                                                     stored=stored)
         # Releasing a relay (closing a valve that closes without power) is
         # always allowed: an interlock on it could stop an emergency close.
         # A setup that has one (an older one: LabVIEW's venting rule) keeps
@@ -281,7 +275,7 @@ class NiCDaq(Driver):
                     notes.append(said)
             protect = merged
         out['protect'] = protection.check_protect(protect, out['outputs'], states, numbers,
-                                                  None if stored else words, kept, names=names)
+                                                  None if stored else words, kept, names=names, stored=stored)
         watchdog = config.get('watchdog_s', 0) or 0
         if isinstance(watchdog, bool) or not isinstance(watchdog, (int, float)) or not (watchdog == 0 or 2 <= watchdog <= 60):
             raise ValueError('The watchdog is 0 (off) or from 2 to 60 seconds.')
@@ -302,16 +296,18 @@ class NiCDaq(Driver):
 
     def state_words(self) -> Dict[str, set]:
         """The words each of its own state readings can show (as check_config)."""
-        words = {o['id']: ({'Open', 'Closed'} if o.get('feedback') else {_state_word(o['on']), _state_word(o['off'])})
-                 for o in self._cfg('outputs')}
-        words.update({i['id']: {i['on'], i['off']} for i in self._cfg('inputs')})
-        words['watchdog'] = {'OK', 'Expired'}
-        return words
+        return words_of(self.config)
+
+    def rule_kinds(self) -> Tuple[set, set]:
+        """Its readings a rule may test: (words, numbers), as check_config."""
+        return rule_sets(self.config)
 
     def readings(self) -> List[ReadingSpec]:
         out = [ReadingSpec(o['id'], o['label'], '', 'state') for o in self._cfg('outputs')]
         out += [ReadingSpec(i['id'], i['label'], '', 'state') for i in self._cfg('inputs') if i['show']]
-        out += [ReadingSpec(c['id'], c['label'], c['unit'], c['kind']) for c in self._cfg('currents')]
+        # A current is a number whatever it stands for (one of kind "state" too).
+        out += [ReadingSpec(c['id'], c['label'], c['unit'], 'current' if c['kind'] == 'state' else c['kind'])
+                for c in self._cfg('currents')]
         out += [ReadingSpec(r['id'], r['label'], '°C', 'temperature') for r in self._cfg('rtds')]
         if self.config.get('watchdog_s'):
             out.append(ReadingSpec('watchdog', 'Watchdog', '', 'state'))
@@ -430,7 +426,9 @@ class NiCDaq(Driver):
         if where is None:
             if 'on' in o['feedback'] and 'off' in o['feedback']:
                 return value(None, 'error', 'Neither switch on')
-            return value(None, 'unknown', 'Not open' if 'on' in o['feedback'] else 'Not closed')
+            # Its only switch off: known not to be that side, the other not told.
+            return dict(value(None, 'unknown', 'Not open' if 'on' in o['feedback'] else 'Not closed'),
+                        **{'not': 'Open' if 'on' in o['feedback'] else 'Closed'})
         if expected and expected != where:
             return value(where, 'error', f'{where} (asked {expected.lower()})')
         return value(where)
@@ -512,6 +510,30 @@ def _or_errors(read, channels: List[Dict[str, Any]], out: Dict[str, Dict[str, An
         for c in channels:
             out[c['id']] = value(None, 'error', str(e)[:200])
         return [None] * len(channels)
+
+
+def words_of(cfg: Dict[str, Any]) -> Dict[str, set]:
+    """The words each state reading of a chassis can show: a valve's, from the
+    end switches it has (only a closed switch: it shows Closed, or not)."""
+    words = {}
+    for o in cfg.get('outputs') or []:
+        fb = o.get('feedback')
+        words[o['id']] = ({w for side, w in (('on', 'Open'), ('off', 'Closed')) if side in fb} if fb
+                          else {_state_word(o['on']), _state_word(o['off'])})
+    words.update({i['id']: {i['on'], i['off']} for i in cfg.get('inputs') or []})
+    words['watchdog'] = {'OK', 'Expired'}
+    return words
+
+
+def rule_sets(cfg: Dict[str, Any]) -> Tuple[set, set]:
+    """What a rule may test on a chassis: (readings told by a word, by a number).
+    An output without end switches is only what was written to it: neither."""
+    states = {o['id'] for o in cfg.get('outputs') or [] if o.get('feedback')}
+    states |= {i['id'] for i in cfg.get('inputs') or [] if i.get('show', True)}
+    if cfg.get('watchdog_s'):
+        states.add('watchdog')
+    numbers = {c['id'] for c in cfg.get('currents') or []} | {r['id'] for r in cfg.get('rtds') or []}
+    return states, numbers
 
 
 def _state_word(button: str) -> str:

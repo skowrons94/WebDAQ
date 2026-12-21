@@ -7,7 +7,7 @@ unknown, the reading has no value) refuses: an interlock never lets a
 command through on a guess. Nothing is ever sent on its own here.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 
 OPS = ('is', 'is_not', 'below', 'above')
@@ -23,7 +23,8 @@ OP_WORDS = {'is': 'is', 'is_not': 'is not', 'below': 'below', 'above': 'above'}
 def check_requires(requires: Any, actions: set, states: set, numbers: set,
                    what_action: str = 'a command of this device',
                    words: Optional[Dict[str, set]] = None, kept: Optional[set] = None,
-                   kind: str = 'interlock', names: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
+                   kind: str = 'interlock', names: Optional[Dict[str, str]] = None,
+                   stored: bool = False) -> List[Dict[str, Any]]:
     """A device's interlocks, checked and cleaned: each names one of its
     `actions`; a condition on its own readings names one it measures (a word
     for `states`, a number for `numbers`); one on another device is checked
@@ -56,7 +57,8 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
                 raise ValueError(f'the {kind} of {n(r["action"])}: a condition is {{"reading": id, '
                                  f'"is" | "is_not" | "below" | "above": value}}, with "device" for another device.')
             op = ops[0]
-            own = states | numbers
+            # A word test on a word reading (a stored older rule: as it was).
+            own = states | numbers if stored else states
             if op in ('below', 'above'):
                 v = c[op]
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not -1e30 <= v <= 1e30:
@@ -70,6 +72,8 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
                 raise ValueError(
                     f'the {kind} of {n(r["action"])}: {n(str(c["reading"])[:40])} is a word, not a number.'
                     if op in ('below', 'above') and c['reading'] in states else
+                    f'the {kind} of {n(r["action"])}: {n(str(c["reading"])[:40])} is a number, not a word.'
+                    if op in ('is', 'is_not') and c['reading'] in numbers else
                     f'the {kind} of {n(r["action"])}: this device has no channel "{str(c["reading"])[:40]}".')
             # A word this device's reading can show: a typo would be a rule that never matches.
             known = (words or {}).get(c['reading']) if not other and op in ('is', 'is_not') else None
@@ -175,6 +179,12 @@ def holds(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[bool]:
     if _unshown(manager, target, c) is not None:
         return None                     # a word it never shows (an older rule): cannot be told
     if 'is' in c or 'is_not' in c:
+        if v.get('not') is not None and v.get('value') is None:
+            # A valve's only switch off: known not to be that side; the other not told.
+            word = c['is'] if 'is' in c else c['is_not']
+            if not _matches(word, v['not']):
+                return None
+            return False if 'is' in c else True
         shown = v.get('value') if v.get('value') is not None else v.get('text')
         if shown is None or status not in WORD_STATUS + KNOWN_NOT:
             return None
@@ -303,6 +313,14 @@ def _unshown(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[str
 # States a device reports that are surely not the word asked for: a valve
 # moving or with neither switch, a pump at fault (a trip's "is_not" holds).
 KNOWN_NOT = ('moving', 'error')
+
+
+def rule_kinds(driver) -> Tuple[set, set]:
+    """A device's readings a rule may test: (told by a word, by a number)."""
+    if hasattr(driver, 'rule_kinds'):
+        return driver.rule_kinds()
+    specs = driver.readings()
+    return {s.id for s in specs if s.kind == 'state'}, {s.id for s in specs if s.kind != 'state'}
 
 
 def names_device(name: Any, label: str) -> bool:
@@ -447,16 +465,22 @@ def _foreign_problem(manager, c: Dict[str, Any], missing: bool) -> Optional[str]
     other = _named(manager, c['device'])
     if other is None:
         return f'no device "{c["device"]}" here' if missing else None
-    specs = {s.id: s for s in manager._specs(other).readings()}
-    if c.get('reading') not in specs:
-        return f'{c["device"]} has no reading {c.get("reading")}'
-    if ('below' in c or 'above' in c) and specs[c['reading']].kind == 'state':
-        # As on its own readings: a number test on a word could never be told.
-        return f'{_label(manager, other, c["reading"])} of {c["device"]} is a word, not a number'
+    driver = manager._specs(other)
+    if c.get('reading') not in {s.id for s in driver.readings()}:
+        return f'{c["device"]} has no channel "{c.get("reading")}"'
+    # As on its own readings (the same sets): a test that could never be told is refused.
+    states, numbers = rule_kinds(driver)
+    name = f'{_label(manager, other, c["reading"])} of {c["device"]}'
+    if c['reading'] not in states | numbers:
+        return f'{name} is not measured (a relay without end switches)'
+    if ('below' in c or 'above' in c) and c['reading'] not in numbers:
+        return f'{name} is a word, not a number'
+    if ('is' in c or 'is_not' in c) and c['reading'] not in states:
+        return f'{name} is a number, not a word'
     words = getattr(manager._specs(other), 'state_words', None)
     w = unshown(dict(c, device=''), words()) if words else None
-    return (f'"{w}" is not a state {c["device"]} shows for {_label(manager, other, c["reading"])}'
-            if w is not None else None)
+    return (f'"{w}" is not a state of {_label(manager, other, c["reading"])} of {c["device"]} '
+            f'(it shows {", ".join(sorted(words()[c["reading"]]))})' if w is not None else None)
 
 
 def prune_grandfathered(manager) -> None:
@@ -490,6 +514,32 @@ def prune_grandfathered(manager) -> None:
                 del keys[key]
         if not keys and d is None:
             del manager.grandfathered[device_id]
+
+
+def removed_but_named(manager, device: Dict[str, Any], raw: Any) -> Optional[str]:
+    """A channel taken out of a chassis's setup while its own rules name it,
+    said with its name and the rules (anything malformed is left to the setup check)."""
+    if not isinstance(raw, dict):
+        return None
+    labels = {s.id: s.label for s in manager._specs(device).readings()}
+    now = set()
+    for part in ('outputs', 'inputs', 'currents', 'rtds'):
+        if not isinstance(raw.get(part), list):
+            return None
+        now |= {str(e.get('id')) for e in raw[part] if isinstance(e, dict)}
+    out: Dict[str, List[str]] = {}
+    for kind in ('requires', 'protect'):
+        for r in raw.get(kind) or []:
+            for c in (r.get('when') or []) if isinstance(r, dict) else []:
+                rid = c.get('reading') if isinstance(c, dict) and not str(c.get('device') or '').strip() else None
+                if rid in labels and rid not in now:
+                    what = rule_what(manager, device, kind, r.get('action'))
+                    if what not in out.setdefault(rid, []):
+                        out[rid].append(what)
+    if not out:
+        return None
+    rid, rules = next(iter(out.items()))
+    return f'{labels[rid]} is named by {"; ".join(rules)}: change those rules first.'
 
 
 def judge_with(manager, trial: List[Dict[str, Any]], missing: bool = False,

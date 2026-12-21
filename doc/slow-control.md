@@ -107,7 +107,7 @@ on the server's computer. Channels are named by slot, as on the chassis:
 
 | Part | Each entry | Shows | Commands |
 |---|---|---|---|
-| `outputs` | `id`, `label` (each its own), `line`; `on`/`off` button names; `invert`; `feedback` (`{"on": input, "off": input}`) and `travel_s`; `cycle_s` (at most 10 s); `danger` (any of `on`, `off`, `cycle`) | a valve with end switches: Open, Closed, Moving (asked, not there yet), an error when it does not arrive in `travel_s` or both switches are on; a side without a switch is never guessed. Without feedback: the relay read back from the chassis | on, off, and Power cycle (off, `cycle_s`, on; it obeys the on and the off rules) when `cycle_s` is set |
+| `outputs` | `id`, `label` (each its own), `line`; `on`/`off` button names; `invert`; `feedback` (`{"on": input, "off": input}`) and `travel_s`; `cycle_s` (at most 10 s); `danger` (any of `on`, `off`, `cycle`) | a valve with end switches: Open, Closed, Moving (asked, not there yet), an error when it does not arrive in `travel_s` or both switches are on; a side without a switch is never guessed: with only the closed switch it shows Closed or "not Closed" (a rule on "is not Closed" holds at once), and rules may only name the side it has. Without feedback: the relay read back from the chassis | on, off, and Power cycle (off, `cycle_s`, on; it obeys the on and the off rules) when `cycle_s` is set |
 | `inputs` | `id`, `label`, `line`; `on`/`off` words; `invert`; `show` | the input's word | |
 | `currents` | `id`, `label`, `channel`; `unit`, `kind`; `scale` `[A, value, A, value]`; `log` (the value is a decade) | the scaled value; a broken wire below 3.5 mA, a transmitter fault from 3.5 to 3.8 mA | |
 | `rtds` | `id`, `label`, `channel`; `rtd_type` (`PT_3851`…), `wires`, `r0`, `min_c`, `max_c` | °C | |
@@ -159,6 +159,10 @@ written back as it was except where said here:
   names it (on its own device, on others, on adding or loading a device).
   An old condition stops being spared once it is changed, removed, or its
   word is shown; going back to it is then refused.
+- **What a rule may test.** A word ("is", "is not") on a reading told by
+  words, a number ("below", "above") on a measured number, on the device's
+  own readings and on another's alike. A relay without end switches is
+  only what was written to it: no rule may name it.
 - **A rule naming a device that is not here** is refused when saved (a typo
   would otherwise make a trip close its output after its lost wait). A setup
   file is judged once it is all in, so a device may come later in the file.

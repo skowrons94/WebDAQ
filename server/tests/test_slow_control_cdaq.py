@@ -338,6 +338,12 @@ class TheChassis(unittest.TestCase):
     def test_one_switch_does_not_tell_the_other_side(self):
         config = copy.deepcopy(VALVES)
         config['outputs'][0]['feedback'] = {'on': 'bypass_open'}
+        # A rule on "Closed" cannot be told any more (only the open switch): refused.
+        with self.assertRaises(service.SlowControlError):
+            self.m.update(self.d['id'], {'config': config})
+        config['requires'] = [r for r in config['requires']
+                              if not any(c.get('reading') == 'bypass' and 'Closed' in (c.get('is'), c.get('is_not'))
+                                         for c in r['when'])]
         self.m.update(self.d['id'], {'config': config})
         self.chassis.follow = lambda mapping: None
         self.chassis.lines['Mod1/port0/line4'] = False

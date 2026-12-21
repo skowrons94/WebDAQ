@@ -163,7 +163,7 @@ class Driver:
         requires = interlocks.check_requires(
             config.get('requires'), {a.id for a in sample.actions()},
             {r.id for r in readings if r.kind == 'state'}, {r.id for r in readings if r.kind != 'state'},
-            words=None if stored else words, kept=kept,
+            words=None if stored else words, kept=kept, stored=stored,
             names={**{r.id: r.label for r in readings}, **{a.id: a.label for a in sample.actions()}})
         return {'requires': requires} if requires else {}
 

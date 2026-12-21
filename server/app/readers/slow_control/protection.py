@@ -48,7 +48,7 @@ def safe_actions(outputs: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
 
 def check_protect(raw: Any, outputs: List[Dict[str, Any]], states: set, numbers: set,
                   words: Optional[Dict[str, set]] = None, kept: Optional[set] = None,
-                  names: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
+                  names: Optional[Dict[str, str]] = None, stored: bool = False) -> List[Dict[str, Any]]:
     """The trips of a chassis, checked and cleaned; ValueError says what is wrong."""
     raw = raw or []
     if not isinstance(raw, list):
@@ -71,7 +71,7 @@ def check_protect(raw: Any, outputs: List[Dict[str, Any]], states: set, numbers:
             raise ValueError(f'the trip of {n(r["action"])}: a trip watches readings, not the run.')
         checked = interlocks.check_requires([{'action': r['action'], 'when': r.get('when'), 'message': r.get('message')}],
                                             {r['action']}, states, numbers, words=words, kept=kept, kind='trip',
-                                            names=names)[0]
+                                            names=names, stored=stored)[0]
         lost = r.get('lost_s', DEFAULT_LOST_S)
         if isinstance(lost, bool) or not isinstance(lost, (int, float)) or not (lost == 0 or 1 <= lost <= 600):
             raise ValueError(f'the trip of {n(r["action"])}: the wait for a lost reading is 0 (announced, '

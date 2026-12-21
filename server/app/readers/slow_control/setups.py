@@ -119,8 +119,12 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
     plan = []
     with manager.lock:
         by_label = {d['label'].casefold(): d for d in manager.devices}
+    seen: set = set()
     for raw in devices:
         label = ' '.join(str(raw.get('label') or '').split())
+        if label.casefold() in seen:
+            raise SlowControlError(f'The setup names {label} twice. Nothing was loaded.')
+        seen.add(label.casefold())
         old = by_label.get(label.casefold())
         if old is not None and (old['driver'] != raw.get('driver') or old['port'] != raw.get('port')):
             raise SlowControlError(f'{label} is already here with another driver or port: remove it first. '
@@ -174,7 +178,9 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
         name = f'{raw.get("label") or raw.get("driver")}: ' if raw else ''
         said = str(e)
         # Most messages name their device already ("cDAQ: the trip of ..."): not twice.
-        raise SlowControlError(f'{"" if said.startswith(name) else name}{said} Nothing was loaded.', status)
+        named = any(said.startswith(f'{d.get("label")}: ') for d in devices if isinstance(d, dict)) or \
+            any(said.startswith(f'{d["label"]}: ') for d in manager.devices)
+        raise SlowControlError(f'{"" if named else name}{said} Nothing was loaded.', status)
     if 'scheme' in data:
         manager.set_scheme(new_scheme)
     for device_id, on in enable:
