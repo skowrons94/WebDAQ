@@ -485,12 +485,16 @@ class TheChassis(unittest.TestCase):
         self.assertAlmostEqual(ni_cdaq._current_value(c, 0.012)['value'], 1.0)
         self.assertAlmostEqual(ni_cdaq._current_value(c, 0.020)['value'], 1000.0)
         # Out of the scale: its end, under or over by value, whichever way the scale runs.
-        over = ni_cdaq._current_value(c, 0.0215)
+        over = ni_cdaq._current_value(c, 0.0205)
         self.assertEqual((over['value'], over['status']), (1000.0, 'overrange'))
         falling = dict(c, scale=[0.004, 10.0, 0.020, 0.0], log=False)
         below = ni_cdaq._current_value(falling, 0.0038)
         self.assertEqual((below['value'], below['status']), (10.0, 'overrange'))
-        self.assertEqual(ni_cdaq._current_value(falling, 0.0215)['status'], 'underrange')
+        self.assertEqual(ni_cdaq._current_value(falling, 0.0205)['status'], 'underrange')
+        # NAMUR NE43: 21 mA and more is the transmitter's fault, never the end of the scale.
+        self.assertEqual(ni_cdaq._current_value(c, 0.0215)['text'], 'Signal fault')
+        self.assertEqual(ni_cdaq._current_value(falling, 0.0215)['text'], 'Signal fault')
+        self.assertEqual(ni_cdaq._current_value(c, float('nan'))['status'], 'error')
 
 
 class FakeNi:

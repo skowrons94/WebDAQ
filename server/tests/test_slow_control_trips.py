@@ -1238,6 +1238,32 @@ class RoundTwentySeven(Trips):
         self.assertIs(self.judged(1e-9, 'underrange', {'above': 1e-8}), False)
 
 
+class RoundTwentyEight(Trips):
+    def test_a_number_that_is_not_one_cannot_be_told(self):
+        from app.readers.slow_control import interlocks
+        self.poll()
+        gauge = next(d for d in self.m.devices if d['label'] == 'Maxi Gauge')
+        cdaq = self.m.get(self.cdaq['id'])
+        for nan in (float('nan'), float('inf')):
+            self.m.runtime[gauge['id']].values['p1'] = {'value': nan, 'status': 'ok', 'at': self.m.clock()}
+            for test in ({'above': 0.01}, {'below': 0.01}):
+                self.assertIsNone(interlocks.holds(self.m, cdaq, dict({'device': 'Maxi Gauge', 'reading': 'p1'}, **test)))
+
+    def test_a_damaged_pump_reply_is_never_stopped(self):
+        from app.readers.slow_control import edwards
+
+        class Link:
+            def __init__(self, replies):
+                self.replies = replies
+        for cls, key, reply in ((edwards.NXDS, '?V802', '=V802 1500;0\x8b0B;0000;0000;0000'),
+                                (edwards.NXDS, '?V802', '=V802 1500'),
+                                (edwards.NEXT, '?V852', '=V852 15\x8b0;000A')):
+            replies = {key: reply, '?V808': '=V808 30;30', '?V859': '=V859 30;30'}
+            with mock.patch.object(edwards, 'query', lambda link, q: replies.get(q, '').split(' ', 1)[-1]):
+                state = cls(Link(replies), None, {}).read()['state']
+            self.assertEqual(state['status'], 'error', (cls.__name__, reply, state))
+
+
 class OneSwitch(Trips):
     """A valve with one end switch is shown and switched, never tested by a rule."""
 

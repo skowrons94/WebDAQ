@@ -121,9 +121,14 @@ class NXDS(Driver):
     def read(self) -> Dict[str, Dict[str, Any]]:
         fields = _fields(query(self.link, '?V802'))
         speed = _int(fields[0])
-        words = [int(w, 16) if re.fullmatch(r'[0-9A-Fa-f]{1,4}', w) else 0 for w in fields[1:5]] + [0] * 4
-        sys1, sys2, _warning, fault = words[:4]
-        out = {'speed': value(speed), 'state': value(*self._state(speed or 0, sys1, sys2, fault))}
+        words = [int(w, 16) for w in fields[1:5] if re.fullmatch(r'[0-9A-Fa-f]{1,4}', w)]
+        if speed is None or len(words) < 4:
+            # A reply damaged or cut short is never read as "stopped": not known.
+            out = {'speed': value(speed, 'ok' if speed is not None else 'error'),
+                   'state': value(None, 'error', 'Status not read')}
+        else:
+            sys1, sys2, _warning, fault = words
+            out = {'speed': value(speed), 'state': value(*self._state(speed, sys1, sys2, fault))}
         temps = _fields(query(self.link, '?V808'))
         for key, raw in zip(('t_pump', 't_controller'), temps):
             t = _int(raw)
@@ -204,16 +209,18 @@ class NEXT(Driver):
 
     def read(self) -> Dict[str, Dict[str, Any]]:
         fields = _fields(query(self.link, '?V852'))
-        speed = _int(fields[0]) or 0
-        status = int(fields[1], 16) if len(fields) > 1 and re.fullmatch(r'[0-9A-Fa-f]{1,8}', fields[1]) else 0
+        speed = _int(fields[0])
+        status = int(fields[1], 16) if len(fields) > 1 and re.fullmatch(r'[0-9A-Fa-f]{1,8}', fields[1]) else None
         # Same bit meanings as the nXDS system register 1 assumed: unverified.
-        if status & _DECEL:
+        if speed is None or status is None:
+            state = (None, 'error', 'Status not read')        # never "stopped" from a damaged reply
+        elif status & _DECEL:
             state = ('stopping', 'ok', None)
         elif status & _RUNNING:
             state = ('running', 'ok', None) if status & _NORMAL else ('starting', 'ok', None)
         else:
             state = ('stopped', 'off', None)
-        out = {'speed': value(speed), 'state': value(*state)}
+        out = {'speed': value(speed, 'ok' if speed is not None else 'error'), 'state': value(*state)}
         temps = _fields(query(self.link, '?V859'))
         for key, raw in zip(('t_motor', 't_controller'), temps):
             t = _int(raw)

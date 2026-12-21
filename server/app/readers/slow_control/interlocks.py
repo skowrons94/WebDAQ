@@ -237,6 +237,8 @@ def holds(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[bool]:
     limit = float(c['below'] if 'below' in c else c['above'])
     # A gauge at the end of its range reports that end: above its range is
     # above any limit within it, below its range below any.
+    if number != number or number in (float('inf'), float('-inf')):
+        return None                     # not a number to compare: cannot be told
     # Past the end of its range a gauge reports that end: it decides a test only
     # when that end is already past the limit; otherwise it cannot be told (never
     # "surely not": a gauge topping out under a trip's limit would never trip).

@@ -598,15 +598,16 @@ def _state_word(button: str) -> str:
 
 
 def _current_value(c: Dict[str, Any], amps: float) -> Dict[str, Any]:
-    if amps < -0.0005 or amps > 0.0235:
+    if amps != amps or amps < -0.0005 or amps > 0.0235:
         return value(None, 'error', 'Out of range')
     if c['scale'] is None:
         return value(round(amps * 1000, 4))
     a0, v0, a1, v1 = c['scale']
     if amps < 0.0035 and min(a0, a1) >= 0.004:
         return value(None, 'error', 'Wire broken')
-    if amps < 0.0038 and min(a0, a1) >= 0.004:
-        # NAMUR NE43: 3.5-3.8 mA is the transmitter saying it has a fault.
+    if (amps < 0.0038 or amps >= 0.021) and min(a0, a1) >= 0.004:
+        # NAMUR NE43: 3.5-3.8 mA, or 21 mA and more, is the transmitter saying
+        # it has a fault (never the end of its scale).
         return value(None, 'error', 'Signal fault')
 
     def scaled(a):
