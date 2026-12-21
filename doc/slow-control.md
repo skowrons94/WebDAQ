@@ -198,7 +198,9 @@ rules each name a command and the conditions that fire it:
 - **When.** A trip fires when any one condition holds, checked every second
   by the server whether or not the page is open. It also fires when a
   condition cannot be told for `lost_s` seconds (a gauge silent, off or in
-  error); each condition counts its own time, so two short gaps of two
+  error, or past the end of its range without deciding the test: a gauge
+  over range at 1e-2 is above 1e-3, but "above 2e-2" cannot be told); each
+  condition counts its own time, so two short gaps of two
   readings do not add up. With `lost_s` 0, a lost reading is only announced
   and nothing closes.
 - **Only releasing.** A trip only releases a relay (the "off" of an output,

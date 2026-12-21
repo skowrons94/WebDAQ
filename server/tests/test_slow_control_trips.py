@@ -1219,6 +1219,25 @@ class RoundTwentyTwo(Trips):
         self.assertFalse(any('did not reach' in t for t in self.told), self.told)
 
 
+class RoundTwentySeven(Trips):
+    def judged(self, value, status, test):
+        from app.readers.slow_control import interlocks
+        self.poll()
+        gauge = next(d for d in self.m.devices if d['label'] == 'Maxi Gauge')
+        self.m.runtime[gauge['id']].values['p2'] = {'value': value, 'status': status, 'at': self.m.clock()}
+        return interlocks.holds(self.m, self.m.get(self.cdaq['id']), dict({'device': 'Maxi Gauge', 'reading': 'p2'}, **test))
+
+    def test_past_the_end_of_its_range_a_gauge_decides_only_what_it_can(self):
+        # Over range at a top of 0.01: above 0.005 surely, above 0.02 not known (never "surely not").
+        self.assertIs(self.judged(0.01, 'overrange', {'above': 0.005}), True)
+        self.assertIsNone(self.judged(0.01, 'overrange', {'above': 0.02}))
+        self.assertIs(self.judged(0.01, 'overrange', {'below': 0.005}), False)
+        # Under range at a bottom of 1e-9: below 1e-8 surely, below 1e-10 not known.
+        self.assertIs(self.judged(1e-9, 'underrange', {'below': 1e-8}), True)
+        self.assertIsNone(self.judged(1e-9, 'underrange', {'below': 1e-10}))
+        self.assertIs(self.judged(1e-9, 'underrange', {'above': 1e-8}), False)
+
+
 class OneSwitch(Trips):
     """A valve with one end switch is shown and switched, never tested by a rule."""
 
