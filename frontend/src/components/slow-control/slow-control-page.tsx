@@ -5,7 +5,7 @@ import { Gauge, Pencil, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { getSlowScheme, type SlowScheme } from '@/lib/api'
+import { getSlowLoadStatus, getSlowScheme, type SlowLoadStatus, type SlowScheme } from '@/lib/api'
 import { PageHeader } from '@/components/page-header'
 import { useAccount } from '@/hooks/use-account'
 import { AddDevice } from './add-device'
@@ -33,6 +33,9 @@ export function SlowControlPage() {
     getSlowScheme().then(setScheme).catch(() => setScheme(null))
   }, [])
   useEffect(loadScheme, [loadScheme])
+  // What the stored setup could not bring back as it was: said at the top, never silent.
+  const [status, setStatus] = useState<SlowLoadStatus | null>(null)
+  useEffect(() => { getSlowLoadStatus().then(setStatus).catch(() => setStatus(null)) }, [])
   const hasChassis = !!devices?.some(hasCommands)
   // The scheme opens first when there is one; else the devices.
   const shown: View = view === 'scheme' && !scheme && !editing ? 'devices' : view === 'interlocks' && !hasChassis ? 'devices' : view
@@ -54,6 +57,21 @@ export function SlowControlPage() {
         ) : undefined}
       />
       {failed && <p className="mb-3 text-sm text-destructive" role="alert">{failed}</p>}
+      {status && (status.unloaded.length > 0 || status.notes.length > 0) && (
+        <div className="mb-3 rounded-md border border-destructive/50 bg-destructive/5 p-3 text-sm" role="alert">
+          {status.unloaded.map((d) => (
+            <p key={d.label} className="font-medium text-destructive">
+              {d.label} is not loaded: its interlocks and trips do not run. {status.load_error}
+            </p>
+          ))}
+          {status.notes.length > 0 && (
+            <>
+              <p className="font-medium">Read otherwise than the setup says:</p>
+              <ul className="list-disc pl-5">{status.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+            </>
+          )}
+        </div>
+      )}
       {(scheme || hasChassis || (admin && !!devices?.length)) && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <ToggleGroup type="single" value={shown} size="sm" className="justify-start" aria-label="View"

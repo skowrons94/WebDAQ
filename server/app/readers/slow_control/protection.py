@@ -36,6 +36,7 @@ from . import interlocks
 logger = logging.getLogger(__name__)
 
 CHECK_S = 1.0           # how often the rules are checked
+UNREAD_REPEAT_S = 600.0  # a chassis that keeps dropping out is said again at most this often
 RESEND_S = 10.0         # a release found undone is sent again after this
 DEFAULT_LOST_S = 10.0
 
@@ -118,7 +119,9 @@ class Guard:
         # Devices whose trips are not watched (reading off), already told.
         self.unwatched: set = set()
         self.unread_since: Dict[str, float] = {}
-        self.unread_told: set = set()
+        self.unread_told: Dict[str, float] = {}
+        self.unread_last: Dict[str, float] = {}
+        self.unloaded_told = False
         self.stop = threading.Event()
         self.thread: Optional[threading.Thread] = None
 
@@ -150,13 +153,26 @@ class Guard:
             # its trips cannot act, whatever they watch. Said once.
             if device['enabled'] and self.m.state_of(device) != 'ok':
                 since = self.unread_since.setdefault(device['id'], now)
-                if now - since >= DEFAULT_LOST_S and device['id'] not in self.unread_told:
-                    self.unread_told.add(device['id'])
-                    self._announce(device, self.rules(device)[0],
-                                   f"{device['label']} is not read ({self.m.state_of(device)}): its trips cannot act")
+                told = self.unread_told.get(device['id'])
+                # Once per outage, and not more than every UNREAD_REPEAT_S for a chassis that flaps.
+                if now - since >= DEFAULT_LOST_S and told is None:
+                    self.unread_told[device['id']] = now
+                    last = self.unread_last.get(device['id'])
+                    if last is None or now - last >= UNREAD_REPEAT_S:
+                        self.unread_last[device['id']] = now
+                        self._announce(device, self.rules(device)[0],
+                                       f"{device['label']} is not read ({self.m.state_of(device)}): its trips cannot act")
             else:
                 self.unread_since.pop(device['id'], None)
-                self.unread_told.discard(device['id'])
+                self.unread_told.pop(device['id'], None)
+            if not device['enabled']:
+                # Its outage starts now, as for a chassis not answering: the lost
+                # counts start again when it is read again (if off long enough).
+                with self.lock:
+                    for rule in self.rules(device):
+                        st = self.state.setdefault((device['id'], rule['action']), _fresh())
+                        if st.get('own_bad_since') is None:
+                            st['own_bad_since'] = now
             if not device['enabled']:
                 # Reading off: its relays are not watched. Said once, not silent.
                 if device['id'] not in self.unwatched:
@@ -175,9 +191,18 @@ class Guard:
                 except Exception:
                     # One rule failing does not stop the others.
                     logger.exception(f"slow control: the trip {rule['action']} of {device['label']} could not be checked")
+        # A stored device that could not be loaded: its trips do not run. Said
+        # once; its latches are kept for when it loads again.
+        kept = {str(d.get('id')) for d in self.m.unloaded if isinstance(d, dict)}
+        if self.m.unloaded and not self.unloaded_told:
+            self.unloaded_told = True
+            for d in self.m.unloaded:
+                label = str(d.get('label') or d.get('id')) if isinstance(d, dict) else '?'
+                self._announce({'label': label}, {'action': '', 'message': self.m.load_error or ''},
+                               f'{label} is not loaded: its interlocks and trips do not run')
         with self.lock:
             # A rule removed: its state goes (the removal is in the audit log).
-            gone = [k for k in self.state if k not in alive]
+            gone = [k for k in self.state if k not in alive and k[0] not in kept]
             for key in gone:
                 del self.state[key]
         if gone:
@@ -449,7 +474,7 @@ class Guard:
                 if h is not False:
                     now = interlocks._now(self.m, device, c)
                     return (f"{o['label']} would trip: {interlocks._text(self.m, device, c)} "
-                            f"({'now ' + now if h else 'not known now'}).")
+                            f"({'now ' + now if h else 'not known: ' + now}).")
         return None
 
     def describe(self, device: Dict[str, Any]) -> List[Dict[str, Any]]:

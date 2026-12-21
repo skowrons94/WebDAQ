@@ -151,6 +151,17 @@ def save_stored_setup(name):
     return jsonify({'name': saved})
 
 
+@bp.route('/slow_control/status', methods=['GET'])
+@jwt_required_custom
+def load_status():
+    """Stored devices that could not be loaded, and what an older stored setup
+    had that is read otherwise now: shown at the top of the page."""
+    manager = slow_control.get_manager()
+    return jsonify({'unloaded': [{'label': str(d.get('label') or ''), 'driver': str(d.get('driver') or ''),
+                                  'port': str(d.get('port') or '')} for d in manager.unloaded if isinstance(d, dict)],
+                    'load_error': manager.load_error, 'notes': list(manager.load_notes)})
+
+
 @bp.route('/slow_control/scheme', methods=['GET'])
 @jwt_required_custom
 def get_scheme():

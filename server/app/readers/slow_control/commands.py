@@ -16,6 +16,8 @@ logger = logging.getLogger(__name__)
 
 # Held while a command is checked and sent (see act).
 _commands = threading.Lock()
+# A trip waits this much longer for the port: a power cycle (at most 10 s) ends first.
+PROTECTIVE_EXTRA_S = 15.0
 
 
 class Commands:
@@ -56,6 +58,10 @@ class Commands:
             if action not in safe_actions((device.get('config') or {}).get('outputs') or []):
                 raise service.SlowControlError(f'{action} does not release a relay: not sent by a trip.', 409)
         port = device['port']
+        if protective:
+            # A trip judges no interlock: it does not wait for the queue of
+            # people's commands, only for the port, long enough for a power cycle.
+            return self._act_held(device_id, action, values, who, spec, port, protective)
         # One command at a time across devices: an interlock reading another
         # device must not pass while a command to that device is under way.
         if not _commands.acquire(timeout=service.PORT_WAIT_S):
@@ -135,7 +141,8 @@ class Commands:
 
     def _act_held(self, device_id: str, action: str, values: Dict[str, float], who: str, spec,
                   port: str, protective: bool = False) -> Dict[str, Any]:
-        with service._port_for_request(port):
+        wait = service.PORT_WAIT_S + (PROTECTIVE_EXTRA_S if protective else 0)
+        with service._port_for_request(port, wait):
             # The device as it is now: a setup changed since the request came
             # in is the one used, or the command is refused.
             device = self.get(device_id)

@@ -144,6 +144,17 @@ run", each with the reason shown when it refuses. Saved changes are checked
 as a setup file's and kept in the audit log. Any device with commands has
 interlocks (a gauge, a pump: `"config": {"requires": [...]}` in its setup).
 
+### An older stored setup
+
+A setup the server stored before a stricter check still loads. Two trips on
+one output are made one, with all their conditions. A rule on a release is
+dropped. An interlock condition on a word its reading cannot show refuses
+until the rule is changed; a trip condition on such a word is left out. Each
+of these is listed at the top of the Slow control page. A stored device that
+cannot load at all is said there and announced; it stays in the file and in
+a downloaded setup as it was, and its name, port and latched trips are kept
+for when it loads again.
+
 ### Trips
 
 What WebDAQ does by itself when the vacuum breaks. A chassis's `protect`
@@ -188,6 +199,9 @@ rules each name a command and the conditions that fire it:
   while the chassis is not read (it could not be released anyway). A trip
   fired only for a lost reading, that could not be sent, is withdrawn when
   the readings come back with no danger: nothing is released.
+- **Not behind people's commands.** A trip judges no interlock, so it does not
+  wait for a person's command to finish, only for the chassis line, long
+  enough for a power cycle.
 - **Each told once.** A trip that cannot be sent is tried again every 10 s,
   and said once. A chassis whose reading is switched off is said to have
   its trips not watched.

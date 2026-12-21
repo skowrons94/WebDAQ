@@ -79,7 +79,9 @@ def store(manager: Manager, name: str) -> str:
 def export(manager: Manager) -> Dict[str, Any]:
     with manager.lock:
         out: Dict[str, Any] = {'devices': [{k: d.get(k) for k in KEYS if d.get(k) not in (None, {}, '')}
-                                           | {'enabled': d['enabled']} for d in manager.devices]}
+                                           | {'enabled': d['enabled']} for d in manager.devices]
+                               # Stored devices not loaded go along as they are: never lost on the way.
+                               + [d for d in manager.unloaded if isinstance(d, dict)]}
         if manager.scheme is not None:
             out['scheme'] = manager.scheme
         return out
@@ -123,7 +125,10 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
             raise SlowControlError(f'{label} is already here with another driver or port: remove it first.', 409)
         plan.append((raw, old))
         if old is not None and 'config' in raw:
-            _config(registry.get(old['driver']), raw['config'])
+            try:
+                _config(registry.get(old['driver']), raw['config'])
+            except SlowControlError as e:
+                raise SlowControlError(f'{label}: {e} Nothing was loaded.', e.status)
     new_ids: List[str] = []
     enable: List[Any] = []
     # The devices this load changes, as they are now: put back on failure.

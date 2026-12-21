@@ -194,6 +194,12 @@ export interface SlowScheme { size: [number, number]; background?: string; items
 
 export type SchemeItemType = SlowSchemeItem['type'];
 
+/** Stored devices not loaded, and what an older stored setup had that is read otherwise now. */
+export interface SlowLoadStatus { unloaded: { label: string; driver: string; port: string }[]; load_error: string | null; notes: string[] }
+
+export const getSlowLoadStatus = () =>
+    api.get('/slow_control/status').then(res => res.data as SlowLoadStatus);
+
 export const getSlowScheme = () =>
     api.get('/slow_control/scheme').then(res => (res.data?.scheme ?? null) as SlowScheme | null);
 

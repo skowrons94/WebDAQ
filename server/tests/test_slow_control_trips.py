@@ -421,6 +421,29 @@ class RoundFour(Trips):
         self.assertEqual(len([t for t in self.told if 'its trips cannot act' in t]), 1, self.told)
 
 
+class RoundFive(Trips):
+    def test_reading_switched_off_and_on_restarts_the_lost_counts(self):
+        self.open_cryo()
+        gauge = [d for d in self.m.devices if d['label'] == 'Maxi Gauge'][0]
+        self.m.update(gauge['id'], {'enabled': False})
+        self.check(3)
+        self.m.update(self.cdaq['id'], {'enabled': False})
+        for _ in range(10):
+            self.check(10)
+        self.m.update(self.cdaq['id'], {'enabled': True})
+        self.check(1)
+        self.check(1)
+        self.assertEqual(self.chassis.writes, [])
+
+    def test_a_trip_does_not_wait_for_peoples_commands(self):
+        from app.readers.slow_control import commands
+        self.open_cryo()
+        self.vacuum(False)
+        with commands._commands:                               # a person's command under way
+            self.check()
+        self.assertEqual(self.value('cryo_valve'), 'Closed')
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 
@@ -441,14 +464,36 @@ class Upgrade(unittest.TestCase):
     def test_two_trips_on_one_output_become_one_and_old_words_load(self):
         cdaq = copy.deepcopy(self.setup['devices'][0])
         cdaq['config']['protect'].append({'action': 'cryo_valve_off', 'lost_s': 5,
-                                          'when': [{'reading': 'ibf_ok', 'is': 'Good'}], 'message': 'IBF.'})
+                                          'when': [{'reading': 'ibf_ok', 'is': 'Not OK'}], 'message': 'IBF.'})
+        cdaq['config']['protect'][1]['when'].append({'reading': 'ibf_ok', 'is_not': 'Good'})
         cdaq['config']['requires'].append({'action': 'venting_valve_off', 'when': [{'reading': 'ibf_ok', 'is': 'OK'}]})
+        cdaq['config']['requires'].append({'action': 'bypass_valve_on', 'when': [{'reading': 'ibf_ok', 'is_not': 'Good'}]})
         m = self.stored([cdaq] + self.setup['devices'][1:])
         self.assertEqual([d['label'] for d in m.devices], ['cDAQ', 'Maxi Gauge', 'Scroll pump', 'Cryopump'])
-        cryo = [r for r in m.devices[0]['config']['protect'] if r['action'] == 'cryo_valve_off']
+        config = m.devices[0]['config']
+        cryo = [r for r in config['protect'] if r['action'] == 'cryo_valve_off']
         self.assertEqual(len(cryo), 1)
         self.assertEqual(cryo[0]['lost_s'], 5.0)
-        self.assertIn({'reading': 'ibf_ok', 'is': 'Good'}, cryo[0]['when'])
+        self.assertIn({'reading': 'ibf_ok', 'is': 'Not OK'}, cryo[0]['when'])
+        # An old word: the trip's condition left out, the interlock refusing until changed; both said.
+        bypass = [r for r in config['protect'] if r['action'] == 'bypass_valve_off'][0]
+        self.assertNotIn({'reading': 'ibf_ok', 'is_not': 'Good'}, bypass['when'])
+        held = [r for r in config['requires'] if r['action'] == 'bypass_valve_on'][0]
+        self.assertTrue(held['when'][0]['is'].startswith('(not a state'))
+        self.assertTrue(any('Good' in n for n in m.load_notes), m.load_notes)
+
+    def test_a_device_not_loaded_keeps_its_name_port_and_latch(self):
+        bad = dict(copy.deepcopy(self.setup['devices'][0]), id='cdaq1', config={'outputs': 'nonsense'})
+        m = self.stored([bad] + self.setup['devices'][1:], trips={'cdaq1': {'cryo_valve_off': {'at': 1.0, 'why': 'x'}}})
+        with self.assertRaises(service.SlowControlError):
+            m.add({'driver': 'ni_cdaq', 'port': 'daqmx:192.168.100.44', 'label': 'Other',
+                   'config': {'outputs': []}}, probe=False)
+        with self.assertRaises(service.SlowControlError):
+            m.add({'driver': 'pfeiffer_tpg256', 'port': 'sim:pfeiffer_tpg256:9', 'label': 'cDAQ'}, probe=False)
+        with mock.patch.object(protection.Guard, '_announce') as told:
+            m.guard.check_all()
+        self.assertIn('cdaq1', m.guard.latched())
+        self.assertTrue(any('not loaded' in str(c) for c in told.call_args_list))
 
     def test_a_device_that_cannot_load_is_kept_in_the_file(self):
         bad = dict(copy.deepcopy(self.setup['devices'][0]), config={'outputs': 'nonsense'})

@@ -98,7 +98,7 @@ class NiCDaq(Driver):
 
     # ── The setup ───────────────────────────────────────────────────────────
     @classmethod
-    def check_config(cls, config: Any, stored: bool = False) -> Dict[str, Any]:
+    def check_config(cls, config: Any, stored: bool = False, notes: Optional[List[str]] = None) -> Dict[str, Any]:
         """`stored`: a setup kept by an older version, read leniently where that
         is safe (its trips on one output merged, words not checked, a rule on a
         release dropped and said); one given now is refused instead."""
@@ -216,7 +216,13 @@ class NiCDaq(Driver):
                  for o in out['outputs']}
         words.update({i['id']: {i['on'], i['off']} for i in out['inputs']})
         words['watchdog'] = {'OK', 'Expired'}
-        out['requires'] = interlocks.check_requires(config.get('requires'), actions, states, numbers,
+        requires, protect = config.get('requires'), config.get('protect')
+        if stored:
+            # An older setup's word its reading cannot show: an interlock on it
+            # refuses until the rule is changed (never passes by accident), a
+            # trip's condition on it goes (it never meant anything). Both said.
+            requires, protect = _unshown_words(requires, protect, words, notes if notes is not None else [])
+        out['requires'] = interlocks.check_requires(requires, actions, states, numbers,
                                                      'an output id with _on, _off or _cycle',
                                                      words=None if stored else words)
         # Releasing a relay (closing a valve that closes without power) is
@@ -230,6 +236,8 @@ class NiCDaq(Driver):
             if not stored:
                 raise ValueError(f'{said}: it takes no interlock.')
             logger.warning(f'slow control: the interlock on {r["action"]} is dropped: {said}')
+            if notes is not None:
+                notes.append(f'the interlock on {r["action"]} is dropped: {said}')
         out['requires'] = [r for r in out['requires'] if r['action'] not in releases]
         # A supply line feeds end switches: on a module of inputs, never on
         # one with relays (a typo there would switch a relay on).
@@ -242,9 +250,11 @@ class NiCDaq(Driver):
                                  f'module of the end switches.')
             if daqmx.slot_of(line) not in input_slots:
                 raise ValueError(f'Supply {line}: no input on its module to feed.')
-        protect = config.get('protect')
         if stored and isinstance(protect, list):
-            protect = protection.merged(protect)
+            merged = protection.merged(protect)
+            if len(merged) != len(protect) and notes is not None:
+                notes.append('trips on one output were made one (all their conditions kept)')
+            protect = merged
         out['protect'] = protection.check_protect(protect, out['outputs'], states, numbers,
                                                   None if stored else words)
         watchdog = config.get('watchdog_s', 0) or 0
@@ -425,6 +435,48 @@ class NiCDaq(Driver):
     def _write(self, o: Dict[str, Any], state: bool) -> None:
         self.link.write_line(o['line'], state != o['invert'])
         daqmx.remember(self.link.name, o['line'], state)
+
+
+def _unshown_words(requires: Any, protect: Any, words: Dict[str, set], notes: List[str]):
+    """See check_config (stored): rules with words their own reading cannot show."""
+    def bad(c):
+        if not isinstance(c, dict) or c.get('device') or c.get('reading') not in words:
+            return None
+        op = 'is' if 'is' in c else 'is_not' if 'is_not' in c else None
+        if op and isinstance(c[op], (str, int, float)) and not any(interlocks._matches(c[op], w) for w in words[c['reading']]):
+            return str(c[op])
+        return None
+    if isinstance(requires, list):
+        fixed = []
+        for r in requires:
+            if isinstance(r, dict) and isinstance(r.get('when'), list):
+                when = []
+                for c in r['when']:
+                    w = bad(c)
+                    if w is not None:
+                        notes.append(f'the interlock of {r.get("action")}: "{w}" is not a state of {c["reading"]}: '
+                                     f'refused until the rule is changed')
+                        c = {'reading': c['reading'], 'is': f'(not a state: {w})'[:60]}
+                    when.append(c)
+                r = dict(r, when=when)
+            fixed.append(r)
+        requires = fixed
+    if isinstance(protect, list):
+        kept = []
+        for r in protect:
+            if isinstance(r, dict) and isinstance(r.get('when'), list):
+                when = [c for c in r['when'] if bad(c) is None]
+                for c in r['when']:
+                    if bad(c) is not None:
+                        notes.append(f'the trip of {r.get("action")}: "{bad(c)}" is not a state of {c["reading"]}: '
+                                     f'that condition is left out')
+                if not when:
+                    notes.append(f'the trip of {r.get("action")} is left out: none of its conditions could hold')
+                    continue
+                r = dict(r, when=when)
+            kept.append(r)
+        protect = kept
+    return requires, protect
 
 
 def _or_errors(read, channels: List[Dict[str, Any]], out: Dict[str, Dict[str, Any]]) -> List[Optional[float]]:

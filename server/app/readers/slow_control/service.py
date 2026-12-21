@@ -71,9 +71,9 @@ PORT_WAIT_S = 10.0
 
 
 @contextmanager
-def _port_for_request(port: str):
+def _port_for_request(port: str, wait_s: float = PORT_WAIT_S):
     lock = transport.port_lock(port)
-    if not lock.acquire(timeout=PORT_WAIT_S):
+    if not lock.acquire(timeout=wait_s):
         raise SlowControlError(f'{port} is busy: a device on it does not answer. Nothing was sent.', 409)
     try:
         yield
@@ -129,6 +129,7 @@ class Manager(Commands):
         self.discovery: Dict[str, Any] = {'state': 'idle', 'found': [], 'tried': 0, 'total': 0, 'message': ''}
         self.load_error: Optional[str] = None
         self.unloaded: List[Dict[str, Any]] = []     # stored devices that could not be loaded: kept as they are
+        self.load_notes: List[str] = []              # what an older stored setup had that is read otherwise now
         self.guard = protection.Guard(self)          # the trips
         self._load()
 
@@ -173,7 +174,8 @@ class Manager(Commands):
                 'poll_s': _poll(raw.get('poll_s', DEFAULT_POLL_S)),
                 'enabled': bool(raw.get('enabled', True)), 'info': dict(raw.get('info') or {}),
                 'readings': {str(k): dict(v) for k, v in (raw.get('readings') or {}).items() if isinstance(v, dict)},
-                'config': _config(registry.get(raw['driver']), raw.get('config'), stored=True)}
+                'config': _config(registry.get(raw['driver']), raw.get('config'), stored=True,
+                                  notes=self.load_notes, who=str(raw.get('label') or raw['driver']))}
 
     def _save(self) -> None:
         # Whole or not at all, and kept as the last good copy (.bak).
@@ -591,6 +593,8 @@ class Manager(Commands):
             raise SlowControlError(f'At most {MAX_DEVICES} devices.')
         self._check_label(label)
         mine = identity(port)
+        if any(isinstance(d, dict) and identity(str(d.get('port') or '')) == mine for d in self.unloaded):
+            raise SlowControlError(f'{port} is used by a stored device that is not loaded.', 409)
         if mine in _current_monitor_ports():
             raise SlowControlError(f'{port} is used by a current monitor (Settings, Current monitors).', 409)
         for d in self.devices:
@@ -635,6 +639,10 @@ class Manager(Commands):
     def _check_label(self, label: str, own: Optional[str] = None) -> None:
         if not label:
             raise SlowControlError('Give the device a name.')
+        # A stored device not loaded keeps its name (and its port, below).
+        for d in self.unloaded:
+            if isinstance(d, dict) and slug(str(d.get('label') or '')) == slug(label):
+                raise SlowControlError(f'The name "{d.get("label")}" is taken by a stored device that is not loaded.', 409)
         for d in self.devices:
             if d['id'] != own and slug(d['label']) == slug(label):
                 raise SlowControlError(f'The name "{d["label"]}" is taken.', 409)
@@ -873,13 +881,17 @@ def _serial_settings(cls, given) -> Dict[str, Any]:
     return cls.serial.merged(given).as_dict()
 
 
-def _config(cls, raw, stored: bool = False) -> Dict[str, Any]:
+def _config(cls, raw, stored: bool = False, notes: Optional[List[str]] = None, who: str = '') -> Dict[str, Any]:
     """The device's setup, checked by its driver."""
     if cls.configured and not raw:
         raise SlowControlError(f'{cls.label} needs a setup: load a setup file (Slow control, Load setup).')
     try:
         # A stored setup (an older version's) is read as leniently as safety allows.
-        return cls.check_config(raw if raw is not None else {}, stored=stored)
+        said: List[str] = []
+        out = cls.check_config(raw if raw is not None else {}, stored=stored, notes=said)
+        if notes is not None:
+            notes.extend(f'{who}: {n}' for n in said)
+        return out
     except ValueError as e:
         raise SlowControlError(f'Setup of {cls.label}: {e}')
     except (TypeError, AttributeError, KeyError) as e:
