@@ -88,8 +88,9 @@ export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
   const rowActions = (id: string) => actions.filter((a) => a.reading === id)
   const shownIds = new Set(readings.map((r) => r.id))
   const otherActions = actions.filter((a) => !a.reading || !shownIds.has(a.reading))
-  // Switched off here: the last values are old, and look it.
   const off = device.state === 'off'
+  // Not read now (off, in use elsewhere, not answering, released): the last values are old, and look it.
+  const old = device.state !== 'ok'
 
   return (
     <Card className="min-w-0">
@@ -141,7 +142,7 @@ export function DeviceCard({ device, canAct, canConfigure, onChanged }: {
         )}
 
         {readings.length > 0 && (
-          <dl className={cn('grid gap-1.5', off && 'opacity-50')}>
+          <dl className={cn('grid gap-1.5', old && 'opacity-50')}>
             {readings.map((r) => {
               const own = rowActions(r.id)
               return (

@@ -1317,6 +1317,22 @@ class OneSwitch(Trips):
                        probe=False)
         self.assertIn('only one end switch', str(e.exception))
 
+    def test_two_valves_on_one_switch_are_refused(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        cryo = next(x for x in config['outputs'] if x['id'] == 'cryo_valve')
+        bypass = next(x for x in config['outputs'] if x['id'] == 'bypass_valve')
+        bypass['feedback'] = dict(bypass['feedback'], on=cryo['feedback']['on'])
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertIn('share the end switch', str(e.exception))
+
+    def test_another_devices_stored_interlock_on_it_says_refused(self):
+        from app.readers.slow_control import interlocks
+        self.assertTrue(interlocks.spared_note('Scroll pump: the interlock of Stop: cDAQ: Inlet valve has only one '
+                                               'end switch').endswith('(refused)'))
+        self.assertIn('lost wait', interlocks.spared_note('cDAQ B: the trip of Bypass valve: Close: cDAQ: Inlet valve '
+                                                          'has only one end switch'))
+
     def test_two_switches_on_one_input_are_refused(self):
         config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
         o = next(x for x in config['outputs'] if x['id'] == 'venting_valve')

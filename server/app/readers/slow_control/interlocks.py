@@ -508,7 +508,8 @@ def spared_note(problem: str, numeric: bool = False) -> str:
     """The note on a stored rule another device's reading no longer allows:
     one on a relay without switches or a word on a number is still judged."""
     if problem.endswith('has only one end switch'):
-        return ONE_SWITCH
+        # (An interlock on it refuses while it is off; a trip waits its lost time.)
+        return ONE_SWITCH if ': the trip of ' in problem else ONE_SWITCH.split(' (a trip')[0] + ' (refused)'
     still = problem.endswith('(it needs both end switches)') or \
         (problem.endswith('is a number, not a word') and numeric)
     return JUDGED if still else SPARED

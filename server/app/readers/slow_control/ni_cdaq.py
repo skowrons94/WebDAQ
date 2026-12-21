@@ -141,6 +141,7 @@ class NiCDaq(Driver):
                                   'on': _text(e.get('on'), 'on', 20, 'On'), 'off': _text(e.get('off'), 'off', 20, 'Off'),
                                   'show': _flag(e.get('show'), f'show of "{e["id"]}"', True)})
         inputs = {i['id'] for i in out['inputs']}
+        switch_of: Dict[str, str] = {}      # an end-switch input -> the valve it belongs to
         for e in _ids(config.get('outputs'), 'outputs'):
             fb = e.get('feedback')
             if fb is not None:
@@ -156,6 +157,15 @@ class NiCDaq(Driver):
                         raise ValueError(said + '.')
                     if notes is not None:       # loads: always in error, so its trips act, interlocks refuse
                         notes.append(said + ': it is always in error until changed')
+                for side in set(fb.values()):
+                    other = switch_of.setdefault(side, e['id'])
+                    if other != e['id']:
+                        # One switch cannot report two valves (one would read the other's side).
+                        said = f'Outputs "{other}" and "{e["id"]}" share the end switch "{side}"'
+                        if not stored:
+                            raise ValueError(said + '.')
+                        if notes is not None:
+                            notes.append(said + ': each reads the other until changed')
             danger = e.get('danger', [])
             if not isinstance(danger, list) or not all(isinstance(d, str) for d in danger) or \
                     set(danger) - {'on', 'off', 'cycle'}:
