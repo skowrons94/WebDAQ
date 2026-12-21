@@ -1134,6 +1134,35 @@ class RoundNineteen(Trips):
         self.assertIn(('Mod2/port0/line2', False), self.chassis.writes)
 
 
+class RoundTwenty(Trips):
+    def test_a_release_is_sent_to_a_valve_whose_relay_is_not_known(self):
+        # Cryo valve with only its open switch, open; the switch breaks (reads off)
+        # and the relay is not known (a restart): "known not open" would trust a
+        # broken switch, so the release is sent.
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        cv = next(o for o in config['outputs'] if o['id'] == 'cryo_valve')
+        cv['feedback'] = {'on': cv['feedback']['on']}
+        for r in config['requires']:
+            r['when'] = [{'reading': 'cryo_valve', 'is_not': 'Open'} if c == {'reading': 'cryo_valve', 'is': 'Closed'}
+                         else c for c in r['when']]
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.poll()
+        self.open_cryo()
+        settle = self.chassis._settle
+
+        def broken():
+            settle()
+            self.chassis.lines['Mod1/port0/line0'] = False
+        self.chassis._settle = broken
+        self.chassis.readback = False
+        daqmx.forget('sim:ni_cdaq:1')
+        self.check(1)
+        self.chassis.writes.clear()
+        self.vacuum(False)
+        self.check(1)
+        self.assertIn(('Mod2/port0/line0', False), self.chassis.writes)
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 

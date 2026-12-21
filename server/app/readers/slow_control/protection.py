@@ -372,6 +372,8 @@ class Guard:
         with self.m.lock:
             rt = self.m.runtime.get(device['id'])
             v = rt.values.get(o['id']) if rt else None
+        if v and v.get('relay_unknown'):
+            return False                # a broken switch would read the same: the release is sent
         if v and v.get('not') is not None and v.get('value') is None:
             # A valve with one switch, on its unsafe side: known not there, which
             # is all it can tell of being released.
