@@ -66,12 +66,12 @@ def check_protect(raw: Any, outputs: List[Dict[str, Any]], states: set, numbers:
             raise ValueError(f'protect: "{action}" is not a command that releases a relay '
                              f'(one of {", ".join(sorted(safe)) or "none"}): a trip only closes.')
         if any(isinstance(c, dict) and 'run' in c for c in (r.get('when') or [])):
-            raise ValueError(f'protect of {r["action"]}: a trip watches readings, not the run.')
+            raise ValueError(f'the trip of {r["action"]}: a trip watches readings, not the run.')
         checked = interlocks.check_requires([{'action': r['action'], 'when': r.get('when'), 'message': r.get('message')}],
-                                            {r['action']}, states, numbers, words=words, kept=kept)[0]
+                                            {r['action']}, states, numbers, words=words, kept=kept, kind='trip')[0]
         lost = r.get('lost_s', DEFAULT_LOST_S)
         if isinstance(lost, bool) or not isinstance(lost, (int, float)) or not (lost == 0 or 1 <= lost <= 600):
-            raise ValueError(f'protect of {r["action"]}: lost_s is 0 (a lost reading is announced, nothing '
+            raise ValueError(f'the trip of {r["action"]}: lost_s is 0 (a lost reading is announced, nothing '
                              f'released) or from 1 to 600 seconds.')
         out.append(dict(checked, lost_s=float(lost)))
     return out
@@ -204,7 +204,8 @@ class Guard:
             for d in self.m.unloaded:
                 label = str(d.get('label') or d.get('id')) if isinstance(d, dict) else '?'
                 self._announce({'label': label}, {'action': '', 'message': self.m.load_error or ''},
-                               f'{label} is not loaded: its interlocks and trips do not run')
+                               f'{label} is not loaded: its interlocks and trips do not run; '
+                               f'trips of others that read it release after their lost wait')
         with self.lock:
             # A rule removed: its state goes (the removal is in the audit log).
             gone = [k for k in self.state if k not in alive and k[0] not in kept]

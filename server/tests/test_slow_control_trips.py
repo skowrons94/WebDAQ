@@ -646,6 +646,91 @@ class RoundTen(Trips):
             self.m.update(self.cdaq['id'], {'config': self.typo()})
 
 
+class PageEight(Trips):
+    def test_a_refused_load_names_the_device_of_the_rule(self):
+        setup = copy.deepcopy(self.setup)
+        setup['devices'][0]['config']['protect'][1]['when'].append(
+            {'device': 'Gauge Nowhere', 'reading': 'p1', 'above': 0.01})
+        m = service.Manager(path=os.devnull + '.z', clock=self.clock, write_metrics=lambda p: None)
+        m._save = lambda: None
+        with self.assertRaises(service.SlowControlError) as e:
+            setups.load(m, setup, simulated=True)
+        self.assertTrue(str(e.exception).startswith('cDAQ: '), str(e.exception))
+        self.assertIn('Nothing was loaded', str(e.exception))
+
+    def test_messages_name_commands_and_readings_by_their_labels(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'][1]['when'].append({'device': 'Cryopump', 'reading': 'state', 'is': 'faulty'})
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertNotIn('_off', str(e.exception))
+        self.assertIn('the trip of', str(e.exception))
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        config['protect'][1]['when'].append({'reading': 'ibf_ok', 'is': 'Fine'})
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(self.cdaq['id'], {'config': config})
+        self.assertNotIn('requires of', str(e.exception))
+        self.assertIn('the trip of', str(e.exception))
+
+
+class RoundEleven(Trips):
+    def second_chassis(self, label):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        return self.m.add({'driver': 'ni_cdaq', 'port': 'sim:ni_cdaq:5', 'label': label, 'config': config}, probe=False)
+
+    def test_a_device_named_x_takes_no_own_conditions_on_a_rename(self):
+        before = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        other = self.second_chassis('X')                 # slugs as an empty name would
+        self.assertEqual(self.m.rules_naming(other['id']), [])
+        self.m.update(other['id'], {'label': 'cDAQ B'})
+        after = self.m.get(self.cdaq['id'])['config']
+        self.assertEqual(after['requires'], before['requires'])
+        self.assertEqual(after['protect'], before['protect'])
+        self.assertFalse(any(i.get('device') == 'cDAQ B' for i in (self.m.scheme or {}).get('items', [])
+                             if not i.get('device')))
+        # The cryo trip still watches this chassis' readings.
+        self.open_cryo()
+        self.vacuum(False)
+        self.check(1)
+        self.assertEqual(self.value('cryo_valve'), 'Closed')
+
+    def test_a_device_named_by_a_spared_rule_is_judged_once_added(self):
+        cdaq = self.m.get(self.cdaq['id'])
+        config = copy.deepcopy(cdaq['config'])
+        cond = {'device': 'cDAQ B', 'reading': 'ibf_ok', 'is': 'Not OK'}
+        config['protect'][1]['when'].append(cond)
+        self.m.devices = [dict(cdaq, config=config) if d['id'] == cdaq['id'] else d for d in self.m.devices]
+        from app.readers.slow_control import interlocks
+        self.m.grandfathered[cdaq['id']] = {interlocks.condition_key(config['protect'][1]['action'], cond): 'old'}
+        other = self.second_chassis('cDAQ B')
+        self.assertEqual(self.m.grandfathered[cdaq['id']], {})
+        gone = copy.deepcopy(self.m.get(other['id'])['config'])
+        gone['inputs'] = [i for i in gone['inputs'] if i['id'] != 'ibf_ok']
+        for kind in ('requires', 'protect'):
+            for r in gone[kind]:
+                r['when'] = [c for c in r['when'] if c.get('reading') != 'ibf_ok']
+            gone[kind] = [r for r in gone[kind] if r['when']]
+        with self.assertRaises(service.SlowControlError):
+            self.m.update(other['id'], {'config': gone})
+
+    def test_a_rename_into_a_name_rules_wait_for_is_refused(self):
+        cdaq = self.m.get(self.cdaq['id'])
+        config = copy.deepcopy(cdaq['config'])
+        config['protect'][1]['when'].append({'device': 'Pirani', 'reading': 'p1', 'above': 0.01})
+        self.m.devices = [dict(cdaq, config=config) if d['id'] == cdaq['id'] else d for d in self.m.devices]
+        pump = next(d for d in self.m.devices if d['label'] == 'Scroll pump')
+        with self.assertRaises(service.SlowControlError) as e:
+            self.m.update(pump['id'], {'label': 'Pirani'})
+        self.assertIn('is named by', str(e.exception))
+        self.assertEqual(self.m.get(pump['id'])['label'], 'Scroll pump')
+
+    def test_a_device_rules_name_is_not_removed_by_the_manager(self):
+        gauge = next(d for d in self.m.devices if d['label'] == 'Maxi Gauge')
+        with self.assertRaises(service.SlowControlError):
+            self.m.remove(gauge['id'])
+        self.assertIsNotNone(self.m.get(gauge['id']))
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 

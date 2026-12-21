@@ -36,7 +36,13 @@ export function SlowControlPage() {
   useEffect(loadScheme, [loadScheme])
   // What the stored setup could not bring back as it was: said at the top, never silent.
   const [status, setStatus] = useState<SlowLoadStatus | null>(null)
-  useEffect(() => { getSlowLoadStatus().then(setStatus).catch(() => setStatus(null)) }, [])
+  // Again every 10 s: a note on an old rule goes once the rule is fixed.
+  useEffect(() => {
+    const load = () => { getSlowLoadStatus().then(setStatus).catch(() => setStatus(null)) }
+    load()
+    const timer = setInterval(load, 10000)
+    return () => clearInterval(timer)
+  }, [])
   const hasChassis = !!devices?.some(hasCommands)
   // The scheme opens first when there is one; else the devices.
   const shown: View = view === 'scheme' && !scheme && !editing ? 'devices' : view === 'interlocks' && !hasChassis ? 'devices' : view

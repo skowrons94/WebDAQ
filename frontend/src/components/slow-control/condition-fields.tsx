@@ -33,8 +33,9 @@ export function ConditionFields({ row, device, devices, allowRun, onChange, onRe
   const readings = (target?.readings ?? []).filter((r) => suits(r.kind, row.op))
   const reading = target?.readings.find((r) => r.id === row.reading)
   const numeric = row.op === 'below' || row.op === 'above'
-  // The words this reading shows, when its device names them.
-  const words = reading?.words?.length ? reading.words : WORDS
+  // The words this reading shows, when its device names them; none before a reading is chosen.
+  const words = !reading ? [] : reading.words?.length ? reading.words : WORDS
+  const now = typeof reading?.value === 'string' && words.includes(reading.value) ? reading.value : words[0]
   const listId = useId()
   return (
     <div className="grid gap-2 sm:grid-cols-[10rem_minmax(0,1fr)_7rem_8rem_auto]">
@@ -69,7 +70,7 @@ export function ConditionFields({ row, device, devices, allowRun, onChange, onRe
           </Select>
           <div className="flex items-center gap-1">
             <Input aria-label="Value" value={row.value} list={numeric ? undefined : listId}
-                   inputMode={numeric ? 'decimal' : undefined} placeholder={numeric ? '1e-2' : words[0]}
+                   inputMode={numeric ? 'decimal' : undefined} placeholder={numeric ? '1e-2' : now}
                    onChange={(e) => onChange({ value: e.target.value })} />
             {numeric && reading?.unit && <span className="text-xs text-muted-foreground">{reading.unit}</span>}
           </div>

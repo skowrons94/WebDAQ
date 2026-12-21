@@ -138,6 +138,7 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
         before = {old['id']: dict(old) for _, old in plan if old is not None}
         retired = dict(manager.retired)
     manager.loading = threading.get_ident()     # devices named by a rule may come later in the file
+    raw = None
     try:
         for raw, old in plan:
             if old is None:
@@ -159,6 +160,7 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
         # The whole setup in: a rule naming a device that is still not here refuses it.
         from . import interlocks
         manager.loading = None
+        raw = None                      # the whole setup is judged: the message names its device
         with manager.lock:
             interlocks.judge_with(manager, list(manager.devices), missing=True)
     except Exception as e:
@@ -166,7 +168,8 @@ def load(manager: Manager, data: Any, simulated: bool = False) -> Dict[str, Any]
         _restore(manager, before, new_ids)
         manager.retired = retired           # ids a device of the failed load took come back
         status = e.status if isinstance(e, SlowControlError) else 500
-        raise SlowControlError(f'{raw.get("label") or raw.get("driver")}: {e} Nothing was loaded.', status)
+        who = f'{raw.get("label") or raw.get("driver")}: ' if raw else ''
+        raise SlowControlError(f'{who}{e} Nothing was loaded.', status)
     if 'scheme' in data:
         manager.set_scheme(new_scheme)
     for device_id, on in enable:
@@ -180,7 +183,7 @@ def _restore(manager: Manager, before: Dict[str, Dict[str, Any]], new_ids: List[
     (with their stats.csv columns), and their readings forgotten."""
     for device_id in new_ids:
         try:
-            manager.remove(device_id)
+            manager.remove(device_id, check=False)
         except SlowControlError:
             pass
     with manager.lock:

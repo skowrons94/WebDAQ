@@ -62,3 +62,20 @@ def _serial_settings(cls, given) -> Dict[str, Any]:
         if candidate not in allowed[key]:
             raise _error()(f'{key} is one of {", ".join(map(str, allowed[key]))}.')
     return cls.serial.merged(given).as_dict()
+
+
+def _check_label(manager, label: str, own: Optional[str] = None) -> None:
+    if not label:
+        raise _error()('Give the device a name.')
+    # A stored device not loaded keeps its name (and its port, below).
+    for d in manager.unloaded:
+        if isinstance(d, dict) and _slug(str(d.get('label') or '')) == _slug(label):
+            raise _error()(f'The name "{d.get("label")}" is taken by a stored device that is not loaded.', 409)
+    for d in manager.devices:
+        if d['id'] != own and _slug(d['label']) == _slug(label):
+            raise _error()(f'The name "{d["label"]}" is taken.', 409)
+
+
+def _slug(text):
+    from .service import slug
+    return slug(text)

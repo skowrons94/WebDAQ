@@ -19,7 +19,8 @@ MAX_AGE_S = 60.0
 
 def check_requires(requires: Any, actions: set, states: set, numbers: set,
                    what_action: str = 'a command of this device',
-                   words: Optional[Dict[str, set]] = None, kept: Optional[set] = None) -> List[Dict[str, Any]]:
+                   words: Optional[Dict[str, set]] = None, kept: Optional[set] = None,
+                   kind: str = 'interlock') -> List[Dict[str, Any]]:
     """A device's interlocks, checked and cleaned: each names one of its
     `actions`; a condition on its own readings names one it measures (a word
     for `states`, a number for `numbers`); one on another device is checked
@@ -36,31 +37,31 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
             raise ValueError(f'requires: no action "{str((r or {}).get("action"))[:40]}" ({what_action}).')
         when = r.get('when')
         if not isinstance(when, list) or not when:
-            raise ValueError(f'requires of {r["action"]}: "when" is a list of conditions.')
+            raise ValueError(f'the {kind} of {r["action"]}: "when" is a list of conditions.')
         conditions = []
         for c in when:
             if isinstance(c, dict) and set(c) == {'run'}:
                 if c['run'] != 'stopped':
-                    raise ValueError(f'requires of {r["action"]}: the run condition is {{"run": "stopped"}}.')
+                    raise ValueError(f'the {kind} of {r["action"]}: the run condition is {{"run": "stopped"}}.')
                 conditions.append({'run': 'stopped'})
                 continue
             ops = [op for op in OPS if isinstance(c, dict) and op in c]
             # Exactly one test and nothing else: a key that is not read would be a rule silently dropped.
             if not isinstance(c, dict) or len(ops) != 1 or not str(c.get('reading') or '') or \
                     set(c) - {'device', 'reading', ops[0]}:
-                raise ValueError(f'requires of {r["action"]}: a condition is {{"reading": id, '
+                raise ValueError(f'the {kind} of {r["action"]}: a condition is {{"reading": id, '
                                  f'"is" | "is_not" | "below" | "above": value}}, with "device" for another device.')
             op = ops[0]
             own = states | numbers
             if op in ('below', 'above'):
                 v = c[op]
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not -1e30 <= v <= 1e30:
-                    raise ValueError(f'{op} in requires of {r["action"]} is a number.')
+                    raise ValueError(f'{op} in the {kind} of {r["action"]} is a number.')
                 own = numbers
             elif isinstance(c[op], (dict, list)) or c[op] is None or str(c[op]).strip() == '':
-                raise ValueError(f'requires of {r["action"]}: {op} is a word or a number.')
+                raise ValueError(f'the {kind} of {r["action"]}: {op} is a word or a number.')
             if not c.get('device') and c['reading'] not in own:
-                raise ValueError(f'requires of {r["action"]}: no {"number" if op in ("below", "above") else "reading"} '
+                raise ValueError(f'the {kind} of {r["action"]}: no {"number" if op in ("below", "above") else "reading"} '
                                  f'"{str(c["reading"])[:40]}" measured by this device.')
             # A word this device's reading can show: a typo would be a rule that never matches.
             known = (words or {}).get(c['reading']) if not c.get('device') and op in ('is', 'is_not') else None
@@ -69,7 +70,7 @@ def check_requires(requires: Any, actions: set, states: set, numbers: set,
             if known and condition_key(r['action'], c) in (kept or set()):
                 known = None
             if known and not any(_matches(c[op], w) for w in known):
-                raise ValueError(f'requires of {r["action"]}: "{str(c[op])[:30]}" is not a state of '
+                raise ValueError(f'the {kind} of {r["action"]}: "{str(c[op])[:30]}" is not a state of '
                                  f'{c["reading"]} (it shows {", ".join(sorted(known))}).')
             # "device" only when it names another one: the file reads as written.
             other = str(c.get('device') or '').strip()[:60]
@@ -297,12 +298,17 @@ def _unshown(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[str
 KNOWN_NOT = ('moving', 'error')
 
 
-def _named(manager, label: str) -> Optional[Dict[str, Any]]:
-    """The device a rule names, as names are told apart (their stored form):
-    "Gauss" never finds "Gauß". Call with the manager's lock held."""
+def names_device(name: Any, label: str) -> bool:
+    """Whether a condition's or drawing item's device name names this device,
+    as names are told apart (their stored form): "Gauss" never finds "Gauß".
+    No name (a device's own reading) names no other device."""
     from .service import slug
-    want = slug(label)
-    return next((d for d in manager.devices if slug(d['label']) == want), None)
+    return bool(str(name or '').strip()) and slug(str(name)) == slug(label)
+
+
+def _named(manager, label: str) -> Optional[Dict[str, Any]]:
+    """The device a rule names (call with the manager's lock held)."""
+    return next((d for d in manager.devices if names_device(label, d['label'])), None)
 
 
 def _value(manager, device: Dict[str, Any], reading: str) -> Optional[Dict[str, Any]]:
@@ -327,6 +333,19 @@ def _label(manager, device: Dict[str, Any], reading: str) -> str:
     return reading
 
 
+def action_text(manager, device: Dict[str, Any], action: str) -> str:
+    """A command as the page shows it ("Inlet valve: Open"), read only or not."""
+    spec = manager._specs(device).action(action)
+    if spec is not None:
+        target = _label(manager, device, spec.reading) if getattr(spec, 'reading', '') else device['label']
+        return f'{target}: {spec.label}'
+    for o in (device.get('config') or {}).get('outputs') or []:
+        for suffix, word in (('_on', o.get('on')), ('_off', o.get('off')), ('_cycle', 'Power cycle')):
+            if action == f"{o.get('id')}{suffix}":
+                return f"{_label(manager, device, o['id'])}: {word}"
+    return action
+
+
 def _run_refusal() -> Optional[str]:
     """Not while a run is going, starting or stopping; not when that cannot be told."""
     try:
@@ -344,8 +363,7 @@ def _run_refusal() -> Optional[str]:
 
 def renamed(devices: List[Dict[str, Any]], old: str, new: str) -> List[Dict[str, Any]]:
     """The devices with their rules naming `old` naming `new` instead."""
-    from .service import slug
-    same = lambda name: slug(str(name or '')) == slug(old)
+    same = lambda name: names_device(name, old)
 
     def moved(rules):
         return [dict(r, when=[dict(c, device=new) if same(c.get('device')) else c for c in r['when']])
@@ -362,13 +380,12 @@ def renamed(devices: List[Dict[str, Any]], old: str, new: str) -> List[Dict[str,
 def renamed_keys(spared: Dict[str, Dict[str, str]], old: str, new: str) -> Dict[str, Dict[str, str]]:
     """The old conditions spared, those naming `old` naming `new` instead."""
     import json
-    from .service import slug
     out = {}
     for device_id, keys in spared.items():
         out[device_id] = {}
         for key, note in keys.items():
             action, c = json.loads(key)
-            if slug(str(c.get('device') or '')) == slug(old):
+            if names_device(c.get('device'), old):
                 key = condition_key(action, dict(c, device=new))
             out[device_id][key] = note
     return out
@@ -378,8 +395,7 @@ def follow_rename(manager, old: str, new: str) -> None:
     """Rules, old conditions spared and scheme items naming a device follow
     its new name (call with the manager's lock held): a rename never leaves a
     rule that cannot pass."""
-    from .service import slug
-    same = lambda name: slug(str(name or '')) == slug(old)
+    same = lambda name: names_device(name, old)
     manager.devices = renamed(manager.devices, old, new)
     manager.grandfathered = renamed_keys(manager.grandfathered, old, new)
     if manager.scheme:
@@ -404,7 +420,8 @@ def foreign_word_problems(manager, devices: List[Dict[str, Any]], kept: Optional
                     key = condition_key(r['action'], c)
                     if not c.get('device') or key in spared:
                         continue
-                    what = f'{d["label"]}: {"interlock" if kind == "requires" else "trip"} of {r["action"]}'
+                    what = (f'{d["label"]}: the {"interlock" if kind == "requires" else "trip"} of '
+                            f'{action_text(manager, d, r["action"])}')
                     why = _foreign_problem(manager, c, missing)
                     if why:
                         out.append({'device_id': d['id'], 'key': key, 'text': f'{what}: {why}'})
@@ -417,10 +434,11 @@ def _foreign_problem(manager, c: Dict[str, Any], missing: bool) -> Optional[str]
     if other is None:
         return f'no device "{c["device"]}" here' if missing else None
     if c.get('reading') not in {s.id for s in manager._specs(other).readings()}:
-        return f'{c["device"]} has no reading {c["reading"]}'
+        return f'{c["device"]} has no reading {c.get("reading")}'
     words = getattr(manager._specs(other), 'state_words', None)
     w = unshown(dict(c, device=''), words()) if words else None
-    return f'"{w}" is not a state {c["device"]} shows for {c["reading"]}' if w is not None else None
+    return (f'"{w}" is not a state {c["device"]} shows for {_label(manager, other, c["reading"])}'
+            if w is not None else None)
 
 
 def prune_grandfathered(manager) -> None:
@@ -480,7 +498,6 @@ def rules_naming(manager, device_id: str) -> List[str]:
 
 def rules_naming_label(manager, label: str, device_id: Optional[str] = None) -> List[str]:
     """The interlocks and trips of other devices that name `label`."""
-    from .service import slug
     out = []
     with manager.lock:
         for d in manager.devices:
@@ -489,9 +506,6 @@ def rules_naming_label(manager, label: str, device_id: Optional[str] = None) -> 
             config = d.get('config') or {}
             for kind, word in (('requires', 'the interlock of'), ('protect', 'the trip of')):
                 for r in config.get(kind) or []:
-                    if any(slug(str(c.get('device') or '')) == slug(label) for c in r['when']):
-                        spec = manager._specs(d).action(r['action'])
-                        what = (f"{_label(manager, d, spec.reading) if getattr(spec, 'reading', '') else d['label']}"
-                                f" {spec.label.lower()}") if spec else r['action']
-                        out.append(f"{word} {d['label']} ({what})")
+                    if any(names_device(c.get('device'), label) for c in r['when']):
+                        out.append(f"{word} {d['label']} ({action_text(manager, d, r['action'])})")
     return out

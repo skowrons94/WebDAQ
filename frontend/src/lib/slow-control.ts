@@ -51,7 +51,9 @@ export function plainNumber(value: number): string {
 
 /** What a reading shows: "3.2e-6 mbar", "1500 Hz", "Running", "Under range". */
 export function readingText(r: Pick<SlowReading, 'value' | 'status' | 'text' | 'unit' | 'kind'>): string {
-  if (r.status && r.status !== 'ok') return r.text || STATUS_TEXT[r.status] || r.status
+  // A state that is off (a pump stopped) shows its word: the one rules use.
+  const word = r.kind === 'state' && r.status === 'off' && typeof r.value === 'string' && r.value
+  if (r.status && r.status !== 'ok' && !word) return r.text || STATUS_TEXT[r.status] || r.status
   if (r.value === null || r.value === undefined) return r.text || '—'
   if (typeof r.value === 'string') return r.value
   const number = r.kind === 'pressure' ? pressureText(r.value) : plainNumber(r.value)

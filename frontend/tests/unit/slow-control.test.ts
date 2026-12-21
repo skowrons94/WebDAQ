@@ -23,6 +23,10 @@ describe('slow control display', () => {
     expect(plainNumber(21.456)).toBe('21.46')
     expect(readingText(reading({ kind: 'speed', unit: 'Hz', value: 1500 }))).toBe('1500 Hz')
     expect(readingText(reading({ kind: 'state', unit: '', value: 'Running' }))).toBe('Running')
+    // A state that is off shows the word its rules use, not "Off".
+    expect(readingText(reading({ kind: 'state', unit: '', value: 'stopped', status: 'off' }))).toBe('stopped')
+    expect(readingText(reading({ kind: 'state', unit: '', value: 'fault', status: 'error', text: 'Fault: see the pump' })))
+      .toBe('Fault: see the pump')
   })
 
   it('says why a reading has no value', () => {

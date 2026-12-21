@@ -32,7 +32,7 @@ from collections import deque
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
 from . import daqmx, interlocks, protection, registry, transport
-from .checks import _config, _serial_settings, _watchdog_fits
+from .checks import _check_label, _config, _serial_settings, _watchdog_fits
 from .commands import Commands
 from .scheme import check as scheme_check
 from .base import DeviceBusy, DeviceError, DeviceRefused, SerialSettings
@@ -607,6 +607,7 @@ class Manager(Commands):
             _watchdog_fits(device)
             interlocks.judge_with(self, self.devices + [device], missing=self.loading != threading.get_ident())
             self.devices.append(device)
+            interlocks.prune_grandfathered(self)    # a device named, now here: its rules judged from now on
             if self.retired.get(slug(label)) == device['id']:
                 del self.retired[slug(label)]       # used, now that the add went in
             self.runtime[device['id']] = _Runtime()
@@ -621,7 +622,7 @@ class Manager(Commands):
         RS-485 bus with the same settings). Called with the lock held."""
         if len(self.devices) >= MAX_DEVICES:
             raise SlowControlError(f'At most {MAX_DEVICES} devices.')
-        self._check_label(label)
+        _check_label(self, label)
         mine = identity(port)
         if any(isinstance(d, dict) and identity(str(d.get('port') or '')) == mine for d in self.unloaded):
             raise SlowControlError(f'{port} is used by a stored device that is not loaded.', 409)
@@ -666,17 +667,6 @@ class Manager(Commands):
             raise SlowControlError(f'The address is from {cls.address[1]} to {cls.address[2]}.')
         return number
 
-    def _check_label(self, label: str, own: Optional[str] = None) -> None:
-        if not label:
-            raise SlowControlError('Give the device a name.')
-        # A stored device not loaded keeps its name (and its port, below).
-        for d in self.unloaded:
-            if isinstance(d, dict) and slug(str(d.get('label') or '')) == slug(label):
-                raise SlowControlError(f'The name "{d.get("label")}" is taken by a stored device that is not loaded.', 409)
-        for d in self.devices:
-            if d['id'] != own and slug(d['label']) == slug(label):
-                raise SlowControlError(f'The name "{d["label"]}" is taken.', 409)
-
     def update(self, device_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
         with self.lock:
             device = self.get(device_id)
@@ -686,7 +676,12 @@ class Manager(Commands):
             changed = dict(device, readings={k: dict(v) for k, v in device['readings'].items()})
             if 'label' in data:
                 label = ' '.join(str(data.get('label') or '').split())[:MAX_LABEL]
-                self._check_label(label, own=device_id)
+                _check_label(self, label, own=device_id)
+                # A name rules already give to a device not here: they would bind to this one unsaid.
+                waiting = [] if slug(label) == slug(device['label']) else interlocks.rules_naming_label(self, label)
+                if waiting:
+                    raise SlowControlError(f'"{label}" is named by {", ".join(waiting[:3])} (no such device here): '
+                                           f'choose another name, or change those rules first.', 409)
                 changed['label'] = label
             if 'poll_s' in data:
                 changed['poll_s'] = _poll(data['poll_s'])
@@ -775,11 +770,16 @@ class Manager(Commands):
         self._join([stopping])          # the port is given back when this returns
         return described
 
-    def remove(self, device_id: str) -> Dict[str, Any]:
+    def remove(self, device_id: str, check: bool = True) -> Dict[str, Any]:
+        """`check`: refused while other devices' rules name it (off only to undo a failed load)."""
         with self.lock:
             device = self.get(device_id)
             if device is None:
                 raise SlowControlError('No such device.', 404)
+            named = interlocks.rules_naming_label(self, device['label'], device_id) if check else []
+            if named:
+                raise SlowControlError(f'Named by {", ".join(named[:3])}{" and others" if len(named) > 3 else ""}: '
+                                       f'change those rules first.', 409)
             before = self._stats_paths(device)
             stopping = self._signal_stop(device_id)
             self.devices = [d for d in self.devices if d['id'] != device_id]
