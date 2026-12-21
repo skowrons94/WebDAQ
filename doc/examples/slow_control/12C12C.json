@@ -55,8 +55,8 @@
           {"id": "ibf_ok", "label": "IBF OK", "line": "Mod1/port0/line15", "on": "OK", "off": "Not OK"}
         ],
         "currents": [
-          {"id": "inlet_i2", "label": "Inlet flow", "channel": "Mod3/ai1", "kind": "flow", "scale": [0.004, 0, 0.02, 25]},
-          {"id": "outlet_i2", "label": "Outlet flow", "channel": "Mod3/ai3", "kind": "flow", "scale": [0.004, 0, 0.02, 25]}
+          {"id": "inlet_i2", "label": "Inlet flow", "channel": "Mod3/ai1", "kind": "flow", "unit": "l/min", "scale": [0.004, 0, 0.02, 25]},
+          {"id": "outlet_i2", "label": "Outlet flow", "channel": "Mod3/ai3", "kind": "flow", "unit": "l/min", "scale": [0.004, 0, 0.02, 25]}
         ],
         "rtds": [
           {"id": "t1", "label": "Temperature 1", "channel": "Mod4/ai0", "rtd_type": "PT_3851", "wires": 4, "min_c": -220, "max_c": 100, "sim": -201},
