@@ -49,8 +49,12 @@ _reserved_lock = threading.Lock()
 
 
 def remember(name: str, line: str, state: bool) -> None:
+    """What was written to a line and since when: the same state written again
+    keeps its first time (a resend is no new move: its travel is not restarted)."""
     with _written_lock:
-        _written[(name, line)] = (bool(state), time.monotonic())
+        before = _written.get((name, line))
+        if before is None or before[0] != bool(state):
+            _written[(name, line)] = (bool(state), time.monotonic())
 
 
 def recalled(name: str, line: str) -> Optional[Tuple[bool, float]]:

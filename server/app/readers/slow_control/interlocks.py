@@ -122,6 +122,17 @@ def refusal(manager, device: Dict[str, Any], conditions: List[Dict[str, Any]]) -
     return None
 
 
+def relay_unknown(manager, device: Dict[str, Any], c: Dict[str, Any]) -> bool:
+    """The valve a condition reads has its relay not known (one switch, after a
+    restart): a trip judges it, a command to open something is not let through on it."""
+    target = device
+    if c.get('device'):
+        with manager.lock:
+            target = _named(manager, c['device'])
+    v = _value(manager, target, c.get('reading')) if target is not None else None
+    return bool(v and v.get('relay_unknown'))
+
+
 def _word_test_tells_value(c: Dict[str, Any]) -> bool:
     try:
         float(str(c.get('is', c.get('is_not', ''))).strip())

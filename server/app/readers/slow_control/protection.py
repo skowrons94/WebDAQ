@@ -389,6 +389,8 @@ class Guard:
         with self.lock:
             st = self.state.setdefault(key, _fresh())
             st['sent_at'] = self.clock()
+            if st.get('first_sent_at') is None:
+                st['first_sent_at'] = st['sent_at']     # its travel counts from here, not from a resend
             st['sent'] = ok or bool(st.get('sent'))
             st['message'] = message
             tell = not ok and not st.get('fail_told')
@@ -406,6 +408,7 @@ class Guard:
         safe = self._safe_already(device, rule)
         with self.lock:
             sent_at, confirmed, failed, sent = st.get('sent_at'), st.get('confirmed'), st.get('failed'), st.get('sent')
+            first = st.get('first_sent_at')
         if safe:
             with self.lock:
                 st['confirmed'] = True
@@ -414,7 +417,7 @@ class Guard:
         # the release sent again every RESEND_S (a relay found energised, or a
         # send that failed, a chassis that was silent).
         travel = float(o.get('travel_s') or 0) + 2 * CHECK_S
-        if sent and sent_at is not None and now - sent_at >= travel and not failed and not confirmed:
+        if sent and first is not None and now - first >= travel and not failed and not confirmed:
             with self.lock:
                 st['failed'] = time.time()
             self._announce(device, rule, f"{self._target(device, rule)} did not reach {self._safe_word(o).lower()} "
@@ -497,6 +500,8 @@ class Guard:
                     return f"{o['label']} tripped ({st['why']}): acknowledge the trip first."
             for c in rule['when']:
                 h = interlocks.holds(self.m, device, c)
+                if h is False and interlocks.relay_unknown(self.m, device, c):
+                    h = None                # taken as not there for the trip, not trusted to open
                 if h is not False:
                     now = interlocks._now(self.m, device, c)
                     return (f"{o['label']} would trip: {interlocks._text(self.m, device, c)} "
@@ -557,4 +562,5 @@ class Guard:
 
 def _fresh() -> Dict[str, Any]:
     return {'tripped': False, 'at': None, 'why': None, 'now': None, 'unknown_since': {}, 'lost': False,
-            'sent_at': None, 'sent': None, 'confirmed': False, 'failed': None, 'fail_told': False}
+            'sent_at': None, 'first_sent_at': None, 'sent': None, 'confirmed': False, 'failed': None,
+            'fail_told': False}

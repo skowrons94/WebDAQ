@@ -424,8 +424,13 @@ class NiCDaq(Driver):
         where = 'Open' if on else 'Closed' if off else None
         travelling = written is not None and time.monotonic() - written[1] < o['travel_s']
         expected = None if asked is None else ('Open' if asked else 'Closed')
-        if travelling and where != expected:
+        one = 'on' if 'on' in o['feedback'] and 'off' not in o['feedback'] else \
+            'off' if 'off' in o['feedback'] and 'on' not in o['feedback'] else None
+        settled = one is not None and where is None and expected != ('Open' if one == 'on' else 'Closed')
+        if travelling and where != expected and not settled:
             # Asked to move and not there yet: whatever the switches still say.
+            # (A one-switch valve driven away from its switch, the switch off,
+            # is as known as it can be: "not that side", never "Moving".)
             return dict(value(None, 'moving', 'Moving'), asked=expected)
         if where is None:
             if 'on' in o['feedback'] and 'off' in o['feedback']:

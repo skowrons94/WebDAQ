@@ -1180,6 +1180,61 @@ class PageFifteen(Trips):
         self.assertIn('(it is Closed)', text)
 
 
+class RoundTwentyOne(Trips):
+    def test_a_valve_stuck_open_after_a_trip_is_said_with_a_long_travel(self):
+        import time as real_time
+        patch = mock.patch.object(real_time, 'monotonic', lambda: 1e6 + self.now[0])   # travel on the test clock
+        patch.start()
+        self.addCleanup(patch.stop)
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        next(o for o in config['outputs'] if o['id'] == 'cryo_valve')['travel_s'] = 10
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.poll()
+        self.open_cryo_slow()
+        self.chassis.follows.pop('Mod2/port0/line0', None)
+        self.chassis.follow = lambda mapping: None              # stuck open: its switches stay
+        self.vacuum(False)
+        for _ in range(40):
+            self.check(1)
+        self.assertTrue(any('did not reach closed' in t for t in self.told), self.told)
+
+    def open_cryo_slow(self):
+        self.assertTrue(self.act('cryo_valve_on', 'Cryo valve')['ok'])
+        for _ in range(12):
+            self.check(1)
+        self.assertEqual(self.value('cryo_valve'), 'Open')
+        self.chassis.writes.clear()
+
+    def open_only_venting(self):
+        config = copy.deepcopy(self.m.get(self.cdaq['id'])['config'])
+        venting = next(o for o in config['outputs'] if o['id'] == 'venting_valve')
+        venting['feedback'] = {'on': venting['feedback']['on']}
+        venting['travel_s'] = 10
+        for r in config['protect']:
+            for c in r['when']:
+                if c.get('reading') == 'venting_valve':
+                    c.pop('is_not', None)
+                    c['is'] = 'Open'
+        self.m.update(self.cdaq['id'], {'config': config})
+        self.poll()
+
+    def test_a_redundant_close_on_a_one_switch_valve_trips_nothing(self):
+        self.open_only_venting()
+        self.open_cryo()
+        self.assertTrue(self.act('venting_valve_off', 'Venting valve')['ok'])
+        for _ in range(25):
+            self.check(1)
+        self.assertEqual(self.chassis.writes, [('Mod2/port0/line1', False)])
+
+    def test_a_relay_not_known_holds_the_other_outputs_commands(self):
+        self.open_only_venting()
+        self.chassis.readback = False
+        daqmx.forget('sim:ni_cdaq:1')
+        self.check(1)
+        with self.assertRaises(service.SlowControlError):
+            self.act('bypass_valve_on', 'Bypass valve')
+
+
 class Upgrade(unittest.TestCase):
     """A setup stored by an older version still loads; one that cannot is never erased."""
 
