@@ -64,6 +64,78 @@ def _check(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[str]:
     return None if ok else f'{name} must be above {limit:g}.'
 
 
+def status(manager, device: Dict[str, Any]) -> Dict[str, Any]:
+    """Every command of the device with its conditions and whether each
+    holds now (on the last readings): what the page shows and edits. A read
+    only chassis lists the commands it would have."""
+    from . import registry
+    config = dict(device.get('config') or {})
+    read_only = bool(config.get('read_only'))
+    specs = registry.get(device['driver'])(None, device.get('address'), device.get('info'),
+                                           dict(config, read_only=False) if config else config)
+    actions = []
+    for a in specs.actions():
+        conditions, seen = [], []
+        for c in specs.requirements(a.id):
+            when = {k: v for k, v in c.items() if k != 'message' and v != ''}
+            if when in seen:            # a power cycle inherits the "off" rules: once is enough
+                continue
+            seen.append(when)
+            why = _check(manager, device, c)
+            conditions.append({'when': when, 'message': c.get('message', ''), 'text': _text(manager, device, c),
+                               'ok': why is None, 'why': why, 'now': _now(manager, device, c)})
+        actions.append({'id': a.id, 'label': a.label, 'reading': getattr(a, 'reading', '') or '',
+                        'target': _label(manager, device, a.reading) if getattr(a, 'reading', '') else device['label'],
+                        'allowed': all(c['ok'] for c in conditions), 'conditions': conditions})
+    return {'read_only': read_only, 'actions': actions, 'requires': list(config.get('requires') or [])}
+
+
+def _text(manager, device: Dict[str, Any], c: Dict[str, Any]) -> str:
+    """A condition as words: "Bypass valve is Closed", "Maxi Gauge: Gauge 1 below 0.01 mbar"."""
+    if c.get('run') == 'stopped':
+        return 'No run going'
+    target = device
+    if c.get('device'):
+        with manager.lock:
+            target = next((d for d in manager.devices if d['label'].casefold() == c['device'].casefold()), None)
+    name = _label(manager, target, c['reading']) if target else c['reading']
+    if c.get('device'):
+        name = f"{c['device']}: {name}"
+    unit = ''
+    if target is not None:
+        unit = next((s.unit for s in manager._specs(target).readings() if s.id == c['reading']), '')
+    for op, word in (('is', 'is'), ('is_not', 'is not'), ('below', 'below'), ('above', 'above')):
+        if op in c:
+            value = f'{float(c[op]):g}' if op in ('below', 'above') else c[op]
+            return f'{name} {word} {value}{" " + unit if unit and op in ("below", "above") else ""}'
+    return name
+
+
+def _now(manager, device: Dict[str, Any], c: Dict[str, Any]) -> str:
+    """What the condition looks at, as it is now: "295 K", "above the range", "a run is going"."""
+    if c.get('run') == 'stopped':
+        return _run_refusal() or 'no run'
+    target = device
+    if c.get('device'):
+        with manager.lock:
+            target = next((d for d in manager.devices if d['label'].casefold() == c['device'].casefold()), None)
+        if target is None:
+            return 'not here'
+    if not target['enabled'] or manager.state_of(target) != 'ok':
+        return 'not read'
+    with manager.lock:
+        v = manager.runtime[target['id']].values.get(c['reading']) if target['id'] in manager.runtime else None
+    if not v:
+        return 'not known'
+    if v.get('text') and v.get('status') != 'ok':
+        return str(v['text'])
+    value = v.get('value')
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        unit = next((s.unit for s in manager._specs(target).readings() if s.id == c['reading']), '')
+        return f'{value:.3g}{" " + unit if unit else ""}'
+    return str(value if value is not None else v.get('text') or 'not known')
+
+
 def _label(manager, device: Dict[str, Any], reading: str) -> str:
     for spec in manager._specs(device).readings():
         if spec.id == reading:

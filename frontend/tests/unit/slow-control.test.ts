@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { agoText, commandsBlocked, deviceStatus, mainReadings, plainNumber, pressureText, readingText, shownActions, sparkPoints } from '@/lib/slow-control'
+import { agoText, commandsBlocked, conditionRows, deviceStatus, mainReadings, movedItem, newSchemeItem, plainNumber, pressureText, readingText, rowProblem, shownActions, snapPoint, sparkPoints, withConditions } from '@/lib/slow-control'
 import type { SlowDevice, SlowReading } from '@/lib/api'
 
 const reading = (r: Partial<SlowReading>): SlowReading =>
   ({ id: 'p1', label: 'P1', unit: 'mbar', kind: 'pressure', value: null, status: 'ok', ...r })
+const device = (d: Partial<SlowDevice>): SlowDevice =>
+  ({ id: d.label ?? 'd', label: 'd', driver: 'x', kind: 'io', port: 'p', enabled: true, poll_s: 2, state: 'ok', readings: [], actions: [], ...d })
 
 describe('slow control display', () => {
   it('writes pressures in scientific notation with one decimal', () => {
@@ -94,5 +96,56 @@ describe('what a card offers', () => {
     expect(commandsBlocked(gauge)).toBeNull()
     expect(commandsBlocked({ ...gauge, state: 'stale' })).toMatch('has not answered')
     expect(commandsBlocked({ ...gauge, state: 'off' })).toBe('Reading is off for Gauges. Switch it on first.')
+  })
+})
+
+describe('interlock rows', () => {
+  const requires = [
+    { action: 'cryo_valve_on', when: [{ reading: 'bypass_valve', is: 'Closed' }], message: 'As LabVIEW.' },
+    { action: 'cryo_valve_on', when: [{ device: 'Maxi Gauge', reading: 'p1', below: 0.01 }, { run: 'stopped' as const }], message: 'Vacuum.' },
+    { action: 'venting_valve_on', when: [{ reading: 'ibf_ok', is: 'OK' }] },
+  ]
+
+  it('reads every rule of a command, keeping each message', () => {
+    const rows = conditionRows(requires, 'cryo_valve_on')
+    expect(rows.map((r) => [r.kind, r.device, r.reading, r.op, r.value, r.message])).toEqual([
+      ['reading', '', 'bypass_valve', 'is', 'Closed', 'As LabVIEW.'],
+      ['reading', 'Maxi Gauge', 'p1', 'below', '0.01', 'Vacuum.'],
+      ['run', '', '', 'is', '', 'Vacuum.'],
+    ])
+  })
+
+  it('writes them back as they were, other commands untouched', () => {
+    const back = withConditions(requires, 'cryo_valve_on', conditionRows(requires, 'cryo_valve_on'))
+    expect(back.filter((r) => r.action === 'venting_valve_on')).toEqual([requires[2]])
+    expect(back.filter((r) => r.action === 'cryo_valve_on')).toEqual(requires.slice(0, 2))
+  })
+
+  it('takes numbers as numbers and refuses what cannot be saved', () => {
+    const row = { kind: 'reading' as const, device: '', reading: 't2', op: 'below' as const, value: '2e1', message: '' }
+    expect(withConditions([], 'x', [row])).toEqual([{ action: 'x', when: [{ reading: 't2', below: 20 }] }])
+    expect(rowProblem({ ...row, value: 'cold' })).toMatch(/number/)
+    expect(rowProblem({ ...row, reading: '' })).toMatch(/reading/)
+    expect(withConditions(requires, 'cryo_valve_on', []).some((r) => r.action === 'cryo_valve_on')).toBe(false)
+  })
+})
+
+describe('scheme editor', () => {
+  it('snaps to the grid inside the drawing', () => {
+    expect(snapPoint([103, 96], [1200, 700])).toEqual([100, 100])
+    expect(snapPoint([-20, 900], [1200, 700])).toEqual([0, 700])
+  })
+
+  it('moves a pipe whole, never out of the drawing', () => {
+    const pipe = { type: 'pipe' as const, points: [[10, 100], [200, 100]] as [number, number][] }
+    expect(movedItem(pipe, -50, 20, [1200, 700]).points).toEqual([[0, 120], [190, 120]])
+    expect(movedItem({ type: 'valve', at: [100, 100] }, 34, -7, [1200, 700]).at).toEqual([130, 90])
+  })
+
+  it('puts a new gauge on a pressure', () => {
+    const devices = [device({ label: 'cDAQ', readings: [reading({ id: 'v', kind: 'state' })] }),
+                     device({ label: 'Maxi Gauge', readings: [reading({ id: 'p1', kind: 'pressure' })] })]
+    expect(newSchemeItem('gauge', [100, 100], devices)).toEqual({ type: 'gauge', at: [100, 100], device: 'Maxi Gauge', reading: 'p1' })
+    expect(newSchemeItem('valve', [0, 0], devices)).toMatchObject({ device: 'cDAQ', reading: 'v', rotate: 0 })
   })
 })

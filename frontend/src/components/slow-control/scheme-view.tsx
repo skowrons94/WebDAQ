@@ -92,14 +92,14 @@ export function SchemeView({ scheme, devices, canAct, onChanged }: {
   )
 }
 
-function Pipe({ item }: { item: SlowSchemeItem }) {
+export function Pipe({ item }: { item: SlowSchemeItem }) {
   return (
     <polyline points={(item.points ?? []).map((p) => p.join(',')).join(' ')} fill="none"
               className="stroke-muted-foreground/60" strokeWidth={item.width ?? 6} strokeLinecap="round" strokeLinejoin="round" />
   )
 }
 
-function Box({ item }: { item: SlowSchemeItem }) {
+export function Box({ item }: { item: SlowSchemeItem }) {
   const [x, y] = item.at ?? [0, 0]
   const [bw, bh] = Array.isArray(item.size) ? item.size : [100, 60]
   return (
@@ -110,13 +110,13 @@ function Box({ item }: { item: SlowSchemeItem }) {
   )
 }
 
-function Label({ item }: { item: SlowSchemeItem }) {
+export function Label({ item }: { item: SlowSchemeItem }) {
   const [x, y] = item.at ?? [0, 0]
   return <text x={x} y={y} className="fill-foreground" fontSize={typeof item.size === 'number' ? item.size : 15}>{item.text}</text>
 }
 
 /** A valve, pump, relay, gauge or value: its symbol, its name and its state. */
-function Live({ item, tone, text, label, chosen }: { item: SlowSchemeItem; tone: SchemeTone; text: string; label: string; chosen: boolean }) {
+export function Live({ item, tone, text, label, chosen }: { item: SlowSchemeItem; tone: SchemeTone; text: string; label: string; chosen: boolean }) {
   const [x, y] = item.at ?? [0, 0]
   const fill = FILL[tone]
   const stroke = STROKE[tone]

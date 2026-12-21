@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Gauge, Plus } from 'lucide-react'
+import { Gauge, Pencil, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -10,9 +10,13 @@ import { PageHeader } from '@/components/page-header'
 import { useAccount } from '@/hooks/use-account'
 import { AddDevice } from './add-device'
 import { DeviceCard } from './device-card'
+import { InterlocksView } from './interlocks-view'
+import { SchemeEditor } from './scheme-editor'
 import { SchemeView } from './scheme-view'
 import { SetupMenu } from './setup-menu'
 import { useSlowDevices } from './use-slow-devices'
+
+type View = 'scheme' | 'devices' | 'interlocks'
 
 /** Gauges and pumps: their readings, their commands, and adding them. */
 export function SlowControlPage() {
@@ -21,14 +25,18 @@ export function SlowControlPage() {
   const canAct = role === 'admin' || role === 'operator'
   const { devices, failed, reload } = useSlowDevices(2000)
   const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState(false)
   // A drawing of the setup, when the experiment has one: shown first.
   const [scheme, setScheme] = useState<SlowScheme | null>(null)
-  const [view, setView] = useState<'scheme' | 'devices'>('scheme')
+  const [view, setView] = useState<View>('scheme')
   const loadScheme = useCallback(() => {
     getSlowScheme().then(setScheme).catch(() => setScheme(null))
   }, [])
   useEffect(loadScheme, [loadScheme])
-  const showScheme = !!scheme && view === 'scheme'
+  const hasChassis = !!devices?.some((d) => d.driver === 'ni_cdaq')
+  // The scheme opens first when there is one; else the devices.
+  const shown: View = view === 'scheme' && !scheme && !editing ? 'devices' : view === 'interlocks' && !hasChassis ? 'devices' : view
+  const showScheme = shown === 'scheme'
 
   return (
     <>
@@ -46,19 +54,32 @@ export function SlowControlPage() {
         ) : undefined}
       />
       {failed && <p className="mb-3 text-sm text-destructive" role="alert">{failed}</p>}
-      {scheme && (
-        <ToggleGroup type="single" value={view} size="sm" className="mb-3 justify-start" aria-label="View"
-                     onValueChange={(v) => v && setView(v as 'scheme' | 'devices')}>
-          <ToggleGroupItem value="scheme" className="px-3 text-xs">Scheme</ToggleGroupItem>
-          <ToggleGroupItem value="devices" className="px-3 text-xs">Devices</ToggleGroupItem>
-        </ToggleGroup>
+      {(scheme || hasChassis || (admin && !!devices?.length)) && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <ToggleGroup type="single" value={shown} size="sm" className="justify-start" aria-label="View"
+                       onValueChange={(v) => { if (v) { setView(v as View); setEditing(false) } }}>
+            {(scheme || editing) && <ToggleGroupItem value="scheme" className="px-3 text-xs">Scheme</ToggleGroupItem>}
+            <ToggleGroupItem value="devices" className="px-3 text-xs">Devices</ToggleGroupItem>
+            {hasChassis && <ToggleGroupItem value="interlocks" className="px-3 text-xs">Interlocks</ToggleGroupItem>}
+          </ToggleGroup>
+          {admin && !editing && (shown === 'scheme' || !scheme) && devices && devices.length > 0 && (
+            <Button size="sm" variant="outline" className="ml-auto h-8" onClick={() => { setEditing(true); setView('scheme') }}>
+              <Pencil className="mr-1.5 h-3.5 w-3.5" />{scheme ? 'Edit scheme' : 'Draw scheme'}
+            </Button>
+          )}
+        </div>
       )}
-      {showScheme && devices && (
+      {showScheme && devices && editing && (
+        <SchemeEditor scheme={scheme} devices={devices} onCancel={() => setEditing(false)}
+                      onSaved={(s) => { setScheme(s); setEditing(false); if (!s) setView('devices') }} />
+      )}
+      {showScheme && devices && !editing && scheme && (
         <SchemeView scheme={scheme} devices={devices} canAct={canAct} onChanged={() => void reload()} />
       )}
+      {shown === 'interlocks' && devices && <InterlocksView devices={devices} canEdit={admin} />}
       {devices === null && !failed ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : showScheme ? null : devices && devices.length === 0 ? (
+      ) : shown !== 'devices' ? null : devices && devices.length === 0 ? (
         <EmptyState icon={Gauge} title="No devices yet"
           action={admin ? <Button onClick={() => setAdding(true)}><Plus className="mr-1.5 h-4 w-4" />Find devices</Button> : undefined} />
       ) : (

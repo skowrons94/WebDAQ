@@ -7,7 +7,7 @@ change and remove devices and look for new ones.
 
 from flask import Blueprint, g, jsonify, request
 
-from . import registry, service as slow_control, setups
+from . import interlocks, registry, service as slow_control, setups
 from .service import SlowControlError
 from ...utils.jwt_utils import current_account, experiment_admin_required, jwt_required_custom
 
@@ -280,6 +280,37 @@ def take_over_device(device_id):
         return jsonify(manager.connect(device_id, take_over=True))
     except SlowControlError as e:
         return _refused(e)
+
+
+@bp.route('/slow_control/devices/<device_id>/interlocks', methods=['GET'])
+@jwt_required_custom
+def device_interlocks(device_id):
+    """Each command with its conditions and whether they hold now."""
+    manager = slow_control.get_manager()
+    device = manager.get(device_id)
+    if device is None:
+        return jsonify({'message': 'No such device.'}), 404
+    return jsonify(interlocks.status(manager, device))
+
+
+@bp.route('/slow_control/devices/<device_id>/interlocks', methods=['PUT'])
+@jwt_required_custom
+@experiment_admin_required
+def put_interlocks(device_id):
+    """The device's interlocks ({"requires": [...]}), checked as a setup file's."""
+    manager = slow_control.get_manager()
+    device = manager.get(device_id)
+    if device is None:
+        return jsonify({'message': 'No such device.'}), 404
+    g.audit_extra = {'device': device['label']}
+    requires = _body().get('requires')
+    if not isinstance(requires, list):
+        return jsonify({'message': 'requires is a list.'}), 400
+    try:
+        manager.update(device_id, {'config': dict(device.get('config') or {}, requires=requires)})
+    except SlowControlError as e:
+        return _refused(e)
+    return jsonify(interlocks.status(manager, manager.get(device_id)))
 
 
 @bp.route('/slow_control/devices/<device_id>/release', methods=['POST'])

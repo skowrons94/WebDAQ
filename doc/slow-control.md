@@ -71,6 +71,13 @@ interlocks as on its device card. Nothing is sent from the drawing itself. A
 valve the device moves by itself (a cryopump's forevacuum valve, as its
 `valve` reading) is shown with no buttons.
 
+**Edit scheme** (administrators; **Draw scheme** when there is none) edits
+the drawing on the page: drag items on a 10-unit grid, add valves, pumps,
+relays, gauges, values, boxes and text, draw a pipe by clicking its points
+(Enter ends it) and drag a pipe's round handles to move a point. A click on
+an item sets its device, reading, name and turn beside the drawing; Delete
+removes it. Nothing changes until **Save**.
+
 ```json
 "scheme": {"size": [1200, 700], "background": "data:image/png;base64,…",
   "items": [{"type": "pipe", "points": [[40, 300], [880, 300]], "width": 8},
@@ -121,6 +128,13 @@ a run state that cannot be told. Commands go one at a time across all devices,
 and after each one the device is read again, so the next command's interlocks
 see what it did. A dangerous chassis command asks for the valve's or relay's
 name typed, not the chassis's.
+
+**Interlocks** (beside Scheme and Devices, with a chassis) lists every
+command with its conditions, a tick or a cross for each as it holds now, and
+the value it sees. Administrators change a command's conditions there (the
+pencil): device, reading, is / is not / below / above and a value, or "the
+run", each with the reason shown when it refuses. Saved changes are checked
+as a setup file's and kept in the audit log.
 
 WebDAQ does not take a chassis from another computer by itself. Its
 reservation is asked without override, once, when the device is switched on

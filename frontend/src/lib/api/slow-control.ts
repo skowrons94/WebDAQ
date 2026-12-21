@@ -161,8 +161,37 @@ export interface SlowSchemeItem {
 
 export interface SlowScheme { size: [number, number]; background?: string; items: SlowSchemeItem[] }
 
+export type SchemeItemType = SlowSchemeItem['type'];
+
 export const getSlowScheme = () =>
     api.get('/slow_control/scheme').then(res => (res.data?.scheme ?? null) as SlowScheme | null);
+
+/** A new drawing, or none (null); the server checks it. */
+export const putSlowScheme = (scheme: SlowScheme | null) =>
+    api.put('/slow_control/scheme', { scheme }).then(res => (res.data?.scheme ?? null) as SlowScheme | null);
+
+/** One condition of an interlock (server: readers/slow_control/interlocks.py). */
+export type SlowCondition =
+    | { run: 'stopped' }
+    | { device?: string; reading: string; is?: string; is_not?: string; below?: number; above?: number };
+
+export interface SlowRule { action: string; when: SlowCondition[]; message?: string }
+
+export interface SlowInterlocks {
+    read_only: boolean;
+    /** Every command, with its conditions and whether each holds now. */
+    actions: {
+        id: string; label: string; reading: string; target: string; allowed: boolean;
+        conditions: { when: SlowCondition; message: string; text: string; ok: boolean; why: string | null; now: string }[];
+    }[];
+    requires: SlowRule[];
+}
+
+export const getSlowInterlocks = (id: string) =>
+    api.get(`/slow_control/devices/${encodeURIComponent(id)}/interlocks`).then(res => res.data as SlowInterlocks);
+
+export const putSlowInterlocks = (id: string, requires: SlowRule[]) =>
+    api.put(`/slow_control/devices/${encodeURIComponent(id)}/interlocks`, { requires }).then(res => res.data as SlowInterlocks);
 
 /** Every numeric slow-control reading, by the name it is stored under: for stats.csv and alert rules. */
 export interface SlowMetric { metric: string; device: string; device_label: string; reading: string; label: string; unit: string; kind: string; stored: boolean }

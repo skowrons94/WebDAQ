@@ -5,7 +5,7 @@
  */
 
 import type { StatusState } from '@/components/ui/status-badge'
-import type { SlowDevice, SlowReading, SlowSchemeItem } from '@/lib/api'
+import type { SlowCondition, SlowDevice, SlowReading, SlowRule, SlowSchemeItem } from '@/lib/api'
 
 /** A device's state as the one status badge shows states. */
 export function deviceStatus(state: SlowDevice['state'] | undefined): { state: StatusState; label: string } {
@@ -193,4 +193,89 @@ export function schemeActions(item: SlowSchemeItem, device: SlowDevice | undefin
   const own = shownActions(device).filter((a) => a.reading === item.reading)
   if (own.length) return own
   return item.type === 'pump' ? shownActions(device).filter((a) => !a.reading) : []
+}
+
+// ── Interlocks, as the editor shows them ────────────────────────────────────
+
+/** One condition as an editable row; `device` empty: the command's own device. */
+export interface ConditionRow {
+  kind: 'reading' | 'run'
+  device: string
+  reading: string
+  op: 'is' | 'is_not' | 'below' | 'above'
+  value: string
+  message: string
+}
+
+const OPS = ['is', 'is_not', 'below', 'above'] as const
+
+/** The rows of one command's conditions, from every rule naming it. */
+export function conditionRows(requires: SlowRule[], action: string): ConditionRow[] {
+  return requires.filter((r) => r.action === action).flatMap((r) => r.when.map((c): ConditionRow => {
+    if ('run' in c) return { kind: 'run', device: '', reading: '', op: 'is', value: '', message: r.message ?? '' }
+    const op = OPS.find((o) => c[o] !== undefined) ?? 'is'
+    return { kind: 'reading', device: c.device ?? '', reading: c.reading, op, value: String(c[op] ?? ''), message: r.message ?? '' }
+  }))
+}
+
+/** Why a row cannot be saved, or null. */
+export function rowProblem(row: ConditionRow): string | null {
+  if (row.kind === 'run') return null
+  if (!row.reading) return 'Choose a reading.'
+  if (!row.value.trim()) return 'Give a value.'
+  if ((row.op === 'below' || row.op === 'above') && !Number.isFinite(Number(row.value))) return 'The value is a number (1e-2 works).'
+  return null
+}
+
+/** The rules with this command's replaced by the rows, one rule per message. */
+export function withConditions(requires: SlowRule[], action: string, rows: ConditionRow[]): SlowRule[] {
+  const kept = requires.filter((r) => r.action !== action)
+  const byMessage = new Map<string, SlowCondition[]>()
+  for (const row of rows) {
+    const c: SlowCondition = row.kind === 'run' ? { run: 'stopped' } : {
+      ...(row.device ? { device: row.device } : {}),
+      reading: row.reading,
+      [row.op]: row.op === 'below' || row.op === 'above' ? Number(row.value) : row.value.trim(),
+    }
+    const key = row.message.trim()
+    byMessage.set(key, [...(byMessage.get(key) ?? []), c])
+  }
+  return [...kept, ...Array.from(byMessage.entries()).map(([message, when]) => ({ action, when, ...(message ? { message } : {}) }))]
+}
+
+// ── The scheme editor ───────────────────────────────────────────────────────
+
+export const GRID = 10
+
+/** A point on the grid and inside the drawing. */
+export function snapPoint([x, y]: [number, number], [w, h]: [number, number]): [number, number] {
+  const s = (v: number, max: number) => Math.min(max, Math.max(0, Math.round(v / GRID) * GRID))
+  return [s(x, w), s(y, h)]
+}
+
+/** The item moved by (dx, dy), kept on the grid and inside the drawing (a pipe moves whole). */
+export function movedItem(item: SlowSchemeItem, dx: number, dy: number, size: [number, number]): SlowSchemeItem {
+  if (item.type === 'pipe') {
+    const pts = item.points ?? []
+    // The whole pipe stays inside: the move is cut to what its points allow.
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1])
+    const mx = Math.max(-Math.min(...xs), Math.min(dx, size[0] - Math.max(...xs)))
+    const my = Math.max(-Math.min(...ys), Math.min(dy, size[1] - Math.max(...ys)))
+    return { ...item, points: pts.map((p) => snapPoint([p[0] + mx, p[1] + my], size)) }
+  }
+  const [x, y] = item.at ?? [0, 0]
+  return { ...item, at: snapPoint([x + dx, y + dy], size) }
+}
+
+/** A new item of a type, at a point, on the first device with a reading that suits it. */
+export function newSchemeItem(type: SlowSchemeItem['type'], at: [number, number], devices: SlowDevice[]): SlowSchemeItem {
+  if (type === 'text') return { type, at, text: 'Text', size: 15 }
+  if (type === 'box') return { type, at, size: [200, 120], label: 'Chamber' }
+  if (type === 'pipe') return { type, points: [at, [at[0] + 100, at[1]]] }
+  const wanted = type === 'gauge' ? ['pressure'] : type === 'value' ? ['temperature', 'flow', 'pressure', 'current'] : ['state']
+  for (const d of devices) {
+    const r = d.readings.find((x) => wanted.includes(x.kind)) ?? (type === 'value' ? d.readings[0] : undefined)
+    if (r) return { type, at, device: d.label, reading: r.id, ...(type === 'valve' ? { rotate: 0 as const } : {}) }
+  }
+  return { type, at, device: devices[0]?.label ?? '', reading: devices[0]?.readings[0]?.id ?? '' }
 }

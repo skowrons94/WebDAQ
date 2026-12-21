@@ -512,7 +512,47 @@ def cdaq_flow(server, browser, tokens, check):
         g && g.dispatchEvent(new MouseEvent('click', {bubbles: true})) })()""")
     check('a click on the TetrAMM offers its power cycle', wait(lambda: browser.has('Power cycle', 'button', exact=True), 10))
     check('a device not loaded shows as not here', 'Not here' in browser.text())
+    # Interlocks: each command with its conditions as they hold now.
+    browser.click('Interlocks', '[role=radio]', exact=True)
+    check('the interlocks say why the cryo valve may not open',
+          wait(lambda: 'Maxi Gauge: p1 below 0.01' in browser.text() and 'now: not here' in browser.text(), 10),
+          browser.text()[-600:])
+    drag_flow(server, browser, admin, check)
     check('no console error with the chassis', not browser.problems(EXPECTED), browser.problems())
+
+
+def drag_flow(server, browser, admin, check):
+    """The scheme editor: a real mouse drag moves the TetrAMM relay; Save keeps it."""
+    browser.login(admin)
+    browser.open('/slow-control', 'Scheme')
+    browser.click('Scheme', '[role=radio]', exact=True)
+    browser.click('Edit scheme', 'button', exact=True)
+    box = None
+    for _ in range(20):
+        box = browser.chrome.js("""(() => { const g = [...document.querySelectorAll('svg[aria-label="Scheme editor"] g.cursor-move')]
+            .find(x => (x.textContent || '').includes('TetrAMM')); if (!g) return null;
+            const r = g.querySelector('rect').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()""")
+        if box:
+            break
+        time.sleep(0.5)
+    check('the editor draws the scheme', bool(box))
+    if not box:
+        return
+    x, y = box
+    c = browser.chrome
+    c.cmd('Input.dispatchMouseEvent', type='mouseMoved', x=x, y=y)
+    c.cmd('Input.dispatchMouseEvent', type='mousePressed', x=x, y=y, button='left', clickCount=1)
+    for k in range(1, 6):
+        c.cmd('Input.dispatchMouseEvent', type='mouseMoved', x=x - 12 * k, y=y + 12 * k, button='left', buttons=1)
+    c.cmd('Input.dispatchMouseEvent', type='mouseReleased', x=x - 60, y=y + 60, button='left', clickCount=1)
+    check('a dragged item is chosen', wait(lambda: 'relay' in browser.text().lower() and 'Turned' in browser.text(), 5))
+    before = [i for i in server.call('GET', '/slow_control/scheme', token=admin)[1]['scheme']['items'] if i.get('reading') == 'tetramm_power'][0]['at']
+    browser.click('Save', 'button', exact=True)
+    def moved():
+        items = server.call('GET', '/slow_control/scheme', token=admin)[1]['scheme']['items']
+        at = [i for i in items if i.get('reading') == 'tetramm_power'][0]['at']
+        return at[0] < before[0] and at[1] > before[1] and at[0] % 10 == 0 and at[1] % 10 == 0
+    check('the drag is saved on the grid', wait(moved, 10))
 
 
 def monitor_flow(server, browser, tokens, check):

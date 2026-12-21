@@ -700,6 +700,8 @@ SENTENCES: Dict[str, Any] = {
     'slow_control.connect_device': 'Asked {device} to connect (a chassis is never taken from another computer)',
     'slow_control.take_over_device': lambda a: (f"Took {a.get('device')} over from another computer" if a.ok else
                                                 f"Tried to take {a.get('device')} over from another computer"),
+    'slow_control.put_interlocks': lambda a: (f"Changed the interlocks of {a.get('device')}" if a.ok else
+                                              f"Tried to change the interlocks of {a.get('device')}"),
     'slow_control.release_device': lambda a: (f"Released {a.get('device')} for another computer" if a.ok else
                                               f"Tried to release {a.get('device')}"),
     'slow_control.load_stored_setup': lambda a: (

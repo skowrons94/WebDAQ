@@ -743,6 +743,31 @@ class SetupFiles(unittest.TestCase):
         self.assertTrue(self.act12(cdaq, 'cryo_valve_on', 'Cryo valve'))
         self.assertEqual([w[0] for w in chassis.writes], ['Mod2/port0/line0'])
 
+    def test_the_interlocks_are_listed_with_what_holds_now(self):
+        cdaq, chassis, _ = self._twelve(vacuum=False)
+        from app.readers.slow_control import interlocks
+        self.m.update(cdaq['id'], {'config': dict(self.m.get(cdaq['id'])['config'], read_only=True)})
+        self.m.poll(cdaq['id'])
+        got = interlocks.status(self.m, self.m.get(cdaq['id']))
+        self.assertTrue(got['read_only'])                       # read only: listed all the same
+        actions = {a['id']: a for a in got['actions']}
+        cryo = actions['cryo_valve_on']
+        self.assertFalse(cryo['allowed'])
+        texts = {c['text']: c['ok'] for c in cryo['conditions']}
+        self.assertEqual(texts, {'Bypass valve is Closed': True, 'Maxi Gauge: Gauge 1 below 0.01 mbar': False,
+                                 'Cryopump: Second stage below 20 K': False})
+        now = [c['now'] for c in cryo['conditions']]
+        self.assertEqual((now[0], now[1][-5:], now[2]), ('Closed', ' mbar', '295 K'))
+        self.assertEqual([c['text'] for c in actions['tetramm_power_cycle']['conditions']], ['No run going'])
+        self.assertTrue(actions['cryo_valve_off']['allowed'])
+        self.assertEqual(actions['cryo_valve_off']['conditions'], [])
+        self.assertEqual(actions['cryo_valve_on']['target'], 'Cryo valve')
+        self.vacuum(True)
+        cryo = {a['id']: a for a in interlocks.status(self.m, self.m.get(cdaq['id']))['actions']}['cryo_valve_on']
+        self.assertTrue(cryo['allowed'], cryo)
+        self.assertEqual(chassis.writes, [])
+        self.assertEqual(len(got['requires']), len(self.setup['devices'][0]['config']['requires']))
+
     def test_the_real_setup_names_the_real_chassis(self):
         ports = {d['label']: d['port'] for d in self.setup['devices']}
         self.assertEqual(ports['cDAQ'], 'daqmx:192.168.100.44')
@@ -873,6 +898,34 @@ class TheSetupRoutes(InItsOwnExperiment):
         self.assertEqual(chassis.writes, [])
         entries = self.client.get('/audit', headers=self.ana).get_json()['entries']
         self.assertTrue([e for e in entries if e['summary'].startswith('Took cDAQ over') and e['user'] == 'ana'])
+
+    def test_everyone_who_reads_sees_the_interlocks(self):
+        self.make('vera', 'viewer')
+        self.client.post('/slow_control/setup?simulated=1', json=self.setup, headers=self.ana)
+        cdaq = self.m.devices[0]
+        r = self.client.get(f"/slow_control/devices/{cdaq['id']}/interlocks", headers=self.login('vera'))
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertIn('cryo_valve_on', [a['id'] for a in r.get_json()['actions']])
+        self.assertEqual(self.client.get('/slow_control/devices/nope/interlocks', headers=self.ana).status_code, 404)
+
+    def test_an_administrator_changes_the_interlocks_checked_and_recorded(self):
+        self.client.post('/slow_control/setup?simulated=1', json=self.setup, headers=self.ana)
+        cdaq = self.m.devices[0]
+        url = f"/slow_control/devices/{cdaq['id']}/interlocks"
+        rule = [{'action': 'bypass_valve_on', 'when': [{'reading': 'cryo_valve', 'is': 'Closed'}], 'message': 'Test.'}]
+        self.assertEqual(self.client.put(url, json={'requires': rule}, headers=self.olek).status_code, 403)
+        bad = [{'action': 'bypass_valve_on', 'when': [{'reading': 'nothing', 'is': 'Closed'}]}]
+        r = self.client.put(url, json={'requires': bad}, headers=self.ana)
+        self.assertEqual(r.status_code, 400, r.get_json())
+        self.assertEqual(len(self.m.get(cdaq['id'])['config']['requires']), len(self.setup['devices'][0]['config']['requires']))
+        r = self.client.put(url, json={'requires': rule}, headers=self.ana)
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual([a['conditions'][0]['text'] for a in r.get_json()['actions'] if a['id'] == 'bypass_valve_on'],
+                         ['Cryo valve is Closed'])
+        self.assertEqual(self.m.get(cdaq['id'])['config']['requires'][0]['action'], 'bypass_valve_on')
+        self.assertEqual(self.m.get(cdaq['id'])['config']['outputs'][0]['id'], 'cryo_valve')   # the rest kept
+        entries = self.client.get('/audit', headers=self.ana).get_json()['entries']
+        self.assertTrue([e for e in entries if e['summary'] == 'Changed the interlocks of cDAQ' and e['user'] == 'ana'])
 
     def test_release_is_for_administrators_named_and_recorded(self):
         self.client.post('/slow_control/setup?simulated=1', json=self.setup, headers=self.ana)
