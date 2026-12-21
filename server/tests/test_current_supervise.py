@@ -45,7 +45,11 @@ class Stopped:
 class SuperviseTests(unittest.TestCase):
     def setUp(self):
         self.ctrl = Stopped()
+        # The module's own supervisor thread (every 15 s) must not act on this
+        # controller meanwhile: it calls supervise by name, so it gets a no-op.
+        self.supervise = service.supervise
         for p in (mock.patch.object(service, 'controller', self.ctrl),
+                  mock.patch.object(service, 'supervise', lambda now=None: False),
                   mock.patch.dict(service._restart, {'at': 0.0, 'wait': 0.0})):
             p.start()
             self.addCleanup(p.stop)
@@ -61,15 +65,15 @@ class SuperviseTests(unittest.TestCase):
         self.assertEqual(self.ctrl.resets, 0)
 
     def test_restarted_by_the_supervisor_with_a_growing_wait(self):
-        self.assertTrue(service.supervise(now=100.0))
+        self.assertTrue(self.supervise(now=100.0))
         self.assertEqual(self.ctrl.resets, 1)
-        self.assertFalse(service.supervise(now=110.0))        # within 15 s
-        self.assertTrue(service.supervise(now=116.0))
-        self.assertFalse(service.supervise(now=140.0))        # now 30 s
-        self.assertTrue(service.supervise(now=147.0))
+        self.assertFalse(self.supervise(now=110.0))        # within 15 s
+        self.assertTrue(self.supervise(now=116.0))
+        self.assertFalse(self.supervise(now=140.0))        # now 30 s
+        self.assertTrue(self.supervise(now=147.0))
         self.assertEqual(self.ctrl.resets, 3)
         self.ctrl.alive = True                                 # sampling again
-        self.assertFalse(service.supervise(now=1000.0))
+        self.assertFalse(self.supervise(now=1000.0))
         self.assertEqual(service._restart, {'at': 0.0, 'wait': 0.0})
 
 
