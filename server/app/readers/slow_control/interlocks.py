@@ -222,8 +222,11 @@ def holds(manager, device: Dict[str, Any], c: Dict[str, Any]) -> Optional[bool]:
                 return True
             return None if v.get('value') is None else False
         if status in KNOWN_NOT and v.get('value') is None:
-            if c['reading'] not in rule_kinds(manager._specs(target))[0]:
-                return None             # a number in error (a broken wire): not known, not "not"
+            outputs = {o.get('id') for o in (target.get('config') or {}).get('outputs') or []}
+            if c['reading'] not in outputs:
+                # Not a valve or relay (a number in error, a pump's status not
+                # read): not known, never "surely not".
+                return None
             # Moving or between its switches: surely not a clean side ("is not
             # Closed" holds at once), maybe on its way to any ("is Open" cannot
             # be told: it waits its lost wait).

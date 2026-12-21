@@ -1249,6 +1249,20 @@ class RoundTwentyEight(Trips):
             for test in ({'above': 0.01}, {'below': 0.01}):
                 self.assertIsNone(interlocks.holds(self.m, cdaq, dict({'device': 'Maxi Gauge', 'reading': 'p1'}, **test)))
 
+    def test_a_pump_status_not_read_cannot_be_told(self):
+        from app.readers.slow_control import interlocks
+        self.poll()
+        pump = next(d for d in self.m.devices if d['label'] == 'Scroll pump')
+        self.m.runtime[pump['id']].values['state'] = {'value': None, 'status': 'error', 'text': 'Status not read',
+                                                       'at': self.m.clock()}
+        cdaq = self.m.get(self.cdaq['id'])
+        for test in ({'is_not': 'running'}, {'is_not': 'stopped'}, {'is': 'running'}):
+            self.assertIsNone(interlocks.holds(self.m, cdaq, dict({'device': 'Scroll pump', 'reading': 'state'}, **test)))
+        # A valve moving is still surely not a clean side.
+        self.m.runtime[cdaq['id']].values['venting_valve'] = {'value': None, 'status': 'moving', 'text': 'Moving',
+                                                              'at': self.m.clock()}
+        self.assertIs(interlocks.holds(self.m, cdaq, {'reading': 'venting_valve', 'is_not': 'Closed'}), True)
+
     def test_a_damaged_pump_reply_is_never_stopped(self):
         from app.readers.slow_control import edwards
 
