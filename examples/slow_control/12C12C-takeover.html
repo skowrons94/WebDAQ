@@ -1,0 +1,283 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="../../">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>12C+12C: from the LabVIEW Vacuum Controller to WebDAQ &mdash; WebDAQ 5.0</title>
+      <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=b86133f3" />
+      <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
+
+  
+      <script src="../../_static/jquery.js?v=5d32c60e"></script>
+      <script src="../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="../../_static/documentation_options.js?v=3ad2025c"></script>
+      <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../../_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="../../genindex.html" />
+    <link rel="search" title="Search" href="../../search.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="../../index.html" class="icon icon-home">
+            WebDAQ
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="../../search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../getting-started.html">Getting started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../daily-use.html">Daily use</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../administration.html">For administrators</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Taking data</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../welcome.html">About WebDAQ</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../example-session.html">A complete session, start to finish</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../usage.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api.html">Using WebDAQ from a script</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Subsystems</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../caen-settings.html">CAEN digitizers: settings, filters and synchronisation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../sis3316.html">Struck SIS3316 digitizers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../histograms-and-rois.html">Spectra, ROIs and the histogram dashboard</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../coincidences.html">Online coincidences</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../current-and-charge.html">Beam current and accumulated charge</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../slow-control.html">Slow control</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../metrics.html">Rates and trends without a Graphite server</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../monitoring-and-alerts.html">Monitoring: Graphite, Grafana, alerts and notifications</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../run-data.html">Run data and conversion</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../export-and-deposit.html">Exporting data and depositing it in a repository</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../analysis.html">Offline Analysis</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../elog.html">The ELOG logbook</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">How it works</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../details.html">How WebDAQ works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../directory-structure.html">Directory structure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../server-architecture.html">Server architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../hardware-plugins.html">Adding your own hardware</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../../index.html">WebDAQ</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="../../index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">12C+12C: from the LabVIEW Vacuum Controller to WebDAQ</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="../../_sources/examples/slow_control/12C12C-takeover.md.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="c-12c-from-the-labview-vacuum-controller-to-webdaq">
+<span id="12c12c-from-the-labview-vacuum-controller-to-webdaq"></span><h1>12C+12C: from the LabVIEW Vacuum Controller to WebDAQ<a class="headerlink" href="#c-12c-from-the-labview-vacuum-controller-to-webdaq" title="Link to this heading"></a></h1>
+<p>The cDAQ-9185 (192.168.100.44) answers to one computer at a time. Today the
+LabVIEW Vacuum Controller on the Windows PC holds it. These are the steps to
+move it to WebDAQ on the 12C12C PC (192.168.100.14) without moving a valve or
+stopping a pump by surprise. Do them with someone at the setup.</p>
+<section id="what-labview-does-from-its-block-diagrams-decoded">
+<h2>What LabVIEW does (from its block diagrams, decoded)<a class="headerlink" href="#what-labview-does-from-its-block-diagrams-decoded" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p>Interlocks (<code class="docutils literal notranslate"><span class="pre">Main.vi</span></code>, event cases): the cryo valve, open or close, only
+with “Bypass Valve CLOSED”; the venting valve, open or close, only with
+“Bypass Valve CLOSED” and then “IBF OK”. Nothing else is interlocked: not
+the bypass, inlet, outlet, TetrAMM or the pumps. The cRIO version before it
+(March 2026) has the same.</p></li>
+<li><p>“Bypass Valve CLOSED” is not an end switch (<code class="docutils literal notranslate"><span class="pre">update.vi</span></code>): it is the bypass
+relay read back and inverted, in both versions. The bypass switches (DIO4,
+DIO5) are never read. The cryo, venting and IBF lamps are their inputs.</p></li>
+<li><p>Each button flips one element of a relay array kept in memory (DO0, 1, 2,
+3, 5, 6, 7; DO4 never) and writes the task <code class="docutils literal notranslate"><span class="pre">Switches</span></code>. WebDAQ writes the one
+line asked, on or off.</p></li>
+<li><p>Starting and stopping the program write no relay: its start-up and shutdown
+only open and close the serial ports and clear the DAQmx tasks.</p></li>
+<li><p>The 4-20 mA inputs (Inlet I1/I2, Outlet I1/I2) are shown 0-25
+(1562.5 x I - 6.25); p_backing and p_beamline come from the Maxi Gauge.</p></li>
+<li><p>“IBF OK” is element 15 of the inputs of <code class="docutils literal notranslate"><span class="pre">Switches</span></code>.</p></li>
+</ul>
+</section>
+<section id="the-setup-s-rules-against-labview-s">
+<span id="the-setups-rules-against-labviews"></span><h2>The setup’s rules against LabVIEW’s<a class="headerlink" href="#the-setup-s-rules-against-labview-s" title="Link to this heading"></a></h2>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Command</p></th>
+<th class="head"><p>LabVIEW</p></th>
+<th class="head"><p>WebDAQ</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Open the cryo valve</p></td>
+<td><p>bypass closed (its relay)</p></td>
+<td><p>the same, after the bypass’s travel time; plus the beamline below 1e-2 mbar and the second stage below 20 K</p></td>
+</tr>
+<tr class="row-odd"><td><p>Open the venting valve</p></td>
+<td><p>bypass closed (its relay), IBF OK</p></td>
+<td><p>the same; plus the cryo valve closed</p></td>
+</tr>
+<tr class="row-even"><td><p>Close the cryo or the venting valve</p></td>
+<td><p>as to open</p></td>
+<td><p>always allowed: a close is never refused</p></td>
+</tr>
+<tr class="row-odd"><td><p>Open the bypass</p></td>
+<td><p>nothing</p></td>
+<td><p>not while the venting valve is not closed (its trip)</p></td>
+</tr>
+<tr class="row-even"><td><p>Close the bypass, inlet, outlet, pumps</p></td>
+<td><p>nothing</p></td>
+<td><p>nothing</p></td>
+</tr>
+<tr class="row-odd"><td><p>TetrAMM off</p></td>
+<td><p>nothing</p></td>
+<td><p>not during a run</p></td>
+</tr>
+<tr class="row-even"><td><p>By itself</p></td>
+<td><p>nothing</p></td>
+<td><p>two trips: the cryo valve and the bypass close when the vacuum or the cryopump is in danger</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="before-the-day">
+<h2>Before the day<a class="headerlink" href="#before-the-day" title="Link to this heading"></a></h2>
+<ol class="arabic simple">
+<li><p>From NI MAX on the Windows PC (the VIs only name the tasks): the tasks
+<code class="docutils literal notranslate"><span class="pre">Switches</span></code>, <code class="docutils literal notranslate"><span class="pre">Current_inputs</span></code>, <code class="docutils literal notranslate"><span class="pre">RTD_sensors</span></code> with their channels in order,
+RTD type and wiring, and the module in each slot. Correct <code class="docutils literal notranslate"><span class="pre">12C12C.json</span></code>
+with them; check in particular that element 15 of <code class="docutils literal notranslate"><span class="pre">Switches</span></code> is DIO15
+(IBF OK) and what DIO16-21 and DIO31 are.</p></li>
+<li><p>Whether the bypass valve has end switches at all: they read neither. If
+they are wired one day, give them to it in Channels instead of its relay.</p></li>
+<li><p>On the 12C12C PC: the NI-DAQmx driver for the running kernel and
+<code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">nidaqmx</span></code> in the WebDAQ environment; a reboot test.</p></li>
+<li><p>Decide where the three serial lines (Maxi Gauge, scroll, cryo) go on the
+12C12C PC, and put their ports in <code class="docutils literal notranslate"><span class="pre">12C12C.json</span></code>.</p></li>
+</ol>
+</section>
+<section id="on-the-day">
+<h2>On the day<a class="headerlink" href="#on-the-day" title="Link to this heading"></a></h2>
+<ol class="arabic simple">
+<li><p>Write down the state LabVIEW shows: every valve, relay, pressure and temperature.</p></li>
+<li><p>Bring the setup to a state where all relays off is safe (pumps and valves
+as agreed), since reserving the chassis may set the outputs to their
+power-up states.</p></li>
+<li><p>Stop the LabVIEW program and unreserve the chassis in NI MAX on Windows.
+Note anything that changed.</p></li>
+<li><p>In WebDAQ, Slow control, Setup, Load <code class="docutils literal notranslate"><span class="pre">12C12C.json</span></code> (the cDAQ is read only),
+and switch the cDAQ on. If it says <strong>In use elsewhere</strong>, the chassis is
+still reserved on Windows: free it there, then press <strong>Connect</strong>. Compare
+every reading with step 1.</p></li>
+<li><p>Only if everything agrees: set <code class="docutils literal notranslate"><span class="pre">read_only</span></code> to false, load again, and try
+the TetrAMM power cycle (no run going). Then each valve once, with its
+interlock checked first while it should refuse.</p></li>
+<li><p>Switch the serial devices on one by one and compare with step 1.</p></li>
+</ol>
+<p>To go back: switch the cDAQ off in WebDAQ, then reserve the chassis again in
+NI MAX on Windows and start LabVIEW. Reserving it there takes it from WebDAQ.</p>
+</section>
+<section id="what-webdaq-does-when-something-fails">
+<h2>What WebDAQ does when something fails<a class="headerlink" href="#what-webdaq-does-when-something-fails" title="Link to this heading"></a></h2>
+<p>LabVIEW never switched anything by itself. WebDAQ does one thing: its trips
+close the cryo valve or the bypass (never open anything), and only with
+commands allowed; read only, they are announced.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>What happens</p></th>
+<th class="head"><p>What WebDAQ does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>The beamline or the cryopump leaves its limits, or is not read for 10 s</p></td>
+<td><p>The cryo valve closes and stays closed until the trip is acknowledged. The scroll pump stopping only shows (an alert rule can warn).</p></td>
+</tr>
+<tr class="row-odd"><td><p>A serial device stops answering</p></td>
+<td><p>“No answer” after three reads; its commands, and every interlock that needs its reading, refuse.</p></td>
+</tr>
+<tr class="row-even"><td><p>The cDAQ network drops</p></td>
+<td><p>The same; when it answers again it is read again, not reserved again. Relays without end switches show Unknown until set.</p></td>
+</tr>
+<tr class="row-odd"><td><p>The cDAQ loses power</p></td>
+<td><p>Its outputs go to their power-up states (hardware). When NI says the chassis is no longer reserved, WebDAQ reserves it again without override; relays show Unknown. (To check on the hardware.)</p></td>
+</tr>
+<tr class="row-even"><td><p>LabVIEW takes the chassis (override in NI MAX)</p></td>
+<td><p>“In use elsewhere”; nothing more is sent, no retries, until Connect.</p></td>
+</tr>
+<tr class="row-odd"><td><p>The DAQ PC or WebDAQ restarts</p></td>
+<td><p>The relays stay as they are: the chassis stays reserved for this computer and is not reserved again, and nothing is written at start but the supply lines. (To check on the hardware.) During a TetrAMM power cycle (5 s) the relay could stay off: switch it on from its row.</p></td>
+</tr>
+<tr class="row-even"><td><p>Two people press buttons at once</p></td>
+<td><p>One command at a time; each is checked against the interlocks with the latest reading.</p></td>
+</tr>
+<tr class="row-odd"><td><p>A valve does not reach its end switch</p></td>
+<td><p>“Moving” for its travel time, then red “Closed (asked open)”; interlocks on it refuse meanwhile.</p></td>
+</tr>
+</tbody>
+</table>
+<p>Worth adding as alert rules once it runs: scroll pump not running, cryopump
+second stage above its working temperature, beamline pressure above its
+usual value, cDAQ not answering. Check during the read-only stage that “IBF
+OK” matches LabVIEW’s lamp: the venting interlock depends on it.</p>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2024-2026, Jakub Skowronski and Alessandro Compagnucci.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>

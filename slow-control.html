@@ -1,0 +1,536 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="./">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Slow control &mdash; WebDAQ 5.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
+      <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+
+  
+      <script src="_static/jquery.js?v=5d32c60e"></script>
+      <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="_static/documentation_options.js?v=3ad2025c"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Rates and trends without a Graphite server" href="metrics.html" />
+    <link rel="prev" title="Beam current and accumulated charge" href="current-and-charge.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="index.html" class="icon icon-home">
+            WebDAQ
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="getting-started.html">Getting started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="daily-use.html">Daily use</a></li>
+<li class="toctree-l1"><a class="reference internal" href="administration.html">For administrators</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Taking data</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="welcome.html">About WebDAQ</a></li>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="example-session.html">A complete session, start to finish</a></li>
+<li class="toctree-l1"><a class="reference internal" href="usage.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">Using WebDAQ from a script</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Subsystems</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="caen-settings.html">CAEN digitizers: settings, filters and synchronisation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sis3316.html">Struck SIS3316 digitizers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="histograms-and-rois.html">Spectra, ROIs and the histogram dashboard</a></li>
+<li class="toctree-l1"><a class="reference internal" href="coincidences.html">Online coincidences</a></li>
+<li class="toctree-l1"><a class="reference internal" href="current-and-charge.html">Beam current and accumulated charge</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Slow control</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#adding-a-device">Adding a device</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#setup-files">Setup files</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#scheme">Scheme</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#ni-compactdaq-chassis">NI CompactDAQ chassis</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#an-older-stored-setup">An older stored setup</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#trips">Trips</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#reading">Reading</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#commanding">Commanding</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="metrics.html">Rates and trends without a Graphite server</a></li>
+<li class="toctree-l1"><a class="reference internal" href="monitoring-and-alerts.html">Monitoring: Graphite, Grafana, alerts and notifications</a></li>
+<li class="toctree-l1"><a class="reference internal" href="run-data.html">Run data and conversion</a></li>
+<li class="toctree-l1"><a class="reference internal" href="export-and-deposit.html">Exporting data and depositing it in a repository</a></li>
+<li class="toctree-l1"><a class="reference internal" href="analysis.html">Offline Analysis</a></li>
+<li class="toctree-l1"><a class="reference internal" href="elog.html">The ELOG logbook</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">How it works</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="details.html">How WebDAQ works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="directory-structure.html">Directory structure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="server-architecture.html">Server architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="hardware-plugins.html">Adding your own hardware</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="index.html">WebDAQ</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">Slow control</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="_sources/slow-control.md.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="slow-control">
+<h1>Slow control<a class="headerlink" href="#slow-control" title="Link to this heading"></a></h1>
+<p>Vacuum gauges and pumps on serial ports (RS-232, RS-485 adapters, USB-serial,
+or a serial device server as <code class="docutils literal notranslate"><span class="pre">socket://host:port</span></code> or <code class="docutils literal notranslate"><span class="pre">rfc2217://host:port</span></code>), and
+NI CompactDAQ chassis (relays, valves, digital inputs, 4-20 mA inputs, RTDs),
+read and commanded from the <strong>Slow control</strong> page. The Overview shows one line per
+device.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Device</p></th>
+<th class="head"><p>What WebDAQ reads</p></th>
+<th class="head"><p>What it can do</p></th>
+<th class="head"><p>Protocol from</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Pfeiffer MaxiGauge TPG 256</p></td>
+<td><p>pressure of each of the 6 gauges</p></td>
+<td><p>switch a gauge on or off</p></td>
+<td><p>general MaxiGauge documentation: check on the unit</p></td>
+</tr>
+<tr class="row-odd"><td><p>Pfeiffer ActiveLine TPG 361/362/366</p></td>
+<td><p>pressure of each gauge</p></td>
+<td><p>switch a gauge on or off</p></td>
+<td><p>Pfeiffer BG 5510 / BG 5511</p></td>
+</tr>
+<tr class="row-even"><td><p>Pfeiffer HiPace turbo (TC 110/400, DCU)</p></td>
+<td><p>state, speed, drive current and power, motor and bearing temperature</p></td>
+<td><p>start, stop, standby on/off</p></td>
+<td><p>general Pfeiffer Vacuum protocol: check on the pump</p></td>
+</tr>
+<tr class="row-odd"><td><p>Edwards nXDS scroll pump</p></td>
+<td><p>state, speed, motor current and power, pump and controller temperature, run hours</p></td>
+<td><p>start, stop, standby speed, full speed</p></td>
+<td><p>Edwards A73501860</p></td>
+</tr>
+<tr class="row-even"><td><p>Edwards nEXT turbo</p></td>
+<td><p>state, speed, motor power, motor and controller temperature</p></td>
+<td><p>start, stop</p></td>
+<td><p>assumed object numbers: check on the pump</p></td>
+</tr>
+<tr class="row-odd"><td><p>Leybold COOLVAC cryopump (COOL.DRIVE)</p></td>
+<td><p>state, first and second stage temperature, pressure, cold head, forevacuum valve</p></td>
+<td><p>cool down, off (warm up), total regeneration, quit regeneration</p></td>
+<td><p>Leybold 300373558 (RS 232)</p></td>
+</tr>
+</tbody>
+</table>
+<p>A Moxa NPort in Real COM mode (the one Moxa’s Windows driver uses) also
+works: its first port is <code class="docutils literal notranslate"><span class="pre">socket://&lt;NPort&gt;:950</span></code>, the second <code class="docutils literal notranslate"><span class="pre">:951</span></code>, and so
+on, with the serial settings stored in the NPort. One computer at a time
+uses a port.</p>
+<p>A gauge reads in the unit set on its controller. Switching works only for gauges
+that can be switched (cold cathode, BA); a Pirani is always on.</p>
+<p>The nXDS takes serial commands only with <em>serial enable</em> linked in its cable
+(pin 5 to pin 2), and a pump started from its front panel can only be stopped
+there.</p>
+<section id="adding-a-device">
+<h2>Adding a device<a class="headerlink" href="#adding-a-device" title="Link to this heading"></a></h2>
+<p>Administrators press <strong>Add device</strong> (on an empty page, <strong>Find devices</strong>).</p>
+<ul class="simple">
+<li><p><strong>Find</strong> asks every free serial port what answers, with a harmless read-only
+question. Name what was found and press <strong>Add</strong>. A port already used by a
+device or a current monitor is left alone.</p></li>
+<li><p><strong>By hand</strong>: choose the device, the port, the address (RS-485 devices) and the
+baud rate when it is not the device’s default. If nothing answers, it says so;
+<strong>Add anyway</strong> keeps it, for a device that is switched off now.</p></li>
+</ul>
+<p><strong>Simulated devices</strong> (always on in demo mode) offers made-up ports with simulated gauges and pumps that
+speak the real protocols, to try the page without hardware.</p>
+</section>
+<section id="setup-files">
+<h2>Setup files<a class="headerlink" href="#setup-files" title="Link to this heading"></a></h2>
+<p>A setup file lists the devices of one laboratory: drivers, ports, names and,
+for a cDAQ chassis, every channel and interlock. Nothing in WebDAQ is
+particular to one setup; an experiment opts in by loading the file and opts
+out by removing the devices.</p>
+<p>In <strong>Setup</strong> (administrators), <strong>Load</strong> lists the setup files on the DAQ
+computer: the ones saved there (in <code class="docutils literal notranslate"><span class="pre">slow_control_setups/</span></code> of the installation
+folder) and, in a checkout, the examples in <code class="docutils literal notranslate"><span class="pre">doc/examples/slow_control/</span></code>.
+<strong>From this computer…</strong> takes one from the browser’s computer instead.
+Loading adds the file’s devices, or updates the ones with the same name (same
+driver and port; the alert rules on them stay, and a device reading now keeps
+reading). A file with one bad device changes nothing. A new device the file
+has enabled starts reading once the whole file is in. With <strong>Simulated</strong>
+ticked, every device goes on a simulated port, to try a setup before the
+hardware is there. <strong>Save on the DAQ computer…</strong> keeps the experiment’s
+devices there under a name; <strong>Download</strong> gives them as a file. An example is
+<code class="docutils literal notranslate"><span class="pre">12C12C</span></code> (the 12C+12C beamline at the IBF).</p>
+<section id="scheme">
+<h3>Scheme<a class="headerlink" href="#scheme" title="Link to this heading"></a></h3>
+<p>A setup file can carry a <code class="docutils literal notranslate"><span class="pre">scheme</span></code>: a drawing of the setup whose valves,
+pumps, relays, gauges and values show their devices’ live readings. The
+Slow control page then opens on it (<strong>Scheme | Devices</strong>). A click on a
+valve, pump or relay shows its commands, the same buttons, confirmations and
+interlocks as on its device card. Nothing is sent from the drawing itself. A
+valve the device moves by itself (a cryopump’s forevacuum valve, as its
+<code class="docutils literal notranslate"><span class="pre">valve</span></code> reading) is shown with no buttons.</p>
+<p><strong>Edit scheme</strong> (administrators; <strong>Draw scheme</strong> when there is none) edits
+the drawing on the page: drag items on a 10-unit grid, add valves, pumps,
+relays, gauges, values, boxes and text, draw a pipe by clicking its points
+(Enter ends it) and drag a pipe’s round handles to move a point. A click on
+an item sets its device, reading, name and turn beside the drawing; Delete
+removes it. Nothing changes until <strong>Save</strong>.</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="nt">"scheme"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"size"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="mi">1200</span><span class="p">,</span><span class="w"> </span><span class="mi">700</span><span class="p">],</span><span class="w"> </span><span class="nt">"background"</span><span class="p">:</span><span class="w"> </span><span class="s2">"data:image/png;base64,…"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"items"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"pipe"</span><span class="p">,</span><span class="w"> </span><span class="nt">"points"</span><span class="p">:</span><span class="w"> </span><span class="p">[[</span><span class="mi">40</span><span class="p">,</span><span class="w"> </span><span class="mi">300</span><span class="p">],</span><span class="w"> </span><span class="p">[</span><span class="mi">880</span><span class="p">,</span><span class="w"> </span><span class="mi">300</span><span class="p">]],</span><span class="w"> </span><span class="nt">"width"</span><span class="p">:</span><span class="w"> </span><span class="mi">8</span><span class="p">},</span>
+<span class="w">            </span><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"valve"</span><span class="p">,</span><span class="w"> </span><span class="nt">"at"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="mi">300</span><span class="p">,</span><span class="w"> </span><span class="mi">420</span><span class="p">],</span><span class="w"> </span><span class="nt">"device"</span><span class="p">:</span><span class="w"> </span><span class="s2">"cDAQ"</span><span class="p">,</span><span class="w"> </span><span class="nt">"reading"</span><span class="p">:</span><span class="w"> </span><span class="s2">"bypass_valve"</span><span class="p">,</span><span class="w"> </span><span class="nt">"label"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Bypass"</span><span class="p">,</span><span class="w"> </span><span class="nt">"rotate"</span><span class="p">:</span><span class="w"> </span><span class="mi">90</span><span class="p">},</span>
+<span class="w">            </span><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"pump"</span><span class="p">,</span><span class="w"> </span><span class="nt">"at"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="mi">300</span><span class="p">,</span><span class="w"> </span><span class="mi">640</span><span class="p">],</span><span class="w"> </span><span class="nt">"device"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Scroll pump"</span><span class="p">,</span><span class="w"> </span><span class="nt">"reading"</span><span class="p">:</span><span class="w"> </span><span class="s2">"state"</span><span class="p">},</span>
+<span class="w">            </span><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"gauge"</span><span class="p">,</span><span class="w"> </span><span class="nt">"at"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="mi">470</span><span class="p">,</span><span class="w"> </span><span class="mi">200</span><span class="p">],</span><span class="w"> </span><span class="nt">"device"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Maxi Gauge"</span><span class="p">,</span><span class="w"> </span><span class="nt">"reading"</span><span class="p">:</span><span class="w"> </span><span class="s2">"p1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"label"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Beamline"</span><span class="p">},</span>
+<span class="w">            </span><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"box"</span><span class="p">,</span><span class="w"> </span><span class="nt">"at"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="mi">880</span><span class="p">,</span><span class="w"> </span><span class="mi">220</span><span class="p">],</span><span class="w"> </span><span class="nt">"size"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="mi">200</span><span class="p">,</span><span class="w"> </span><span class="mi">160</span><span class="p">],</span><span class="w"> </span><span class="nt">"label"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Target chamber"</span><span class="p">},</span>
+<span class="w">            </span><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"text"</span><span class="p">,</span><span class="w"> </span><span class="nt">"at"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="mi">40</span><span class="p">,</span><span class="w"> </span><span class="mi">40</span><span class="p">],</span><span class="w"> </span><span class="nt">"text"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Beamline"</span><span class="p">,</span><span class="w"> </span><span class="nt">"size"</span><span class="p">:</span><span class="w"> </span><span class="mi">20</span><span class="p">}]}</span>
+</pre></div>
+</div>
+<p>Types: <code class="docutils literal notranslate"><span class="pre">pipe</span></code> (<code class="docutils literal notranslate"><span class="pre">points</span></code>, <code class="docutils literal notranslate"><span class="pre">width</span></code>), <code class="docutils literal notranslate"><span class="pre">valve</span></code>, <code class="docutils literal notranslate"><span class="pre">pump</span></code>, <code class="docutils literal notranslate"><span class="pre">relay</span></code>, <code class="docutils literal notranslate"><span class="pre">gauge</span></code>, <code class="docutils literal notranslate"><span class="pre">value</span></code>
+(<code class="docutils literal notranslate"><span class="pre">at</span></code>, <code class="docutils literal notranslate"><span class="pre">device</span></code> and <code class="docutils literal notranslate"><span class="pre">reading</span></code> by their names in the setup, <code class="docutils literal notranslate"><span class="pre">label</span></code>, <code class="docutils literal notranslate"><span class="pre">rotate</span></code>
+0/90/180/270), <code class="docutils literal notranslate"><span class="pre">box</span></code> (<code class="docutils literal notranslate"><span class="pre">at</span></code>, <code class="docutils literal notranslate"><span class="pre">size</span></code>), <code class="docutils literal notranslate"><span class="pre">text</span></code> (<code class="docutils literal notranslate"><span class="pre">at</span></code>, <code class="docutils literal notranslate"><span class="pre">text</span></code>, <code class="docutils literal notranslate"><span class="pre">size</span></code>). The
+background is optional: a PNG, JPEG or WebP picture inside the file (at most
+3 MB), so the file stays one file. A valve is green when open, grey when
+closed, amber while moving, red on an error, dashed when not known; a device
+not answering is greyed; an item naming a device or reading that is not here
+says so. Loading a setup without a scheme keeps the experiment’s;
+<code class="docutils literal notranslate"><span class="pre">&quot;scheme&quot;:</span> <span class="pre">null</span></code> removes it.</p>
+</section>
+<section id="ni-compactdaq-chassis">
+<h3>NI CompactDAQ chassis<a class="headerlink" href="#ni-compactdaq-chassis" title="Link to this heading"></a></h3>
+<p>The port is <code class="docutils literal notranslate"><span class="pre">daqmx:&lt;IP</span> <span class="pre">address</span> <span class="pre">or</span> <span class="pre">NI</span> <span class="pre">device</span> <span class="pre">name&gt;</span></code>, e.g.
+<code class="docutils literal notranslate"><span class="pre">daqmx:192.168.100.44</span></code>. It needs the NI-DAQmx driver and <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">nidaqmx</span></code>
+on the server’s computer. Channels are named by slot, as on the chassis:
+<code class="docutils literal notranslate"><span class="pre">Mod2/port0/line3</span></code>, <code class="docutils literal notranslate"><span class="pre">Mod3/ai0</span></code>. The device’s <code class="docutils literal notranslate"><span class="pre">config</span></code>:</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Part</p></th>
+<th class="head"><p>Each entry</p></th>
+<th class="head"><p>Shows</p></th>
+<th class="head"><p>Commands</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">outputs</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">id</span></code>, <code class="docutils literal notranslate"><span class="pre">label</span></code> (each its own), <code class="docutils literal notranslate"><span class="pre">line</span></code>; <code class="docutils literal notranslate"><span class="pre">on</span></code>/<code class="docutils literal notranslate"><span class="pre">off</span></code> button names; <code class="docutils literal notranslate"><span class="pre">invert</span></code>; <code class="docutils literal notranslate"><span class="pre">feedback</span></code> (<code class="docutils literal notranslate"><span class="pre">{&quot;on&quot;:</span> <span class="pre">input,</span> <span class="pre">&quot;off&quot;:</span> <span class="pre">input}</span></code>) and <code class="docutils literal notranslate"><span class="pre">travel_s</span></code>; <code class="docutils literal notranslate"><span class="pre">cycle_s</span></code> (at most 10 s); <code class="docutils literal notranslate"><span class="pre">danger</span></code> (any of <code class="docutils literal notranslate"><span class="pre">on</span></code>, <code class="docutils literal notranslate"><span class="pre">off</span></code>, <code class="docutils literal notranslate"><span class="pre">cycle</span></code>)</p></td>
+<td><p>a valve with end switches: Open, Closed, Moving (asked, not there yet), an error when it does not arrive in <code class="docutils literal notranslate"><span class="pre">travel_s</span></code> or both switches are on; a side without a switch is never guessed: a valve with one switch shows that side or “Not open”/”Not closed”, and no rule may test it (one switch cannot tell a valve still moving from one arrived, nor a broken switch from the other side). For a rule, a valve moving, between its switches, or driven away from the side its switches show is surely not a clean side (“is not” any side holds) and is taken as on the side it is driven to (“is Open” holds for a valve driven open), so a trip acts at once; an interlock refuses. Without feedback: the relay read back from the chassis; with <code class="docutils literal notranslate"><span class="pre">by_relay</span></code> true (a valve whose end switches are not wired) that is taken as the valve’s place, after “Moving” for <code class="docutils literal notranslate"><span class="pre">travel_s</span></code>, and rules may test it: a valve that sticks is not seen</p></td>
+<td><p>on, off, and Power cycle (off, <code class="docutils literal notranslate"><span class="pre">cycle_s</span></code>, on; it obeys the on and the off rules) when <code class="docutils literal notranslate"><span class="pre">cycle_s</span></code> is set</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">inputs</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">id</span></code>, <code class="docutils literal notranslate"><span class="pre">label</span></code>, <code class="docutils literal notranslate"><span class="pre">line</span></code>; <code class="docutils literal notranslate"><span class="pre">on</span></code>/<code class="docutils literal notranslate"><span class="pre">off</span></code> words; <code class="docutils literal notranslate"><span class="pre">invert</span></code>; <code class="docutils literal notranslate"><span class="pre">show</span></code></p></td>
+<td><p>the input’s word</p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">currents</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">id</span></code>, <code class="docutils literal notranslate"><span class="pre">label</span></code>, <code class="docutils literal notranslate"><span class="pre">channel</span></code>; <code class="docutils literal notranslate"><span class="pre">unit</span></code>, <code class="docutils literal notranslate"><span class="pre">kind</span></code>; <code class="docutils literal notranslate"><span class="pre">scale</span></code> <code class="docutils literal notranslate"><span class="pre">[A,</span> <span class="pre">value,</span> <span class="pre">A,</span> <span class="pre">value]</span></code>; <code class="docutils literal notranslate"><span class="pre">log</span></code> (the value is a decade)</p></td>
+<td><p>the scaled value; a broken wire below 3.5 mA, a transmitter fault from 3.5 to 3.8 mA and from 21 mA (NAMUR NE43, on a 4-20 mA scale); past the scale’s end within those, that end, under or over range</p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">rtds</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">id</span></code>, <code class="docutils literal notranslate"><span class="pre">label</span></code>, <code class="docutils literal notranslate"><span class="pre">channel</span></code>; <code class="docutils literal notranslate"><span class="pre">rtd_type</span></code> (<code class="docutils literal notranslate"><span class="pre">PT_3851</span></code>…), <code class="docutils literal notranslate"><span class="pre">wires</span></code>, <code class="docutils literal notranslate"><span class="pre">r0</span></code>, <code class="docutils literal notranslate"><span class="pre">min_c</span></code>, <code class="docutils literal notranslate"><span class="pre">max_c</span></code></p></td>
+<td><p>°C</p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">requires</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">action</span></code> (<code class="docutils literal notranslate"><span class="pre">&lt;output&gt;_on</span></code>, <code class="docutils literal notranslate"><span class="pre">_off</span></code>, <code class="docutils literal notranslate"><span class="pre">_cycle</span></code>), <code class="docutils literal notranslate"><span class="pre">when</span></code> (conditions), <code class="docutils literal notranslate"><span class="pre">message</span></code></p></td>
+<td><p></p></td>
+<td><p>the command is refused unless every condition holds</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">read_only</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">true</span></code>: connected and read, no commands at all (the supply lines are still held)</p></td>
+<td><p></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">supply</span></code></p></td>
+<td><p>lines held high while WebDAQ holds the chassis: the supply of end switches wired between such a line and an input; only on a module with inputs and no relays; a line taken out is set low</p></td>
+<td><p></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">protect</span></code></p></td>
+<td><p>trips: <code class="docutils literal notranslate"><span class="pre">action</span></code>, <code class="docutils literal notranslate"><span class="pre">when</span></code> (conditions), <code class="docutils literal notranslate"><span class="pre">lost_s</span></code>, <code class="docutils literal notranslate"><span class="pre">message</span></code> (see Trips)</p></td>
+<td><p></p></td>
+<td><p>sent by WebDAQ itself</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">watchdog_s</span></code>, <code class="docutils literal notranslate"><span class="pre">watchdog_network</span></code></p></td>
+<td><p>the chassis’s own watchdog (see Trips); 0 and false unless set</p></td>
+<td><p>Watchdog: OK or Expired</p></td>
+<td><p>Clear watchdog</p></td>
+</tr>
+</tbody>
+</table>
+<p><code class="docutils literal notranslate"><span class="pre">true</span></code> and <code class="docutils literal notranslate"><span class="pre">false</span></code> are written as such: <code class="docutils literal notranslate"><span class="pre">&quot;false&quot;</span></code> in quotes is refused.</p>
+<p>A relay without end switches shows its state as the chassis reports it (read
+back, nothing written). <code class="docutils literal notranslate"><span class="pre">invert</span></code> is for a relay that does its “on” when
+released, such as a supply cut while the relay is on.</p>
+<p>A condition is <code class="docutils literal notranslate"><span class="pre">{&quot;reading&quot;:</span> <span class="pre">id,</span> <span class="pre">&quot;is&quot;:</span> <span class="pre">&quot;Closed&quot;}</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;is_not&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;below&quot;</span></code> or
+<code class="docutils literal notranslate"><span class="pre">&quot;above&quot;</span></code> a number, with <code class="docutils literal notranslate"><span class="pre">&quot;device&quot;:</span> <span class="pre">&quot;&lt;name&gt;&quot;</span></code> for another device’s reading
+(<code class="docutils literal notranslate"><span class="pre">{&quot;device&quot;:</span> <span class="pre">&quot;Maxi</span> <span class="pre">Gauge&quot;,</span> <span class="pre">&quot;reading&quot;:</span> <span class="pre">&quot;p1&quot;,</span> <span class="pre">&quot;below&quot;:</span> <span class="pre">1e-3}</span></code>), or
+<code class="docutils literal notranslate"><span class="pre">{&quot;run&quot;:</span> <span class="pre">&quot;stopped&quot;}</span></code> (no run going, starting or stopping). A condition that
+cannot be checked refuses: a device off or silent, a value Unknown or Moving,
+a run state that cannot be told, a reading older than a minute. Words match
+without case, numbers as numbers (1 is 1.0); a pump that reports itself
+stopped or off can be asked for (<code class="docutils literal notranslate"><span class="pre">&quot;is&quot;:</span> <span class="pre">&quot;stopped&quot;</span></code>). A device renamed takes
+its rules and its scheme items along. Commands go one at a time across all devices,
+and after each one the device is read again, so the next command’s interlocks
+see what it did. A dangerous chassis command asks for the valve’s or relay’s
+name typed, not the chassis’s.</p>
+<p><strong>Interlocks</strong> (beside Scheme and Devices, with a chassis) lists every
+command with its conditions, a tick or a cross for each as it holds now, and
+the value it sees. Administrators change a command’s conditions there (the
+pencil): device, reading, is / is not / below / above and a value, or “the
+run”, each with the reason shown when it refuses. Saved changes are checked
+as a setup file’s and kept in the audit log. Any device with commands has
+interlocks (a gauge, a pump: <code class="docutils literal notranslate"><span class="pre">&quot;config&quot;:</span> <span class="pre">{&quot;requires&quot;:</span> <span class="pre">[...]}</span></code> in its setup).</p>
+</section>
+<section id="an-older-stored-setup">
+<h3>An older stored setup<a class="headerlink" href="#an-older-stored-setup" title="Link to this heading"></a></h3>
+<p>A setup the server stored before a stricter check still loads, and is
+written back as it was except where said here:</p>
+<ul class="simple">
+<li><p><strong>Two trips on one output</strong> are made one, with all their conditions; a
+different wait for a lost reading is said.</p></li>
+<li><p><strong>A rule on a release</strong> is dropped.</p></li>
+<li><p><strong>A word its own reading cannot show</strong> stays as written. Such a condition
+cannot be told: an interlock on it refuses, and a trip on it fires after
+its lost wait, until the rule is changed. Only these old conditions are
+spared when other rules are saved; any other word a reading does not show
+is refused, also when a device’s words change or another device’s rule
+names it (on its own device, on others, on adding or loading a device).
+An old condition stops being spared once it is changed, removed, or its
+word is shown; going back to it is then refused.</p></li>
+<li><p><strong>What a rule may test.</strong> A word (“is”, “is not”) on a reading told by
+words, a number (“below”, “above”) on a measured number, on the device’s
+own readings and on another’s alike. A valve needs both end switches: a
+relay without them is only what was written to it, one with a single
+switch cannot tell moving from arrived; no rule may name either, but an
+output its setup says is told by its relay (<code class="docutils literal notranslate"><span class="pre">by_relay</span></code>). A stored
+rule on a valve with one switch (an older version) is kept and said, and
+judged on that switch until it is changed: while the switch is off it is
+not known, so its trip acts only after its lost wait (with 0, never).</p></li>
+<li><p><strong>A rule naming a device that is not here</strong> is refused when saved (a typo
+would otherwise make a trip close its output after its lost wait). A setup
+file is judged once it is all in, so a device may come later in the file.
+A stored rule naming a device that is not here (one that cannot load, say)
+is spared and said, as an old word is; that device is not taken out of the
+file while rules name it.</p></li>
+</ul>
+<p>Each of these is listed at the top of the Slow control page.</p>
+<p><strong>A stored device that cannot load at all</strong> is said there and announced. It
+stays in the file and in a downloaded setup as it was, and its name, port
+and latched trips are kept for when it loads again. An administrator can
+take it out of the file there, to add or load a corrected one.</p>
+</section>
+<section id="trips">
+<h3>Trips<a class="headerlink" href="#trips" title="Link to this heading"></a></h3>
+<p>What WebDAQ does by itself when the vacuum breaks. A chassis’s <code class="docutils literal notranslate"><span class="pre">protect</span></code>
+rules each name a command and the conditions that fire it:</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="nt">"protect"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"action"</span><span class="p">:</span><span class="w"> </span><span class="s2">"cryo_valve_off"</span><span class="p">,</span><span class="w"> </span><span class="nt">"lost_s"</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
+<span class="w">             </span><span class="nt">"when"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"device"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Maxi Gauge"</span><span class="p">,</span><span class="w"> </span><span class="nt">"reading"</span><span class="p">:</span><span class="w"> </span><span class="s2">"p1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"above"</span><span class="p">:</span><span class="w"> </span><span class="mf">0.01</span><span class="p">},</span>
+<span class="w">                      </span><span class="p">{</span><span class="nt">"device"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Cryopump"</span><span class="p">,</span><span class="w"> </span><span class="nt">"reading"</span><span class="p">:</span><span class="w"> </span><span class="s2">"t2"</span><span class="p">,</span><span class="w"> </span><span class="nt">"above"</span><span class="p">:</span><span class="w"> </span><span class="mi">20</span><span class="p">}],</span>
+<span class="w">             </span><span class="nt">"message"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The cryopump is protected."</span><span class="p">}]</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><strong>One per output.</strong> Each output has at most one trip, with all its
+conditions together.</p></li>
+<li><p><strong>When.</strong> A trip fires when any one condition holds, checked every second
+by the server whether or not the page is open. It also fires when a
+condition cannot be told for <code class="docutils literal notranslate"><span class="pre">lost_s</span></code> seconds (a gauge silent, off or in
+error, or past the end of its range without deciding the test: a gauge
+over range at 1e-2 is above 1e-3, but “above 2e-2” cannot be told); each
+condition counts its own time, so two short gaps of two
+readings do not add up. With <code class="docutils literal notranslate"><span class="pre">lost_s</span></code> 0, a lost reading is only announced
+and nothing closes.</p></li>
+<li><p><strong>Only releasing.</strong> A trip only releases a relay (the “off” of an output,
+the “on” of an inverted one): the state the setup has without power. For
+a valve that closes without power, it closes; for one that opens without
+power (the 12C12C cooling water), it opens. It is sent only when the
+output is not already there, without the typed name and past the
+interlocks, since closing is always allowed. It is sent again if the relay
+is found energised, and announced if the valve does not reach Closed. A
+read only chassis is not written and does not latch: what it would
+release is announced once. A release is never refused by an interlock
+(one on it is dropped from a setup), so a person can always close.</p></li>
+<li><p><strong>Not read.</strong> One analog module failing spoils only its readings; the
+valves and their trips go on. A danger while the chassis cannot be read
+for 10 s is announced: the trip cannot act. When the chassis answers again,
+the lost counts start again. A device that interlocks or trips name
+cannot be removed until those rules change.</p></li>
+<li><p><strong>Latching.</strong> A trip latches and is kept over a restart. The output’s other
+commands are refused until an operator acknowledges it on the Interlocks
+tab, which they can only do once every condition is known and none holds.
+While a trip’s conditions hold, or cannot be told, the output’s other
+commands are refused even when there is nothing to release (a valve already
+closed cannot be opened into the danger).</p></li>
+<li><p><strong>A network drop.</strong> A reading of the chassis itself does not count as lost
+while the chassis is not read (it could not be released anyway). A trip
+fired only for a lost reading, that could not be sent, is withdrawn when
+the readings come back with no danger: nothing is released.</p></li>
+<li><p><strong>Not behind people’s commands.</strong> A trip judges no interlock, so it does not
+wait for a person’s command to finish, only for the chassis line, long
+enough for a power cycle.</p></li>
+<li><p><strong>Each told once.</strong> A trip that cannot be sent is tried again every 10 s,
+and said once. A chassis whose reading is switched off is said to have
+its trips not watched.</p></li>
+<li><p><strong>Telling.</strong> Each trip goes to every alert destination that is set up,
+the alert history, the log and the audit log.</p></li>
+<li><p><strong>Editing.</strong> Administrators add, change and remove trips on the Interlocks
+tab: what a trip releases, its conditions, how long a lost reading waits,
+and its reason.</p></li>
+</ul>
+<p>The 12C12C setup comes with two trips:</p>
+<ul class="simple">
+<li><p>the cryo valve closes when the beamline is above 1e-2 mbar, the cryopump’s
+second stage above 20 K, the cryopump is not ready, or the venting valve is
+not closed;</p></li>
+<li><p>the bypass closes when the venting valve is not closed.</p></li>
+</ul>
+<p><strong>Watchdog</strong> (<code class="docutils literal notranslate"><span class="pre">watchdog_s</span></code>, 2 to 60 s; 0, off, unless set). The chassis
+releases every relay by itself if WebDAQ stops reading it for that long: a
+frozen computer, a stuck server, and also a network down for longer than
+that, since the resets come over the network. <code class="docutils literal notranslate"><span class="pre">watchdog_network</span></code> makes a lost
+network release them at once. Both are off unless set: a network that drops
+does not mean the vacuum is in danger. A watchdog that cannot be armed is
+shown (Watchdog: Not armed) and reading goes on. Some facts to know before
+switching it on:</p>
+<ul class="simple">
+<li><p>The chassis must be read at least twice within the time.</p></li>
+<li><p>A power cycle’s wait keeps it fed.</p></li>
+<li><p>Closing the link on purpose disarms it: switching reading off, Release,
+stopping the server.</p></li>
+<li><p>When it expires, the relays stay released and <strong>Clear watchdog</strong> is
+needed before they can be switched again.</p></li>
+<li><p>If the WebDAQ process ends, NI-DAQmx removes the watchdog with it.</p></li>
+</ul>
+<p>A chassis’s channels are edited from its settings (the cog, <strong>Channels…</strong>):
+relays with their end switches, polarity, travel and power cycle; inputs;
+4-20 mA inputs and their scale; RTDs; supply lines; read only. A channel
+keeps its id once saved (interlocks and the scheme name it); one that an
+interlock still names cannot be removed.</p>
+<p>WebDAQ does not take a chassis from another computer by itself. A chassis
+this computer holds already is used as it is; only when NI says it is not
+reserved here is it reserved, without override. If another computer holds the chassis (LabVIEW), the
+card says <strong>In use elsewhere</strong> with NI’s message and WebDAQ stops there: no
+retries. <strong>Connect</strong> (operators) tries once more, for when it has been freed.
+A reservation stays on the chassis after the program that made it closes
+(free it in NI MAX there: Unreserve Chassis). <strong>Take over</strong> (administrators,
+confirmed) reserves it with override, once: the other computer’s tasks stop.
+<strong>Release</strong> (administrators, confirmed) gives it back: WebDAQ stops reading
+and drops its reservation, so LabVIEW can reserve it; <strong>Connect</strong> or <strong>Take
+over</strong> takes it again. A serial device on a Moxa NPort is given back by
+switching its reading off. Nor does it write when it connects or reads (but for its <code class="docutils literal notranslate"><span class="pre">supply</span></code> lines), reset it, or switch anything
+by itself. A command writes one line, in a task of its own. NI may reset
+a network chassis when a computer reserves it (WebDAQ or LabVIEW): every relay
+goes off until switched again, which closes spring-return valves. So a
+reconnect or a restart of WebDAQ does not reserve it again: the reservation
+stays with the computer and the relays stay as they are. (To check on the
+hardware.) Taking the chassis from another computer the first time,
+<strong>Connect</strong> and <strong>Take over</strong> do reserve it (the last two ask first): do it
+with the setup in a state that is safe with every relay off, and start with
+<code class="docutils literal notranslate"><span class="pre">read_only</span></code> to compare its readings with what is there.</p>
+</section>
+</section>
+<section id="reading">
+<h2>Reading<a class="headerlink" href="#reading" title="Link to this heading"></a></h2>
+<p>Each device is read on its own cadence (2 s unless set otherwise in its
+settings). A device that stops answering shows <strong>No answer</strong>; its last values
+stay greyed until it answers again. Pressures are written as <code class="docutils literal notranslate"><span class="pre">3.2e-6</span> <span class="pre">mbar</span></code>. A
+gauge that is off, under or over range or not connected says so instead of a value.
+A gauge under or over its range is recorded (trends, stats.csv) at the end of its
+range, the bound it reports; alert rules know it is out of range and never take
+that bound for the pressure.</p>
+<p>In a device’s settings (the cog, administrators), each reading can be renamed,
+kept with the monitored values (the experiment’s metric store or Graphite, as
+<code class="docutils literal notranslate"><span class="pre">slowcontrol.&lt;device&gt;.&lt;reading&gt;</span></code>; on for pressures, speeds and temperatures)
+and recorded in the run’s <code class="docutils literal notranslate"><span class="pre">stats.csv</span></code> (which keeps it too). In alert rules,
+choose <strong>A slow-control reading</strong>; while its device does not answer, the rule
+neither fires nor clears.</p>
+</section>
+<section id="commanding">
+<h2>Commanding<a class="headerlink" href="#commanding" title="Link to this heading"></a></h2>
+<p>Operators and administrators see a device’s commands; viewers do not. Most
+commands ask first; switching a gauge on does not. Stopping a pump, warming up
+the cryopump and starting a regeneration ask for the device’s name to be typed,
+and the server refuses them without it. A device that has not answered recently refuses commands. A lost
+connection never switches anything, and nothing is sent again by itself. Every
+command is in the audit log with who sent it. A chassis’s valve and relay
+buttons are on their own rows; a command its interlocks refuse says which
+condition failed and sends nothing.</p>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="current-and-charge.html" class="btn btn-neutral float-left" title="Beam current and accumulated charge" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="metrics.html" class="btn btn-neutral float-right" title="Rates and trends without a Graphite server" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2024-2026, Jakub Skowronski and Alessandro Compagnucci.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>

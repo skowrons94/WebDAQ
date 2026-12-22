@@ -1,0 +1,493 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="./">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Online coincidences &mdash; WebDAQ 5.0</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
+      <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+
+  
+      <script src="_static/jquery.js?v=5d32c60e"></script>
+      <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="_static/documentation_options.js?v=3ad2025c"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Beam current and accumulated charge" href="current-and-charge.html" />
+    <link rel="prev" title="Spectra, ROIs and the histogram dashboard" href="histograms-and-rois.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="index.html" class="icon icon-home">
+            WebDAQ
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="getting-started.html">Getting started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="daily-use.html">Daily use</a></li>
+<li class="toctree-l1"><a class="reference internal" href="administration.html">For administrators</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Taking data</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="welcome.html">About WebDAQ</a></li>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="example-session.html">A complete session, start to finish</a></li>
+<li class="toctree-l1"><a class="reference internal" href="usage.html">User guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api.html">Using WebDAQ from a script</a></li>
+<li class="toctree-l1"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Subsystems</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="caen-settings.html">CAEN digitizers: settings, filters and synchronisation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sis3316.html">Struck SIS3316 digitizers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="histograms-and-rois.html">Spectra, ROIs and the histogram dashboard</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Online coincidences</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#four-kinds-of-gate">1. Four kinds of gate</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#a-gate-is-a-sentence">2. A gate is a sentence</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#energy-conditions">3. Energy conditions</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#what-a-gate-shows">4. What a gate shows</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#sum-spectrum">5. Sum spectrum</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#the-coincidence-file">6. The coincidence file</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#what-a-saved-run-keeps">7. What a saved run keeps</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#aligning-channels-in-time">8. Aligning channels in time</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#only-channels-on-one-clock">9. Only channels on one clock</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#time-between-hits">10. Time between hits</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#how-it-works-and-what-it-costs">11. How it works, and what it costs</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="current-and-charge.html">Beam current and accumulated charge</a></li>
+<li class="toctree-l1"><a class="reference internal" href="slow-control.html">Slow control</a></li>
+<li class="toctree-l1"><a class="reference internal" href="metrics.html">Rates and trends without a Graphite server</a></li>
+<li class="toctree-l1"><a class="reference internal" href="monitoring-and-alerts.html">Monitoring: Graphite, Grafana, alerts and notifications</a></li>
+<li class="toctree-l1"><a class="reference internal" href="run-data.html">Run data and conversion</a></li>
+<li class="toctree-l1"><a class="reference internal" href="export-and-deposit.html">Exporting data and depositing it in a repository</a></li>
+<li class="toctree-l1"><a class="reference internal" href="analysis.html">Offline Analysis</a></li>
+<li class="toctree-l1"><a class="reference internal" href="elog.html">The ELOG logbook</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">How it works</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="details.html">How WebDAQ works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="directory-structure.html">Directory structure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="server-architecture.html">Server architecture</a></li>
+<li class="toctree-l1"><a class="reference internal" href="hardware-plugins.html">Adding your own hardware</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="index.html">WebDAQ</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">Online coincidences</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="_sources/coincidences.md.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="online-coincidences">
+<h1>Online coincidences<a class="headerlink" href="#online-coincidences" title="Link to this heading"></a></h1>
+<p>The Coincidences page (sidebar → Data → Coincidences) builds spectra of
+channels gated by other channels, live, while the run is going, and can write
+the coincidences to a file of their own. A gate set up wrong costs nothing as
+long as the raw data are saved: fix it and the gate starts over.</p>
+<p><strong>Keeping only the front/back pairs of a Si detector, step by step:</strong></p>
+<ol class="arabic simple">
+<li><p>Calibrate the strips (Histograms page) if the match is to be in keV.</p></li>
+<li><p>Coincidences → <strong>New gate</strong> → <strong>Front/back pairs</strong>. Pick the front strips
+with <strong>Channels</strong> and the back strips with <strong>Partners</strong>; set the window and
+the energy match (± keV).</p></li>
+<li><p>Switch <strong>Write to file</strong> on and <strong>Save gate settings</strong>.</p></li>
+<li><p>On the Overview, set <strong>Save</strong> (beside <strong>Start run</strong>) to <em>coincidences</em>
+and start the run. The Coincidences page shows the gate filling and the
+file growing.</p></li>
+<li><p>After the stop: Logbook → the run → <strong>Convert</strong> gives <code class="docutils literal notranslate"><span class="pre">run&lt;N&gt;.root</span></code>, which
+the Analysis page reads like any run.</p></li>
+</ol>
+<p>To try the gate first, save <em>binary and coincidences</em> for a run and
+compare.</p>
+<hr class="docutils" />
+<section id="four-kinds-of-gate">
+<span id="1-four-kinds-of-gate"></span><h2>1. Four kinds of gate<a class="headerlink" href="#four-kinds-of-gate" title="Link to this heading"></a></h2>
+<p><strong>New gate</strong> offers four starting points. Each fills in a gate; pick its
+channels and save.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Kind</p></th>
+<th class="head"><p>What it gives</p></th>
+<th class="head"><p>Example</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Gated spectrum</p></td>
+<td><p>The spectrum of some channels when others fire</p></td>
+<td><p>HPGe in coincidence with a scintillator</p></td>
+</tr>
+<tr class="row-odd"><td><p>Veto</p></td>
+<td><p>The spectrum of some channels when others do not fire</p></td>
+<td><p>HPGe with an anti-Compton shield</p></td>
+</tr>
+<tr class="row-even"><td><p>Sum of detectors</p></td>
+<td><p>Hits close in time, their energies added</p></td>
+<td><p>The segments of a clover, or the strips of a detector, as one detector</p></td>
+</tr>
+<tr class="row-odd"><td><p>Front/back pairs</p></td>
+<td><p>Two sides firing with matching energies</p></td>
+<td><p>A double-sided Si strip detector, without the noise of one side alone</p></td>
+</tr>
+</tbody>
+</table>
+<p>They are the same gate with different settings: everything below applies to
+all of them.</p>
+</section>
+<section id="a-gate-is-a-sentence">
+<span id="2-a-gate-is-a-sentence"></span><h2>2. A gate is a sentence<a class="headerlink" href="#a-gate-is-a-sentence" title="Link to this heading"></a></h2>
+<p>Each gate reads as one sentence, filled in on its card:</p>
+<blockquote>
+<div><p>Spectrum of <strong>[channels]</strong> <strong>[in coincidence with | with a veto from]</strong>
+<strong>[partner channels]</strong> within ± <strong>[window]</strong> ns <em>(at least <strong>n</strong> of them)</em></p>
+</div></blockquote>
+<ul class="simple">
+<li><p><strong>In coincidence with</strong> keeps a hit of the channels when at least one partner
+(or <em>n</em> different partners, when there are several) fires within the window
+around it, before or after.</p></li>
+<li><p><strong>With a veto from</strong> keeps a hit when <em>no</em> partner fires within the window.
+The vetoed spectrum and the coincidence spectrum of the same gate add up to
+the singles spectrum.</p></li>
+<li><p>A sum of detectors reads <strong>Sum of [detectors] within ± [window] ns</strong>: every
+hit of the detectors is kept, with whatever other hits of them fall in the
+window, and summed once per event (section 5).</p></li>
+</ul>
+<p>Click <strong>Channels</strong>, <strong>Partners</strong> or <strong>Detectors</strong> to pick them from a grid of
+every board’s channels. Then <strong>Save</strong>: the gate is built from the next hit on
+(or from the next run).</p>
+<p>Optional:</p>
+<ul class="simple">
+<li><p><strong>Energy–energy matrix</strong>: the energy of the gated channel against the energy
+of its partner, for coincidence gates.</p></li>
+<li><p><strong>Δt plot range</strong>: how far either side the Δt spectrum reaches (below).</p></li>
+<li><p><strong>Sum spectrum</strong>: the energy of a hit and of its partners added, in keV
+(section 5).</p></li>
+<li><p><strong>Write to file</strong>: the gate’s coincidences go to the coincidence file
+(section 6).</p></li>
+</ul>
+</section>
+<section id="energy-conditions">
+<span id="3-energy-conditions"></span><h2>3. Energy conditions<a class="headerlink" href="#energy-conditions" title="Link to this heading"></a></h2>
+<p><strong>Energy condition</strong> adds a line to the sentence. Each can be removed with its
+×; a bound left empty is open.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Condition</p></th>
+<th class="head"><p>Applies to</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Energy of the channel from … to … (keV or ADC)</p></td>
+<td><p>The gated hit itself. <em>Each hit</em> in a sum of detectors.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Energy of a partner from … to … (keV or ADC)</p></td>
+<td><p>Each partner: one outside it does not count, so it neither makes a coincidence nor vetoes.</p></td>
+</tr>
+<tr class="row-even"><td><p>Partner energy close to the channel’s, ± … keV</p></td>
+<td><p>Each partner: it counts only when its energy is within that much of the gated hit’s. This is the front/back match of a Si strip detector, where both sides see the same particle.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Sum of the energies from … to … keV</p></td>
+<td><p>The hit plus the partners that count (all of them, or the nearest of each channel, as the sum spectrum is set).</p></td>
+</tr>
+</tbody>
+</table>
+<p>A veto takes the first two only. Conditions in keV need an energy calibration
+of the channels involved (from their cards on the Histograms page); until they
+have one, the gate says so and lets nothing through. In ADC no calibration is
+needed. A calibration changed during the run starts the gate over, since what
+it holds was selected on the old one.</p>
+<p>All the gate’s outputs see the conditions, except the Δt spectrum, which keeps
+every pair inside the energy windows so that it still shows where to put the
+time window.</p>
+</section>
+<section id="what-a-gate-shows">
+<span id="4-what-a-gate-shows"></span><h2>4. What a gate shows<a class="headerlink" href="#what-a-gate-shows" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p><strong>Counts and rates</strong>: how many hits of the channels passed, the fraction of
+all their hits, and the rate over the last few seconds against the singles
+rate.</p></li>
+<li><p><strong>The gated (or vetoed) spectrum</strong> of each channel of the gate (not for a sum
+of detectors, read off its sum spectrum), with the same
+energy calibration and rebinning as on the Histograms page.</p></li>
+<li><p><strong>The Δt spectrum</strong>, t(partner) − t(channel), for all partners together or one
+by one. Real coincidences make a peak; the flat floor under it is chance. Set
+the window so it covers the peak, and not much more.</p></li>
+<li><p><strong>The matrix</strong>, if switched on.</p></li>
+<li><p><strong>The sum spectrum</strong>, if switched on, with the number of sums and how many
+fell above its range.</p></li>
+</ul>
+</section>
+<section id="sum-spectrum">
+<span id="5-sum-spectrum"></span><h2>5. Sum spectrum<a class="headerlink" href="#sum-spectrum" title="Link to this heading"></a></h2>
+<p>For a coincidence gate, <strong>Sum spectrum</strong> adds up, for every hit of the gate’s
+channels that passes the gate, its calibrated energy and that of its partners
+within the window, and fills one spectrum per gate with the total (keV). A
+cascade whose gammas land in different detectors shows up as a peak at the
+energy of the level it started from.</p>
+<ul class="simple">
+<li><p><strong>Partners: all in the window</strong> adds every partner hit within ± window, on
+any partner channel. <strong>Nearest of each channel</strong> adds only the hit of each
+partner channel nearest in time, which keeps a second, unrelated hit on the
+same detector out of the sum.</p></li>
+<li><p>The fold is the gate’s own condition: a hit is summed when at least <em>n</em>
+partner channels fired (<em>at least n of them</em>), the same hits that go into
+the gated spectrum.</p></li>
+<li><p><strong>Each event is summed once.</strong> When the channels and the partners are
+different detectors, the sum is built from each gated hit to its partners.
+When a detector is on both sides (channels A, B in coincidence with A, B),
+the event A+B would otherwise be summed twice, once from A and once from B.
+It is summed only from its earliest hit, the <em>anchor</em>: a hit is skipped when
+an earlier hit within the window, on a channel that is both gated and a
+partner, would have summed it. Hits at exactly the same time are ordered the
+same way every time. In a long chain of hits each closer than the window to
+the next, the later ones are skipped too; at the rates where that happens
+the sum is dominated by chance anyway.</p></li>
+<li><p><strong>Every channel of the gate needs an energy calibration</strong>, on both sides,
+since energies from different detectors can only be added in keV. Until they
+have one, the gate’s card says which channels lack it and the sum stays
+empty; the rest of the gate works. Calibrate them from their cards on the
+Histograms page. The calibrations are read when the gate starts and checked
+every second: a new calibration of one of the gate’s channels during the run
+empties the sum spectrum and starts it again (the card says when), because
+its bins would otherwise mix two energy scales.</p></li>
+<li><p><strong>Range and bin width</strong> (default 0 – 16384 keV in 1 keV bins). Sums above the
+range are counted as <strong>Above … keV</strong> on the card, never dropped silently;
+sums below 0 keV (a negative calibration offset) are counted too.</p></li>
+</ul>
+<p><strong>Chance coincidences under the sum peak.</strong> A partner hit that fired by chance
+within the window adds its energy to the sum like a real one and moves the
+event out of its peak, or a chance pair makes a sum where there is no real
+event. Judge how many there are from the Δt plot: the flat floor is chance,
+so the floor level per ns × 2 × window, compared with the counts in the
+peak, is the fraction of summed events that are chance. Narrow the window to
+the Δt peak (after <strong>Align in time</strong>) to keep it small; <em>nearest</em> helps when
+one detector fires often.</p>
+</section>
+<section id="the-coincidence-file">
+<span id="6-the-coincidence-file"></span><h2>6. The coincidence file<a class="headerlink" href="#the-coincidence-file" title="Link to this heading"></a></h2>
+<p>A gate with <strong>Write to file</strong> on puts its coincidences in
+<code class="docutils literal notranslate"><span class="pre">run_&lt;N&gt;_coinc.wdqc</span></code>, in the run’s directory, when the run is saved.</p>
+<ul class="simple">
+<li><p><strong>An event</strong> is the hits of every accepted coincidence: the gated hit and
+the partners that counted. Coincidences that overlap in time, of one gate or
+of several, are one event, and each hit is written once. Two front strips
+sharing one back strip are one event of three hits.</p></li>
+<li><p><strong>Each hit</strong> keeps what the board recorded: time stamp (ps), energy (ADC; the
+long charge for PSD), PSD short charge, board, channel, pile-up and
+saturation flags, plus its energy in keV and a bit for each gate it passed.</p></li>
+</ul>
+<p>The format follows the one of driver boards: the text line <code class="docutils literal notranslate"><span class="pre">WDQC1</span></code>, one line of
+JSON, then 32-byte little-endian records until the end.</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">offset</span>  <span class="nb">type</span>     <span class="n">field</span>
+<span class="mi">0</span>       <span class="n">uint64</span>   <span class="n">event</span>         <span class="n">the</span> <span class="n">same</span> <span class="k">for</span> <span class="n">every</span> <span class="n">hit</span> <span class="n">of</span> <span class="n">one</span> <span class="n">event</span>
+<span class="mi">8</span>       <span class="n">int64</span>    <span class="n">time_ps</span>       <span class="k">as</span> <span class="n">recorded</span> <span class="p">(</span><span class="n">the</span> <span class="n">header</span><span class="s1">'s offsets_ns not applied)</span>
+<span class="mi">16</span>      <span class="n">float32</span>  <span class="n">energy_kev</span>    <span class="n">NaN</span> <span class="n">when</span> <span class="n">the</span> <span class="n">channel</span> <span class="n">has</span> <span class="n">no</span> <span class="n">calibration</span>
+<span class="mi">20</span>      <span class="n">uint16</span>   <span class="n">energy</span>        <span class="n">ADC</span> <span class="n">channel</span>
+<span class="mi">22</span>      <span class="n">uint16</span>   <span class="n">energy_short</span>  <span class="n">PSD</span> <span class="n">short</span> <span class="n">charge</span><span class="p">,</span> <span class="mi">0</span> <span class="n">otherwise</span>
+<span class="mi">24</span>      <span class="n">uint16</span>   <span class="n">gates</span>         <span class="n">bit</span> <span class="n">i</span><span class="p">:</span> <span class="n">the</span> <span class="n">hit</span> <span class="n">passed</span> <span class="n">the</span> <span class="n">header</span><span class="s1">'s gate with "bit": i</span>
+<span class="mi">26</span>      <span class="n">uint8</span>    <span class="n">board</span>         <span class="n">index</span> <span class="n">into</span> <span class="n">the</span> <span class="n">header</span><span class="s1">'s "boards"</span>
+<span class="mi">27</span>      <span class="n">uint8</span>    <span class="n">channel</span>
+<span class="mi">28</span>      <span class="n">uint8</span>    <span class="n">flags</span>         <span class="n">bit</span> <span class="mi">0</span> <span class="n">pile</span><span class="o">-</span><span class="n">up</span><span class="p">,</span> <span class="n">bit</span> <span class="mi">1</span> <span class="n">saturated</span><span class="p">,</span> <span class="n">bit</span> <span class="mi">2</span> <span class="n">lost</span> <span class="n">triggers</span>
+<span class="mi">29</span>      <span class="mi">3</span> <span class="nb">bytes</span>  <span class="n">zero</span>
+</pre></div>
+</div>
+<p>The header names the boards, the gates as they were set, the time offsets and
+the calibrations. A change of gates, offsets or calibrations during the run
+starts a new part (<code class="docutils literal notranslate"><span class="pre">run_&lt;N&gt;_coinc_0001.wdqc</span></code>, …) whose header describes it; so
+does the size limit. Reading it needs numpy only:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">json</span><span class="o">,</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+
+<span class="n">dtype</span> <span class="o">=</span> <span class="p">[(</span><span class="s1">'event'</span><span class="p">,</span> <span class="s1">'&lt;u8'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'time_ps'</span><span class="p">,</span> <span class="s1">'&lt;i8'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'energy_kev'</span><span class="p">,</span> <span class="s1">'&lt;f4'</span><span class="p">),</span>
+         <span class="p">(</span><span class="s1">'energy'</span><span class="p">,</span> <span class="s1">'&lt;u2'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'energy_short'</span><span class="p">,</span> <span class="s1">'&lt;u2'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'gates'</span><span class="p">,</span> <span class="s1">'&lt;u2'</span><span class="p">),</span>
+         <span class="p">(</span><span class="s1">'board'</span><span class="p">,</span> <span class="s1">'u1'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'channel'</span><span class="p">,</span> <span class="s1">'u1'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'flags'</span><span class="p">,</span> <span class="s1">'u1'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'reserved'</span><span class="p">,</span> <span class="s1">'u1'</span><span class="p">,</span> <span class="mi">3</span><span class="p">)]</span>
+<span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s1">'run_42_coinc.wdqc'</span><span class="p">,</span> <span class="s1">'rb'</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">f</span><span class="o">.</span><span class="n">readline</span><span class="p">()</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="o">==</span> <span class="sa">b</span><span class="s1">'WDQC1'</span>
+    <span class="n">header</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">readline</span><span class="p">())</span>
+    <span class="n">hits</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">fromfile</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">dtype</span><span class="p">)</span>
+
+<span class="n">starts</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span><span class="n">hits</span><span class="p">[</span><span class="s1">'event'</span><span class="p">]</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)))</span> <span class="o">+</span> <span class="mi">1</span>
+<span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">hits</span><span class="p">,</span> <span class="n">starts</span><span class="p">):</span>
+    <span class="o">...</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">coincidences_summary.json</span></code>, written at the stop, gives the number of events
+and hits and the hits that could not reach the gates. A file without it was
+not closed (the server stopped): its last event may miss hits. When
+coincidences chain without end (a window too wide for the rate), an event is
+written once it holds a million hits, and counted as <code class="docutils literal notranslate"><span class="pre">events_cut</span></code>.</p>
+</section>
+<section id="what-a-saved-run-keeps">
+<span id="7-what-a-saved-run-keeps"></span><h2>7. What a saved run keeps<a class="headerlink" href="#what-a-saved-run-keeps" title="Link to this heading"></a></h2>
+<p><strong>Save</strong>, beside <strong>Start run</strong> on the Overview, decides what a run keeps:</p>
+<ul class="simple">
+<li><p><strong>off</strong>: the run is not saved (to look at spectra, or tune).</p></li>
+<li><p><strong>binary</strong>: the raw data files (<code class="docutils literal notranslate"><span class="pre">.caendat</span></code>, SIS3316 <code class="docutils literal notranslate"><span class="pre">.h5</span></code>), as always.</p></li>
+<li><p><strong>binary and coincidences</strong>: both. The coincidence file is a filtered
+copy; anything it misses is still in the raw data.</p></li>
+<li><p><strong>coincidences</strong>: no raw data files for the CAEN and SIS3316 boards.
+Choose this when the raw data are mostly noise, such as Si strips where only
+front/back pairs matter. Boards in no written gate then keep only their
+spectra.</p></li>
+</ul>
+<p>The last two appear once a gate that is on has <strong>Write to file</strong>; the gates
+with it on are the ones in the file. The top of the Coincidences page says
+what is set, with a link to change it.</p>
+<p>With the coincidence file only, the file is the run’s record, so no hit may be
+lost on the way to it: when the computer falls behind, the readout of the
+boards waits rather than dropping a hit, and the boards’ own memory fills (it
+shows as dead time). Hits that still miss the gates are counted, shown in red
+on the page as <em>hits lost</em>, and listed in <code class="docutils literal notranslate"><span class="pre">coincidences_summary.json</span></code>: hits
+that arrived later than <strong>Wait for slower channels</strong> (raise it), and hits given
+up when the readout had waited 30 s for a server that no longer took them. It
+needs CaenDAQ 1.4 and the matching SisDAQ.</p>
+<p>A run that cannot keep only the coincidence file does not start: no gate that
+writes can run, its keV conditions lack an energy calibration, or the drivers
+are too old. The run panel says why before <strong>Start run</strong>; fix it, or set
+<strong>Save</strong> to <em>binary</em>.</p>
+<p>Convert (Logbook) turns the coincidence file of such a run into <code class="docutils literal notranslate"><span class="pre">run&lt;N&gt;.root</span></code>
+for the Analysis page, with RUReader as any run (<a class="reference internal" href="run-data.html"><span class="std std-doc">Run data</span></a>,
+section 3).</p>
+<p><strong>Save</strong> is chosen between runs; <strong>Write to file</strong> of each gate can be changed
+during one.</p>
+</section>
+<section id="aligning-channels-in-time">
+<span id="8-aligning-channels-in-time"></span><h2>8. Aligning channels in time<a class="headerlink" href="#aligning-channels-in-time" title="Link to this heading"></a></h2>
+<p>Cables, detectors and shaping put each channel’s signal at its own delay, so
+the Δt peak of a real coincidence is rarely at 0. Once a gate has collected a
+peak, <strong>Align in time</strong> shifts each partner’s time offset so its peak sits at
+0 against the gate’s first channel. The gate then starts over with the new
+offsets, and a narrow window is enough.</p>
+<p>The offsets are listed, and can be edited, under <strong>Timing settings</strong>. They are
+per channel and shared by every gate.</p>
+</section>
+<section id="only-channels-on-one-clock">
+<span id="9-only-channels-on-one-clock"></span><h2>9. Only channels on one clock<a class="headerlink" href="#only-channels-on-one-clock" title="Link to this heading"></a></h2>
+<p>Two hits can only be compared if they were timed by the same clock. That is
+the case for the channels of one board, and for the CAEN boards of a
+synchronised chain (see the CAEN settings) that also share one clock: every
+board but the first takes its clock from CLK-IN (Acquisition Control 0x8100,
+bit 6). Boards started together but each on its own oscillator are not on one
+clock. Boards that run on their own
+clocks — two independent CAEN boards, or a CAEN board and an SIS3316 — drift
+apart by microseconds within seconds, so no gate can mix them. The channel
+picker greys out the boards that do not share a clock with what is already
+picked, and a saved gate that mixes them says so on its card.</p>
+</section>
+<section id="time-between-hits">
+<span id="10-time-between-hits"></span><h2>10. Time between hits<a class="headerlink" href="#time-between-hits" title="Link to this heading"></a></h2>
+<p>At the bottom of the page, pick any channel to see the time between its
+consecutive hits, on a log time axis from 1 ns to 10 s. A random source gives
+one smooth bump at 1/rate. Look for:</p>
+<ul class="simple">
+<li><p>a cut on the left of the bump: the dead time;</p></li>
+<li><p>a spike at short times: double triggering, or ringing;</p></li>
+<li><p>sharp lines: a pulser, or periodic noise.</p></li>
+</ul>
+</section>
+<section id="how-it-works-and-what-it-costs">
+<span id="11-how-it-works-and-what-it-costs"></span><h2>11. How it works, and what it costs<a class="headerlink" href="#how-it-works-and-what-it-costs" title="Link to this heading"></a></h2>
+<p>The boards involved in a gate export their hits (16 bytes each; boards not in
+any gate export nothing). Every quarter of a second the server collects them,
+sorts them in time per clock and evaluates the gates.</p>
+<p>A board does not deliver its hits in time order: a channel’s events wait in the
+board until its buffer is read out, and a quiet channel waits longer. So a hit
+is only evaluated once every active board of its clock has delivered data at
+least <strong>Wait for slower channels</strong> later (Timing settings, default 2 s of data
+time). A hit arriving after its time has already been evaluated is counted as
+<strong>late</strong> in the page header and left out of the gates and the coincidence file (it is still in the
+singles spectra and the raw data). If late hits appear, raise that latency; it
+costs only display delay and a little memory.</p>
+<p>Memory stays bounded: the pending hits are shown in the header in MB, and are
+capped (about 100 MB per clock) whatever the rate. Each gate’s outputs are
+fixed-size arrays, made when the gate starts and never grown: 4 bytes per bin
+of each gated channel’s spectrum (128 kB for a 32768-bin channel), 4 kB per
+Δt spectrum (one per channel–partner pair), 1 MB for the energy–energy matrix
+when it is on (512 × 512), and for the sum spectrum 4 bytes per bin, 64 kB at
+the default 16384 bins and at most 256 kB (65536 bins). With the most of
+everything (16 gates of 32 + 32 channels) that is about 200 MB; a
+usual setup of a few gates over a few channels stays within a few MB. Hits the online decoder had to
+skip because it was behind are shown as <strong>not seen</strong>: the coincidence rates miss
+them, the raw data do not. With the coincidence file only, the decoder is never
+allowed to skip (section 7).</p>
+<p><strong>Rates.</strong> The gates run on one processor core. Measured with 32 Si strips
+(16 front, 16 back), one front/back gate with an energy match writing the file:
+1 MHz of hits uses 60 % of a core and about 300 MB, and the limit is near
+1.6 MHz. Above it, with the coincidence file only, the boards’ readout waits
+(dead time, no hit lost); with the raw data, the gates count late hits. More
+gates, and wide windows, cost more.</p>
+<p>The configuration is stored in <code class="docutils literal notranslate"><span class="pre">conf/coincidences.json</span></code> in the working
+directory, like the other dashboards, so it is the same for everyone and
+survives a restart.</p>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="histograms-and-rois.html" class="btn btn-neutral float-left" title="Spectra, ROIs and the histogram dashboard" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="current-and-charge.html" class="btn btn-neutral float-right" title="Beam current and accumulated charge" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2024-2026, Jakub Skowronski and Alessandro Compagnucci.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>
