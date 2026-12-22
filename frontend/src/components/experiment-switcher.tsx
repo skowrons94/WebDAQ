@@ -12,20 +12,27 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useRunStatus } from '@/hooks/use-run-status'
+import { ServerDot, useServerState } from '@/components/server-status'
 import { listExperiments } from '@/lib/api'
 import { cannotOpen, experimentLabel, visibleExperiments, type Experiment } from '@/lib/experiments'
 
-export function ExperimentSwitcher({ name }: { name: string }) {
+/**
+ * The experiment's name in the header, with the DAQ server's dot before it.
+ * Its menu says what the dot means (and leads to the System page); an
+ * installation administrator also switches experiment there.
+ */
+export function ExperimentSwitcher({ name, canSwitch }: { name: string; canSwitch: boolean }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [selected, setSelected] = useState<Experiment | null>(null)
   const [requesting, setRequesting] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const runGoing = useRunStatus((state) => state.isRunning)
   const opening = useExperimentOpening()
+  const server = useServerState()
   const { data, isPending, isError } = useQuery({
     queryKey: ['experiment-switcher'],
     queryFn: listExperiments,
-    enabled: menuOpen,
+    enabled: menuOpen && canSwitch,
   })
 
   async function confirmSwitch(experiment: Experiment) {
@@ -42,12 +49,28 @@ export function ExperimentSwitcher({ name }: { name: string }) {
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger ref={trigger} type="button"
           disabled={requesting || opening.opening !== null}
-          aria-label={`Switch experiment, current: ${name}`}
+          aria-label={`${canSwitch ? 'Switch experiment, current' : 'Experiment'}: ${name}. ${server.label}`}
+          title={server.label}
           className="flex min-h-9 w-full items-center gap-1.5 rounded-md px-1 text-base font-semibold hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 sm:px-2">
+          <ServerDot />
           <span className="truncate">{name}</span>
           <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-64 max-w-[calc(100vw-1rem)]">
+        <DropdownMenuContent align="start" className="w-72 max-w-[calc(100vw-1rem)]">
+          <DropdownMenuItem asChild className="items-start gap-2">
+            <Link href="/system">
+              <ServerDot className="mt-1.5" />
+              <span className="min-w-0 flex-1">
+                <span className="block">{server.label}</span>
+                {server.detail && (
+                  <span className="block whitespace-pre-line break-words text-xs text-muted-foreground">{server.detail}</span>
+                )}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground underline-offset-2">System</span>
+            </Link>
+          </DropdownMenuItem>
+          {canSwitch && <>
+          <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs text-muted-foreground">Experiments</DropdownMenuLabel>
           {isPending && <p role="status" className="px-2 py-2 text-sm text-muted-foreground">Loading experiments…</p>}
           {isError && <p role="status" className="px-2 py-2 text-sm text-muted-foreground">Could not load experiments.</p>}
@@ -82,6 +105,7 @@ export function ExperimentSwitcher({ name }: { name: string }) {
               Add experiment
             </Link>
           </DropdownMenuItem>
+          </>}
         </DropdownMenuContent>
       </DropdownMenu>
       <ConfirmAction

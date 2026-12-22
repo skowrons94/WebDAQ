@@ -37,7 +37,7 @@ import { HealthStrip, expectedPileup, pileupWindow } from '@/components/tuner/he
 import { WaveformPanel } from '@/components/tuner/waveform-panel'
 import { SpectrumPanel } from '@/components/tuner/spectrum-panel'
 import { useChannelRates } from '@/components/tuner/use-channel-rates'
-import { baseAddress, boardTiming, controlsFor, formatControl, getBits, preAddress, preSamplesPerUnit, recordAddress, recordSamplesPerUnit, setBits, specTiming, toDisplay } from '@/components/tuner/units'
+import { baseAddress, boardTiming, channelTraceSettings, controlsFor, formatControl, getBits, phaTimeNs, preAddress, preSamplesPerUnit, recordAddress, recordSamplesPerUnit, setBits, toDisplay } from '@/components/tuner/units'
 import { useRunBadge } from '@/hooks/use-run-badge'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -146,22 +146,11 @@ export default function ParamTuner() {
   }
   const runCfgKey = runningSettings ? Object.keys(runningSettings).find((k) => parseInt(runningSettings[k].address, 16) === 0x8000) : undefined
   const runningConfig = isRunning && runningSettings && runCfgKey ? runningSettings[runCfgKey].value_dec : null
-  const algo = runReg(0x1080)
-  const negative = algo !== null && getBits(algo, [16, 16]) === 1
-  // Record Length and Pre Trigger: per channel on the x725/x730, board-wide on the x724 family and the x720,
-  // each with its own samples per unit (UM5678 p.9, UM6769 p.10/45, UM5407, UM4855 p.27-29).
-  const recordRaw = runReg(recordAddress(timing))
-  const preRaw = runReg(preAddress(timing))
-  // The energy filter's times count 2^decimation longer (0x1n80 bits 9:8, UM5678 p.17).
+  // Pre-trigger, record, polarity and the trapezoid the board runs with (units.ts).
+  const traceSettings = channelTraceSettings(runReg, dpp, timing)
+  const { riseNs, flatNs } = traceSettings
+  const phaNs = (id: string, raw: number | null, algoCtrl: number | null) => phaTimeNs(id, raw, algoCtrl, dpp, timing)
   const specOf = (id: string) => controlsFor(dpp, { family: timing.family, legacy: timing.legacy }).find((c) => c.id === id)
-  const phaNs = (id: string, raw: number | null, algoCtrl: number | null) => {
-    const spec = specOf(id)
-    if (raw === null || !spec) return null
-    // Only the controls marked `decimated` scale (not on the current x724 firmware, where the bits are reserved).
-    return toDisplay(raw, 'step', specTiming(spec, timing, algoCtrl !== null ? getBits(algoCtrl, [8, 9]) : 0))
-  }
-  const riseNs = !isPSD ? phaNs('rise', runReg(0x105c), runReg(0x1080)) : null
-  const flatNs = !isPSD ? phaNs('flat', runReg(0x1060), runReg(0x1080)) : null
   const peakHoldNs = !isPSD ? phaNs('pho', runReg(0x1078), null) ?? 0 : 0
   const longGateNs = isPSD && runReg(0x1058) !== null ? toDisplay(runReg(0x1058)!, 'sample', timing) : 0
   // The window in which a second pulse piles up (design §P2).
@@ -883,11 +872,7 @@ export default function ParamTuner() {
             filterKey={`${filterKey}|${changeMark}`}
             onBoardConfigChange={handleBoardConfigChange}
             readOnly={!canOperate}
-            preSamples={preRaw !== null ? preRaw * preSamplesPerUnit(timing) : null}
-            recordSamples={recordRaw !== null ? recordRaw * recordSamplesPerUnit(timing) : null}
-            riseNs={riseNs}
-            flatNs={flatNs}
-            negative={negative}
+            trace={traceSettings}
             onBaseline={setMeasuredBaseline}
             onMetrics={setTrace}
           />

@@ -10,6 +10,8 @@ export interface ChannelSelection {
   board: string
   /** Absent: the whole board. */
   channel?: number
+  /** One card of the Histograms page (a coincidence gate's spectrum). */
+  histogram?: string
 }
 
 export type ChannelView = 'runstats' | 'health' | 'histograms' | 'waveforms'
@@ -20,6 +22,7 @@ export function channelHref(view: ChannelView, selection: ChannelSelection): str
   if (selection.channel !== undefined && Number.isInteger(selection.channel) && selection.channel >= 0) {
     params.set('channel', String(selection.channel))
   }
+  if (selection.histogram) params.set('histogram', selection.histogram)
   return `/dashboard?${params.toString()}`
 }
 
@@ -30,5 +33,10 @@ export function readChannelSelection(search: string): ChannelSelection | null {
   if (!board || !/^[\w.-]{1,64}$/.test(board)) return null
   const raw = params.get('channel')
   const channel = raw !== null && /^\d{1,4}$/.test(raw) ? Number(raw) : undefined
-  return channel === undefined ? { board } : { board, channel }
+  const histogram = params.get('histogram')
+  return {
+    board,
+    ...(channel === undefined ? {} : { channel }),
+    ...(histogram && /^[\w.-]{1,120}$/.test(histogram) ? { histogram } : {}),
+  }
 }

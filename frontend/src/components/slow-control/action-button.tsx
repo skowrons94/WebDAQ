@@ -17,14 +17,18 @@ import { serverMessage } from '@/lib/logbook'
  * or, for a dangerous one (stopping a turbo, regenerating a cryopump), the device's label
  * typed in. The server's refusal is shown as it said it.
  */
-export function ActionButton({ device, action, onDone, blocked }: {
+export function ActionButton({ device, action, onDone, blocked, compact }: {
   device: SlowDevice
   action: SlowAction
   onDone: () => void
   /** Why commands cannot be sent now (no answer, reading off); null when they can. */
   blocked?: string | null
+  /** On a reading's row: smaller. */
+  compact?: boolean
 }) {
   const { toast } = useToast()
+  // A trip holds it (latched, or its danger there now): refused before any typing.
+  const why = blocked || device.held?.[action.id] || null
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
@@ -32,7 +36,9 @@ export function ActionButton({ device, action, onDone, blocked }: {
     Object.fromEntries((action.params ?? []).map((p) => [p.id, p.min ?? 0])))
 
   const danger = !!action.danger
-  const ready = !danger || typed.trim() === device.label.trim()
+  // What it is for: the valve or relay of a chassis, else the device. A dangerous one asks it typed.
+  const target = (action.reading && device.readings.find((r) => r.id === action.reading)?.label) || device.label
+  const ready = !danger || typed.trim() === target.trim()
 
   const run = async () => {
     if (busy) return
@@ -40,7 +46,7 @@ export function ActionButton({ device, action, onDone, blocked }: {
     try {
       const res = await slowDeviceAction(device.id, action.id, action.params?.length ? params : undefined,
                                          danger ? typed.trim() : undefined)
-      toast({ title: `${action.label}: ${device.label}`, description: res?.message || undefined })
+      toast({ title: `${action.label}: ${target}`, description: res?.message || undefined })
       setOpen(false)
       onDone()
     } catch (error) {
@@ -57,19 +63,19 @@ export function ActionButton({ device, action, onDone, blocked }: {
   return (
     <>
       {/* The reason on a wrapper: a disabled button gets no hover. */}
-      <span className="inline-flex" title={blocked ?? undefined}>
-        <Button size="sm" variant={danger ? 'destructiveOutline' : 'outline'} className="h-8"
-                onClick={() => { setTyped(''); setOpen(true) }} disabled={!!blocked}>
+      <span className="inline-flex" title={why ?? undefined}>
+        <Button size="sm" variant={danger ? 'destructiveOutline' : 'outline'} className={compact ? 'h-7 px-2 text-xs' : 'h-8'}
+                onClick={() => { setTyped(''); setOpen(true) }} disabled={!!why}>
           {action.label}
         </Button>
       </span>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{action.label}: {device.label}?</DialogTitle>
+            <DialogTitle>{action.label}: {target}?</DialogTitle>
             <DialogDescription>
               {action.description ? `${action.description} ` : ''}
-              {danger ? `Type ${device.label} to confirm.` : 'Sent to the device at once.'}
+              {danger ? `Type ${target} to confirm.` : 'Sent to the device at once.'}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
@@ -81,8 +87,8 @@ export function ActionButton({ device, action, onDone, blocked }: {
               </div>
             ))}
             {danger && (
-              <Input aria-label="Device label" value={typed} onChange={(e) => setTyped(e.target.value)}
-                     placeholder={device.label} autoComplete="off" />
+              <Input aria-label="Name to confirm" value={typed} onChange={(e) => setTyped(e.target.value)}
+                     placeholder={target} autoComplete="off" />
             )}
           </div>
           <DialogFooter className="gap-2">

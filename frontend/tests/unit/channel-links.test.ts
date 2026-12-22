@@ -14,4 +14,9 @@ describe('a link that carries the channel', () => {
     expect(readChannelSelection('board=1&channel=-2')).toEqual({ board: '1' })
     expect(readChannelSelection('tab=health')).toBeNull()
   })
+  it('carries one card of the Histograms page (a coincidence spectrum)', () => {
+    const href = channelHref('histograms', { board: '1', channel: 0, histogram: 'coinc_g2_sum' })
+    expect(readChannelSelection(href.split('?')[1])).toEqual({ board: '1', channel: 0, histogram: 'coinc_g2_sum' })
+    expect(readChannelSelection('board=1&histogram=a%2Fb')).toEqual({ board: '1' })
+  })
 })

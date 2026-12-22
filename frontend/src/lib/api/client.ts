@@ -52,7 +52,8 @@ api.interceptors.request.use((config) => {
     return config;
 });
 
-// A token is good for seven days, so an unusually long session can still expire.
+// A session can still end: WEBDAQ_SESSION_HOURS, a password change, an account
+// deactivated (server/config.py).
 // Every polling component then starts getting 401s, and because most of them
 // swallow their errors to survive a brief server hiccup, the page just stops
 // updating — it looks like the DAQ has died. Catch it centrally: drop the dead

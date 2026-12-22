@@ -226,8 +226,14 @@ class TetrAMMController(CurrentModule):
             command_bytes = f'{command}\r'.encode('utf-8')
             self.socket.send(command_bytes)
             
-            # Receive response
+            # The whole answer: TCP may deliver it in pieces, and a value cut
+            # mid-exponent ("3.871" of "3.871E-05") would read as amperes.
             response = self.socket.recv(1024)
+            while response and not response.endswith(b'\n'):
+                more = self.socket.recv(1024)
+                if not more:
+                    break
+                response += more
             self._silent = False
             
             self.logger.debug(f"TetrAMM command: {command} -> {response.decode().strip()}")

@@ -85,6 +85,27 @@ class Paths(unittest.TestCase):
                      '/histograms/0/3/../../users', 'histograms/0/3'):
             self.assertFalse(ALLOWED.match(path), path)
 
+    def test_every_path_the_pages_ask_for(self):
+        # A path refused here fails in the page with nothing shown: the
+        # Histograms page never saw the revision move (ROIs made elsewhere).
+        import os
+        import re
+        src = os.path.join(os.path.dirname(__file__), '..', '..', 'frontend', 'src')
+        if not os.path.isdir(src):
+            self.skipTest('no frontend sources')
+        found = set()
+        for root, _, files in os.walk(src):
+            for name in files:
+                if name.endswith(('.ts', '.tsx')):
+                    with open(os.path.join(root, name), encoding='utf-8') as f:
+                        text = f.read()
+                    for call in re.findall(r'live\.get(?:<[^>]*>)?\(([^,)]*)', text):
+                        found.update(re.findall(r"[`'\"](/[^`'\"]+)[`'\"]", call))
+        self.assertGreater(len(found), 20)
+        for path in found:
+            concrete = re.sub(r'\$\{[^}]*\}', '0', path)
+            self.assertTrue(ALLOWED.match(concrete), path)
+
 
 class LiveRoute(WithTokens):
     def live(self, auth, items, expect=200):

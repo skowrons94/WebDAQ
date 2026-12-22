@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import api from '@/lib/api'
 import { accentCss } from '@/lib/accent'
 import { setTimeDisplay, type DateFormat } from '@/lib/datetime'
+import { DEFAULT_SITE_SYMBOL } from '@/lib/site-symbols'
 
 /**
  * What the laboratory set for its installation (Settings → Installation,
@@ -26,13 +27,15 @@ type SiteLook = {
   accent: string
   /** Where the logo is served (a path on the DAQ server), or null. */
   logo: string | null
+  /** The mark next to the name where there is no logo (lib/site-symbols). */
+  symbol: string
   timeZone: string
   dateFormat: DateFormat
   /** Whether people may make their own account on the login page. */
   registration: 'off' | 'approval' | 'open'
 }
 
-const DEFAULT_LOOK: SiteLook = { organisation: '', accent: '', logo: null, timeZone: 'browser', dateFormat: 'browser', registration: 'off' }
+const DEFAULT_LOOK: SiteLook = { organisation: '', accent: '', logo: null, symbol: DEFAULT_SITE_SYMBOL, timeZone: 'browser', dateFormat: 'browser', registration: 'off' }
 
 /** From what the server sent or the browser remembered; anything odd is the default. */
 function lookOf(raw: any): SiteLook {
@@ -40,6 +43,7 @@ function lookOf(raw: any): SiteLook {
     organisation: typeof raw?.organisation === 'string' ? raw.organisation : '',
     accent: typeof raw?.accent === 'string' ? raw.accent : '',
     logo: typeof raw?.logo === 'string' && raw.logo.startsWith('/site/logo') ? raw.logo : null,
+    symbol: typeof raw?.symbol === 'string' ? raw.symbol : DEFAULT_SITE_SYMBOL,
     timeZone: typeof (raw?.time_zone ?? raw?.timeZone) === 'string' ? (raw.time_zone ?? raw.timeZone) : 'browser',
     dateFormat: (raw?.date_format ?? raw?.dateFormat ?? 'browser') as DateFormat,
     registration: ['off', 'approval', 'open'].includes(raw?.registration) ? raw.registration : 'off',
@@ -113,6 +117,7 @@ export function useSite() {
   const modules = useSiteStore((s) => s.modules)
   const organisation = useSiteStore((s) => s.organisation)
   const logo = useSiteStore((s) => s.logo)
+  const symbol = useSiteStore((s) => s.symbol)
   // Read so that a page showing dates draws them again when the setting changes.
   const timeZone = useSiteStore((s) => s.timeZone)
   const dateFormat = useSiteStore((s) => s.dateFormat)
@@ -124,6 +129,7 @@ export function useSite() {
     modules,
     organisation,
     logo,
+    symbol,
     timeZone,
     dateFormat,
     registration,

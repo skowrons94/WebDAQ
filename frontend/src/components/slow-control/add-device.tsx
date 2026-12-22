@@ -51,7 +51,8 @@ export function AddDevice({ open, onOpenChange, onAdded }: {
 
   useEffect(() => {
     if (!open) return
-    getSlowDrivers().then((d) => setDrivers(Array.isArray(d) ? d : [])).catch(() => setDrivers([]))
+    // A chassis named in a setup file is loaded from one (Setup, Load), not added here.
+    getSlowDrivers().then((d) => setDrivers(Array.isArray(d) ? d.filter((x) => !x.configured) : [])).catch(() => setDrivers([]))
     getSlowDiscovery().then(setDiscovery).catch(() => {})
   }, [open])
 

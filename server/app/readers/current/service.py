@@ -181,7 +181,7 @@ def _startup():
     """The charge source of conf/current.json, started. The server starts
     whatever the module does: one that cannot be used is stood in for by
     "none" (_nothing_measures), one that does not answer is tried again by
-    /current/connect, /current/accumulated or the next run."""
+    /current/connect, supervise() or the next run."""
     module_type = settings.get("module_type", "tetramm")
     if current_modules.get(module_type) is None:
         # A plug-in whose file was removed or no longer loads, or a hand-edited file.
@@ -419,6 +419,54 @@ def start_run_recording(run_number):
         controller.set_save_data(False, "./")
     running = True
     return "Acquisition started", 200
+
+
+# ── A sampling thread that stopped ────────────────────────────────────────────
+# Restarted here, by one thread with a growing wait. It used to be restarted by
+# GET /current/accumulated: every page or app that read the charge reset the
+# module (stop, disconnect, initialise), each of them, during runs too.
+SUPERVISE_S = 15.0
+_MAX_WAIT_S = 300.0
+_restart = {'at': 0.0, 'wait': 0.0}
+
+
+def supervise(now=None) -> bool:
+    """Starts the charge source again when it is connected but its sampling
+    thread has stopped; waits longer after each try (15 s up to 5 min).
+    Returns whether it tried."""
+    now = time.monotonic() if now is None else now
+    ctrl = controller
+    if ctrl is None or not ctrl.is_connected() or ctrl.check_thread():
+        _restart.update(at=0.0, wait=0.0)
+        return False
+    if now < _restart['at']:
+        return False
+    # A module being switched or set holds the lock: not in its way.
+    if not _settings_lock.acquire(timeout=1.0):
+        return False
+    try:
+        if ctrl is controller:
+            logger.warning("The current module stopped sampling: starting it again")
+            life(ctrl, 'reset')
+    except Exception as e:
+        logger.warning(f"Restarting the current module: {e}")
+    finally:
+        _settings_lock.release()
+        _restart['wait'] = min(_MAX_WAIT_S, max(SUPERVISE_S, _restart['wait'] * 2))
+        _restart['at'] = now + _restart['wait']
+    return True
+
+
+def _supervise_loop():
+    while True:
+        time.sleep(SUPERVISE_S)
+        try:
+            supervise()
+        except Exception as e:
+            logger.warning(f"Current module supervisor: {e}")
+
+
+threading.Thread(target=_supervise_loop, name='current-supervisor', daemon=True).start()
 
 
 def reconnect(ctrl=None) -> None:

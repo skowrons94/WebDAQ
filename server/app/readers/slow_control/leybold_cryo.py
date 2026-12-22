@@ -58,6 +58,14 @@ def exchange(link, address: int, command: str) -> str:
     return data
 
 
+def _kelvin(k: Optional[float]) -> Dict[str, Any]:
+    """A stage temperature; one that cannot be (no value, 0 K or less, above
+    400 K) is an error, never a cold pump to an interlock."""
+    if k is None or not 0 < k < 400:
+        return value(None, 'error', 'Not plausible' if k is not None else 'No value')
+    return value(k)
+
+
 def _number(text: str) -> Optional[float]:
     try:
         return float(text)
@@ -84,6 +92,11 @@ class CoolDrive(Driver):
         return {'model': 'COOL.DRIVE' if version.startswith('CD') else 'COOLVAC', 'firmware': version,
                 'address': addr}
 
+    def state_words(self) -> Dict[str, set]:
+        """The words its state readings can show (rules on them are checked against them)."""
+        return {'state': set(STATES.values()) | {'fault', 'off', 'unknown'}, 'motor': {'on', 'off'},
+                'valve': {'open', 'closed'}}
+
     def readings(self) -> List[ReadingSpec]:
         return [ReadingSpec('state', 'State', '', 'state'),
                 ReadingSpec('t1', 'First stage', 'K', 'temperature'),
@@ -105,8 +118,8 @@ class CoolDrive(Driver):
         status = ord(bits[0]) if bits else 0
         out = {'motor': value('on' if status & 0x01 else 'off', 'ok' if status & 0x01 else 'off'),
                'valve': value('open' if status & 0x02 else 'closed')}
-        out['t1'] = value(_number(exchange(self.link, a, 'J')))
-        out['t2'] = value(_number(exchange(self.link, a, 'K')))
+        out['t1'] = _kelvin(_number(exchange(self.link, a, 'J')))
+        out['t2'] = _kelvin(_number(exchange(self.link, a, 'K')))
         try:
             mantissa = exchange(self.link, a, 'p')
             out['pressure'] = value(_number(mantissa))

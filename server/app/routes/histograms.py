@@ -1,5 +1,6 @@
 import math
 # app/routes/histograms.py
+import logging
 import os
 from ..boards.spy import WaveformsBusy, pulse_shape
 from flask import Blueprint, request, jsonify
@@ -14,6 +15,7 @@ from ..services.histogram_config import StaleRoi, get_histogram_config
 TEST_FLAG = str(os.getenv('TEST_FLAG', '')).strip().lower() in ('1', 'true', 'yes', 'on')
 
 
+logger = logging.getLogger(__name__)
 bp = Blueprint('histograms', __name__)
 
 # Initialize managers
@@ -25,6 +27,14 @@ histogram_config = get_histogram_config()
 roi_analysis.register_run_hook()
 # Sample the ROI counts with the charge while a run goes (roi_history.csv).
 roi_history.register_run_hook()
+# The spectra of the coincidence gates as they are now; a saved change of the
+# gates syncs them again (routes/coincidences.py). Not on a read: reading the
+# configuration must not change it.
+try:
+    from ..services.coincidences import get_coincidence_builder
+    histogram_config.sync_coincidences(get_coincidence_builder().get_config().get('gates', []))
+except Exception as e:
+    logger.warning(f"Coincidence spectra not listed: {e}")
 
 
 # ─────────────────────────────────────────────── dashboard configuration

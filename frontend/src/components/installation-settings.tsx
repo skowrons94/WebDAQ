@@ -16,6 +16,8 @@ import { UpdateCheckSettings } from '@/components/update-check-settings'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { SiteLogo } from '@/components/site-logo'
 import { isAccent } from '@/lib/accent'
+import { DEFAULT_SITE_SYMBOL, SITE_SYMBOLS, siteSymbol } from '@/lib/site-symbols'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { formatDateTime, knownTimeZone, type DateFormat } from '@/lib/datetime'
 import {
   clearExperimentTemplate, deleteSiteLogo, getSiteSettings, saveExperimentTemplate, setSetupGuide, setSiteLogo,
@@ -63,6 +65,7 @@ export function InstallationSettings() {
   const [name, setName] = useState('')
   const [organisation, setOrganisation] = useState('')
   const [accent, setAccent] = useState('')
+  const [symbol, setSymbol] = useState(DEFAULT_SITE_SYMBOL)
   const [zoneChoice, setZoneChoice] = useState<'browser' | 'UTC' | 'zone'>('browser')
   const [zone, setZone] = useState('')
   const [busy, setBusy] = useState(false)
@@ -74,6 +77,7 @@ export function InstallationSettings() {
     setName(data.name)
     setOrganisation(data.organisation ?? '')
     setAccent(data.accent ?? '')
+    setSymbol(data.symbol ?? DEFAULT_SITE_SYMBOL)
     const saved = data.time_zone || 'browser'
     setZoneChoice(saved === 'browser' || saved === 'UTC' ? saved : 'zone')
     setZone(saved === 'browser' || saved === 'UTC' ? '' : saved)
@@ -163,6 +167,8 @@ export function InstallationSettings() {
     )
   }
 
+  const Preview = siteSymbol(symbol)
+
   return (
     <>
       {/* Identity: what the pages, the login page and a deposit call this
@@ -174,7 +180,7 @@ export function InstallationSettings() {
           <form className="grid gap-4 sm:grid-cols-2"
             onSubmit={(e) => {
               e.preventDefault()
-              change({ name: name.trim(), organisation, accent }, 'Identity saved')
+              change({ name: name.trim(), organisation, accent, symbol }, 'Identity saved')
             }}>
             <div className="space-y-1.5">
               <Label htmlFor="site-name">Program name</Label>
@@ -200,11 +206,33 @@ export function InstallationSettings() {
                 <p role="alert" className="text-xs text-destructive">Use #rrggbb.</p>
               )}
             </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label id="site-symbol-label">Symbol</Label>
+              <ToggleGroup type="single" variant="outline" value={symbol} aria-labelledby="site-symbol-label"
+                onValueChange={(v) => v && setSymbol(v)} className="flex-wrap justify-start">
+                {settings.symbols.filter((key) => SITE_SYMBOLS[key]).map((key) => {
+                  const { icon: Icon, label } = SITE_SYMBOLS[key]
+                  return (
+                    <ToggleGroupItem key={key} value={key} aria-label={label} title={label} className="h-10 w-10 p-0">
+                      <Icon className="h-5 w-5" />
+                    </ToggleGroupItem>
+                  )
+                })}
+              </ToggleGroup>
+              <p className="flex items-center gap-2 pt-1 text-sm">
+                <span className="text-xs text-muted-foreground">Header:</span>
+                <Preview className="h-6 w-6 text-primary" aria-hidden="true" />
+                <span className="font-semibold">{name.trim() || settings.name}</span>
+              </p>
+              {settings.logo && (
+                <p className="text-xs text-muted-foreground">The uploaded logo is shown instead. Remove it to use the symbol.</p>
+              )}
+            </div>
             <div className="sm:col-span-2">
               <Button type="submit"
                 disabled={busy || !name.trim() || (accent !== '' && !isAccent(accent))
                   || (name.trim() === settings.name && organisation.trim() === (settings.organisation ?? '')
-                      && accent === (settings.accent ?? ''))}>
+                      && accent === (settings.accent ?? '') && symbol === (settings.symbol ?? DEFAULT_SITE_SYMBOL))}>
                 Save
               </Button>
             </div>

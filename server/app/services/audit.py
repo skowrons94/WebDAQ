@@ -695,10 +695,41 @@ SENTENCES: Dict[str, Any] = {
     # A refused add (no answer, a port in use) is what was tried, not done.
     'slow_control.add_device': lambda a: (f"{'Added' if a.ok else 'Tried to add'} the slow-control device "
                                           f"{a.get('device', a.get('label'))} on {a.get('port')}"),
-    'slow_control.update_device': 'Changed the slow-control device {device}',
-    'slow_control.remove_device': 'Removed the slow-control device {device}',
-    'slow_control.device_action': 'Sent "{action_label}" to {device}',
+    'slow_control.update_device': lambda a: (
+        (f"Made {a.get('device')} read only" if a.get('read_only') == 'on' else
+         f"Allowed commands on {a.get('device')}" if a.get('read_only') == 'off' else
+         f"Changed the slow-control device {a.get('device')}") if a.ok else
+        f"Tried to change the slow-control device {a.get('device')}"),
+    'slow_control.remove_device': lambda a: (f"Removed the slow-control device {a.get('device')}" if a.ok else
+                                             f"Tried to remove the slow-control device {a.get('device')}"),
+    'slow_control.device_action': lambda a: (f'Sent "{a.get("action_label")}" to {a.get("device")}' if a.ok else
+                                             f'Tried to send "{a.get("action_label")}" to {a.get("device")} (refused)'),
     'slow_control.start_discovery': 'Looked for slow-control devices on the serial ports',
+    'slow_control.put_scheme': lambda a: (('Changed the slow-control scheme' if str(a.get('items', '0')) != '0' else
+                                           'Removed the slow-control scheme') if a.ok else
+                                          'Tried to change the slow-control scheme'),
+    'slow_control.connect_device': 'Asked {device} to connect (a chassis is never taken from another computer)',
+    'slow_control.take_over_device': lambda a: (f"Took {a.get('device')} over from another computer" if a.ok else
+                                                f"Tried to take {a.get('device')} over from another computer"),
+    'slow_control.put_interlocks': lambda a: (f"Changed the interlocks of {a.get('device')}" if a.ok else
+                                              f"Tried to change the interlocks of {a.get('device')}"),
+    'slow_control.remove_unloaded': lambda a: (
+        f"Took the stored slow-control device {a.get('device', a.get('label'))} (not loaded) out of the file" if a.ok
+        else f"Tried to take the stored slow-control device {a.get('label')} out of the file"),
+    'slow_control.put_protect': lambda a: (f"Changed the trips of {a.get('device')}" if a.ok else
+                                           f"Tried to change the trips of {a.get('device')}"),
+    'slow_control.acknowledge_trip': lambda a: (f"Acknowledged the trip {a.get('trip')} of {a.get('device')}" if a.ok
+                                                else f"Tried to acknowledge the trip {a.get('trip')} of {a.get('device')}"),
+    'slow_control.release_device': lambda a: (f"Released {a.get('device')} for another computer" if a.ok else
+                                              f"Tried to release {a.get('device')}"),
+    'slow_control.load_stored_setup': lambda a: (
+        f"Loaded the slow-control setup {a.get('setup')}: added {a.get('added') or 'none'}, "
+        f"updated {a.get('updated') or 'none'}" if a.ok else 'Tried to load a slow-control setup (nothing changed)'),
+    'slow_control.save_stored_setup': 'Saved the slow-control setup {setup} on the DAQ computer',
+    # A setup file: which devices it added or changed (a refused one changed nothing).
+    'slow_control.load_setup': lambda a: (
+        f"Loaded a slow-control setup: added {a.get('added') or 'none'}, updated {a.get('updated') or 'none'}"
+        if a.ok else 'Tried to load a slow-control setup (nothing changed)'),
     'grafana.set_settings': 'Changed the Grafana settings',
     'grafana.update_alert_rule': 'Changed the Grafana alert rule {uid}',
     'stats.set_graphite_config': 'Changed where rates and trends are kept (Settings → Monitoring)',

@@ -270,12 +270,22 @@ class HistogramConfigStore:
             # backends keep them apart, so switching applies to the whole run.
             "includePileup": _as_bool(raw.get("includePileup"), True),
             "includeSaturated": _as_bool(raw.get("includeSaturated"), True),
+            # A spectrum of a coincidence gate (its channel's, or its sum):
+            # made by sync_coincidences, shown on the Coincidences tab.
+            "coinc": self._normalise_coinc(raw.get("coinc")),
             "rois": [
                 self._normalise_roi(entry)
                 for entry in (raw.get("rois") or [])
                 if isinstance(entry, dict)
             ],
         }
+
+    @staticmethod
+    def _normalise_coinc(raw: Any) -> Optional[Dict[str, Any]]:
+        if not isinstance(raw, dict) or not str(raw.get("gate") or "").strip():
+            return None
+        return {"gate": str(raw["gate"])[:80], "sum": _as_bool(raw.get("sum"), False),
+                "active": _as_bool(raw.get("active"), True)}
 
     @staticmethod
     def _normalise_zoom(raw: Any) -> Optional[Dict[str, float]]:
@@ -323,10 +333,6 @@ class HistogramConfigStore:
             conf_files.save_json(self.path, config, indent=2)
         except OSError as e:
             logger.error(f"Could not save {self.path}: {e}")
-            try:
-                os.remove(temporary)
-            except OSError:
-                pass
 
     def _commit(self) -> Dict[str, Any]:
         self._write(self._config)
@@ -474,6 +480,8 @@ class HistogramConfigStore:
             for entry in self._config["histograms"]:
                 if entry["boardId"] != str(board_id) or entry["channel"] != int(channel):
                     continue
+                if entry["coinc"] and entry["coinc"]["sum"]:
+                    continue    # in keV, hit by hit: no channel axis
                 # Rounded to 0.01 of an axis unit, as ROIs are made: the
                 # conversion would otherwise leave 1553.8229580000002 behind.
                 for roi in entry["rois"]:
@@ -571,15 +579,20 @@ class HistogramConfigStore:
             for entry in self._config["histograms"]:
                 if visible_only and not entry["visible"]:
                     continue
+                coinc = entry["coinc"]
+                if coinc and not coinc["active"]:
+                    continue    # its gate is gone: nothing to read
                 rois = [roi for roi in entry["rois"]
                         if roi["enabled"] or not enabled_only]
                 if not rois:
                     continue
                 key = (entry["boardId"], entry["channel"],
-                       entry["includePileup"], entry["includeSaturated"])
+                       entry["includePileup"], entry["includeSaturated"],
+                       (coinc["gate"], coinc["sum"]) if coinc else None)
                 target = grouped.setdefault(key, {
                     "boardId": entry["boardId"],
                     "channel": entry["channel"],
+                    "coinc": dict(coinc) if coinc else None,
                     "includePileup": entry["includePileup"],
                     "includeSaturated": entry["includeSaturated"],
                     "rois": [],
@@ -593,6 +606,64 @@ class HistogramConfigStore:
                         "background": roi["background"],
                     })
         return list(grouped.values())
+
+    # ─────────────────────────────────────────────────── coincidence spectra
+
+    def sync_coincidences(self, gates: List[Dict[str, Any]]) -> bool:
+        """One histogram per spectrum the enabled gates make, as the
+        Coincidences page shows them: each channel's gated (or vetoed)
+        spectrum, unless the gate is a sum of detectors, and the sum spectrum.
+        Ids follow the gate, so ROIs stay with a spectrum. Spectra no longer
+        made are kept with their ROIs (inactive, not integrated) when they
+        have any, removed otherwise. Returns whether anything changed."""
+        wanted: Dict[str, Dict[str, Any]] = {}
+        for gate in gates or []:
+            if not isinstance(gate, dict) or not gate.get("enabled", True) or not gate.get("channels"):
+                continue
+            gid = str(gate.get("id") or "")
+            if not gid:
+                continue
+            name = str(gate.get("name") or "Gate")
+            chans = [(str(c["board"]), int(c["channel"])) for c in gate["channels"]]
+            parts = sorted(f"{c['board']}:{int(c['channel'])}" for c in gate.get("partners") or [])
+            coincidence = gate.get("mode") == "coincidence"
+            sum_of_detectors = coincidence and int(gate.get("min_partners", 1) or 0) == 0 \
+                and sorted(f"{b}:{c}" for b, c in chans) == parts
+            if not sum_of_detectors:
+                for b, c in chans:
+                    wanted[f"coinc_{gid}_{b}_{c}"] = {
+                        "boardId": b, "channel": c, "label": f"{name}: Board {b} - Channel {c}",
+                        "coinc": {"gate": gid, "sum": False, "active": True}}
+            if coincidence and gate.get("sum"):
+                b, c = chans[0]
+                wanted[f"coinc_{gid}_sum"] = {
+                    "boardId": b, "channel": c, "label": f"{name}: sum",
+                    "coinc": {"gate": gid, "sum": True, "active": True}}
+        changed = False
+        with self._lock:
+            hists = self._config["histograms"]
+            for entry in list(hists):
+                if not entry["coinc"] or entry["id"] in wanted:
+                    continue
+                if not entry["rois"]:
+                    hists.remove(entry)
+                    changed = True
+                elif entry["coinc"]["active"]:
+                    entry["coinc"]["active"] = False
+                    changed = True
+            for hid, want in wanted.items():
+                entry = self._find(hid)
+                if entry is None:
+                    hists.append(self._normalise_histogram({"id": hid, **want}, len(hists)))
+                    changed = True
+                    continue
+                for k in ("boardId", "channel", "label", "coinc"):
+                    if entry[k] != want[k]:
+                        entry[k] = want[k]
+                        changed = True
+            if changed:
+                self._commit()
+        return changed
 
 
 # ──────────────────────────────────────────────────── import from the frontend

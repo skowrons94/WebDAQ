@@ -334,6 +334,14 @@ def save(board: Dict[str, Any], channel: int, offset: float, slope: float,
     in step. Returns the previous and the new coefficients."""
     if not np.isfinite(offset) or not np.isfinite(slope) or slope == 0:
         raise ValueError("The slope must be a non-zero number")
+    for p in points or []:
+        # What the calibration dialog and solve() read: {"channel", "energy"}.
+        try:
+            ok = isinstance(p, dict) and np.isfinite(float(p["channel"])) and np.isfinite(float(p["energy"]))
+        except (KeyError, TypeError, ValueError):
+            ok = False
+        if not ok:
+            raise ValueError('Each point is {"channel": number, "energy": number}')
     name, bid = str(board["name"]), str(board["id"])
     check_board(name, bid)
     channel = check_channel(channel)

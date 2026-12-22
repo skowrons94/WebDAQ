@@ -7,7 +7,7 @@
 project = 'WebDAQ'
 copyright = '2024-2026, Jakub Skowronski and Alessandro Compagnucci'
 author = 'A. Compagnucci and J. Skowronski'
-release = '7.0'
+release = '7.3'
 
 extensions = ['myst_parser']
 

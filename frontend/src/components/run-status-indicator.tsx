@@ -18,6 +18,7 @@
 // holes in it, and that is the thing worth interrupting someone for.
 
 import { useEffect, useState } from "react"
+import Link from "next/link"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { useRunStatus } from "@/hooks/use-run-status"
 import { useRunBadge } from "@/hooks/use-run-badge"
@@ -55,36 +56,31 @@ export function useElapsed(isRunning: boolean, startTime: string | null): number
   return elapsed
 }
 
+/**
+ * The run in the header: one pill with its state and, while running, its
+ * time. Tinted rather than solid green, so an alarm stays the loudest thing
+ * on the bar; a board failure stays solid red. Leads to the Overview.
+ */
 export function RunStatusIndicator({ className }: { className?: string }) {
-  // The state comes from the one shared poller (hooks/use-run-status.ts), and
-  // its name from the one rule (hooks/use-run-badge.ts), so the header can
-  // never disagree with the dashboard, the run bar or /alerts.
   const { known, isRunning, startTime, unreachable } = useRunStatus()
   const badge = useRunBadge()
   const elapsed = useElapsed(isRunning, startTime)
 
-  // Until the first poll answers, show nothing rather than "Stopped" — claiming
-  // the DAQ is idle before we know is worse than showing nothing at all.
   if (!known && !unreachable) return null
 
   return (
-    <div
-      className={cn("flex shrink-0 items-center gap-1.5", className)}
-      // Announced to screen readers when it changes: an operator using one must
-      // learn about a board failure too, not just see a colour change.
-      role="status"
-      aria-live="polite"
-      title={badge.title}
-    >
-      <StatusBadge state={badge.state} label={badge.label} size="md" />
-      {/* Tabular numerals so the digits do not jitter as the clock ticks.
-          Below md the run bar at the bottom of the screen carries the time:
-          here it would push the experiment name out of a phone's header. */}
-      {isRunning && !unreachable && (
-        <span className="text-sm tabular-nums whitespace-nowrap max-md:hidden">
-          {formatElapsed(elapsed)}
-        </span>
-      )}
-    </div>
+    <Link href="/dashboard?tab=overview" className={cn("shrink-0 rounded-full", className)}
+          role="status" aria-live="polite" title={badge.title}>
+      <StatusBadge state={badge.state} size="md"
+        className={cn("rounded-full px-2.5 hover:opacity-90",
+                      badge.state === "running" && "border-success/40 bg-success/15 text-success")}
+        label={<>
+          {badge.label}
+          {/* Tabular numerals so the digits do not jitter as the clock ticks. */}
+          {isRunning && !unreachable && (
+            <span className="ml-1 font-normal tabular-nums text-foreground">{formatElapsed(elapsed)}</span>
+          )}
+        </>} />
+    </Link>
   )
 }

@@ -124,6 +124,14 @@ class SaveTests(unittest.TestCase):
         self.assertEqual((board_id, channel), ("0", 5))
         self.assertAlmostEqual(convert(100.5), 26.5)
 
+    def test_points_the_dialog_cannot_read_are_refused(self):
+        # [[channel, energy]] pairs were stored as they came: the calibration
+        # dialog then failed on point.channel.toFixed and took the page down.
+        for bad in ([[660.0, 661.657]], [{"channel": 660.0}], [{"channel": "x", "energy": 1.0}], ["660"]):
+            with self.assertRaises(ValueError, msg=bad):
+                C.save(self.board, 0, 0.0, 1.0, points=bad)
+        self.assertEqual(C.read_points("V1725S", "0"), {})
+
     def test_old_bin_centre_calibrations_are_migrated_once(self):
         os.makedirs("calib", exist_ok=True)
         with open("calib/V1725S_0.cal", "w") as f:

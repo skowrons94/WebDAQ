@@ -4,22 +4,27 @@ import { useRunStatus } from '@/hooks/use-run-status'
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { hasPage, isCaen, offersWaveforms } from '@/lib/daq-drivers'
 import { useAccount } from '@/hooks/use-account'
-import { getBoardsWithDrivers, getExperimentStats, getWaveform1, getWaveform2, getProbe1, getProbe2, getBoardSettings, setSetting, readViewCache, writeViewCache, type WaveformKind } from '@/lib/api'
+import { getBoardsWithDrivers, getExperimentStats, getWaveform1, getWaveform2, getProbe1, getProbe2, getBoardSettings, setSetting, readViewCache, writeViewCache } from '@/lib/api'
 import { pickChannel } from '@/components/tuner/use-channel-rates'
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Pause, Play } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useToast } from "@/components/ui/use-toast"
 import { loadJSROOT } from '@/lib/load-jsroot'
 import { useVisualizationStore } from '@/store/visualization-settings-store'
 import { useJsrootTheme } from '@/lib/jsroot-theme'
-import { plotHex, seriesOption } from '@/lib/jsroot-style'
-import { boardTiming, timingKnown } from '@/components/tuner/units'
+import { boardTiming, channelTraceSettings, timingKnown } from '@/components/tuner/units'
 import { boardLabel } from '@/lib/board-label'
+import { registerContext } from '@/lib/caen-family'
+import { ProbeControls } from '@/components/tuner/waveform-panel'
+import { probeBits, probeSet, type ProbeSet } from '@/components/tuner/probes'
+import { drawTrace } from '@/components/tuner/trace-plot'
+import { EventKindPicker, KIND_LABELS, useEventKind } from '@/components/tuner/event-kind'
+import { TraceNumbers, traceNumbers, type TraceNumber } from '@/components/tuner/trace-numbers'
+import { findRegKey } from '@/components/tuner/controls-panel'
+import { inputMetrics, trapezoidMetrics, windowOnTop } from '@/lib/trace-metrics'
 import { formatHz } from '@/lib/format-rate'
 import { frozenAge } from '@/lib/hardware-views'
 
@@ -31,6 +36,7 @@ type BoardData = {
   link_num: string;
   dpp: string;
   chan: string;
+  amc_firmware?: string;
   vendor?: string;   // 'sis3316': raw ADC samples, no CAEN probes or trace registers
   // The board's driver, from /daq/boards: only a CAEN board has probes and trace registers.
   driver?: string;
@@ -38,11 +44,6 @@ type BoardData = {
   generic?: boolean;
   capabilities?: import('@/lib/api').DaqCapabilities | null;
 }
-
-const KIND_LABELS: Record<WaveformKind, string> = {
-  any: "Latest", good: "Clean", pileup: "Pile-up", saturated: "Saturated",
-}
-const KIND_STORAGE_KEY = 'waveform-event-kind'
 
 // The site's one rate format (lib/format-rate.ts).
 const rateText = formatHz
@@ -58,51 +59,6 @@ interface RegisterData {
 interface BoardSettings {
   [reg_name: string]: RegisterData
 }
-
-interface WaveformConfig {
-  dualTrace: boolean
-  trace1Type: string
-  trace2Type: string
-  digitalProbe: number
-}
-
-// Trace type options for different board types
-const PHA_TRACE1_OPTIONS = [
-  { value: 0, label: "Input" },
-  { value: 1, label: "RC-CR" },
-  { value: 2, label: "RC-CR2" },
-  { value: 3, label: "Trapezoid" }
-]
-
-const PHA_TRACE2_OPTIONS = [
-  { value: 0, label: "Input" },
-  { value: 1, label: "Threshold" },
-  { value: 2, label: "Trapezoid - Baseline" },
-  { value: 3, label: "Baseline" }
-]
-
-const PSD_TRACE1_OPTIONS = [
-  { value: 0, label: "Input" },
-  { value: 1, label: "CFD" },
-  { value: 2, label: "Input" },
-  { value: 3, label: "Reserved" }
-]
-
-const PSD_TRACE2_OPTIONS = [
-  { value: 0, label: "Baseline" },
-  { value: 1, label: "Baseline" },
-  { value: 2, label: "CFD" },
-  { value: 3, label: "Reserved" }
-]
-
-const DIGITAL_PROBE_OPTIONS = [
-  { value: 0,  label: "Peaking" },
-  { value: 1,  label: "RC-CR2 Crossing" },
-  { value: 3,  label: "Pile-up" },
-  { value: 6,  label: "Baseline Freeze" },
-  { value: 7,  label: "Trigger Hold-Off" },
-  { value: 10, label: "RC-CR Crossing" },
-]
 
 export default function WaveformDashboard() {
   const [boards, setBoards] = useState<BoardData[]>([])
@@ -120,11 +76,36 @@ export default function WaveformDashboard() {
   // trace 2 stays on offer when Dual trace is unticked for the next run.
   const [recordsDual, setRecordsDual] = useState<Record<string, boolean>>({})
   const [boardSettings, setBoardSettings] = useState<{[boardId: string]: BoardSettings}>({})
-  const [waveformConfigs, setWaveformConfigs] = useState<{[boardId: string]: WaveformConfig}>({})
+  // Board Configuration (0x8000) of each CAEN board: dual trace and the probes.
+  const boardConfigOf = (settings: BoardSettings | undefined): { key: string, reg: RegisterData } | null => {
+    const key = Object.keys(settings ?? {}).find((k) => (settings![k] as RegisterData).name?.includes('Board Configuration'))
+    return key ? { key, reg: settings![key] as RegisterData } : null
+  }
+  const dualOf = (settings: BoardSettings | undefined) => {
+    const c = boardConfigOf(settings)
+    return c ? (c.reg.value_dec & (1 << 11)) !== 0 : false
+  }
   // Read by the drawing pass (dual trace halves the sample rate) without
   // making it a dependency that restarts the refresh.
-  const waveformConfigsRef = useRef(waveformConfigs)
-  useEffect(() => { waveformConfigsRef.current = waveformConfigs }, [waveformConfigs])
+  const boardSettingsRef = useRef(boardSettings)
+  useEffect(() => { boardSettingsRef.current = boardSettings }, [boardSettings])
+  useEffect(() => {
+    if (!isRunning) { setRunCfgs((r) => (Object.keys(r).length ? {} : r)); return }
+    setRunCfgs((r) => {
+      const next = { ...r }
+      for (const [id, st] of Object.entries(boardSettings)) {
+        const c = boardConfigOf(st)
+        if (c && next[id] === undefined) next[id] = c.reg.value_dec
+      }
+      return Object.keys(next).length === Object.keys(r).length ? r : next
+    })
+  }, [isRunning, boardSettings]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** What a board's traces and probes are: as the run started, else as set. */
+  const probesOf = (board: BoardData, settings = boardSettingsRef.current, runs = runCfgsRef.current): ProbeSet | null => {
+    const c = boardConfigOf(settings[board.id])
+    const v = runs[board.id] ?? c?.reg.value_dec
+    return isCaen(board) && v !== undefined ? probeSet(v, board.dpp, registerContext(board.name, board.dpp, board.amc_firmware)) : null
+  }
   const histogramRefs = useRef<{[key: string]: HTMLDivElement | null}>({})
   const { toast } = useToast()
   // Viewers look; the board settings (dual trace, traces, probe) are not theirs.
@@ -138,16 +119,15 @@ export default function WaveformDashboard() {
   const waveConfigSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const waveConfigLoadedRef = useRef(false)
   const waveConfigSavedRef = useRef<string | null>(null)
-  // Which event's trace to show, remembered in this browser only.
-  const [eventKind, setEventKind] = useState<WaveformKind>(() => {
-    try {
-      const v = typeof window !== 'undefined' ? window.localStorage.getItem(KIND_STORAGE_KEY) : null
-      return (v && v in KIND_LABELS ? v : 'any') as WaveformKind
-    } catch { return 'any' }
-  })
-  useEffect(() => {
-    try { window.localStorage.setItem(KIND_STORAGE_KEY, eventKind) } catch { /* private mode */ }
-  }, [eventKind])
+  // Which event's trace to show, as on the Tuner (this browser only).
+  const [eventKind, setEventKind] = useEventKind()
+  // Board Configuration of each board at run start: the traces and probes on
+  // screen are those, while a change made now applies from the next run.
+  const [runCfgs, setRunCfgs] = useState<Record<string, number>>({})
+  const runCfgsRef = useRef(runCfgs)
+  useEffect(() => { runCfgsRef.current = runCfgs }, [runCfgs])
+  // The numbers read off each plot's trace.
+  const [traceNums, setTraceNums] = useState<{ [histoId: string]: TraceNumber[] }>({})
   // Frozen: keep the traces on screen to look at them.
   const [frozen, setFrozen] = useState(false)
   const frozenRef = useRef(false)
@@ -309,93 +289,13 @@ export default function WaveformDashboard() {
 
     const results = await Promise.all(settingsPromises)
     const newBoardSettings: {[boardId: string]: BoardSettings} = {}
-    const newWaveformConfigs: {[boardId: string]: WaveformConfig} = {}
 
     results.forEach(({ boardId, settings }) => {
       newBoardSettings[boardId] = settings
-      newWaveformConfigs[boardId] = parseWaveformConfig(settings)
     })
 
     setBoardSettings(newBoardSettings)
-    setWaveformConfigs(newWaveformConfigs)
   }
-
-  const parseWaveformConfig = (settings: BoardSettings): WaveformConfig => {
-    // Look for "Board Configuration" register
-    const boardConfigReg = Object.values(settings).find(
-      (reg): reg is RegisterData => (reg as RegisterData).name?.includes("Board Configuration")
-    )
-
-    if (!boardConfigReg) {
-      return {
-        dualTrace: false,
-        trace1Type: "Input",
-        trace2Type: "Input",
-        digitalProbe: 0
-      }
-    }
-
-    const value = boardConfigReg.value_dec
-    const dualTrace = (value & (1 << 11)) !== 0
-
-    // Find the board type from settings to determine PHA vs PSD
-    const isPSD = Object.values(settings).some((reg): reg is RegisterData =>
-      (reg as RegisterData).name?.toLowerCase().includes('psd')
-    )
-
-    const bits12_13 = (value >> 12) & 0x3
-    const bits14_15 = (value >> 14) & 0x3
-
-    let trace1Type: string
-    let trace2Type: string
-
-    if (isPSD) {
-      // PSD waveform types
-      switch (bits12_13) {
-        case 0: trace1Type = "Input"; break
-        case 1: trace1Type = "CFD"; break
-        case 2: trace1Type = "Input"; break
-        case 3: trace1Type = "Reserved"; break
-        default: trace1Type = "Input"
-      }
-
-      switch (bits14_15) {
-        case 0: trace2Type = "Baseline"; break
-        case 1: trace2Type = "Baseline"; break
-        case 2: trace2Type = "CFD"; break
-        case 3: trace2Type = "Reserved"; break
-        default: trace2Type = "Baseline"
-      }
-    } else {
-      // PHA waveform types
-      switch (bits12_13) {
-        case 0: trace1Type = "Input"; break
-        case 1: trace1Type = "RC-CR"; break
-        case 2: trace1Type = "RC-CR2"; break
-        case 3: trace1Type = "Trapezoid"; break
-        default: trace1Type = "Input"
-      }
-
-      switch (bits14_15) {
-        case 0: trace2Type = "Input"; break
-        case 1: trace2Type = "Threshold"; break
-        case 2: trace2Type = "Trapezoid - Baseline"; break
-        case 3: trace2Type = "Baseline"; break
-        default: trace2Type = "Input"
-      }
-    }
-
-    const digitalProbe = (value >> 20) & 0xF
-
-    return {
-      dualTrace,
-      trace1Type,
-      trace2Type,
-      digitalProbe
-    }
-  }
-
-
 
   const createBlankHistogram = useCallback((name: string) => {
     if (window.JSROOT) {
@@ -486,14 +386,18 @@ export default function WaveformDashboard() {
         try {
           const waveformNum = selectedWaveform[board.id] || 1
           // Only a CAEN board has probes to overlay: an SIS3316 or a board of
-          // an added driver delivers its samples and nothing else.
+          // an added driver delivers its samples and nothing else. The probes
+          // are of the latest event only (spy.py).
           const sis = !isCaen(board)
+          const names = probesOf(board)
+          const shown = names ? names.traces[waveformNum - 1] ?? names.traces[0] : null
+          const latest = eventKind === 'any'
           const [waveData, p1Data, p2Data] = await Promise.all([
             waveformNum === 1
               ? getWaveform1(board.id, channelIndex.toString(), eventKind)
               : getWaveform2(board.id, channelIndex.toString(), eventKind),
-            sis ? null : getProbe1(board.id, channelIndex.toString()).catch(() => null),
-            sis ? null : getProbe2(board.id, channelIndex.toString()).catch(() => null),
+            sis || !latest ? null : getProbe1(board.id, channelIndex.toString()).catch(() => null),
+            sis || !latest ? null : getProbe2(board.id, channelIndex.toString()).catch(() => null),
           ])
 
           if (stale()) return
@@ -502,59 +406,40 @@ export default function WaveformDashboard() {
           // canvas ("wave1_b0_ch0") only takes room. An explanation (an empty
           // trace says why) is kept.
           if (/^wave\d_b\d+_ch\d+(_dual)?$/.test(String(histogram.fTitle))) histogram.fTitle = ''
-          histogram.fStats = 0
-          // The server sends one bin per sample and no axis titles. Fonts and
-          // offsets come from lib/jsroot-style.ts; only the words are set here.
-          // Time is in ns, as on the Tuner, when the model's sample period
-          // is known (doubled in dual-trace mode, where each trace keeps
-          // every other sample); otherwise in samples rather than invented ns.
-          if (histogram.fName !== 'no_data') {
-            const timing = boardTiming(board.name ?? '')
-            const known = !sis && timingKnown(timing)
-            const xa = histogram.fXaxis
-            if (xa && known && !xa.fTitle) {
-              const n = Number(histogram.fXaxis.fNbins) || 0
-              // "_dual": this run records two traces (the server says so).
-              const dualNow = String(histogram.fName).endsWith('_dual')
-              setRecordsDual((d) => (d[board.id] === dualNow ? d : { ...d, [board.id]: dualNow }))
-              const ns = timing.sampleNs * (dualNow ? 2 : 1)
-              if (n > 0) { xa.fXmin = 0; xa.fXmax = n * ns }
-            }
-            if (xa && !xa.fTitle) xa.fTitle = known ? 'Time (ns)' : 'Time (samples)'
-            if (histogram.fYaxis && !histogram.fYaxis.fTitle) histogram.fYaxis.fTitle = 'ADC (LSB)'
+          // Time in ns, as on the Tuner, when the model's sample period is
+          // known (doubled in dual-trace mode, where each trace keeps every
+          // other sample); otherwise in samples rather than invented ns.
+          const timing = boardTiming(board.name ?? '', board.amc_firmware)
+          const known = !sis && timingKnown(timing)
+          // "_dual": this run records two traces (the server says so).
+          const dualNow = String(histogram.fName).endsWith('_dual')
+          if (histogram.fName !== 'no_data') setRecordsDual((d) => (d[board.id] === dualNow ? d : { ...d, [board.id]: dualNow }))
+          const ns = timing.sampleNs * (dualNow ? 2 : 1)
+          const parse = (d: unknown) => (d ? window.JSROOT.parse(d) : null)
+          const drawn = await drawTrace(histoElement, {
+            name: `wave_${histoId}`, trace: histogram, sampleNs: ns, timeKnown: known,
+            yTitle: shown ? `${shown.name} (LSB)` : 'ADC (LSB)',
+            probes: names ? [{ data: parse(p1Data), label: names.digital[0] ?? 'Probe 1' }, { data: parse(p2Data), label: names.digital[1] ?? 'Probe 2' }] : [],
+          })
+          // The numbers of this trace, from the channel's registers (CAEN only).
+          let nums: TraceNumber[] = []
+          const st = boardSettingsRef.current[board.id]
+          if (drawn.samples && shown && st && Object.keys(st).length) {
+            const ts = channelTraceSettings((a) => { const k = findRegKey(st, channelIndex, a); return k ? st[k].value_dec : null }, board.dpp, timing)
+            // Pre-trigger in points of this trace (half as many in dual trace).
+            const pre = ts.preSamples !== null ? ts.preSamples / (dualNow ? 2 : 1) : null
+            const x = drawn.samples
+            const input = shown.kind === 'input' ? inputMetrics(x, { preSamples: pre, adcMax: timing.adcMax, negative: ts.pulsesDown }) : null
+            const trap = shown.kind === 'trapezoid' && ts.riseNs ? trapezoidMetrics(x, { preSamples: pre, sampleNs: ns, riseNs: ts.riseNs, flatNs: ts.flatNs }) : null
+            const win = trap && names?.digital[0] === 'Peaking' && drawn.probes[0] ? windowOnTop(x, drawn.probes[0], { preSamples: pre }) : null
+            nums = traceNumbers({ input, trap, window: win, sampleNs: known ? ns : 1, adcMax: timing.adcMax, rangeMv: ts.rangeMv, decayNs: ts.decayNs })
           }
-          // Build a fresh TCanvas every tick so probes never stack from previous frames.
-          const canvas = window.JSROOT.create('TCanvas')
-          canvas.fName = `wave_${histoId}`
-          // The trace in the shared series colour; the probes in green and
-          // red as on the Tuner, given as hex pre-inverted for JSROOT's dark
-          // mode (an index such as 2 or 3 would come out cyan or magenta).
-          canvas.fPrimitives.Add(histogram, seriesOption('hist', false))
-
-          // The digital probes are 0/1 per sample: drawn as steps in the
-          // lower part of the trace's range, as on an oscilloscope.
-          const values: number[] = Array.from(histogram.fArray ?? []).slice(1, -1) as number[]
-          const lo = values.length ? Math.min(...values) : 0
-          const hi = values.length ? Math.max(...values) : 1
-          const span = hi > lo ? hi - lo : 1
-          const addProbe = (data: unknown, level: number, colour: string) => {
-            if (!data || histogram.fName === 'no_data') return
-            const probe = window.JSROOT.parse(data)
-            if (probe.fName === 'no_data' || !probe.fArray) return
-            probe.fArray = Array.from(probe.fArray as number[]).map((v: number, i: number, a: number[]) =>
-              i === 0 || i === a.length - 1 ? 0 : lo + (v ? level : 0) * span)
-            if (histogram.fXaxis && probe.fXaxis) { probe.fXaxis.fXmin = histogram.fXaxis.fXmin; probe.fXaxis.fXmax = histogram.fXaxis.fXmax }
-            canvas.fPrimitives.Add(probe, `hist same line_${plotHex(colour)}`)
-          }
-          addProbe(p1Data, 0.25, '16a34a')
-          addProbe(p2Data, 0.12, 'dc2626')
-
-          await window.JSROOT.redraw(histoElement, canvas)
+          setTraceNums((prev) => (JSON.stringify(prev[histoId] ?? []) === JSON.stringify(nums) ? prev : { ...prev, [histoId]: nums }))
           if (histogram.fName !== 'no_data') {
             lastDrawRef.current = Date.now()
             setHasTrace(true)
           }
-          // Why a plot is empty, said under it: the plot style shows no
+          // Why a plot is empty, said on it: the plot style shows no
           // canvas title, so the server's reason was never seen.
           const note = histogram.fName === 'no_data' ? String(histogram.fTitle || '') : ''
           setPlotNotes((prev) => (prev[histoId] ?? '') === note ? prev : { ...prev, [histoId]: note })
@@ -591,212 +476,29 @@ export default function WaveformDashboard() {
     }))
   }
 
-  const handleDualTraceToggle = async (boardId: string, enabled: boolean) => {
+  // Dual trace and the probes (Board Configuration, 0x8000): saved at once,
+  // the board takes them at the next run.
+  const writeBoardConfig = async (boardId: string, newValue: number, label: string) => {
+    const settings = boardSettings[boardId]
+    const c = boardConfigOf(settings)
+    if (!c) {
+      toast({ title: "Board Configuration register not found", variant: "destructive" })
+      return
+    }
     try {
-      const settings = boardSettings[boardId]
-      const boardConfigReg = Object.values(settings).find(
-        (reg): reg is RegisterData => (reg as RegisterData).name?.includes("Board Configuration")
-      )
-
-      if (!boardConfigReg) {
-        toast({
-          title: "Board Configuration register not found",
-          variant: "destructive",
-        })
-        return
-      }
-
-      // Find the register name key
-      const regName = Object.keys(settings).find(key => settings[key] === boardConfigReg)
-      if (!regName) return
-
-      // Toggle bit 11 (dual trace)
-      let newValue = boardConfigReg.value_dec
-      if (enabled) {
-        newValue |= (1 << 11) // Set bit 11
-      } else {
-        newValue &= ~(1 << 11) // Clear bit 11
-        // Also switch to waveform 1 if dual trace is disabled
+      await setSetting(boardId, c.key, newValue.toString())
+      setBoardSettings(prev => ({
+        ...prev,
+        [boardId]: { ...settings, [c.key]: { ...c.reg, value_dec: newValue, value_hex: `0x${newValue.toString(16).toUpperCase()}` } },
+      }))
+      // Without dual trace there is no trace 2 to show.
+      if (!(newValue & (1 << 11))) {
         userPickedRef.current = true
-        setSelectedWaveform(prev => ({
-          ...prev,
-          [boardId]: 1
-        }))
+        setSelectedWaveform(prev => ({ ...prev, [boardId]: 1 }))
       }
-
-      // Update the register
-      await setSetting(boardId, regName, newValue.toString())
-
-      // Update local state
-      const updatedSettings = {
-        ...settings,
-        [regName]: {
-          ...boardConfigReg,
-          value_dec: newValue,
-          value_hex: `0x${newValue.toString(16).toUpperCase()}`
-        }
-      }
-
-      setBoardSettings(prev => ({
-        ...prev,
-        [boardId]: updatedSettings
-      }))
-
-      setWaveformConfigs(prev => ({
-        ...prev,
-        [boardId]: parseWaveformConfig(updatedSettings)
-      }))
-
-      toast({
-        title: `Dual trace ${enabled ? 'on' : 'off'}, ${boardTitle(boardId)}`,
-        description: isRunning ? 'From the next run' : undefined,
-      })
+      toast({ title: `${label} set, ${boardTitle(boardId)}`, description: isRunning ? 'From the next run' : undefined })
     } catch (error) {
-      toast({
-        title: "Dual trace not changed",
-        variant: "destructive",
-      })
-    }
-  }
-
-  const handleTraceTypeChange = async (boardId: string, traceNumber: 1 | 2, newValue: number) => {
-    try {
-      const settings = boardSettings[boardId]
-      const boardConfigReg = Object.values(settings).find(
-        (reg): reg is RegisterData => (reg as RegisterData).name?.includes("Board Configuration")
-      )
-
-      if (!boardConfigReg) {
-        toast({
-          title: "Board Configuration register not found",
-          variant: "destructive",
-        })
-        return
-      }
-
-      // Find the register name key
-      const regName = Object.keys(settings).find(key => settings[key] === boardConfigReg)
-      if (!regName) return
-
-      let newRegValue = boardConfigReg.value_dec
-
-      // Update the appropriate bits based on trace number
-      if (traceNumber === 1) {
-        // Clear bits 12-13 and set new value
-        newRegValue = (newRegValue & ~(0x3 << 12)) | (newValue << 12)
-      } else {
-        // Clear bits 14-15 and set new value
-        newRegValue = (newRegValue & ~(0x3 << 14)) | (newValue << 14)
-      }
-
-      // Update the register
-      await setSetting(boardId, regName, newRegValue.toString())
-
-      // Update local state
-      const updatedSettings = {
-        ...settings,
-        [regName]: {
-          ...boardConfigReg,
-          value_dec: newRegValue,
-          value_hex: `0x${newRegValue.toString(16).toUpperCase()}`
-        }
-      }
-
-      setBoardSettings(prev => ({
-        ...prev,
-        [boardId]: updatedSettings
-      }))
-
-      setWaveformConfigs(prev => ({
-        ...prev,
-        [boardId]: parseWaveformConfig(updatedSettings)
-      }))
-
-      toast({
-        title: `Trace ${traceNumber} set, ${boardTitle(boardId)}`,
-        description: isRunning ? 'From the next run' : undefined,
-      })
-    } catch (error) {
-      toast({
-        title: `Trace ${traceNumber} not changed`,
-        variant: "destructive",
-      })
-    }
-  }
-
-  const getTraceOptions = (boardId: string, traceNumber: 1 | 2) => {
-    const settings = boardSettings[boardId]
-    if (!settings) return []
-
-    const isPSD = Object.values(settings).some((reg): reg is RegisterData =>
-      (reg as RegisterData).name?.toLowerCase().includes('psd')
-    )
-
-    if (traceNumber === 1) {
-      return isPSD ? PSD_TRACE1_OPTIONS : PHA_TRACE1_OPTIONS
-    } else {
-      return isPSD ? PSD_TRACE2_OPTIONS : PHA_TRACE2_OPTIONS
-    }
-  }
-
-
-  const getCurrentTraceValue = (boardId: string, traceNumber: 1 | 2) => {
-    const settings = boardSettings[boardId]
-    if (!settings) return 0
-
-    const boardConfigReg = Object.values(settings).find(
-      (reg): reg is RegisterData => (reg as RegisterData).name?.includes("Board Configuration")
-    )
-    if (!boardConfigReg) return 0
-
-    const value = boardConfigReg.value_dec
-    if (traceNumber === 1) {
-      return (value >> 12) & 0x3
-    } else {
-      return (value >> 14) & 0x3
-    }
-  }
-
-  const getCurrentDigitalProbeValue = (boardId: string) => {
-    const settings = boardSettings[boardId]
-    if (!settings) return 0
-    const boardConfigReg = Object.values(settings).find(
-      (reg): reg is RegisterData => (reg as RegisterData).name?.includes("Board Configuration")
-    )
-    if (!boardConfigReg) return 0
-    return (boardConfigReg.value_dec >> 20) & 0xF
-  }
-
-  const handleDigitalProbeChange = async (boardId: string, newValue: number) => {
-    try {
-      const settings = boardSettings[boardId]
-      const boardConfigReg = Object.values(settings).find(
-        (reg): reg is RegisterData => (reg as RegisterData).name?.includes("Board Configuration")
-      )
-      if (!boardConfigReg) {
-        toast({ title: "Board Configuration register not found", variant: "destructive" })
-        return
-      }
-      const regName = Object.keys(settings).find(key => settings[key] === boardConfigReg)
-      if (!regName) return
-
-      const newRegValue = (boardConfigReg.value_dec & ~(0xF << 20)) | (newValue << 20)
-      await setSetting(boardId, regName, newRegValue.toString())
-
-      const updatedSettings = {
-        ...settings,
-        [regName]: {
-          ...boardConfigReg,
-          value_dec: newRegValue,
-          value_hex: `0x${newRegValue.toString(16).toUpperCase()}`
-        }
-      }
-      setBoardSettings(prev => ({ ...prev, [boardId]: updatedSettings }))
-      setWaveformConfigs(prev => ({ ...prev, [boardId]: parseWaveformConfig(updatedSettings) }))
-
-      toast({ title: `Digital probe set, ${boardTitle(boardId)}`, description: isRunning ? 'From the next run' : undefined })
-    } catch (error) {
-      toast({ title: "Digital probe not changed", variant: "destructive" })
+      toast({ title: `${label} not changed`, variant: "destructive" })
     }
   }
 
@@ -821,18 +523,7 @@ export default function WaveformDashboard() {
             {frozenLabel && <span className="ml-2 font-medium text-foreground">· {frozenLabel}</span>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-muted-foreground">Show</span>
-            <ToggleGroup type="single" value={eventKind} size="sm"
-                         onValueChange={(v) => v && setEventKind(v as WaveformKind)}
-                         aria-label="Event kind">
-              {(Object.keys(KIND_LABELS) as WaveformKind[]).map((k) => (
-                <ToggleGroupItem key={k} value={k} className="px-3 text-xs"
-                                 title={k === 'any' ? 'Latest event'
-                                       : `Latest ${KIND_LABELS[k].toLowerCase()} event`}>
-                  {KIND_LABELS[k]}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
+            <EventKindPicker value={eventKind} onChange={setEventKind} />
             <Button variant={frozen ? "default" : "outline"} size="sm" onClick={toggleFreeze}
                     disabled={!frozen && (!hasTrace || totalSelectedChannels === 0)}
                     title={frozen ? undefined : hasTrace ? undefined : "No trace yet"}>
@@ -856,7 +547,11 @@ export default function WaveformDashboard() {
           </div>
         </div>
         {boards.map((board: BoardData) => {
-          const config = waveformConfigs[board.id]
+          const cfg = boardConfigOf(boardSettings[board.id])
+          const dual = dualOf(boardSettings[board.id])
+          const names = probesOf(board, boardSettings, runCfgs)
+          const nextRun = isRunning && cfg !== null && runCfgs[board.id] !== undefined
+            && probeBits(runCfgs[board.id], board.dpp) !== probeBits(cfg.reg.value_dec, board.dpp)
           const selectedChannels = getSelectedChannels(board.id)
           const allChannels = Array.from({ length: parseInt(board.chan) }, (_, i) => i)
           const channelsToShow = selectedChannels // Only show explicitly selected channels
@@ -870,7 +565,7 @@ export default function WaveformDashboard() {
                   {/* Which trace is drawn. With one trace there is nothing to
                       choose, so nothing is shown; with two, a neutral
                       segmented switch (not a primary action button). */}
-                  {config && (config.dualTrace || (isRunning && recordsDual[board.id])) ? (
+                  {cfg && (dual || (isRunning && recordsDual[board.id])) ? (
                     <div role="group" aria-label={`Trace shown, board ${board.id}`} className="inline-flex rounded-md border p-0.5 text-sm font-normal">
                       {[1, 2].map(n => {
                         const on = (selectedWaveform[board.id] || 1) === n
@@ -882,7 +577,7 @@ export default function WaveformDashboard() {
                             onClick={() => handleWaveformSwitch(board.id, n)}
                             className={`rounded px-3 py-1 transition-colors pointer-coarse:min-h-11 ${on ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
                           >
-                            Waveform {n}
+                            {names?.traces[n - 1]?.name ?? `Trace ${n}`}
                           </button>
                         )
                       })}
@@ -895,82 +590,17 @@ export default function WaveformDashboard() {
                     so Saturated stays empty.
                   </p>
                 )}
-                {config && isCaen(board) && (
-                  <div className="text-sm text-muted-foreground space-y-2">
-                    <div className="flex items-center space-x-4">
-                      <div className="flex items-center space-x-2">
-                        <Checkbox
-                          aria-label={`Dual trace, board ${board.id}`}
-                          checked={config.dualTrace}
-                          onCheckedChange={(checked: boolean) => handleDualTraceToggle(board.id, checked)}
-                          disabled={!canOperate}
-                        />
-                        <Label className="text-sm cursor-pointer" onClick={() => handleDualTraceToggle(board.id, !config.dualTrace)}>
-                          Dual trace
-                        </Label>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                      <div className="flex w-full items-center gap-2 sm:w-auto">
-                        <Label className="min-w-16 text-sm">Trace 1:</Label>
-                        <Select
-                          value={getCurrentTraceValue(board.id, 1).toString()}
-                          onValueChange={(value: string) => handleTraceTypeChange(board.id, 1, parseInt(value))}
-                          disabled={!canOperate}
-                        >
-                          <SelectTrigger className="h-8 min-w-0 flex-1 text-xs sm:w-48 sm:flex-none" aria-label={`Trace 1, board ${board.id}`}>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {getTraceOptions(board.id, 1).map((option) => (
-                              <SelectItem key={option.value} value={option.value.toString()}>
-                                {option.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      {config.dualTrace && (
-                        <div className="flex w-full items-center gap-2 sm:w-auto">
-                          <Label className="min-w-16 text-sm">Trace 2:</Label>
-                          <Select
-                            value={getCurrentTraceValue(board.id, 2).toString()}
-                            onValueChange={(value: string) => handleTraceTypeChange(board.id, 2, parseInt(value))}
-                          disabled={!canOperate}
-                          >
-                            <SelectTrigger className="h-8 min-w-0 flex-1 text-xs sm:w-48 sm:flex-none" aria-label={`Trace 2, board ${board.id}`}>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {getTraceOptions(board.id, 2).map((option) => (
-                                <SelectItem key={option.value} value={option.value.toString()}>
-                                  {option.label}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      )}
-                      <div className="flex w-full items-center gap-2 sm:w-auto">
-                        <Label className="min-w-16 text-sm">Digital probe:</Label>
-                        <Select
-                          value={getCurrentDigitalProbeValue(board.id).toString()}
-                          onValueChange={(value: string) => handleDigitalProbeChange(board.id, parseInt(value))}
-                          disabled={!canOperate}
-                        >
-                          <SelectTrigger className="h-8 min-w-0 flex-1 text-xs sm:w-48 sm:flex-none" aria-label={`Digital probe, board ${board.id}`}>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {DIGITAL_PROBE_OPTIONS.map((option) => (
-                              <SelectItem key={option.value} value={option.value.toString()}>
-                                {option.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
+                {cfg && isCaen(board) && (
+                  <div className="text-sm text-muted-foreground">
+                    <ProbeControls
+                      dpp={board.dpp}
+                      ctx={registerContext(board.name, board.dpp, board.amc_firmware)}
+                      boardConfig={cfg.reg.value_dec}
+                      readOnly={!canOperate}
+                      label={`, board ${board.id}`}
+                      onChange={(v, label) => void writeBoardConfig(board.id, v, label)}
+                    />
+                    {nextRun && <p className="mt-2 text-xs font-medium text-warning">Probe change applies from the next run.</p>}
                   </div>
                 )}
                 <div className="flex flex-col space-y-4 mt-4">
@@ -1030,15 +660,23 @@ export default function WaveformDashboard() {
                               {frozenLabel && <span className="rounded-sm bg-muted px-1.5 py-0.5 text-foreground">{frozenLabel}</span>}
                               {st && <span>Rate <span className="font-mono text-foreground">{rateText(st.event)}</span></span>}
                               {st && <span>Pile-up <span className="font-mono text-foreground">{rateText(st.pileup)}</span></span>}
+                              {st && st.lost > 0 && <span className="font-medium text-warning">Lost <span className="font-mono">{rateText(st.lost)}</span></span>}
                             </div>
                           </div>
-                          <div
-                            ref={(el: HTMLDivElement | null) => { histogramRefs.current[histoId] = el }}
-                            className="w-full h-96 max-md:h-auto max-md:aspect-[4/3] border rounded-sm"
-                          ></div>
-                          {plotNotes[histoId] && !plotErrors[histoId] && (
-                            <p className="mt-1 text-sm text-muted-foreground">{plotNotes[histoId]}</p>
-                          )}
+                          <div className="relative">
+                            <div
+                              ref={(el: HTMLDivElement | null) => { histogramRefs.current[histoId] = el }}
+                              className="w-full h-96 max-md:h-auto max-md:aspect-[4/3] border rounded-sm"
+                            ></div>
+                            {/* Why the plot is empty (no event of this kind yet, trace 2 of
+                                Latest only), on the plot where it is seen. */}
+                            {plotNotes[histoId] && !plotErrors[histoId] && (
+                              <p className="pointer-events-none absolute inset-x-4 top-1/2 -translate-y-1/2 rounded-md bg-background/90 p-2 text-center text-sm text-muted-foreground">
+                                {plotNotes[histoId]}
+                              </p>
+                            )}
+                          </div>
+                          {!plotNotes[histoId] && <div className="mt-2"><TraceNumbers items={traceNums[histoId] ?? []} /></div>}
                           {plotErrors[histoId] && (
                             <p className="mt-1 text-xs text-destructive">{plotErrors[histoId]}</p>
                           )}

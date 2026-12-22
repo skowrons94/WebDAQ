@@ -16,6 +16,15 @@ const names = (fields: { name: string }[] | null) => (fields ?? []).map((f) => f
 const labels = (opts: { label: string }[] | null) => (opts ?? []).map((o) => o.label)
 
 describe('CAEN registers per family and firmware', () => {
+  it('gives the 12C+12C V1724G (AMC 128.81) the current x724 probe codes', () => {
+    const v1724g = registerContext('V1724G', 'DPP-PHA', '128.81 - Build 9801')
+    expect(v1724g).toEqual({ family: 'x724', dpp: 'DPP-PHA', legacy: false })
+    const dp = getFieldOptions('Digital Virtual Probe 1', 'DPP-PHA', v1724g) ?? []
+    // UM6769 p.44: 1010 is the zero-crossing window (not "RC-CR crossing"), 1101 Peak Ready.
+    expect(dp.find((o) => o.value === 0xa)?.label).toBe('Zero Crossing Window')
+    expect(dp.find((o) => o.value === 0xd)?.label).toBe('Peak Ready')
+  })
+
   it('tells the families and the legacy x724 firmware apart', () => {
     expect([caenFamilyOf('VX1730SB'), caenFamilyOf('N6724'), caenFamilyOf('DT5790')]).toEqual(['x730', 'x724', 'x720'])
     expect(isLegacyPha('V1724', '128.53')).toBe(true)

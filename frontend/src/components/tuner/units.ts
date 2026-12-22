@@ -28,6 +28,7 @@ import {
   type RegisterOption,
 } from '@/lib/caen-registers'
 import { caenFamilyOf, isLegacyPha, isSlowPha, type CaenFamily } from '@/lib/caen-family'
+import { inputRangeMv } from '@/lib/trapezoid-scale'
 
 export interface BoardTiming {
   /** One ADC sample, ns. */
@@ -381,4 +382,55 @@ export function formatControl(spec: ControlSpec, v: number, t: BoardTiming, deci
   const st = specTiming(spec, t, decimation)
   const u = unitLabel(spec.unit, st).label
   return `${toDisplay(v, spec.unit, st)}${u ? ` ${u}` : ''}`
+}
+
+/**
+ * The input range in mV peak-to-peak: 2.25 Vpp on the x724 (UM6769), 2 Vpp
+ * on the x720, 2 or 0.5 Vpp on the x725/x730 by Input Dynamic Range
+ * (0x1n28). Null when not known for the model.
+ */
+export function inputRangeMvOf(t: BoardTiming, dynamicRangeReg: number | null): number | null {
+  if (t.family === 'x724') return 2250
+  if (t.family === 'x720') return 2000
+  if (t.family === 'x725' || t.family === 'x730') return inputRangeMv(dynamicRangeReg !== null ? dynamicRangeReg % 2 : undefined)
+  return null
+}
+
+/** A DPP-PHA time register in ns: its own step, 2^decimation longer for the energy filter (0x1n80 bits 9:8). */
+export function phaTimeNs(id: string, raw: number | null, algo: number | null, dpp: string, t: BoardTiming): number | null {
+  const spec = controlsFor(dpp, { family: t.family, legacy: t.legacy }).find((c) => c.id === id)
+  if (raw === null || !spec) return null
+  return toDisplay(raw, 'step', specTiming(spec, t, algo !== null ? getBits(algo, [8, 9]) : 0))
+}
+
+export interface ChannelTraceSettings {
+  preSamples: number | null
+  recordSamples: number | null
+  negative: boolean
+  /** The pulses go down on the Input trace: on the x724 family the probe
+   *  shows the signal after Invert Input (V1724G, measured), so never. */
+  pulsesDown: boolean
+  /** Trapezoid rise, flat top and decay time (PHA), ns. */
+  riseNs: number | null
+  flatNs: number | null
+  decayNs: number | null
+  /** Input range, mV peak-to-peak (null: not known). */
+  rangeMv: number | null
+}
+
+/** What reading a channel's trace needs from its registers; `reg` gives a register by channel-0 address. */
+export function channelTraceSettings(reg: (address: number) => number | null, dpp: string, t: BoardTiming): ChannelTraceSettings {
+  const psd = dpp.toUpperCase().includes('PSD')
+  const pre = reg(preAddress(t)), rec = reg(recordAddress(t)), algo = reg(0x1080)
+  const negative = algo !== null && getBits(algo, [16, 16]) === 1
+  return {
+    preSamples: pre !== null ? pre * preSamplesPerUnit(t) : null,
+    recordSamples: rec !== null ? rec * recordSamplesPerUnit(t) : null,
+    negative,
+    pulsesDown: negative && t.family !== 'x724',
+    riseNs: psd ? null : phaTimeNs('rise', reg(0x105c), algo, dpp, t),
+    flatNs: psd ? null : phaTimeNs('flat', reg(0x1060), algo, dpp, t),
+    decayNs: psd ? null : phaTimeNs('decay', reg(0x1068), algo, dpp, t),
+    rangeMv: inputRangeMvOf(t, reg(0x1028)),
+  }
 }

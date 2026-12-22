@@ -1,0 +1,168 @@
+{
+  "notes": ["12C+12C beamline at the IBF: the LabVIEW Vacuum Controller (12C12C_controller_devel) as a WebDAQ setup.", "Load it in Slow control, Load setup. Every device starts switched off: switch each on once checked.", "The cDAQ starts read only (no commands): compare its readings with LabVIEW's, then set read_only to false.", "From the LabVIEW notes: relay module 2 DO0-DO7, end switches on DIO module 1, Maxi Gauge COM1, scroll COM2, cryo COM3.", "Checked on the hardware (21 Dec 2026): the end switches sit between DIO0-5 and DIO16-21 (IBF: DIO15 and DIO31); WebDAQ holds DIO16-21 and DIO31 high (supply) to read them, as LabVIEW did. With all relays off, cryo and venting valves read closed, IBF OK, the TetrAMM is powered and the water flows: the TetrAMM, inlet and outlet relays are inverted. The bypass valve's switches (DIO4, DIO5) read neither. The serial devices are on the Moxa NPort 192.168.100.12 (ports 950-952).", "Left out, so WebDAQ never writes them: the cryo start and regeneration relays (DO4, DO5, a fallback for the serial line in LabVIEW).", "Interlocks as in LabVIEW's block diagrams (Main.vi and update.vi; the version in use and the cRIO one before it have the same): the cryo valve opens only with the bypass valve closed; the venting valve opens only with the bypass valve closed and IBF OK; nothing else is asked for the bypass, inlet, outlet, TetrAMM or the pumps. LabVIEW takes the bypass as closed when its relay reads off and never reads its end switches, so the bypass is told by its relay here too (by_relay), after its travel time. Once its switches are wired and read right, give it them in Channels instead (LabVIEW also refused to close the cryo or the venting valve on these: dropped, releasing a relay is always allowed). Added in WebDAQ: venting only with the cryo valve closed; the cryo valve opens only with the beamline (Maxi Gauge 1) below 1e-2 mbar and the cryopump second stage below 20 K (a gauge over range, off or silent refuses); the TetrAMM is not switched off during a run.", "IBF OK is DI element 15 of LabVIEW's NI MAX task Switches, taken here as DIO15; the 4-20 mA inputs are scaled to 0-25 as LabVIEW does (update.vi); LabVIEW marks Inlet 1 and Outlet 1 (ai0, ai2) not connected, so only ai1 and ai3 are read.", "Scheme (draft, from LabVIEW's names and the beamline's users): the scroll pump backs both the beamline, through the bypass valve, and the cryopump, through the cryopump's own forevacuum valve (moved by the cryopump, shown, not commanded). Still to check: the rest of the layout, which Maxi Gauge channel is the beamline and which the backing line, what Temperature 1-3 measure."],
+  "devices": [
+    {
+      "label": "cDAQ",
+      "driver": "ni_cdaq",
+      "port": "daqmx:192.168.100.44",
+      "poll_s": 2,
+      "enabled": false,
+      "config": {
+        "read_only": true,
+        "watchdog_s": 0,
+        "protect": [
+          {"action": "cryo_valve_off", "lost_s": 10,
+           "when": [{"device": "Maxi Gauge", "reading": "p1", "above": 0.01},
+                    {"device": "Cryopump", "reading": "t2", "above": 20},
+                    {"device": "Cryopump", "reading": "state", "is_not": "ready"},
+                    {"reading": "venting_valve", "is_not": "Closed"}],
+           "message": "The cryopump is protected: the cryo valve closes when the beamline or the cryopump is not as it must be."},
+          {"action": "bypass_valve_off", "lost_s": 10,
+           "when": [{"reading": "venting_valve", "is_not": "Closed"}],
+           "message": "The scroll pump is protected: the bypass closes when the venting valve is not closed."}
+        ],
+        "supply": ["Mod1/port0/line16", "Mod1/port0/line17", "Mod1/port0/line18", "Mod1/port0/line19", "Mod1/port0/line20", "Mod1/port0/line21", "Mod1/port0/line31"],
+        "outputs": [
+          {
+            "id": "cryo_valve",
+            "label": "Cryo valve",
+            "line": "Mod2/port0/line0",
+            "on": "Open",
+            "off": "Close",
+            "feedback": {"on": "cryo_valve_open", "off": "cryo_valve_closed"},
+            "travel_s": 10,
+            "danger": ["on", "off"]
+          },
+          {
+            "id": "venting_valve",
+            "label": "Venting valve",
+            "line": "Mod2/port0/line1",
+            "on": "Open",
+            "off": "Close",
+            "feedback": {"on": "venting_open", "off": "venting_closed"},
+            "travel_s": 10,
+            "danger": ["on"]
+          },
+          {
+            "id": "bypass_valve",
+            "label": "Bypass valve",
+            "line": "Mod2/port0/line2",
+            "on": "Open",
+            "off": "Close",
+            "by_relay": true,
+            "travel_s": 10,
+            "danger": ["on"]
+          },
+          {"id": "tetramm_power", "label": "TetrAMM power", "line": "Mod2/port0/line3", "invert": true, "on": "On", "off": "Off", "cycle_s": 5, "danger": ["off"]},
+          {"id": "inlet_valve", "label": "Inlet valve", "line": "Mod2/port0/line6", "invert": true, "on": "Open", "off": "Close", "danger": ["on"]},
+          {"id": "outlet_valve", "label": "Outlet valve", "line": "Mod2/port0/line7", "invert": true, "on": "Open", "off": "Close", "danger": ["on"]}
+        ],
+        "inputs": [
+          {"id": "cryo_valve_open", "label": "Cryo valve open", "line": "Mod1/port0/line0", "show": false},
+          {"id": "cryo_valve_closed", "label": "Cryo valve closed", "line": "Mod1/port0/line1", "show": false},
+          {"id": "venting_open", "label": "Venting open", "line": "Mod1/port0/line2", "show": false},
+          {"id": "venting_closed", "label": "Venting closed", "line": "Mod1/port0/line3", "show": false},
+          {"id": "bypass_open", "label": "Bypass open", "line": "Mod1/port0/line4", "show": false},
+          {"id": "bypass_closed", "label": "Bypass closed", "line": "Mod1/port0/line5", "show": false},
+          {"id": "ibf_ok", "label": "IBF OK", "line": "Mod1/port0/line15", "on": "OK", "off": "Not OK"}
+        ],
+        "currents": [
+          {"id": "inlet_i2", "label": "Inlet flow", "channel": "Mod3/ai1", "kind": "flow", "unit": "l/min", "scale": [0.004, 0, 0.02, 25]},
+          {"id": "outlet_i2", "label": "Outlet flow", "channel": "Mod3/ai3", "kind": "flow", "unit": "l/min", "scale": [0.004, 0, 0.02, 25]}
+        ],
+        "rtds": [
+          {"id": "t1", "label": "Temperature 1", "channel": "Mod4/ai0", "rtd_type": "PT_3851", "wires": 4, "min_c": -220, "max_c": 100, "sim": -201},
+          {"id": "t2", "label": "Temperature 2", "channel": "Mod4/ai1", "rtd_type": "PT_3851", "wires": 4, "min_c": -220, "max_c": 100, "sim": -211},
+          {"id": "t3", "label": "Temperature 3", "channel": "Mod4/ai2", "rtd_type": "PT_3851", "wires": 4, "min_c": -220, "max_c": 100, "sim": 20}
+        ],
+        "requires": [
+          {
+            "action": "tetramm_power_off",
+            "when": [
+              {"run": "stopped"}
+            ],
+            "message": "The TetrAMM gives the run's charge."
+          },
+          {
+            "action": "tetramm_power_cycle",
+            "when": [
+              {"run": "stopped"}
+            ],
+            "message": "The TetrAMM gives the run's charge."
+          },
+          {
+            "action": "venting_valve_on",
+            "when": [
+              {"reading": "bypass_valve", "is": "Closed"},
+              {"reading": "ibf_ok", "is": "OK"}
+            ],
+            "message": "As LabVIEW: the bypass valve closed and IBF OK."
+          },
+          {
+            "action": "venting_valve_on",
+            "when": [
+              {"reading": "cryo_valve", "is": "Closed"}
+            ],
+            "message": "Added in WebDAQ: close the cryo valve before venting."
+          },
+          {
+            "action": "cryo_valve_on",
+            "when": [
+              {"reading": "bypass_valve", "is": "Closed"}
+            ],
+            "message": "As LabVIEW: bypass open, cannot do it."
+          },
+          {
+            "action": "cryo_valve_on",
+            "when": [
+              {"device": "Maxi Gauge", "reading": "p1", "below": 0.01},
+              {"device": "Cryopump", "reading": "t2", "below": 20}
+            ],
+            "message": "Added in WebDAQ: the beamline pumped down and the cryopump cold."
+          }
+        ]
+      },
+      "readings": {"t1": {"graphite": true}, "t2": {"graphite": true}, "t3": {"graphite": true}}
+    },
+    {"label": "Maxi Gauge", "driver": "pfeiffer_tpg256", "port": "socket://192.168.100.12:950", "poll_s": 2, "enabled": false},
+    {"label": "Scroll pump", "driver": "edwards_nxds", "port": "socket://192.168.100.12:951", "poll_s": 2, "enabled": false},
+    {"label": "Cryopump", "driver": "leybold_cryo", "port": "socket://192.168.100.12:952", "address": 1, "poll_s": 5, "enabled": false}
+  ],
+  "scheme": {
+    "size": [1220, 640],
+    "items": [
+      {"type": "text", "at": [40, 50], "text": "12C + 12C Beamline", "size": 20},
+      {"type": "text", "at": [40, 184], "text": "From the accelerator", "size": 14},
+      {"type": "pipe", "points": [[40, 200], [900, 200]], "width": 8},
+      {"type": "pipe", "points": [[250, 200], [250, 144]]},
+      {"type": "gauge", "at": [250, 120], "device": "Maxi Gauge", "reading": "p1", "label": "Beamline"},
+      {"type": "pipe", "points": [[700, 200], [700, 90]]},
+      {"type": "valve", "at": [700, 140], "device": "cDAQ", "reading": "venting_valve", "label": "Venting", "rotate": 90},
+      {"type": "text", "at": [688, 78], "text": "Air", "size": 14},
+      {"type": "pipe", "points": [[400, 200], [400, 560]]},
+      {"type": "valve", "at": [400, 320], "device": "cDAQ", "reading": "bypass_valve", "label": "Bypass", "rotate": 90},
+      {"type": "pipe", "points": [[400, 450], [330, 450]]},
+      {"type": "gauge", "at": [260, 450], "device": "Maxi Gauge", "reading": "p2", "label": "Backing"},
+      {"type": "pipe", "points": [[620, 200], [620, 560]]},
+      {"type": "valve", "at": [620, 320], "device": "cDAQ", "reading": "cryo_valve", "label": "Cryo valve", "rotate": 90},
+      {"type": "pipe", "points": [[400, 560], [620, 560]]},
+      {"type": "valve", "at": [510, 560], "device": "Cryopump", "reading": "valve", "label": "Forevacuum"},
+      {"type": "pump", "at": [400, 560], "device": "Scroll pump", "reading": "state", "label": "Scroll pump"},
+      {"type": "pump", "at": [620, 560], "device": "Cryopump", "reading": "state", "label": "Cryopump"},
+      {"type": "value", "at": [770, 500], "device": "Cryopump", "reading": "t2", "label": "Second stage"},
+      {"type": "value", "at": [770, 560], "device": "Cryopump", "reading": "t1", "label": "First stage"},
+      {"type": "box", "at": [900, 120], "size": [200, 180], "label": "Target chamber"},
+      {"type": "relay", "at": [1160, 210], "device": "cDAQ", "reading": "tetramm_power", "label": "TetrAMM"},
+      {"type": "pipe", "points": [[930, 300], [930, 446]]},
+      {"type": "valve", "at": [930, 370], "device": "cDAQ", "reading": "inlet_valve", "label": "Inlet", "rotate": 90},
+      {"type": "pipe", "points": [[1070, 300], [1070, 446]]},
+      {"type": "valve", "at": [1070, 370], "device": "cDAQ", "reading": "outlet_valve", "label": "Outlet", "rotate": 90},
+      {"type": "value", "at": [930, 470], "device": "cDAQ", "reading": "inlet_i2", "label": "Inlet flow"},
+      {"type": "value", "at": [1100, 470], "device": "cDAQ", "reading": "outlet_i2", "label": "Outlet flow"},
+      {"type": "value", "at": [100, 290], "device": "cDAQ", "reading": "ibf_ok", "label": "IBF"},
+      {"type": "value", "at": [100, 380], "device": "cDAQ", "reading": "t1", "label": "Temperature 1"},
+      {"type": "value", "at": [100, 440], "device": "cDAQ", "reading": "t2", "label": "Temperature 2"},
+      {"type": "value", "at": [100, 500], "device": "cDAQ", "reading": "t3", "label": "Temperature 3"}
+    ]
+  }
+}

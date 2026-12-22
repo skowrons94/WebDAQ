@@ -578,7 +578,7 @@ function GateResults({ gate, status, boards, onAligned, canAlign = true }: {
             <LogScaleToggle size="sm" log={logy} onChange={setLogy} />
           </div>
           <RootPlot fetch={() => getCoincSpectrum(gate.id, bid, Number(chs))} deps={[gate.id, channel]} logy={logy}
-                    xTitle={energyTitle} yTitle={COUNTS} />
+                    xTitle={energyTitle} yTitle={COUNTS} fitCounts />
         </div>}
         <div>
           <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
@@ -674,7 +674,7 @@ function GateResults({ gate, status, boards, onAligned, canAlign = true }: {
               </div>
             ) : (
               <RootPlot fetch={() => getCoincSum(gate.id)} deps={[gate.id]} logy={sumLogy}
-                        xTitle="Sum energy (keV)" yTitle={COUNTS} />
+                        xTitle="Sum energy (keV)" yTitle={COUNTS} fitCounts />
             )}
           </div>
         )}

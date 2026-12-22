@@ -18,11 +18,13 @@ import { serverMessage } from '@/lib/logbook'
 type ReadingDraft = { label: string; graphite: boolean; stats: boolean }
 
 /** A device's name, polling and where each reading goes. Administrators only. */
-export function DeviceSettings({ device, open, onOpenChange, onChanged }: {
+export function DeviceSettings({ device, open, onOpenChange, onChanged, onChannels }: {
   device: SlowDevice
   open: boolean
   onOpenChange: (open: boolean) => void
   onChanged: () => void
+  /** A chassis: open its channel editor (this dialog closes). */
+  onChannels?: () => void
 }) {
   const { toast } = useToast()
   const [label, setLabel] = useState(device.label)
@@ -93,6 +95,9 @@ export function DeviceSettings({ device, open, onOpenChange, onChanged }: {
           <DialogTitle>{device.label}</DialogTitle>
           <DialogDescription>{device.driver_label || device.driver} on {device.port}</DialogDescription>
         </DialogHeader>
+        {device.driver === 'ni_cdaq' && (
+          <Button variant="outline" size="sm" className="justify-self-start" onClick={() => { onOpenChange(false); onChannels?.() }}>Channels…</Button>
+        )}
         <div className="grid gap-4">
           <div className="grid gap-1.5">
             <Label htmlFor="sc-label">Name</Label>

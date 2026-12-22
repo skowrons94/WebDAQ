@@ -16,6 +16,9 @@ checks, by what the pages show and what the server answers:
 * slow control with simulated devices: the turbo refused before the fore
   line is pumped, then started; a dangerous Stop needs the device's name;
   the Overview card lists the devices with their state;
+* the 12C12C cDAQ setup loaded on a simulated chassis: the TetrAMM power
+  cycled from its row; venting refused while the bypass valve is open; the
+  scheme drawn, its TetrAMM offering the power cycle;
 * a second current monitor on the Overview; the charge source cannot change
   during a run;
 * an ELOG logbook imported from a .zip, and imported again without doubles;
@@ -363,7 +366,12 @@ def run_flow(server, browser, tokens, check):
     check('the record names who started and stopped it',
           status == 200 and record.get('username') == 'olek' and record.get('stopped_by') == 'olek',
           (status, record))
-    check('the run has a charge', status == 200 and (record.get('accumulated_charge') or 0) > 0, record)
+    # The charge is written by a run listener just after the state turns idle.
+    def charged():
+        nonlocal record
+        record = server.call('GET', f'/experiment/get_run_metadata/{run}', token=tokens['operator'])[1] or {}
+        return (record.get('accumulated_charge') or 0) > 0
+    check('the run has a charge', wait(charged, 10), record.get('accumulated_charge'))
 
     status, body = server.call('POST', '/experiment/stop_run', token=tokens['operator'])
     check('a second Stop is "No run is going"',
@@ -384,6 +392,11 @@ def run_flow(server, browser, tokens, check):
 def viewer_flow(server, browser, tokens, check):
     print('A viewer', flush=True)
     browser.login(tokens['viewer'])
+    # The installation's address is "/": a saved session goes straight in.
+    browser.open('/')
+    check('a saved session opens the app from /', wait(
+        lambda: browser.chrome.js('location.pathname').startswith('/dashboard')),
+        browser.chrome.js('location.href'))
     browser.open('/dashboard?tab=overview', 'Overview')
     wait(lambda: 'Next: run' in browser.text() or 'Run ' in browser.text())
     time.sleep(1)   # the role arrives with /me
@@ -457,6 +470,176 @@ def slow_control_flow(server, browser, tokens, check):
     check('no console error in slow control', not browser.problems(EXPECTED), browser.problems())
 
 
+def cdaq_flow(server, browser, tokens, check):
+    print('cDAQ setup', flush=True)
+    admin, operator = tokens['admin'], tokens['operator']
+    path = os.path.join(os.path.dirname(SERVER), 'doc', 'examples', 'slow_control', '12C12C.json')
+    with open(path) as f:
+        setup = json.load(f)
+    # The chassis and what its rules name that is not here yet (a rule naming a
+    # device that is not here is refused).
+    status, here = server.call('GET', '/slow_control/devices', token=admin)
+    here = {d['label'] for d in (here if isinstance(here, list) else here.get('devices', []))}
+    setup['devices'] = [d for d in setup['devices'] if d['driver'] == 'ni_cdaq' or d['label'] not in here]
+    setup['devices'][0]['config']['read_only'] = False      # past the read-only first look
+    status, body = server.call('POST', '/slow_control/setup?simulated=1', setup, token=admin)
+    check('the 12C12C chassis setup loads', status == 200 and 'cDAQ' in body.get('added', []), (status, body))
+    cdaq = [d for d in server.call('GET', '/slow_control/devices', token=admin)[1] if d['label'] == 'cDAQ'][0]
+    server.call('PUT', f"/slow_control/devices/{cdaq['id']}", {'enabled': True}, token=admin)
+    check('the chassis answers', wait(lambda: [d for d in server.call('GET', '/slow_control/devices', token=operator)[1]
+                                               if d['id'] == cdaq['id']][0]['state'] == 'ok', 30))
+    url = f"/slow_control/devices/{cdaq['id']}/actions/"
+    server.call('POST', url + 'bypass_valve_on', {'confirm': 'Bypass valve'}, token=operator)
+    status, body = server.call('POST', url + 'venting_valve_on', {'confirm': 'Venting valve'}, token=operator)
+    check('venting is refused while the bypass is open',
+          status == 409 and isinstance(body, dict) and body.get('code') == 'interlock', (status, body))
+    browser.login(operator)
+    browser.open('/slow-control', 'Scheme')
+    browser.click('Devices', '[role=radio]', exact=True)       # the page opens on the scheme
+    wait(lambda: 'TetrAMM power' in browser.text(), 10)
+    browser.click('Power cycle', 'button', exact=True)
+    check('the power cycle asks first', wait(lambda: 'off, 5 s, on' in browser.text(), 10))
+    # Switching the TetrAMM off is dangerous: its name is typed.
+    browser.chrome.js("(() => { const i = document.querySelector('[role=dialog] input'); i && i.focus() })()")
+    browser.chrome.insert_text('TetrAMM power')
+    browser.chrome.js("""(() => { const d = document.querySelector('[role=dialog]');
+        const b = d && [...d.querySelectorAll('button')].find(b => b.innerText.trim() === 'Power cycle');
+        b && b.click() })()""")
+    check('the TetrAMM is power cycled', wait(lambda: 'Power cycle by olek' in browser.text(), 20), browser.text()[-400:])
+    # The scheme came with the setup: the page opens on it; a click on the
+    # TetrAMM shows the same commands as its row.
+    browser.open('/slow-control', 'Scheme')
+    check('the scheme is drawn', wait(lambda: (browser.chrome.js(
+        "document.querySelectorAll('svg[aria-label=\"Scheme of the setup\"] [role=button]').length") or 0) > 10, 10))
+    browser.chrome.js("""(() => { const g = [...document.querySelectorAll('svg [role=button]')]
+        .find(x => (x.getAttribute('aria-label') || '').startsWith('TetrAMM'));
+        g && g.dispatchEvent(new MouseEvent('click', {bubbles: true})) })()""")
+    check('a click on the TetrAMM offers its power cycle', wait(lambda: browser.has('Power cycle', 'button', exact=True), 10))
+    check('every device of the drawing is here', 'Not here' not in browser.text())
+    # Interlocks: each command with its conditions as they hold now.
+    browser.click('Interlocks', '[role=radio]', exact=True)
+    check('the interlocks say why the cryo valve may not open',
+          wait(lambda: 'Maxi Gauge: Gauge 1 below 0.01' in browser.text() and 'now:' in browser.text(), 10),
+          browser.text()[-600:])
+    check('the trips are shown with their state', wait(lambda: 'Trips' in browser.text() and any(
+        w in browser.text() for w in ('Armed', 'Would trip', 'Danger, released', 'Tripped')), 10),
+          browser.text()[-400:])
+    trips_flow(server, browser, admin, check)
+    drag_flow(server, browser, admin, check)
+    channels_flow(server, browser, admin, check)
+    check('no console error with the chassis', not browser.problems(EXPECTED), browser.problems())
+
+
+def trips_flow(server, browser, admin, check):
+    """A trip added on the page: what it closes and when; saved, then removed."""
+    browser.login(admin)
+    browser.open('/slow-control', 'Scheme')
+    browser.click('Interlocks', '[role=radio]', exact=True)
+    wait(lambda: browser.has('Trip', 'button', exact=True), 10)
+    cdaq = [d for d in server.call('GET', '/slow_control/devices', token=admin)[1] if d['label'] == 'cDAQ'][0]
+    before = len(server.call('GET', f"/slow_control/devices/{cdaq['id']}/interlocks", token=admin)[1]['protect'])
+    browser.click('Trip', 'button', exact=True)
+    check('the trip editor opens on what a trip may close', wait(lambda: 'A trip only releases' in browser.text(), 10))
+    browser.click('Condition', 'button', exact=True)
+    # A condition on the chassis's own IBF signal: "IBF OK is not OK".
+    def pick(label, option):
+        browser.chrome.js(f"""(() => {{ const t = [...document.querySelectorAll('[role=dialog] [aria-label="{label}"]')].pop(); t && t.click() }})()""")
+        time.sleep(0.4)
+        browser.chrome.js(f"""(() => {{ const o = [...document.querySelectorAll('[role=option]')].find(x => x.innerText.trim() === {json.dumps(option)}); o && o.click() }})()""")
+        time.sleep(0.4)
+    pick('Test', 'is not')
+    pick('Reading', 'IBF OK')
+    browser.chrome.js("""(() => { const i = document.querySelector('[role=dialog] input[aria-label="Value"]'); i && i.focus() })()""")
+    browser.chrome.insert_text('OK')
+    browser.chrome.js("""(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop();
+        const b = [...d.querySelectorAll('button')].find(b => b.innerText.trim() === 'Save'); b && b.click() })()""")
+    def saved():
+        p = server.call('GET', f"/slow_control/devices/{cdaq['id']}/interlocks", token=admin)[1]['protect']
+        return len(p) == before + 1 and p[-1]['when'] == [{'reading': 'ibf_ok', 'is_not': 'OK'}]
+    check('a trip made on the page is saved', wait(saved, 10),
+          server.call('GET', f"/slow_control/devices/{cdaq['id']}/interlocks", token=admin)[1]['protect'][-1:])
+    protect = server.call('GET', f"/slow_control/devices/{cdaq['id']}/interlocks", token=admin)[1]['protect'][:before]
+    server.call('PUT', f"/slow_control/devices/{cdaq['id']}/protect", {'protect': protect}, token=admin)
+
+
+def channels_flow(server, browser, admin, check):
+    """The chassis's channels: a relay renamed in the editor is saved, the rest kept."""
+    browser.open('/slow-control', 'Scheme')
+    browser.click('Devices', '[role=radio]', exact=True)
+    browser.chrome.js("""(() => { const b = document.querySelector('[aria-label="Settings of cDAQ"]'); b && b.click() })()""")
+    check('the chassis settings offer its channels', wait(lambda: browser.has('Channels…', 'button', exact=True), 10))
+    browser.click('Channels…', 'button', exact=True)
+    if not wait(lambda: 'Relays (6)' in browser.text(), 5):     # a slow machine: the click came early
+        browser.click('Channels…', 'button', exact=True)
+    check('the channel editor lists the relays', wait(lambda: 'Relays (6)' in browser.text(), 10), browser.text()[-300:])
+    renamed = browser.chrome.js("""(() => { const i = [...document.querySelectorAll('[role=dialog] input')].find(x => x.value === 'TetrAMM power');
+        if (!i) return false; i.focus(); i.select(); return true })()""")
+    typed = lambda: browser.chrome.js("""[...document.querySelectorAll('[role=dialog] input')]
+        .some(x => x.value === 'TetrAMM supply')""") is True
+    for _ in range(2):              # the text goes where the focus is: typed again if it went elsewhere
+        if renamed and not typed():
+            renamed = browser.chrome.js("""(() => { const i = [...document.querySelectorAll('[role=dialog] input')]
+                .find(x => x.value === 'TetrAMM power'); if (!i) return false; i.focus(); i.select(); return true })()""")
+            if renamed:
+                browser.chrome.insert_text('TetrAMM supply')
+                wait(typed, 3)
+    browser.chrome.js("""(() => { const d = [...document.querySelectorAll('[role=dialog]')].pop();
+        const b = d && [...d.querySelectorAll('button')].find(b => b.innerText.trim() === 'Save'); b && b.click() })()""")
+    def saved():
+        cdaq = [d for d in server.call('GET', '/slow_control/devices', token=admin)[1] if d['label'] == 'cDAQ'][0]
+        config = server.call('GET', f"/slow_control/devices/{cdaq['id']}/config", token=admin)[1]['config']
+        labels = [o['label'] for o in config['outputs']]
+        return 'TetrAMM supply' in labels and len(labels) == 6 and config['supply']
+    check('a renamed relay is saved, the rest kept', bool(renamed) and wait(saved, 10),
+          (renamed, running(server, admin), browser.text()[-300:]))
+    # Read only and back, from the card.
+    def read_only():
+        cdaq = [d for d in server.call('GET', '/slow_control/devices', token=admin)[1] if d['label'] == 'cDAQ'][0]
+        return cdaq.get('read_only')
+    for button, want in (('Read only', True), ('Allow commands', False)):
+        browser.open('/slow-control', 'Scheme')
+        browser.click('Devices', '[role=radio]', exact=True)
+        wait(lambda: browser.has(button, 'button', exact=True), 10)
+        browser.click(button, 'button', exact=True)
+        browser.chrome.js(f"""(() => {{ const d = [...document.querySelectorAll('[role=alertdialog],[role=dialog]')].pop();
+            const b = d && [...d.querySelectorAll('button')].find(b => b.innerText.trim() === {json.dumps(button)}); b && b.click() }})()""")
+        check(f'"{button}" on the card sets read only to {want}', wait(lambda: read_only() is want, 10), read_only())
+
+
+def drag_flow(server, browser, admin, check):
+    """The scheme editor: a real mouse drag moves the TetrAMM relay; Save keeps it."""
+    browser.login(admin)
+    browser.open('/slow-control', 'Scheme')
+    browser.click('Scheme', '[role=radio]', exact=True)
+    browser.click('Edit scheme', 'button', exact=True)
+    box = None
+    for _ in range(20):
+        box = browser.chrome.js("""(() => { const g = [...document.querySelectorAll('svg[aria-label="Scheme editor"] g.cursor-move')]
+            .find(x => (x.textContent || '').includes('TetrAMM')); if (!g) return null;
+            const r = g.querySelector('rect').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()""")
+        if box:
+            break
+        time.sleep(0.5)
+    check('the editor draws the scheme', bool(box))
+    if not box:
+        return
+    x, y = box
+    c = browser.chrome
+    c.cmd('Input.dispatchMouseEvent', type='mouseMoved', x=x, y=y)
+    c.cmd('Input.dispatchMouseEvent', type='mousePressed', x=x, y=y, button='left', clickCount=1)
+    for k in range(1, 6):
+        c.cmd('Input.dispatchMouseEvent', type='mouseMoved', x=x - 12 * k, y=y + 12 * k, button='left', buttons=1)
+    c.cmd('Input.dispatchMouseEvent', type='mouseReleased', x=x - 60, y=y + 60, button='left', clickCount=1)
+    check('a dragged item is chosen', wait(lambda: 'relay' in browser.text().lower() and 'Turned' in browser.text(), 5))
+    before = [i for i in server.call('GET', '/slow_control/scheme', token=admin)[1]['scheme']['items'] if i.get('reading') == 'tetramm_power'][0]['at']
+    browser.click('Save', 'button', exact=True)
+    def moved():
+        items = server.call('GET', '/slow_control/scheme', token=admin)[1]['scheme']['items']
+        at = [i for i in items if i.get('reading') == 'tetramm_power'][0]['at']
+        return at[0] < before[0] and at[1] > before[1] and at[0] % 10 == 0 and at[1] % 10 == 0
+    check('the drag is saved on the grid', wait(moved, 10))
+
+
 def monitor_flow(server, browser, tokens, check):
     print('Current monitors', flush=True)
     admin = tokens['admin']
@@ -475,6 +658,47 @@ def monitor_flow(server, browser, tokens, check):
     status, body = server.call('POST', '/experiment/stop_run', token=admin)
     check('the run stops', status == 200, (status, body))
     check('no console error with the monitors', not browser.problems(EXPECTED), browser.problems())
+
+
+def coincidence_histograms_flow(server, browser, tokens, check):
+    print('Coincidence spectra on Histograms', flush=True)
+    admin = tokens['admin']
+    status, cfg = server.call('GET', '/coincidences/config', token=admin)
+    gate = {'id': 'e2e', 'name': 'E2E gate', 'enabled': True, 'mode': 'coincidence',
+            'channels': [{'board': '0', 'channel': 0}], 'partners': [{'board': '0', 'channel': 1}],
+            'min_partners': 1, 'window_ns': 500.0, 'sum': True}
+    body = {**{k: v for k, v in (cfg or {}).items() if k != 'revision'}, 'gates': [gate],
+            'baseRevision': (cfg or {}).get('revision')}
+    status, saved = server.call('PUT', '/coincidences/config', body, token=admin)
+    check('a gate is saved', status == 200, (status, saved))
+    browser.login(tokens['operator'])
+    browser.open('/dashboard?tab=histograms', 'Singles')
+    browser.click('Coincidences', selector='[role=radio]', exact=True)
+    check('the Coincidences tab shows the gate\'s spectra',
+          wait(lambda: 'E2E gate: sum' in browser.text() and 'E2E gate:' in browser.text().replace('E2E gate: sum', ''), 20),
+          browser.text()[:400])
+    status, roi = server.call('POST', '/histograms/config/histograms/coinc_e2e_sum/rois',
+                              {'name': 'Sum ROI', 'low': 0, 'high': 10000}, token=admin)
+    check('an ROI is added to the sum spectrum', status == 201, (status, roi))
+    check('the card shows it', wait(lambda: 'Sum ROI' in browser.text(), 20))
+    status, body = server.call('POST', '/experiment/start_run', token=admin)
+    check('a run starts with the gate', status == 200, (status, body))
+
+    def counted():
+        rows = (server.call('GET', '/histograms/roi_integrals', token=admin)[1] or {}).get('results', [])
+        row = next((r for r in rows if r.get('roiId') == (roi or {}).get('id')), None)
+        return row is not None and not row['unread']
+    check('its integral is read from the gate', wait(counted, 20))
+    server.call('POST', '/experiment/stop_run', token=admin)
+    status, body = server.call('PUT', '/coincidences/config',
+                               {**{k: v for k, v in (saved or {}).items() if k != 'revision'}, 'gates': [],
+                                'baseRevision': (saved or {}).get('revision')}, token=admin)
+    check('the gate is removed', status == 200, (status, body))
+    browser.open('/dashboard?tab=histograms')
+    check('the tab goes with it, the ROI is kept', wait(lambda: not browser.has('Coincidences', selector='[role=radio]', exact=True), 20)
+          and any(r['id'] == (roi or {}).get('id') for h in (server.call('GET', '/histograms/config', token=admin)[1] or {}).get('histograms', [])
+                  for r in h.get('rois', [])))
+    check('no console error with coincidence spectra', not browser.problems(EXPECTED), browser.problems())
 
 
 def elog_flow(server, browser, tokens, check, scratch):
@@ -582,7 +806,7 @@ def main():
         tokens = accounts(server, check)
         browser = Browser(server, free_port())
         check.browser = browser
-        for flow in (run_flow, viewer_flow, slow_control_flow, monitor_flow,
+        for flow in (run_flow, viewer_flow, slow_control_flow, cdaq_flow, monitor_flow, coincidence_histograms_flow,
                      lambda *a: elog_flow(*a, scratch), daq_settings_flow, phone_flow):
             if running(server, tokens['admin']):
                 server.call('POST', '/experiment/stop_run', token=tokens['admin'])

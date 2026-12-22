@@ -22,7 +22,7 @@ type Title = string | ((obj: any) => string)
 /** TAxis kNoExponent (bit 17 in JSROOT): write 20000, not 20×10³, on both axes alike. */
 const NO_EXPONENT = 1 << 17
 
-export function RootPlot({ fetch, deps, logx = false, logy = false, twoD = false, height = 260, live = true, onPainter, xTitle, yTitle, xRange }: {
+export function RootPlot({ fetch, deps, logx = false, logy = false, twoD = false, height = 260, live = true, onPainter, xTitle, yTitle, xRange, fitCounts = false }: {
   fetch: () => Promise<any>
   deps: unknown[]
   logx?: boolean
@@ -44,6 +44,8 @@ export function RootPlot({ fetch, deps, logx = false, logy = false, twoD = false
    * null shows everything. The operator's own zoom is kept otherwise.
    */
   xRange?: [number, number] | null
+  /** A 1-D spectrum opens where its counts are, not on the whole axis. */
+  fitCounts?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<any>(null)
@@ -61,6 +63,24 @@ export function RootPlot({ fetch, deps, logx = false, logy = false, twoD = false
   const xRangeRef = useRef(xRange)
   xRangeRef.current = xRange
   const appliedRange = useRef<string | null>(null)
+  const fitted = useRef(false)     // opened on the counts once already
+  const fitRef = useRef(fitCounts)
+  fitRef.current = fitCounts
+
+  // The first time counts are there, with no zoom of the operator's: show
+  // up to where the counts end (the saturation bin aside).
+  const fitToCounts = async (obj: any) => {
+    if (!fitRef.current || twoD || fitted.current || xRangeRef.current || !obj.fEntries) return
+    const fp = painterRef.current?.getFramePainter?.()
+    if (!fp || fp.zoom_xmin !== fp.zoom_xmax) return
+    const ax = obj.fXaxis
+    const arr = obj.fArray
+    if (!ax || !arr || arr.length < 3) return
+    fitted.current = true
+    const { occupiedUpper } = await import('@/lib/peak-fit')
+    const hi = occupiedUpper(Array.prototype.slice.call(arr, 1, arr.length - 1), ax.fXmin, ax.fXmax)
+    if (hi < ax.fXmax) await fp.zoom?.(ax.fXmin, hi, 0, 0)
+  }
 
   const draw = useCallback(async (rebuild: boolean) => {
     const el = ref.current
@@ -93,6 +113,7 @@ export function RootPlot({ fetch, deps, logx = false, logy = false, twoD = false
         for (const f of ['fArray', 'fEntries', 'fMaximum', 'fMinimum', 'fTsumw', 'fTsumw2', 'fTsumwx', 'fTsumwx2'])
           existing[f] = obj[f]
         if (painterRef.current.redrawPad) painterRef.current.redrawPad()
+        await fitToCounts(existing)
         setError(obj.fEntries ? null : 'No counts yet')
         return
       }
@@ -115,6 +136,8 @@ export function RootPlot({ fetch, deps, logx = false, logy = false, twoD = false
       if (zoom) painterRef.current?.getFramePainter?.()?.zoom?.(...zoom)
       else if (xRangeRef.current) painterRef.current?.getFramePainter?.()?.zoom?.(xRangeRef.current[0], xRangeRef.current[1])
       appliedRange.current = key
+      if (rebuild) fitted.current = false
+      if (!zoom) await fitToCounts(obj)
       onPainterRef.current?.(painterRef.current)
       // An empty placeholder from the server says why in its title.
       if (!obj.fEntries) setError(obj.fName === 'no_data' && title ? title : 'No counts yet')

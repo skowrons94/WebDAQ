@@ -66,6 +66,29 @@ def _integrate(histogram: Any, low: float, high: float) -> float:
         return 0.0
 
 
+def _coinc_counts(target: Dict[str, Any], boards: List[Dict[str, Any]], spy_mgr) -> Optional[Any]:
+    """(counts, bin centres) of a coincidence gate's spectrum, on the axis its
+    plot has: a channel's in its calibration (bin i holds the value i), the
+    sum's in keV. None when the gate makes no such spectrum now."""
+    import numpy as np
+    from .coincidences import channel_key, get_coincidence_builder
+    builder = get_coincidence_builder()
+    gate = target["coinc"]["gate"]
+    if target["coinc"]["sum"]:
+        got = builder.sum_spectrum(gate)
+        if got is None:
+            return None
+        counts, bin_kev = got
+        return counts, (np.arange(len(counts)) + 0.5) * float(bin_kev)
+    counts = builder.spectrum(gate, channel_key(target["boardId"], target["channel"]))
+    if counts is None:
+        return None
+    name = next((str(b.get("name")) for b in boards if str(b.get("id")) == str(target["boardId"])), None)
+    offset, slope = spy_mgr._read_calibration(name, str(target["boardId"]), int(target["channel"])) \
+        if name else (0.0, 1.0)
+    return counts, offset + slope * np.arange(len(counts), dtype=float)
+
+
 def compute_integrals(visible_only: bool = True,
                       enabled_only: bool = True) -> List[Dict[str, Any]]:
     """
@@ -90,6 +113,21 @@ def compute_integrals(visible_only: bool = True,
 
     results: List[Dict[str, Any]] = []
     for target in targets:
+        if target.get("coinc"):
+            try:
+                got = _coinc_counts(target, boards, spy_mgr)
+            except Exception as e:
+                logger.error(f"Could not read coincidence gate {target['coinc']['gate']}: {e}")
+                got = None
+            for roi in target["rois"]:
+                gross = 0.0
+                if got is not None:
+                    counts, centres = got
+                    lo, hi = min(roi["low"], roi["high"]), max(roi["low"], roi["high"])
+                    gross = float(counts[(centres >= lo) & (centres <= hi)].sum())
+                results.append({"histogramId": roi["histogramId"], "roiId": roi["roiId"],
+                                "unread": got is None, "gross": gross, "background": None, "net": gross})
+            continue
         histogram = None
         try:
             # Unrebinned: the counts must not depend on how the page shows them.
@@ -127,6 +165,8 @@ def build_snapshot(run_number: int) -> Dict[str, Any]:
 
     histograms = []
     for entry in store.list_histograms():
+        if entry.get("coinc") and not entry["coinc"]["active"]:
+            continue    # a gate no longer set: nothing was counted
         rois = []
         for roi in entry["rois"]:
             result = results.get((entry["id"], roi["id"]), {})
@@ -147,6 +187,8 @@ def build_snapshot(run_number: int) -> Dict[str, Any]:
             "boardId": entry["boardId"],
             "channel": entry["channel"],
             "label": entry["customLabel"] or entry["label"],
+            **({"coincidence": {"gate": entry["coinc"]["gate"], "sum": entry["coinc"]["sum"]}}
+               if entry.get("coinc") else {}),
             # What the counts are of: a run's record must say so.
             "includePileup": entry["includePileup"],
             "includeSaturated": entry["includeSaturated"],

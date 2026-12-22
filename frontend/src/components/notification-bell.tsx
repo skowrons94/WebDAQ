@@ -107,10 +107,11 @@ export function NotificationBell() {
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative" title="Recent alerts">
-          <BellRing className="h-5 w-5" />
+        <Button variant="ghost" size="icon" title="Recent alerts"
+                className="relative h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground">
+          <BellRing className="h-4 w-4" />
           {unseen > 0 ? (
-            <span className={`absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center
+            <span className={`absolute -right-1 -top-1 flex h-4 min-w-4 items-center
               justify-center rounded-full px-1 text-xs font-semibold ${
               undelivered > 0 || warnings > 0 ? 'bg-warning text-warning-foreground' : 'bg-destructive text-destructive-foreground'}`}
                   aria-hidden="true">
@@ -118,7 +119,7 @@ export function NotificationBell() {
               {unseen > 9 ? '9+' : unseen}
             </span>
           ) : warnings > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-xs font-semibold text-warning-foreground"
+            <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-xs font-semibold text-warning-foreground"
                   aria-hidden="true">
               !
             </span>
