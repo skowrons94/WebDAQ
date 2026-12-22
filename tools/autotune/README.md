@@ -67,6 +67,16 @@ by Git. Existing historical reports and checkpoints are not shipped.
 
 ## Validation
 
+When updating WebDAQ's peak detection or waveform analysis, rebuild the bundled
+functions from the same frontend sources (after `npm ci` in `frontend`):
+
+```bash
+python tools/autotune/sync_shared_js.py
+```
+
+This keeps automatic ROI detection and input diagnostics aligned with the manual
+tuner, while leaving the session-specific tracking and acceptance checks intact.
+
 From the repository root, with the backend environment active:
 
 ```bash

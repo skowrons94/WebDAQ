@@ -8,6 +8,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.GAUSS_FWTM_RATIO = void 0;
 exports.erfc = erfc;
+exports.occupiedUpper = occupiedUpper;
 exports.binCenters = binCenters;
 exports.findPeaks = findPeaks;
 exports.groupFor = groupFor;
@@ -24,6 +25,27 @@ function erfc(x) {
     return x >= 0 ? r : 2 - r;
 }
 /** Bin centres of a TH1 axis. */
+/**
+ * Where the counts of a spectrum end, for the default view: the x below which
+ * all but `tail` of the counts lie, with a margin, never past `xmax`. A
+ * 15-bit spectrum drawn whole puts a 662 keV line in its first 3 %. The last
+ * bin is left out: saturated pulses pile up there (0.65 % of an HPGe's).
+ */
+function occupiedUpper(y, xmin, xmax, tail = 1e-3) {
+    let total = 0;
+    for (let i = 0; i < y.length - 1; i++)
+        total += y[i];
+    if (total <= 0 || y.length === 0)
+        return xmax;
+    const w = (xmax - xmin) / y.length;
+    let acc = 0;
+    for (let i = 0; i < y.length - 1; i++) {
+        acc += y[i];
+        if (acc >= total * (1 - tail))
+            return Math.min(xmax, xmin + (i + 1) * w * 1.3);
+    }
+    return xmax;
+}
 function binCenters(nbins, xmin, xmax) {
     const w = (xmax - xmin) / nbins;
     const x = new Float64Array(nbins);
@@ -51,10 +73,16 @@ function smooth(y, half) {
  * noise.
  */
 function findPeaks(xIn, yIn, max = 8) {
-    // Fine spectra (32 k bins) have a few counts per bin: look for peaks on a
-    // copy of at most 1024 bins.
-    const k = Math.max(1, Math.ceil(yIn.length / 1024));
-    const { x, y } = group(xIn, yIn, k);
+    // Only where the counts are: 1024 groups of a whole 15-bit HPGe spectrum
+    // are 32 keV wide, and a 2 keV line drowns in them.
+    const nIn = yIn.length;
+    const last = Math.min(nIn, Math.ceil(occupiedUpper(yIn, 0, nIn)));
+    const xs = Array.prototype.slice.call(xIn, 0, last);
+    const ys = Array.prototype.slice.call(yIn, 0, last);
+    // Fine spectra have a few counts per bin: look for peaks on a copy of at
+    // most 1024 bins.
+    const k = Math.max(1, Math.ceil(ys.length / 1024));
+    const { x, y } = group(xs, ys, k);
     const n = y.length;
     if (n < 16)
         return [];
@@ -88,11 +116,12 @@ function findPeaks(xIn, yIn, max = 8) {
             net += Math.max(0, y[k] - bg);
         found.push({ x: x[i], fwhm: fw * w, net });
     }
-    // Merge maxima closer than a FWHM (keep the bigger).
-    found.sort((p, q) => q.net - p.net);
+    // Tallest first (counts per FWHM): a line before the broad hump of
+    // scattered gammas under it. Maxima closer than the narrower FWHM are one.
+    found.sort((p, q) => q.net / q.fwhm - p.net / p.fwhm);
     const out = [];
     for (const p of found) {
-        if (out.some((q) => Math.abs(q.x - p.x) < Math.max(q.fwhm, p.fwhm)))
+        if (out.some((q) => Math.abs(q.x - p.x) < Math.min(q.fwhm, p.fwhm)))
             continue;
         out.push(p);
         if (out.length >= max)
@@ -422,11 +451,11 @@ function fitPeak(x, y, lo, hi, opts = {}) {
         top = Math.max(top, ys[i]);
     const fallsBothSides = top - Math.max(eL, eR) / eN > 0.5 * p[0];
     const continuum = (p[1] > 0 && fwhm / p[1] >= 0.3) || p[0] < 3 * Math.sqrt(bgAtPeak) || p[0] < 0.3 * bgAtPeak || !fallsBothSides;
-    const warning = continuum ? 'This looks like a continuum (an edge or a shoulder), not a peak: pick a line.'
-        : net < 200 ? 'Few counts in the peak: wait for more.'
-            : k === 1 && fwhm < 2 * binW ? 'The peak spans fewer than two spectrum bins: use a smaller rebin factor (Histograms) for a reliable width.'
-                : !(fwhmErr < 0.3 * fwhm) ? 'The width is poorly determined: wait for more counts or adjust the region.'
-                    : chi2ndf > 5 ? 'Poor fit: a neighbouring peak in the region, or the region too narrow.'
+    const warning = continuum ? 'Looks like a continuum, not a peak.'
+        : net < 200 ? 'Few counts in the peak.'
+            : k === 1 && fwhm < 2 * binW ? 'The peak spans fewer than two bins. Use a smaller rebin factor.'
+                : !(fwhmErr < 0.3 * fwhm) ? 'Width poorly determined.'
+                    : chi2ndf > 5 ? 'Poor fit. Check for a neighbouring peak or a narrow region.'
                         : null;
     return {
         centroid: p[1],
