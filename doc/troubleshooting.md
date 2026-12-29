@@ -163,6 +163,14 @@ Health** says so on the board's card. WebDAQ switches the two bits back on in th
 board's file at the next run start and notes it in the server log; until then the
 board's spectra, rates and coincidences have nothing to show.
 
+### The times in a converted file jump by days
+
+RUReader before 1.2 (WebDAQ up to 7.3) counted the roll-overs of the time stamp
+twice on V1725/V1730 PHA boards that send both an extended time stamp and
+roll-over events: the times in `run<N>.root` jump by 6.5 days (V1725) every 8.6 s.
+Energies and times between nearby hits are right, and so are the `.caendat` files.
+Install the new RUReader and convert the run again.
+
 ### Waveforms are empty
 
 Waveforms have to be switched on per board, with the switch on its card on the
