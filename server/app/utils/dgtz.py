@@ -47,9 +47,9 @@ def _library_candidates():
     chosen = os.getenv(LIBRARY_ENV, '').strip()
     if chosen:
         return [chosen]
-    found = ctypes.util.find_library('CAENDigitizer')
+    found, first = ctypes.util.find_library('CAENDigitizer'), []
     if sys.platform.startswith('win'):
-        names = ['CAENDigitizer.dll']
+        first, names = _beside_caendaq(), ['CAENDigitizer.dll']
         for base in (os.getenv('ProgramFiles', r'C:\Program Files'),
                      os.getenv('ProgramFiles(x86)', r'C:\Program Files (x86)')):
             names.append(os.path.join(base, 'CAEN', 'Digitizers', 'CAENDigitizer', 'lib', 'x86_64',
@@ -60,7 +60,16 @@ def _library_candidates():
         names = [f'/usr/lib/libCAENDigitizer.so', '/usr/lib64/libCAENDigitizer.so',
                  '/usr/local/lib/libCAENDigitizer.so', '/usr/lib/x86_64-linux-gnu/libCAENDigitizer.so',
                  'libCAENDigitizer.so']
-    return ([found] if found else []) + [n for n in names if n != found]
+    return first + ([found] if found else []) + [n for n in names if n != found]
+
+
+def _beside_caendaq():
+    """The library in the folder of the caendaq module: the copy the module
+    itself loads, in a place an update of WebDAQ keeps (<root>/local)."""
+    import importlib.util
+    spec = importlib.util.find_spec('caendaq')
+    path = os.path.join(os.path.dirname(spec.origin), 'CAENDigitizer.dll') if spec and spec.origin else ''
+    return [path] if path and os.path.isfile(path) else []
 
 
 _LAST_TRY = 0.0

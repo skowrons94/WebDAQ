@@ -271,6 +271,22 @@ everything else work as they are. To read real CAEN boards:
 5. The System page now reads *Installed, with the CAEN libraries*; add the
    boards under **Settings → Boards** (**Scan for boards** finds them).
 
+On Windows, name the libraries before step 3, in the same Command Prompt.
+jsoncpp is a small open library the module also needs; build it with CMake as a
+static library (`/MD`). The paths below are those of CAEN's WaveDump, which
+carries the headers and the 64-bit libraries:
+
+```bat
+set CAEN=C:/Program Files/CAEN/Digitizers/WaveDump/compile
+set JSONCPP=C:/jsoncpp
+set SKBUILD_CMAKE_DEFINE=CAEN_DGTZ_INCLUDE_DIR=%CAEN%/inc;CAEN_DGTZ_LIBRARY=%CAEN%/lib/x64/CAENDigitizer.lib;JSONCPP_INCLUDE_DIR=%JSONCPP%/include;JSONCPP_LIBRARY=%JSONCPP%/lib/jsoncpp.lib
+```
+
+After it, copy the 64-bit `CAENDigitizer.dll`, `CAENComm.dll` and
+`CAENVMELib.dll` into `C:\Program Files\WebDAQ\local\python3.12`, beside the
+module: WebDAQ looks there first, and an update keeps them. Never put them into
+a folder under `versions`.
+
 The module is built into the installation's `local` folder, outside the
 versions, so **an update keeps it**. Build it again after an update whose
 release notes say that the CAEN module changed, and after a new Python (the
