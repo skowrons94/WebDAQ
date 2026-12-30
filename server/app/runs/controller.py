@@ -269,9 +269,8 @@ def stop(reason, *, by, flag=None, note=None):
         except Exception as e:
             logger.error(f'Run {number}: closing a recording failed: {e}')
     still_closed = [bid for bid, ok in daq_mgr.reacquire_digitizers().items() if not ok]
-    if still_closed:
-        logger.warning(f"Run stopped, but board(s) {', '.join(still_closed)} did not reopen. "
-                       "They will show as disconnected until 'Reset acquisition' is used.")
+    closed = not_reopened(still_closed, number, already_said=all(
+        daq_mgr.board_status.get(str(bid), {}).get('lost') for bid in still_closed)) if still_closed else ''
     # Whether the boards really stopped, read from them.
     not_stopped = '; '.join(filter(None, [failed] + daq_mgr.still_acquiring()))
     if not_stopped:
@@ -284,6 +283,7 @@ def stop(reason, *, by, flag=None, note=None):
                 logger.error(f'Could not add a note to run {number}: {e}')
     warnings = [text for text in (
         not_stopped,
+        closed,
         f'its record was not closed ({unclosed})' if unclosed else '',
         'its data stopped being written at '
         f'{datetime.fromtimestamp(data_stopped_at).strftime("%H:%M:%S")} '
@@ -297,6 +297,19 @@ def stop(reason, *, by, flag=None, note=None):
                    'Run stopped, but its record was not closed.' if unclosed else 'Run stopped, with problems.')
         return {'message': message, 'warnings': warnings}, 200
     return {'message': 'Run stopped successfully!'}, 200
+
+
+def not_reopened(ids, number, already_said: bool) -> str:
+    """Boards still closed after a stop: an alert, unless they were already
+    said to be gone during the run. The line for the Stop's answer."""
+    from ..boards.monitor import name_boards
+    who = name_boards(ids)
+    logger.error(f'Run {number}: {who} did not reopen after the stop')
+    if not already_said:
+        report_problem(f'{who} did not reopen after the run',
+                       'No run can read them until they do. Check that the crate is on and the cable is in, '
+                       'then use Reset the boards under Troubleshoot.', run_number=number)
+    return f'{who[0].lower() + who[1:]} did not reopen: use Reset the boards'
 
 
 def _requester():

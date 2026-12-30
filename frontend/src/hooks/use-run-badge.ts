@@ -45,7 +45,7 @@ export function deriveRunBadge(s: RunFields, opts: { boardFailed?: boolean } = {
   if (!s.known) return { ...base, state: 'unknown', label: 'Unknown', title: 'Waiting for the DAQ server' }
   if (failed) {
     return { ...base, state: 'error', label: BOARD_FAILURE_LABEL,
-      title: 'A board set its FAIL flag. Data may be incomplete.' }
+      title: 'A board failed or does not answer. Data may be incomplete.' }
   }
   if (tuning) {
     return { ...base, state: 'tuning', label: 'Tuning',

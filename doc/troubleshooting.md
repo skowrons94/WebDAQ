@@ -73,6 +73,18 @@ and the new run continues the old one's target and voltages; the old run is
 flagged *bad* with a note saying why. Either way the event is in the Troubleshoot
 history even if no alert was configured to deliver it.
 
+### A board stops answering during a run
+
+**Board Health** shows *Not answering* and *Read errors* grows: the link, the
+crate or the board is gone. The alert comes after about ten seconds. CaenDAQ
+opens the board again up to five times in two minutes, then leaves it alone for
+the rest of the run; a connection that holds for ten minutes has its tries
+again. See [A board stops answering](daily-use.md#a-board-stops-answering).
+
+An optical link can look fine while the VME bridge behind it hangs: the kernel
+log then repeats `a3818: rcv-pkt: Timeout on RX`. Restarting the computer does not
+help; the crate has to be switched off and on.
+
 ### A board stops producing data without failing
 
 **Board Health** shows *No data for n s* and the counters stop moving. This is

@@ -147,8 +147,13 @@ class CaenDriver(DaqDriver):
         "board_failures",     # aggregates carrying the board's FAIL flag
     )
 
+    # A board that gives only read errors for this long does not answer.
+    # caendaq counts one about every half second while it is gone.
+    _SILENT_AFTER_S = 5.0
+
     def __init__(self) -> None:
         super().__init__()
+        self._silence: Dict[int, Tuple[int, int, Optional[float], float]] = {}  # see _not_answering
         self.daq = None                         # caendaq.DAQ of the run (kept after it, for the spectra)
         self._boards: List[Dict[str, Any]] = []  # the run's CAEN boards, in caendaq index order
         self._dual: Dict[str, bool] = {}
@@ -592,6 +597,7 @@ class CaenDriver(DaqDriver):
         if not self.daq.start():
             logger.error("caendaq DAQ failed to start")
             raise DriverError('caendaq did not start.')
+        self._silence = {}
         self._running = True
         self._keep_daq = True
 
@@ -614,10 +620,32 @@ class CaenDriver(DaqDriver):
         return self._running
 
     def connected_in_run(self, board_id: str) -> bool:
-        # The FAIL flag says the board's buffer was full, not that it is gone.
-        return True
+        # The FAIL flag says the board's buffer was full, not that it is gone;
+        # read errors and nothing else do.
+        return not any(self._not_answering(i) for i, b in enumerate(self._boards)
+                       if self._running and str(b['id']) == str(board_id))
 
     # ── watching it ──────────────────────────────────────────────────────────
+
+    def _not_answering(self, i: int) -> bool:
+        """Read errors and no data, for _SILENT_AFTER_S. The FAIL flag cannot
+        say it: it comes with the data. A board that is only quiet has no
+        errors, and one error it got over is forgotten after as long."""
+        try:
+            buffers, errors = int(self.daq.buffers_read(i)), int(self.daq.comm_errors(i))
+        except Exception:       # a caendaq without these counters
+            return False
+        now = time.monotonic()
+        # (data blocks, errors, when the errors began, the last one)
+        seen_buffers, seen_errors, since, last = self._silence.get(i, (buffers, errors, None, now))
+        if buffers != seen_buffers:
+            since = None
+        elif errors != seen_errors:
+            since, last = since or now, now
+        elif since is not None and now - last >= self._SILENT_AFTER_S:
+            since = None
+        self._silence[i] = (buffers, errors, since, last)
+        return since is not None and now - since >= self._SILENT_AFTER_S
 
     def health(self) -> Dict[str, Dict[str, Any]]:
         out: Dict[str, Dict[str, Any]] = {}
@@ -626,7 +654,8 @@ class CaenDriver(DaqDriver):
         for i, b in enumerate(self._boards):
             try:
                 n = int(self.daq.board_failures(i))
-                out[str(b["id"])] = {"failed": n > 0, "failures": n}
+                out[str(b["id"])] = {"failed": n > 0, "failures": n,
+                                     "not_answering": self._not_answering(i)}
             except Exception as e:
                 logger.debug(f"board_health board {i}: {e}")
         return out
@@ -708,6 +737,7 @@ class CaenDriver(DaqDriver):
                     logger.debug(f"board_diagnostics {name} board {i}: {e}")
                     counters[name] = None
             counters["failed"] = bool(counters.get("board_failures") or 0)
+            counters["not_answering"] = self._not_answering(i)
             out[str(b["id"])] = counters
         return out
 

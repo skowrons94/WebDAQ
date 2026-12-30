@@ -280,7 +280,7 @@ readings, stored metrics, disk space, run state.
 
 | Built-in alert | Fires when | Settings |
 |---|---|---|
-| **Board failure** | A board sets its FAIL flag during a run. | — (once per board per run) |
+| **Board failure** | A board sets its FAIL flag or stops answering during a run, or does not reopen after it. | — (once per board per run) |
 | **Board stopped producing data** | A board reads no new data block for N seconds during a run, whether or not it raised the FAIL flag. | seconds |
 | **Beam current** | The current read by the current monitor stays below (or above) a threshold. | threshold, direction, how long it must hold, only during a run |
 

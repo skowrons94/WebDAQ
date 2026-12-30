@@ -458,7 +458,8 @@ class Acquisition:
         return out
 
     def board_health(self) -> Dict[str, Dict[str, Any]]:
-        """{board id: {'failed': bool, 'failures': int}} during a run."""
+        """{board id: {'failed': bool, 'failures': int, 'not_answering': bool}}
+        during a run."""
         out: Dict[str, Dict[str, Any]] = {}
         if not self._running:
             return out
@@ -466,7 +467,8 @@ class Acquisition:
             try:
                 for board_id, entry in driver.health().items():
                     out[str(board_id)] = {'failed': bool(entry.get('failed')),
-                                          'failures': int(entry.get('failures') or 0)}
+                                          'failures': int(entry.get('failures') or 0),
+                                          'not_answering': bool(entry.get('not_answering'))}
             except Exception as e:
                 logger.debug(f'{driver.key}.health() failed: {e}')
         return out

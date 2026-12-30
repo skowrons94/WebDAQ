@@ -157,6 +157,14 @@ def _on_link(link: Tuple[int, int], what: str, call):
         raise LinkHung(str(e)) from None
 
 
+# The codes that say something about the crate and the cable, in words.
+_LINK_ERRORS = {
+    -1: 'communication error',
+    -18: 'the board did not answer in time',
+    -24: 'nothing answers there: is the crate on, the cable in, the VME bridge working?',
+}
+
+
 def check_error_code(code: int) -> None:
     """
     Check if the code returned by a CAEN Digitizer library function indicates an error.
@@ -169,6 +177,8 @@ def check_error_code(code: int) -> None:
     """
     if code != 0:
         error_msg = f'CAENDigitizer returned error code {code}'
+        if code in _LINK_ERRORS:
+            error_msg += f' ({_LINK_ERRORS[code]})'
         logger.error(error_msg)
         raise RuntimeError(error_msg)
 

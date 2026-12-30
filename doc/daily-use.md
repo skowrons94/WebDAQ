@@ -145,6 +145,7 @@ Zulip.
 
 | Alert | What happened | What to do |
 | --- | --- | --- |
+| **Boards N stopped answering** | WebDAQ gets only read errors from them. No data is coming. | See [A board stops answering](#a-board-stops-answering). |
 | **Board failure** | A board raised its FAIL flag during a run. The data from that moment may have holes. | See [When a board drops](#when-a-board-drops). |
 | **Board stopped producing data** | A board has read nothing new for a while, without raising FAIL. | Check the board, its link and the trigger. Look at **Board health**. |
 | **No board is producing data** | A run is going but no board reports anything. | The acquisition may have stopped. Stop the run, then use **Troubleshoot**. |
@@ -168,7 +169,7 @@ are not. An administrator sets them up under
 
 ## When a board drops
 
-A board can fail in two ways. The screen tells you which.
+A board can fail in three ways. The screen tells you which.
 
 ### The run state turns red: Board failure
 
@@ -185,6 +186,23 @@ If your laboratory switched on **Auto-restart on board failure**, the program
 does steps 1 to 3 by itself after a short delay: it stops the run, flags it
 **Bad**, writes the reason in its notes and starts the next run with the same
 name and type. The alert says whether auto-restart is on.
+
+### A board stops answering
+
+The alert names the boards and their link, and the boards read *Disconnected*.
+WebDAQ tries to reconnect a few times in the first two minutes, then leaves them
+alone. Auto-restart does not act: a new run could not open them either.
+
+1. **Stop the run**.
+2. Check that the crate is on and the cable is in.
+3. If every board on the link is gone, switch the crate off and on: a VME bridge
+   can hang, and then only that frees it. Check first that no other module in
+   the crate is in use, such as a high-voltage supply.
+4. On **Troubleshoot**, press **Reset** next to **Reset the boards**, then start
+   a new run.
+
+If the boards come back by themselves, still start a new run: their times start
+again from zero.
 
 ### A board is disconnected
 

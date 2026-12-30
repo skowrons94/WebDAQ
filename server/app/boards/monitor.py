@@ -3,15 +3,15 @@ Watching the boards during a run: the board-failure alert, the automatic
 restart, and a data file that can no longer be written.
 
 Driven by the drivers' own failure counters (for a CAEN board caendaq's
-board-FAIL counter, bit 26 of the aggregate header): no board is polled, so
-nothing competes with the acquisition for the boards.
+board-FAIL counter, bit 26 of the aggregate header, and its read errors): no
+board is polled, so nothing competes with the acquisition for the boards.
 """
 
 import logging
 import threading
 import time
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from ..services.telegram_notifier import TelegramNotifier
 
@@ -21,6 +21,14 @@ logger = logging.getLogger(__name__)
 def _acquisition():
     from .acquisition import get_acquisition
     return get_acquisition()
+
+
+def name_boards(ids) -> str:
+    """'Board 0', 'Boards 0 and 1', 'Boards 0, 1 and 2'."""
+    ids = [str(i) for i in ids]
+    if len(ids) == 1:
+        return f'Board {ids[0]}'
+    return f"Boards {', '.join(ids[:-1])} and {ids[-1]}"
 
 
 class BoardMonitor:
@@ -112,12 +120,51 @@ class BoardMonitor:
                                 board_id, self._get_failure_type_string(failures), self.daq_state['run'])
                             if self.auto_restart_enabled and not self.restart_pending:
                                 self._handle_auto_restart(board_id, failures, stop)
+                        st['lost_passes'] = st.get('lost_passes', 0) + 1 if h.get('not_answering') else 0
+                    self._report_lost_boards()
                     self._check_data_written(acq)
             except Exception as e:
                 logger.error(f"Error in board monitoring thread: {e}")
             if stop.wait(1.0):
                 break
         logger.info("Board monitoring thread stopped")
+
+    def _report_lost_boards(self) -> None:
+        """Boards that stopped answering: one problem per link, after a few
+        passes so that the boards behind one bridge are said together. No
+        restart: a new run could not open them either."""
+        waiting = [bid for bid, st in self.board_status.items()
+                   if st.get('lost_passes') and not st.get('lost')]
+        if not waiting or max(self.board_status[bid]['lost_passes'] for bid in waiting) < 4:
+            return
+        from ..services import run_records
+        run = self.daq_state.get('run')
+        links: Dict[str, Dict[str, List[str]]] = {}
+        for board in self.daq_state['boards']:
+            link = links.setdefault(f"{board.get('link_type') or 'Unknown'} link {board.get('link_num', '?')}",
+                                    {'lost': [], 'answering': []})
+            bid = str(board['id'])
+            if bid in waiting:
+                link['lost'].append(bid)
+            elif not self.board_status.get(bid, {}).get('lost'):
+                link['answering'].append(bid)
+        for link, boards in links.items():
+            if not boards['lost']:
+                continue
+            for bid in boards['lost']:
+                self.board_status[bid]['lost'] = True
+            who = name_boards(boards['lost'])
+            logger.error(f"Run {run}: {who} stopped answering ({link})")
+            where = (f"The other boards on {link} still answer: check this board."
+                     if boards['answering'] else
+                     f"{link}: nothing on it answers. Check that the crate or board is on and the cable is "
+                     "in; if so, switch it off and on.")
+            run_records.report_problem(
+                f'{who} stopped answering',
+                f'No data is coming from {who[0].lower() + who[1:]}. {where} WebDAQ tries to reconnect a few '
+                'times in the first two minutes. If the data come back, start a new run: the times of '
+                'the board start again from zero.',
+                run_number=run)
 
     def _check_data_written(self, acq) -> None:
         """A run whose data file can no longer be written (a full disk) takes
@@ -221,7 +268,9 @@ class BoardMonitor:
                     prev = status.get(bid, {})
                     failures = int(h.get('failures', 0))
                     status[bid] = {
-                        'failed': bool(h.get('failed')) or bool(prev.get('failed')),
+                        'failed': bool(h.get('failed') or h.get('not_answering')
+                                       or prev.get('failed') or prev.get('lost')),
+                        'not_answering': bool(h.get('not_answering')),
                         'failures': failures,
                         'last_value': failures,  # kept for frontend compatibility
                     }

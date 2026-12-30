@@ -40,6 +40,7 @@ def acquisition(daq, running=True, boards=(('0',), ('1',))):
     driver.daq = daq
     driver._running = running
     driver._boards = [{'id': b[0], 'name': 'V1730'} for b in boards]
+    driver._silence = {}
     driver._caendaq = mock.MagicMock()
     acq = Acquisition()
     acq._groups = [(driver, driver._boards)]

@@ -124,7 +124,9 @@ Two more services sit beside these. `services/board_scanner.py` probes USB, opti
 
 ## 7. Board failures, auto-restart and diagnostics
 
-**No board is polled while a run is in progress.** caendaq owns the digitizers then, so asking a board a question directly would conflict with the readout. What the monitoring thread in `daq_manager.py` watches instead is caendaq's own board-FAIL signal: bit 26 of the aggregate header, counted per board as the data is decoded. The thread wakes once a second and acts only on a board's *first* transition to failed, once per board per run.
+**No board is polled while a run is in progress.** caendaq owns the digitizers then, so asking a board a question directly would conflict with the readout. What the monitoring thread in `app/boards/monitor.py` watches instead is caendaq's own board-FAIL signal: bit 26 of the aggregate header, counted per board as the data is decoded. The thread wakes once a second and acts only on a board's *first* transition to failed, once per board per run.
+
+A board that is gone sends no data and so no flag. The CAEN driver calls it `not_answering` when for five seconds it gives read errors and no data blocks; the thread raises one problem for all such boards of a link and does not restart the run. SIS3316 and plug-in boards count a failed read as a failure themselves.
 
 The count of failing aggregates is all there is to report, and the code says so. There is no failure register behind the flag — typically it means a full internal buffer or a lost link — so the message reads "Board FAIL flag (37 data blocks)". It used to be decoded as if it were register bits, producing labels like "Board Error (0x2)" that meant nothing to anyone.
 

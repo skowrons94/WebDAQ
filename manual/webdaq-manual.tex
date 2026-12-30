@@ -53,7 +53,7 @@
 \vspace{10mm}
 {\large Operator and technical manual\par}
 \vspace{2mm}
-{\large Version 7.3.1\par}
+{\large Version 7.3.2\par}
 \vfill
 \includegraphics[width=0.92\textwidth]{../doc/imgs/dashboard.png}
 \vfill
@@ -664,7 +664,8 @@ are edited in \ui{Settings $\rightarrow$ Notifications}.
 \toprule
 \textbf{Alert} & \textbf{Fires when} \\
 \midrule
-Board failure & A board sets its FAIL flag during a run. \\
+Board failure & A board sets its FAIL flag or stops answering during a run, or
+does not reopen after it. \\
 Board stopped producing data & A board reads no new data block for $n$ seconds
 during a run, whether or not it raised the FAIL flag. \\
 Beam current & The current stays below (or above) a threshold for $n$ seconds. \\
@@ -813,6 +814,10 @@ rather than truncating the file.
         three problem counters on \ui{Board Health} --- dropped blocks point at
         the disk or the write rate, read errors at the link. The run should
         usually be restarted.
+  \item[A board stops answering] \ui{Board Health} shows \emph{Not answering}.
+        Check the crate and the cable. If every board on the link is gone, the
+        VME bridge may hang: switch the crate off and on, then \emph{Reset the
+        boards}.
   \item[A board stops producing data without failing] \ui{Board Health} shows
         \emph{No data for n~s}. The FAIL flag was not raised, so suspect the
         trigger, the cabling into TRG-IN, or a chain that never started.

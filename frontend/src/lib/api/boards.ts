@@ -534,6 +534,8 @@ export type BoardCounters = {
     incomplete_events?: number | null;
     board_failures: number | null;
     failed: boolean;
+    /** Only read errors for some seconds: the board or its link is gone. */
+    not_answering?: boolean;
 };
 
 export type BoardDiagnostics = {

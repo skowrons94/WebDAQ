@@ -430,7 +430,9 @@ class DaqDriver:
     def health(self) -> Dict[str, Dict[str, Any]]:
         """{board id: {'failed': bool, 'failures': int, 'last_error': str}}
         during a run. A board that goes 'failed' raises the board-failure
-        alert and, when enabled, the automatic restart of the run."""
+        alert and, when enabled, the automatic restart of the run. A driver
+        that knows its board is gone, where a restart cannot help, says
+        'not_answering': True instead: the alert, without the restart."""
         return {}
 
     def stats(self) -> List[Dict[str, Any]]:

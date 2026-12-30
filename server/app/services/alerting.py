@@ -87,7 +87,7 @@ _MAX_REPEAT_S = 7 * 24 * 3600
 RULE_DEFAULTS: Dict[str, Dict[str, Any]] = {
     BOARD_FAILURE: {
         'name': 'Board failure',
-        'description': 'A board sets its FAIL flag during a run.',
+        'description': 'A board fails or stops answering during a run.',
         'params': {},
     },
     STALLED_BUFFERS: {

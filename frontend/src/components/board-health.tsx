@@ -251,7 +251,8 @@ export default function BoardHealth() {
             const dropped = row.counters.blocks_dropped ?? 0
             const commErrors = row.counters.comm_errors ?? 0
             const failed = row.counters.failed
-            const accent = failed || dropped > 0
+            const silent = Boolean(row.counters.not_answering)
+            const accent = failed || silent || dropped > 0
               ? 'border-destructive'
               : stalled || commErrors > 0
                 ? 'border-warning'
@@ -265,7 +266,12 @@ export default function BoardHealth() {
                     <div>
                       <CardTitle>{boardLabel({ id: row.id, name: row.name })}</CardTitle>
                     </div>
-                    {failed ? (
+                    {silent ? (
+                      <Badge variant="destructive" className="gap-1">
+                        <AlertTriangle className="h-3 w-3" />
+                        Not answering
+                      </Badge>
+                    ) : failed ? (
                       <Badge variant="destructive" className="gap-1">
                         <AlertTriangle className="h-3 w-3" />
                         FAIL flag
