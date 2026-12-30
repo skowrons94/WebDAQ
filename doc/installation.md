@@ -282,10 +282,11 @@ set JSONCPP=C:/jsoncpp
 set SKBUILD_CMAKE_DEFINE=CAEN_DGTZ_INCLUDE_DIR=%CAEN%/inc;CAEN_DGTZ_LIBRARY=%CAEN%/lib/x64/CAENDigitizer.lib;JSONCPP_INCLUDE_DIR=%JSONCPP%/include;JSONCPP_LIBRARY=%JSONCPP%/lib/jsoncpp.lib
 ```
 
-After it, copy the 64-bit `CAENDigitizer.dll`, `CAENComm.dll` and
-`CAENVMELib.dll` into `C:\Program Files\WebDAQ\local\python3.12`, beside the
-module: WebDAQ looks there first, and an update keeps them. Never put them into
-a folder under `versions`.
+Also before step 3, make the folder `C:\Program Files\WebDAQ\local\python3.12`
+and copy the 64-bit `CAENDigitizer.dll`, `CAENComm.dll` and `CAENVMELib.dll`
+of one CAEN program into it (CoMPASS has them in `C:\CoMPASS\server\win`).
+WebDAQ looks there first, and an update keeps them. Never put them into a
+folder under `versions`: an update removes old versions.
 
 The module is built into the installation's `local` folder, outside the
 versions, so **an update keeps it**. Build it again after an update whose
